@@ -46,7 +46,7 @@ test('offline details keep the last-known reading', async ({ page }) => {
     const light = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
     light.availability = 'offline';
     light.last_seen = new Date().toISOString();
-    light.exposes.state.data = 'ON';
+    light.exposes.brightness.data = 184;
     await route.fulfill({ response, json: body });
   });
   await signIn(page, '/panel');
@@ -58,7 +58,7 @@ test('offline details keep the last-known reading', async ({ page }) => {
   const sheet = page.getByRole('dialog', { name: `${MOCK.livingRoomLight.name} details` });
   await expect(sheet.locator('.nh-ps-state')).toContainText('Offline');
   await expect(sheet.locator('.nh-ps-kicker')).toHaveText('Last known');
-  await expect(sheet.locator('.nh-ps-hero strong')).toHaveText('On');
+  await expect(sheet.locator('.nh-ps-hero strong')).toHaveText('72 %');
 });
 
 test('unknown availability is not labelled removed', async ({ page }) => {
