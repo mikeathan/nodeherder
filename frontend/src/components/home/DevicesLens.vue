@@ -156,22 +156,22 @@
       </div>
       <div id="nh-device-filters" class="nh-filter-body" :class="{ 'is-open': filtersOpen }">
         <DeviceFilterBar v-model="filters" :devices="devices" :shown="shown.length" />
-        <div class="nh-lens-tools">
-          <ESPHomeDeviceActions />
-          <div class="nh-view-toggle" role="group" aria-label="Device layout">
-            <UiButton
-              size="sm"
-              :variant="layout === 'cards' ? 'primary' : 'ghost'"
-              :pressed="layout === 'cards'"
-              icon="devices"
-              @click="layout = 'cards'">Cards</UiButton>
-            <UiButton
-              size="sm"
-              :variant="layout === 'table' ? 'primary' : 'ghost'"
-              :pressed="layout === 'table'"
-              icon="list"
-              @click="layout = 'table'">Table</UiButton>
-          </div>
+      </div>
+      <div class="nh-lens-tools">
+        <ESPHomeDeviceActions />
+        <div class="nh-view-toggle" role="group" aria-label="Device layout">
+          <UiButton
+            size="sm"
+            :variant="layout === 'cards' ? 'primary' : 'ghost'"
+            :pressed="layout === 'cards'"
+            icon="devices"
+            @click="layout = 'cards'">Cards</UiButton>
+          <UiButton
+            size="sm"
+            :variant="layout === 'table' ? 'primary' : 'ghost'"
+            :pressed="layout === 'table'"
+            icon="list"
+            @click="layout = 'table'">Table</UiButton>
         </div>
       </div>
     </div>
