@@ -35,7 +35,7 @@
 
 <template>
   <nav class="nh-nav" aria-label="Main">
-    <RouterLink :to="{ name: RouteName.Overview }" class="nh-brand" @click="$emit('navigate')">
+    <RouterLink :to="{ name: RouteName.GroupDashboard }" class="nh-brand" @click="$emit('navigate')">
       <AppLogo :size="42" :version="version" />
     </RouterLink>
     <ul class="nh-nav-list">
@@ -52,9 +52,6 @@
       </li>
     </ul>
     <div class="nh-nav-foot">
-      <RouterLink :to="{ name: RouteName.Panel }" class="nh-nav-item" @click="$emit('navigate')">
-        <UiIcon name="panel" /><span>Panel mode</span>
-      </RouterLink>
       <button type="button" class="nh-nav-item" :class="{ 'is-on': permit.active.value }" :aria-pressed="permit.active.value" @click="togglePermitJoin">
         <UiIcon name="join" />
         <span v-if="permit.active.value">Joining · {{ permit.label.value }}</span>

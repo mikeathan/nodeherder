@@ -1,7 +1,7 @@
 import { test, expect, signIn } from './support/fixtures';
 import { MOCK } from './support/mock';
 
-test('panel button retains confirmed state without pulsing or sending text', async ({ page }) => {
+test('panel card opens details without a command and keeps confirmed power state', async ({ page }) => {
   const commands: { id: string; name: string; value: unknown }[] = [];
   let confirm!: () => void;
   await page.route('**/api/hubstate', async (route) => {
@@ -24,18 +24,31 @@ test('panel button retains confirmed state without pulsing or sending text', asy
   });
   await signIn(page, '/panel');
   await page.getByRole('tab', { name: 'living room group', exact: true }).click();
-  const button = page.locator('button.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
-  const before = await button.locator('.pb-txt').innerText();
-  await button.click();
-  await expect(button).toHaveAttribute('aria-busy', 'true');
-  await expect(button).toHaveAttribute('aria-pressed', 'true');
-  await expect(button.locator('.pb-txt')).toHaveText(before);
-  await expect(button).toHaveCSS('animation-name', 'none');
-  await expect(button.getByText(/Sending|Waiting for device confirmation/)).toHaveCount(0);
-  await button.click();
+  const card = page.locator('.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
+  const open = card.locator('.pb-open');
+  const power = card.locator('.pb-power');
+
+  // Opening details must not send a command, and closing returns focus to the card.
+  await open.click();
+  const sheet = page.getByRole('dialog', { name: `${MOCK.livingRoomLight.name} details` });
+  await expect(sheet).toBeVisible();
+  await expect(sheet.getByRole('link', { name: 'Open full device' })).toBeVisible();
+  expect(commands).toHaveLength(0);
+  await sheet.getByRole('button', { name: 'Close details' }).click();
+  await expect(sheet).toHaveCount(0);
+  await expect(open).toBeFocused();
+
+  // The dedicated power control keeps the existing one-command, confirmed-state behaviour.
+  const before = await card.locator('.pb-txt').innerText();
+  await power.click();
+  await expect(power).toHaveAttribute('aria-busy', 'true');
+  await expect(power).toHaveAttribute('aria-pressed', 'true');
+  await expect(card.locator('.pb-txt')).toHaveText(before);
+  await expect(power).toHaveCSS('animation-name', 'none');
+  await expect(card.getByText(/Sending|Waiting for device confirmation/)).toHaveCount(0);
   await expect.poll(() => commands.length).toBe(1);
   expect(commands[0]).toEqual({ id: MOCK.livingRoomLight.id, name: 'state', value: 'OFF' });
   confirm();
-  await expect(button).toHaveAttribute('aria-pressed', 'false');
-  await expect(button.locator('.pb-txt')).toHaveText('Off');
+  await expect(power).toHaveAttribute('aria-pressed', 'false');
+  await expect(card.locator('.pb-txt')).toHaveText('Off');
 });

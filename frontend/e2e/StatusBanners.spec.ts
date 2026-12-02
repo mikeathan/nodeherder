@@ -138,8 +138,7 @@ test('permit countdown survives panel navigation and resets for the next confirm
   send(true);
   const banner = page.getByRole('status').filter({ hasText: 'Permit join is open' });
   await expect(banner).toContainText('2:00 left');
-  await ui.shell.openNav(page);
-  await ui.shell.nav(page).getByRole('link', { name: /panel/i }).click();
+  await page.goto('/panel');
   await expect(page).toHaveURL(/\/panel$/);
   send(false);
   send(true);

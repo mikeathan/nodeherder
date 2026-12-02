@@ -12,10 +12,23 @@ test('Wireless is not a nav item', () => {
   expect(RouteName.Wireless).toBeTruthy();
 });
 
-test('Integrations follows Devices', () => {
-  const devices = NAV_ITEMS.findIndex((item) => item.route === RouteName.Devices);
+test('Home is the first destination and Automations follows it', () => {
+  expect(NAV_ITEMS[0].route).toBe(RouteName.GroupDashboard);
+  const home = NAV_ITEMS.findIndex((item) => item.route === RouteName.GroupDashboard);
+  const automations = NAV_ITEMS.findIndex((item) => item.route === RouteName.Viewer);
+  expect(automations).toBe(home + 1);
   const integrations = NAV_ITEMS.findIndex((item) => item.route === RouteName.Integrations);
-  expect(integrations).toBe(devices + 1);
+  expect(integrations).toBe(automations + 1);
+});
+
+test('Overview and Devices are lenses of Home, not navigation entries', () => {
+  const routes = NAV_ITEMS.map((item) => item.route);
+  expect(routes).not.toContain(RouteName.Overview);
+  expect(routes).not.toContain(RouteName.Devices);
+  expect(routes).not.toContain(RouteName.DeviceList);
+  const home = NAV_ITEMS.find((item) => item.route === RouteName.GroupDashboard)!;
+  expect(isNavActive(home, RouteName.DevicePage)).toBe(true);
+  expect(isNavActive(home, RouteName.GroupDashboard)).toBe(true);
 });
 
 test('Integrations owns only its feature routes', () => {
@@ -26,10 +39,10 @@ test('Integrations owns only its feature routes', () => {
 
 test('capability-gated items are hidden when their predicate is false', () => {
   const items = [
-    { route: RouteName.Devices, label: 'Devices', icon: 'devices' as const },
+    { route: RouteName.Settings, label: 'Settings', icon: 'settings' as const },
     { route: RouteName.Wireless, label: 'Wireless', icon: 'signal' as const, when: () => false },
   ];
-  expect(availableNavItems(items).map((item) => item.route)).toEqual([RouteName.Devices]);
+  expect(availableNavItems(items).map((item) => item.route)).toEqual([RouteName.Settings]);
 });
 
 test('capability-gated items are shown when their predicate is true', () => {

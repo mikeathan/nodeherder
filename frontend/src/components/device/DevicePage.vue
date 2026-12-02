@@ -52,7 +52,7 @@
 
   const back = computed(() => {
     const previous = router.options.history.state.back;
-    return typeof previous === 'string' ? previous : { name: RouteName.DeviceList };
+    return typeof previous === 'string' ? previous : { name: RouteName.GroupDashboard, query: { lens: 'devices' } };
   });
 
   const sections = computed(() => deviceCategorySections(device.value));
@@ -148,7 +148,7 @@
   </div>
   <div v-else-if="!initialized" aria-busy="true" class="nh-card nh-dev-skel"><span class="nh-skel" /><span class="nh-skel" /></div>
   <UiEmpty v-else icon="unknown" title="Device not found" text="It may have been removed or renamed on the bridge.">
-    <UiButton :to="{ name: RouteName.DeviceList }" icon="list">Go to the device list</UiButton>
+    <UiButton :to="{ name: RouteName.GroupDashboard, query: { lens: 'devices' } }" icon="devices">Go to the device list</UiButton>
   </UiEmpty>
 </template>
 

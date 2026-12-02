@@ -622,6 +622,21 @@ test('dragging a card between groups saves one atomic placement change', async (
 });
 
 // Spec 007 US-02: dashboards must render hub groups and switch devices with the same command.
+test('Home lenses keep one page and keep the lens and layout in the URL', async ({ page }) => {
+  await signIn(page, '/groupdashboard');
+  await page.getByRole('tab', { name: /All devices/ }).click();
+  await expect(page).toHaveURL(/\/groupdashboard\?lens=devices$/);
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page).toHaveURL(/layout=table/);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('tbody tr')).toHaveCount(MOCK.deviceCount);
+  await page.getByRole('tab', { name: /Needs a look/ }).click();
+  await expect(page).toHaveURL(/\/groupdashboard\?lens=attention$/);
+  await expect(page.locator('.nh-pulse')).toHaveCount(0);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+});
+
 test.describe('home dashboard', () => {
   test('shows all dashboard groups', async ({ page }) => {
     await signIn(page, ui.home.path);

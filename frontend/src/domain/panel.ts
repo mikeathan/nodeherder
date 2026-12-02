@@ -6,10 +6,30 @@
 import { DashboardGroup } from '@/types/settings.type';
 import { Device } from '@/types/device';
 import { groupEntities, GroupEntity } from './dashboard';
+import type { DeviceStatus } from './devices';
 import { exposeLabel, stateExposeOf } from './exposes';
 
 export type PanelButton = GroupEntity & { label: string };
 export type PanelRoom = { name: string; climate: GroupEntity | null; humidity: GroupEntity | null; buttons: PanelButton[] };
+/** A panel card can also reference a device that left the hub, hence `missing`. */
+export type PanelStatus = DeviceStatus | 'missing';
+
+/** One status word for both the wall card and its detail sheet; `unknown` is not `missing`. */
+export function panelStatusLabel(status: PanelStatus, paused: boolean): string {
+  if (paused) return 'Paused';
+  switch (status) {
+    case 'online':
+      return 'Online';
+    case 'offline':
+      return 'Offline';
+    case 'disabled':
+      return 'Disabled';
+    case 'unknown':
+      return 'Unknown';
+    default:
+      return 'Removed';
+  }
+}
 
 const TEMPERATURE = new Set(['temperature', 'local_temperature']);
 

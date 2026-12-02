@@ -1,4 +1,4 @@
-import { normalizeRoomIndex, panelRoom, shortName } from '@/domain/panel';
+import { normalizeRoomIndex, panelRoom, panelStatusLabel, shortName } from '@/domain/panel';
 import { DashboardGroup } from '@/types/settings.type';
 import { device, expose } from '../helpers/devices';
 
@@ -46,8 +46,21 @@ describe('shortName', () => {
 });
 
 
-describe('normalizeRoomIndex', () => {
-  it.each([NaN, Infinity, -Infinity, .5, -1.5, Number.MAX_SAFE_INTEGER + 1])('falls back safely for invalid index %p', (index) => {
+describe('panelStatusLabel', () => {
+  it('names unknown devices as unknown, not removed', () => {
+    expect(panelStatusLabel('unknown', false)).toBe('Unknown');
+    expect(panelStatusLabel('missing', false)).toBe('Removed');
+  });
+
+  it('keeps paused ahead of the transport status', () => {
+    expect(panelStatusLabel('online', true)).toBe('Paused');
+    expect(panelStatusLabel('online', false)).toBe('Online');
+    expect(panelStatusLabel('offline', false)).toBe('Offline');
+    expect(panelStatusLabel('disabled', false)).toBe('Disabled');
+  });
+});
+
+describe('normalizeRoomIndex', () => {  it.each([NaN, Infinity, -Infinity, .5, -1.5, Number.MAX_SAFE_INTEGER + 1])('falls back safely for invalid index %p', (index) => {
     expect(normalizeRoomIndex(index, 3)).toBe(0);
   });
   it('wraps integers in both directions and handles no rooms', () => {
