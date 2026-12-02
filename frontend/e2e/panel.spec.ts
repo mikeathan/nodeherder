@@ -24,6 +24,14 @@ test.describe('panel mode', () => {
   });
 });
 
+test('Panel mode returns to the Home lens that opened it', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  await page.getByRole('link', { name: 'Panel mode', exact: true }).click();
+  await expect(page).toHaveURL(/\/panel\?returnTo=/);
+  await ui.panel.exit(page).click();
+  await expect(page).toHaveURL(/\/groupdashboard\?lens=devices$/);
+});
+
 // Spec 011: the Panel view owns this pin-and-return flow.
 test.describe('browser default view', () => {
   const pinName = 'Pin view as the default on this browser';
@@ -68,10 +76,10 @@ test.describe('browser default view', () => {
     await page.getByRole('button', { name: pinName }).click();
     await page.screenshot({ path: testInfo.outputPath('overview-pinned.png'), fullPage: true, scale: 'css' });
     await page.goto('/');
-    await expect(page).toHaveURL(/\/overview$/);
+    await expect(page).toHaveURL(/\/groupdashboard\?lens=attention$/);
     await ui.shell.signOut(page);
     await signIn(page);
-    await expect(page).toHaveURL(/\/overview$/);
+    await expect(page).toHaveURL(/\/groupdashboard\?lens=attention$/);
     await page.getByRole('button', { name: unpinName }).click();
     await page.goto('/');
     await expect(page).toHaveURL(/\/groupdashboard$/);

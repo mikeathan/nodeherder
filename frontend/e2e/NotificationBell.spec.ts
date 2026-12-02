@@ -47,7 +47,7 @@ test('the Overview digest dismisses, stays dismissed and returns for a new event
   await expect(digest).toHaveCount(0);
   send = undefined;
   await page.reload();
-  await expect(page.getByRole('heading', { name: 'Overview' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Home' })).toBeVisible();
   await expect(page.locator('.nh-conn.is-connected')).toBeVisible();
   await expect(page.getByRole('region', { name: 'While you were away' })).toHaveCount(0);
 
@@ -58,7 +58,7 @@ test('the Overview digest dismisses, stays dismissed and returns for a new event
   await expect(page.getByRole('dialog', { name: 'Notifications' })).toBeVisible();
 });
 
-// Spec 070: routine restarts within the grace window must not create an inbox row.
+// Spec 074: connection transitions never create inbox rows.
 test('a quick reconnect produces no notification', async ({ page }) => {
   let close: (() => void) | undefined;
   await page.routeWebSocket('ws://localhost:4110/ws', (route) => {
@@ -75,4 +75,26 @@ test('a quick reconnect produces no notification', async ({ page }) => {
   await page.getByRole('button', { name: 'Notifications', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: 'Notifications' });
   await expect(dialog.getByText('No notifications yet')).toBeVisible();
+});
+
+
+test('legacy connection inbox rows are purged while other notifications survive', async ({ page }) => {
+  const at = Date.now();
+  await page.addInitScript((now) => {
+    localStorage.setItem('nodeherder_notifications', JSON.stringify({
+      notifications: {
+        items: [
+          { id: 'legacy-connection', at: now, read: false, severity: 'warn', category: 'connection', title: 'Hub connection lost', body: 'Old alert' },
+          { id: 'device-alert', at: now, read: false, severity: 'error', category: 'device', title: 'Device alert', body: 'Keep me' },
+        ],
+      },
+    }));
+  }, at);
+  await signIn(page, '/overview');
+  const bell = page.getByRole('button', { name: /Notifications, 1 unread/ });
+  await expect(bell).toBeVisible();
+  await bell.click();
+  const dialog = page.getByRole('dialog', { name: 'Notifications' });
+  await expect(dialog.getByText('Device alert')).toBeVisible();
+  await expect(dialog.getByText('Hub connection lost')).toHaveCount(0);
 });

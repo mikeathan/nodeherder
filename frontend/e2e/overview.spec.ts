@@ -24,6 +24,7 @@ test('review in order moves focus to the ranked list', async ({ page }) => {
   const review = page.getByRole('button', { name: 'Review in order' });
   await expect(review).toBeVisible();
   await review.click();
+  await expect(page.locator('#nh-start-here')).toHaveClass(/is-target/);
   await expect(page.getByRole('heading', { name: 'Start here' })).toBeFocused();
 });
 
@@ -33,12 +34,19 @@ test('offline health link opens the device list filtered to offline', async ({ p
   const link = page.getByRole('link', { name: /offline$/ }).first();
   await expect(link).toBeVisible();
   await link.click();
-  await expect(page).toHaveURL(/\/devicelist\?status=offline$/);
+  await expect(page).toHaveURL(/\/groupdashboard\?lens=devices&status=offline$/);
   await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Offline');
+});
+
+test('overview URL opens the attention lens on Home', async ({ page }) => {
+  await signIn(page, '/overview');
+  await expect(page).toHaveURL(/\/groupdashboard\?lens=attention$/);
+  await expect(page.getByRole('tab', { name: /Needs a look/ })).toHaveAttribute('aria-selected', 'true');
+  await expect(page.getByRole('heading', { name: /need a look|Everything looks fine/ })).toBeVisible();
 });
 
 test('device list reads status and search from the URL', async ({ page }) => {
   await signIn(page, '/devicelist?status=quiet');
   await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Quiet (not reporting)');
-  await expect(page.getByText(/of 13/)).toBeVisible();
+  await expect(page.locator('.nh-filter-count:visible, .nh-filter-summary:visible').first()).toContainText('of 13');
 });

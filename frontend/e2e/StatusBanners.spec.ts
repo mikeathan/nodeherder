@@ -138,9 +138,9 @@ test('permit countdown survives panel navigation and resets for the next confirm
   send(true);
   const banner = page.getByRole('status').filter({ hasText: 'Permit join is open' });
   await expect(banner).toContainText('2:00 left');
-  await ui.shell.openNav(page);
-  await ui.shell.nav(page).getByRole('link', { name: /panel/i }).click();
-  await expect(page).toHaveURL(/\/panel$/);
+  // Stay in the SPA: a full reload would reconnect, restart the countdown and defeat the case.
+  await page.getByRole('main').getByRole('link', { name: 'Panel mode', exact: true }).click();
+  await expect(page).toHaveURL(/\/panel(\?|$)/);
   send(false);
   send(true);
   await ui.panel.exit(page).click();

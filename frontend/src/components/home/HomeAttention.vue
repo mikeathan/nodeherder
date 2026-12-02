@@ -1,41 +1,40 @@
 <script setup lang="ts">
   /*
-   * Overview: one verdict, at most three ranked actions, one line of facts. Network detail
-   * moved to Devices and Panel status; full activity stays available but collapsed. The
-   * goal is to answer “what first?” in the first viewport.
+   * Attention lens: the previous Overview content, now part of Home. It answers "is anything
+   * wrong, and what first?" using the shared overview domain ranking. It never talks to a page
+   * header or route of its own; links return to the devices lens or a device page.
    */
-  import { computed, ref } from 'vue';
+  import { computed, onBeforeUnmount, ref } from 'vue';
   import { store } from '@/store';
   import { RouteName } from '@/types/router';
   import type { Automations } from '@/types/automation.type';
-  import type { Device } from '@/types/device';
   import { useHub } from '@/composables/useHub';
   import { useDashboardGroups } from '@/composables/useDashboardGroups';
   import { useAutomationsLoader } from '@/composables/useAutomations';
   import { useNow } from '@/composables/useClock';
   import { useMediaQuery } from '@/composables/useMediaQuery';
-  import { summarizeNetwork } from '@/domain/network';
+  import type { NetworkSummary } from '@/domain/network';
   import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
-  import { OVERVIEW_REASON_LABEL, overviewIssues } from '@/domain/overview';
+  import { OVERVIEW_REASON_LABEL, type OverviewIssue } from '@/domain/overview';
   import { deviceIcon } from '@/components/ui/icons';
-  import UiPageHeader from '@/components/ui/UiPageHeader.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import RelativeTime from '@/components/ui/RelativeTime.vue';
-  import NotificationDigest from './NotificationDigest.vue';
-  import ActivityFeed from './ActivityFeed.vue';
+  import NotificationDigest from '@/components/overview/NotificationDigest.vue';
+  import ActivityFeed from '@/components/overview/ActivityFeed.vue';
 
+  const { issues, summary } = defineProps<{ issues: OverviewIssue[]; summary: NetworkSummary }>();
   const { devices, isDeviceDisabled } = useHub();
   const { groups } = useDashboardGroups();
   const automations = useAutomationsLoader();
   const now = useNow();
   const startHere = ref<HTMLElement | null>(null);
+  const reviewHighlighted = ref(false);
+  let reviewTimer: ReturnType<typeof setTimeout> | null = null;
   const reduceMotion = useMediaQuery('(prefers-reduced-motion: reduce)');
 
-  const summary = computed(() => summarizeNetwork(devices.value));
-  const issues = computed(() => overviewIssues(devices.value, (device: Device) => isDeviceDisabled(device.id), now.value));
-  const top = computed(() => issues.value.slice(0, 3));
-  const remaining = computed(() => Math.max(0, issues.value.length - top.value.length));
+  const top = computed(() => issues.slice(0, 3));
+  const remaining = computed(() => Math.max(0, issues.length - top.value.length));
   const enabledRules = computed(() => (automations.value as Automations).filter((automation) => automation.enabled).length);
   const freshnessCounts = computed(() =>
     devices.value.reduce(
@@ -55,48 +54,60 @@
     lastSynced.value === null ? 'waiting for the first sync' : `snapshot ${new Date(lastSynced.value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
   );
 
+  /** Device lens URL for one status bucket; the devices lens owns the filters. */
+  function devicesLink(status?: string) {
+    return {
+      name: RouteName.GroupDashboard,
+      query: { lens: 'devices', ...(status ? { status } : {}) },
+    };
+  }
+
   /**
-   * Moves the viewport and keyboard focus to the ranked list. Native hash navigation does
-   * nothing when the app's main element owns scroll, so the action is explicit.
+   * Moves focus to the ranked list. The app's main element owns scroll, so native hash
+   * navigation is inert; the short highlight makes the action visible even when the list is
+   * already on screen.
    */
   function reviewInOrder() {
     const section = startHere.value;
     if (!section) return;
     section.scrollIntoView({ behavior: reduceMotion.value ? 'auto' : 'smooth', block: 'start' });
+    reviewHighlighted.value = true;
+    if (reviewTimer !== null) clearTimeout(reviewTimer);
+    reviewTimer = setTimeout(() => {
+      reviewHighlighted.value = false;
+      reviewTimer = null;
+    }, 1600);
     const heading = section.querySelector<HTMLElement>('h2');
     heading?.setAttribute('tabindex', '-1');
     heading?.focus({ preventScroll: true });
   }
+  onBeforeUnmount(() => {
+    if (reviewTimer !== null) clearTimeout(reviewTimer);
+  });
 
   /** Short, human breakdown used by the verdict; it never claims a cause the data lacks. */
   const breakdown = computed(() => {
     const counts = new Map<string, number>();
-    for (const issue of issues.value) counts.set(issue.reason, (counts.get(issue.reason) ?? 0) + 1);
+    for (const issue of issues) counts.set(issue.reason, (counts.get(issue.reason) ?? 0) + 1);
     return [...counts.entries()].map(([reason, count]) => `${count} ${OVERVIEW_REASON_LABEL[reason as keyof typeof OVERVIEW_REASON_LABEL].toLowerCase()}`).join(' · ');
   });
 </script>
 
 <template>
-  <div class="nh-overview">
-    <UiPageHeader title="Overview" :subtitle="`What needs you, in order · ${snapshot}`">
-      <template #actions>
-        <UiButton icon="devices" :to="{ name: RouteName.DeviceList }">Devices</UiButton>
-      </template>
-    </UiPageHeader>
-
+  <div class="nh-attention">
     <NotificationDigest />
 
-    <section class="nh-verdict" :class="{ 'is-clear': !issues.length }" aria-labelledby="nh-verdict-title">
+    <section class="nh-verdict" :class="{ 'is-clear': !issues.length }" aria-labelledby="nh-attention-title">
       <span class="nh-verdict-ic"><UiIcon :name="issues.length ? 'warn' : 'check'" /></span>
       <div class="nh-verdict-tx">
-        <h2 id="nh-verdict-title">{{ issues.length ? `${issues.length} thing${issues.length === 1 ? '' : 's'} need a look` : 'Everything looks fine' }}</h2>
+        <h2 id="nh-attention-title" tabindex="-1">{{ issues.length ? `${issues.length} thing${issues.length === 1 ? '' : 's'} need a look` : 'Everything looks fine' }}</h2>
         <p v-if="issues.length">{{ breakdown }}</p>
-        <p v-else>{{ summary.online }} of {{ summary.total }} devices reporting · {{ enabledRules }} automations on · no action needed.</p>
+        <p v-else>{{ summary.online }} of {{ summary.total }} devices reporting · {{ enabledRules }} automations on · {{ snapshot }}.</p>
       </div>
-      <button v-if="issues.length" type="button" class="nh-verdict-cta" @click="reviewInOrder">Review in order</button>
+      <UiButton v-if="issues.length" aria-controls="nh-start-here" @click="reviewInOrder">Review in order</UiButton>
     </section>
 
-    <section v-if="top.length" id="nh-start-here" ref="startHere" class="nh-start" aria-labelledby="nh-start-title">
+    <section v-if="top.length" id="nh-start-here" ref="startHere" class="nh-start" :class="{ 'is-target': reviewHighlighted }" aria-labelledby="nh-start-title">
       <header>
         <h2 id="nh-start-title">Start here</h2>
         <span>{{ top.length }} of {{ issues.length }}</span>
@@ -116,29 +127,26 @@
           </RouterLink>
         </li>
       </ul>
-      <RouterLink
-        v-if="remaining"
-        :to="{ name: RouteName.DeviceList, query: { status: 'attention' } }"
-        class="nh-start-more">
+      <RouterLink v-if="remaining" :to="devicesLink('attention')" class="nh-start-more">
         Show {{ remaining }} more
       </RouterLink>
     </section>
 
     <div class="nh-health-line">
-      <RouterLink :to="{ name: RouteName.DeviceList }">{{ summary.total }} devices</RouterLink>
+      <RouterLink :to="devicesLink()">{{ summary.total }} devices</RouterLink>
       <span aria-hidden="true">·</span>
-      <RouterLink :to="{ name: RouteName.DeviceList, query: { status: 'online' } }">{{ summary.online }} online</RouterLink>
+      <RouterLink :to="devicesLink('online')">{{ summary.online }} online</RouterLink>
       <template v-if="freshnessCounts.quiet">
         <span aria-hidden="true">·</span>
-        <RouterLink :to="{ name: RouteName.DeviceList, query: { status: 'quiet' } }">{{ freshnessCounts.quiet }} quiet</RouterLink>
+        <RouterLink :to="devicesLink('quiet')">{{ freshnessCounts.quiet }} quiet</RouterLink>
       </template>
       <template v-if="freshnessCounts.stale">
         <span aria-hidden="true">·</span>
-        <RouterLink :to="{ name: RouteName.DeviceList, query: { status: 'stale' } }">{{ freshnessCounts.stale }} stale</RouterLink>
+        <RouterLink :to="devicesLink('stale')">{{ freshnessCounts.stale }} stale</RouterLink>
       </template>
       <template v-if="summary.offline">
         <span aria-hidden="true">·</span>
-        <RouterLink :to="{ name: RouteName.DeviceList, query: { status: 'offline' } }">{{ summary.offline }} offline</RouterLink>
+        <RouterLink :to="devicesLink('offline')">{{ summary.offline }} offline</RouterLink>
       </template>
       <span aria-hidden="true">|</span>
       <RouterLink :to="{ name: RouteName.Viewer }">{{ enabledRules }} of {{ automations.length }} automations on</RouterLink>
@@ -155,7 +163,7 @@
 </template>
 
 <style scoped>
-  .nh-overview {
+  .nh-attention {
     max-width: 62rem;
   }
   .nh-verdict {
@@ -194,29 +202,14 @@
     font-size: 1.1rem;
     font-weight: 700;
   }
+  .nh-verdict-tx h2:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
+  }
   .nh-verdict-tx p {
     margin: 0.15rem 0 0;
     color: var(--nh-text-muted);
     font-size: 0.82rem;
-  }
-  .nh-verdict-cta {
-    flex: none;
-    display: inline-flex;
-    align-items: center;
-    min-height: var(--nh-ctl-h);
-    padding: 0 0.9rem;
-    border: 0;
-    border-radius: var(--nh-radius-m);
-    background: var(--nh-accent);
-    color: var(--nh-accent-contrast);
-    font: inherit;
-    font-size: 0.82rem;
-    font-weight: 650;
-    cursor: pointer;
-  }
-  .nh-verdict-cta:focus-visible {
-    outline: 2px solid var(--nh-focus);
-    outline-offset: 2px;
   }
   .nh-start {
     margin-bottom: var(--nh-space);
@@ -234,8 +227,6 @@
   .nh-start header span {
     color: var(--nh-text-muted);
     font-size: 0.72rem;
-  }
-  .nh-start header span {
     margin-left: auto;
   }
   .nh-start ul {
@@ -246,6 +237,27 @@
     border-radius: var(--nh-radius-m);
     background: var(--nh-surface);
     overflow: hidden;
+  }
+  .nh-start.is-target ul {
+    border-color: var(--nh-accent);
+    animation: nh-review-flash 1.4s ease-out;
+  }
+  @keyframes nh-review-flash {
+    0% {
+      box-shadow: 0 0 0 0 var(--nh-accent-soft);
+    }
+    25% {
+      box-shadow: 0 0 0 5px var(--nh-accent-soft);
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .nh-start.is-target ul {
+      animation: none;
+      box-shadow: 0 0 0 3px var(--nh-accent-soft);
+    }
   }
   .nh-start li + li {
     border-top: var(--nh-border-w) solid var(--nh-border);
@@ -331,9 +343,6 @@
     .nh-verdict {
       align-items: flex-start;
       flex-wrap: wrap;
-    }
-    .nh-verdict-cta {
-      margin-left: 3.5rem;
     }
   }
 </style>

@@ -2,18 +2,20 @@
   import { computed } from 'vue';
   import { useRoute } from 'vue-router';
   import { useDefaultView } from '@/composables/useDefaultView';
-  import { isDefaultView } from '@/domain/default-view';
+  import { viewForRoute } from '@/domain/default-view';
   import UiIcon from './UiIcon.vue';
 
   withDefaults(defineProps<{ dock?: boolean }>(), { dock: false });
   const route = useRoute();
   const { preferred, toggle } = useDefaultView();
-  const eligible = computed(() => isDefaultView(route.name));
-  const pinned = computed(() => preferred.value === route.name);
+  const current = computed(() => viewForRoute(route.name, route.query));
+  const eligible = computed(() => current.value !== null);
+  const pinned = computed(() => current.value !== null && preferred.value === current.value);
   const hint = computed(() => pinned.value ? 'Unpin view as the default on this browser' : 'Pin view as the default on this browser');
 
+  /** Pins the view represented by the current route and lens, not just the route name. */
   function toggleCurrent() {
-    if (isDefaultView(route.name)) toggle(route.name);
+    if (current.value) toggle(current.value);
   }
 </script>
 

@@ -22,27 +22,22 @@ const routes: RouteRecordRaw[] = [
   { path: '/', name: RouteName.Login, component: LoginPage, meta: { title: 'Sign in', public: true } },
   {
     path: '/overview',
-    name: RouteName.Overview,
-    component: () => import('@/components/overview/OverviewPage.vue'),
-    meta: { title: 'Overview', requiresAuth: true },
+    redirect: (to) => ({ name: RouteName.GroupDashboard, query: { ...to.query, lens: 'attention' } }),
   },
   {
     path: '/groupdashboard',
+    alias: '/home',
     name: RouteName.GroupDashboard,
     component: () => import('@/components/home/GroupDashboard.vue'),
     meta: { title: 'Home', requiresAuth: true },
   },
   {
     path: '/devicedashboard',
-    name: RouteName.Devices,
-    component: () => import('@/components/dashboards/DeviceDashboard.vue'),
-    meta: { title: 'Devices', requiresAuth: true },
+    redirect: (to) => ({ name: RouteName.GroupDashboard, query: { ...to.query, lens: 'devices' } }),
   },
   {
     path: '/devicelist',
-    name: RouteName.DeviceList,
-    component: () => import('@/components/device-list/DeviceList.vue'),
-    meta: { title: 'Device list', requiresAuth: true },
+    redirect: (to) => ({ name: RouteName.GroupDashboard, query: { ...to.query, lens: 'devices', layout: 'table' } }),
   },
   {
     path: '/devicepage/:id',

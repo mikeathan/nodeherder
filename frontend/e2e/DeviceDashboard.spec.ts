@@ -2,7 +2,7 @@ import type { Page, WebSocketRoute } from '@playwright/test';
 import { test, expect, signIn, dragBetween } from './support/fixtures';
 import { MOCK } from './support/mock';
 
-// DeviceDashboard.vue: card presentation and mixed-state grid regressions.
+// Home Devices lens (formerly DeviceDashboard): card presentation and mixed-state grid regressions.
 // All requests target the isolated mock hub; device commands are intercepted here.
 type Command = { id: string; name: string; value: unknown };
 

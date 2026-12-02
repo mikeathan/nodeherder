@@ -298,4 +298,11 @@
     width: 0.9rem;
     height: 0.9rem;
   }
+  /* Phones keep only the age: the room and tile label already identify the reading, and the
+     device name truncates to a few characters in a two-column grid. */
+  @media (max-width: 640px) {
+    .nh-tile-dev {
+      display: none;
+    }
+  }
 </style>

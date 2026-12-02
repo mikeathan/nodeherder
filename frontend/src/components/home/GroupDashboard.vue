@@ -1,25 +1,41 @@
 <script setup lang="ts">
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, ref, watch } from 'vue';
+  import { useRoute, useRouter } from 'vue-router';
   import draggable from 'vuedraggable';
   import type { HomeBlock } from '@/types/home';
   import { RouteName } from '@/types/router';
+  import { store } from '@/store';
   import { useHomeLayout } from '@/composables/home/useHomeLayout';
   import { useHomeEditor } from '@/composables/home/useHomeEditor';
   import { useHomeLayoutFiles } from '@/composables/home/useHomeLayoutFiles';
   import { useHomeGrid } from '@/composables/home/useHomeGrid';
   import { useHub } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
-  import { overviewIssues, OVERVIEW_REASON_LABEL } from '@/domain/overview';
+  import { summarizeNetwork } from '@/domain/network';
+  import { overviewIssues } from '@/domain/overview';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import UiPageHeader from '@/components/ui/UiPageHeader.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiEmpty from '@/components/ui/UiEmpty.vue';
+  import type { IconName } from '@/components/ui/icons';
   import AreaCard from './AreaCard.vue';
   import AreaNameDialog from './AreaNameDialog.vue';
   import AddTilesDialog from './AddTilesDialog.vue';
   import MoveCardDialog from './MoveCardDialog.vue';
   import HomeStandaloneCard from './HomeStandaloneCard.vue';
+  import HomeAttention from './HomeAttention.vue';
+  import DevicesLens from './DevicesLens.vue';
 
+  type HomeLens = 'rooms' | 'devices' | 'attention';
+
+  const LENSES: readonly { id: HomeLens; label: string; icon: IconName }[] = [
+    { id: 'rooms', label: 'Rooms', icon: 'home' },
+    { id: 'devices', label: 'All devices', icon: 'devices' },
+    { id: 'attention', label: 'Needs a look', icon: 'warn' },
+  ];
+
+  const route = useRoute();
+  const router = useRouter();
   const editing = ref(false);
   const home = useHomeLayout({ pauseRefresh: editing });
   const editor = useHomeEditor(home, editing);
@@ -31,12 +47,18 @@
   const issues = computed(() =>
     overviewIssues(devices.value, (device) => isDeviceDisabled(device.id), now.value)
   );
-  const issueBreakdown = computed(() => {
-    const counts = new Map<string, number>();
-    for (const issue of issues.value) counts.set(issue.reason, (counts.get(issue.reason) ?? 0) + 1);
-    return [...counts.entries()]
-      .map(([reason, count]) => `${count} ${OVERVIEW_REASON_LABEL[reason as keyof typeof OVERVIEW_REASON_LABEL].toLowerCase()}`)
-      .join(' · ');
+  const summary = computed(() => summarizeNetwork(devices.value));
+  const lastSynced = computed(() => store.getters['hub/lastSyncedAt']() as number | null);
+  const snapshot = computed(() =>
+    lastSynced.value === null
+      ? 'waiting for the first sync'
+      : `snapshot ${new Date(lastSynced.value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+  );
+
+  /** Reads the Home view from the URL; unknown values fall back to Rooms. */
+  const lens = computed<HomeLens>(() => {
+    const value = route.query.lens;
+    return value === 'devices' || value === 'attention' ? value : 'rooms';
   });
   const fileInput = ref<HTMLInputElement | null>(null);
   const dragging = ref(false);
@@ -51,6 +73,46 @@
   const tileCount = computed(() => blocks.value.reduce((total, block) => total + block.cards.length, 0));
   const areaCount = computed(() => blocks.value.filter((block) => block.kind === 'group').length);
   const feedback = computed(() => error.value ?? files.error.value);
+  const subtitle = computed(() => {
+    if (lens.value === 'devices') return `${devices.value.length} devices`;
+    if (lens.value === 'attention') {
+      return issues.value.length ? `${issues.value.length} open · ranked by consequence` : `Everything looks fine · ${snapshot.value}`;
+    }
+    return `${areaCount.value} areas · ${tileCount.value} tiles`;
+  });
+  const panelLink = computed(() => ({ name: RouteName.Panel, query: { returnTo: route.fullPath } }));
+
+  /** Leaves edit mode and closes any layout dialog before changing views. */
+  function closeEditorSurfaces() {
+    editing.value = false;
+    editor.closeArea();
+    editor.closeAddCards();
+    editor.closeMoveCard();
+  }
+
+  /** Switches the Home view in the URL so reloads and back/forward keep the same reading. */
+  async function setLens(next: HomeLens) {
+    if (next !== 'rooms') closeEditorSurfaces();
+    const query = { ...route.query };
+    if (next === 'rooms') delete query.lens;
+    else query.lens = next;
+    if (next !== 'devices') {
+      delete query.layout;
+      delete query.status;
+      delete query.q;
+      delete query.protocol;
+      delete query.power;
+    }
+    if (query.lens !== route.query.lens) await router.replace({ query });
+    if (next === 'attention') {
+      await nextTick();
+      document.getElementById('nh-attention-title')?.focus();
+    }
+  }
+
+  watch(lens, (value) => {
+    if (value !== 'rooms') closeEditorSurfaces();
+  });
 
   function synchronizeBlockOrder() {
     blocks.value = [...layout.value.blocks];
@@ -84,18 +146,18 @@
 </script>
 
 <template>
-  <div class="nh-home" :class="{ 'is-editing': editing }">
-    <UiPageHeader title="Home" :subtitle="`${areaCount} areas · ${tileCount} tiles`">
+  <div class="nh-home" :class="{ 'is-editing': editing && lens === 'rooms' }">
+    <UiPageHeader title="Home" :subtitle="subtitle">
       <template #actions>
-        <template v-if="editing">
-          <UiButton icon="add" :disabled="busy" @click="editor.createArea">New area</UiButton>
-          <UiButton icon="export" :disabled="busy" @click="files.exportLayout">Export</UiButton>
-          <UiButton icon="import" :disabled="busy || files.importing.value" @click="chooseImportFile">Import</UiButton>
-          <UiButton variant="primary" icon="check" :disabled="busy" @click="editor.finish">Done</UiButton>
-        </template>
-        <template v-else>
-          <UiButton icon="panel" :to="{ name: RouteName.Panel }">Panel mode</UiButton>
-          <UiButton icon="edit" :disabled="!writable || loading" @click="editor.begin">Edit layout</UiButton>
+        <UiButton v-if="!editing" icon="panel" :to="panelLink">Panel mode</UiButton>
+        <template v-if="lens === 'rooms'">
+          <template v-if="editing">
+            <UiButton icon="add" :disabled="busy" @click="editor.createArea">New area</UiButton>
+            <UiButton icon="export" :disabled="busy" @click="files.exportLayout">Export</UiButton>
+            <UiButton icon="import" :disabled="busy || files.importing.value" @click="chooseImportFile">Import</UiButton>
+            <UiButton variant="primary" icon="check" :disabled="busy" @click="editor.finish">Done</UiButton>
+          </template>
+          <UiButton v-else icon="edit" :disabled="!writable || loading" @click="editor.begin">Edit layout</UiButton>
         </template>
         <input
           ref="fileInput"
@@ -107,88 +169,117 @@
           @change="importSelectedFile" />
       </template>
     </UiPageHeader>
-    <div v-if="!editing && issues.length" class="nh-home-status" role="status">
-      <UiIcon name="warn" />
-      <span><b>{{ issues.length }} need a look</b> · {{ issueBreakdown }}</span>
-      <RouterLink :to="{ name: RouteName.Overview }">Overview →</RouterLink>
+
+    <div class="nh-lenses" role="tablist" aria-label="Home views">
+      <button
+        v-for="item in LENSES"
+        :id="`home-lens-${item.id}`"
+        :key="item.id"
+        type="button"
+        role="tab"
+        class="nh-lens"
+        :aria-selected="lens === item.id"
+        :aria-controls="`home-${item.id}-panel`"
+        @click="setLens(item.id)">
+        <UiIcon :name="item.icon" />
+        <span>{{ item.label }}</span>
+        <span v-if="item.id === 'attention' && issues.length" class="nh-lens-count">{{ issues.length }}</span>
+      </button>
     </div>
-    <div v-if="feedback" class="nh-alert is-danger" role="alert">
-      {{ feedback }}
-      <UiButton size="sm" :disabled="busy || loading" @click="home.load">Reload layout</UiButton>
-    </div>
-    <p v-if="sourceError" class="nh-alert is-warning" role="status">
-      Integration results could not be updated. Device areas remain available.
-    </p>
-    <p v-if="editing" class="nh-alert is-info nh-home-hint" role="status">
-      Drag an area by its handle, or use the arrows, to change the order. Drag a card or use Move card to place it in
-      another area or directly on Home. Changes save as you go.
-    </p>
-    <p v-if="busy" class="sr-only" role="status">Saving Home layout</p>
-    <p v-else-if="files.importing.value" class="sr-only" role="status">Importing Home layout</p>
-    <div v-if="!initialized && loading && !blocks.length" aria-busy="true">Loading Home…</div>
-    <UiEmpty
-      v-else-if="!blocks.length"
-      icon="home"
-      title="No areas yet"
-      text="Create an area or add individual cards to Home.">
-      <UiButton :disabled="!writable || busy" @click="editor.createArea">Create your first area</UiButton>
-    </UiEmpty>
-    <div ref="gridRoot">
-      <draggable
-        v-model="blocks"
-        item-key="id"
-        class="nh-areas"
-        handle=".nh-area-handle"
-        :disabled="!editing || busy"
-        :animation="160"
-        ghost-class="is-ghost"
-        @choose="beginDragging"
-        @unchoose="stopDragging"
-        @end="saveBlockOrder">
-        <template #item="{ element, index }">
-          <div
-            class="nh-home-block"
-            :class="{ 'is-area': element.kind === 'group', 'is-overview': element.kind === 'card' && element.cards[0]?.kind === 'presence_overview', 'is-integration': element.kind === 'card' && !['device', 'presence', 'presence_overview'].includes(element.cards[0]?.kind ?? '') }"
-            :data-home-block="element.id">
-            <div class="nh-home-block-content">
-              <AreaCard
-                v-if="element.kind === 'group'"
-                :group="element"
-                :sources="sources"
-                :source-error="sourceError"
-                :editing="editing"
-                :busy="busy"
-                :index="index"
-                :count="blocks.length"
-                @move="editor.moveBlock(index, $event)"
-                @rename="editor.renameArea(element)"
-                @remove="editor.removeArea(element)"
-                @add-tiles="editor.openAddCards(element.id)"
-                @remove-tile="editor.removeCard"
-                @move-card="editor.openMoveCard"
-                @transfer-card="editor.transferCard($event, element.id)"
-                @reorder-cards="editor.reorderCards(element.id, $event)" />
-              <HomeStandaloneCard
-                v-else
-                :block="element"
-                :sources="sources"
-                :source-error="sourceError"
-                :editing="editing"
-                :busy="busy"
-                :index="index"
-                :count="blocks.length"
-                @remove="editor.removeCard"
-                @delete-block="editor.removeStandaloneCard"
-                @move-card="editor.openMoveCard"
-                @move-block="editor.moveBlock(index, $event)" />
+
+    <div v-if="lens === 'rooms'" id="home-rooms-panel" role="tabpanel" aria-labelledby="home-lens-rooms">
+      <div v-if="feedback" class="nh-alert is-danger" role="alert">
+        {{ feedback }}
+        <UiButton size="sm" :disabled="busy || loading" @click="home.load">Reload layout</UiButton>
+      </div>
+      <p v-if="sourceError" class="nh-alert is-warning" role="status">
+        Integration results could not be updated. Device areas remain available.
+      </p>
+      <p v-if="editing" class="nh-alert is-info nh-home-hint" role="status">
+        Drag an area by its handle, or use the arrows, to change the order. Drag a card or use Move card to place it in
+        another area or directly on Home. Changes save as you go.
+      </p>
+      <p v-if="busy" class="sr-only" role="status">Saving Home layout</p>
+      <p v-else-if="files.importing.value" class="sr-only" role="status">Importing Home layout</p>
+      <div v-if="!initialized && loading && !blocks.length" aria-busy="true">Loading Home…</div>
+      <UiEmpty
+        v-else-if="!blocks.length"
+        icon="home"
+        title="No areas yet"
+        text="Create an area or add individual cards to Home.">
+        <UiButton :disabled="!writable || busy" @click="editor.createArea">Create your first area</UiButton>
+      </UiEmpty>
+      <div ref="gridRoot">
+        <draggable
+          v-model="blocks"
+          item-key="id"
+          class="nh-areas"
+          handle=".nh-area-handle"
+          :disabled="!editing || busy"
+          :animation="160"
+          ghost-class="is-ghost"
+          @choose="beginDragging"
+          @unchoose="stopDragging"
+          @end="saveBlockOrder">
+          <template #item="{ element, index }">
+            <div
+              class="nh-home-block"
+              :class="{ 'is-area': element.kind === 'group', 'is-overview': element.kind === 'card' && element.cards[0]?.kind === 'presence_overview', 'is-integration': element.kind === 'card' && !['device', 'presence', 'presence_overview'].includes(element.cards[0]?.kind ?? '') }"
+              :data-home-block="element.id">
+              <div class="nh-home-block-content">
+                <AreaCard
+                  v-if="element.kind === 'group'"
+                  :group="element"
+                  :sources="sources"
+                  :source-error="sourceError"
+                  :editing="editing"
+                  :busy="busy"
+                  :index="index"
+                  :count="blocks.length"
+                  @move="editor.moveBlock(index, $event)"
+                  @rename="editor.renameArea(element)"
+                  @remove="editor.removeArea(element)"
+                  @add-tiles="editor.openAddCards(element.id)"
+                  @remove-tile="editor.removeCard"
+                  @move-card="editor.openMoveCard"
+                  @transfer-card="editor.transferCard($event, element.id)"
+                  @reorder-cards="editor.reorderCards(element.id, $event)" />
+                <HomeStandaloneCard
+                  v-else
+                  :block="element"
+                  :sources="sources"
+                  :source-error="sourceError"
+                  :editing="editing"
+                  :busy="busy"
+                  :index="index"
+                  :count="blocks.length"
+                  @remove="editor.removeCard"
+                  @delete-block="editor.removeStandaloneCard"
+                  @move-card="editor.openMoveCard"
+                  @move-block="editor.moveBlock(index, $event)" />
+              </div>
             </div>
-          </div>
-        </template>
-      </draggable>
+          </template>
+        </draggable>
+      </div>
+      <UiButton v-if="editing" class="nh-home-add-card" icon="add" :disabled="busy" @click="addStandaloneCards">
+        Add cards to Home
+      </UiButton>
     </div>
-    <UiButton v-if="editing" class="nh-home-add-card" icon="add" :disabled="busy" @click="addStandaloneCards">
-      Add cards to Home
-    </UiButton>
+
+    <DevicesLens
+      v-else-if="lens === 'devices'"
+      id="home-devices-panel"
+      role="tabpanel"
+      aria-labelledby="home-lens-devices" />
+    <HomeAttention
+      v-else
+      id="home-attention-panel"
+      role="tabpanel"
+      aria-labelledby="home-lens-attention"
+      :issues="issues"
+      :summary="summary" />
+
     <AreaNameDialog
       :open="areaDialogOpen"
       :current="areaToRename?.name"
@@ -216,34 +307,52 @@
 </template>
 
 <style scoped>
-  .nh-home-status {
+  .nh-lenses {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
-    flex-wrap: wrap;
-    padding: 0.5rem 0.75rem;
-    margin-bottom: var(--nh-space);
-    border: var(--nh-border-w) solid color-mix(in srgb, var(--nh-warn) 28%, transparent);
-    background: var(--nh-warn-soft);
-    border-radius: var(--nh-radius-m);
-    font-size: 0.8rem;
+    gap: 0.15rem;
+    margin: 0 0 var(--nh-space);
+    border-bottom: var(--nh-border-w) solid var(--nh-border);
+    overflow-x: auto;
+  }
+  .nh-lens {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-height: 2.4rem;
+    padding: 0 0.8rem;
+    border: 0;
+    border-bottom: 2px solid transparent;
+    background: none;
     color: var(--nh-text-muted);
-  }
-  .nh-home-status > .nh-ic {
-    width: 0.95rem;
-    height: 0.95rem;
-    color: var(--nh-warn);
-    flex: none;
-  }
-  .nh-home-status b {
-    color: var(--nh-text);
-  }
-  .nh-home-status a {
-    margin-left: auto;
-    color: var(--nh-text);
-    font-weight: 650;
-    text-decoration: none;
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 600;
     white-space: nowrap;
+    cursor: pointer;
+  }
+  .nh-lens:hover {
+    color: var(--nh-text);
+  }
+  .nh-lens[aria-selected='true'] {
+    color: var(--nh-accent);
+    border-bottom-color: var(--nh-accent);
+  }
+  .nh-lens .nh-ic {
+    width: 1rem;
+    height: 1rem;
+  }
+  .nh-lens-count {
+    min-width: 1.05rem;
+    height: 1.05rem;
+    padding: 0 0.25rem;
+    border-radius: 99px;
+    background: var(--nh-warn);
+    color: #241600;
+    font-size: 0.65rem;
+    line-height: 1.05rem;
+    text-align: center;
+    font-variant-numeric: tabular-nums;
   }
   /* Disabled controls suppress Chromium mouseup; let Home drags finish over them. */
   .nh-home.is-editing :deep(button:disabled) {

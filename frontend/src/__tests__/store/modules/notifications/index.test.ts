@@ -3,9 +3,9 @@ import { store } from '@/store/index';
 import type { NotificationInput } from '@/store/modules/notifications';
 
 const input = (overrides: Partial<NotificationInput> = {}): NotificationInput => ({
-  severity: 'error',
-  category: 'connection',
-  title: 'Hub connection lost',
+  severity: 'info',
+  category: 'system',
+  title: 'Something happened',
   ...overrides,
 });
 
@@ -18,7 +18,7 @@ describe('notification inbox', () => {
     const item = store.dispatch('notifications/notify', input());
     const items = store.getters['notifications/items']();
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ title: 'Hub connection lost', read: false });
+    expect(items[0]).toMatchObject({ title: 'Something happened', read: false });
     expect(items[0].id).toEqual(expect.any(String));
   });
 
@@ -49,14 +49,12 @@ describe('notification inbox', () => {
     expect(store.getters['notifications/items']()).toEqual([]);
   });
 
-  test('resolving a connection outage updates one item and preserves read state', async () => {
-    const item = await store.dispatch('notifications/notify', input({ dedupeKey: 'hub-connection', title: 'Hub connection lost' }));
-    store.dispatch('notifications/markRead', item.id);
-    store.dispatch('notifications/resolveConnection', 4 * 60_000);
-    const items = store.getters['notifications/items']();
-    expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ title: 'Hub connection restored', read: true, severity: 'success' });
-    expect(items[0].body).toContain('4 min');
+  test('purges legacy connection rows without touching other categories', () => {
+    store.dispatch('notifications/notify', input({ category: 'connection', title: 'Old connection alert' }));
+    store.dispatch('notifications/notify', input({ category: 'device', title: 'Device alert' }));
+    store.commit('notifications/removeCategory', 'connection');
+    expect(store.getters['notifications/items']()).toHaveLength(1);
+    expect(store.getters['notifications/items']()[0].title).toBe('Device alert');
   });
 
   test('bounds the inbox and returns newest first', () => {

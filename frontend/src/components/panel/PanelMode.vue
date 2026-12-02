@@ -5,6 +5,7 @@
    * Uses the same commands, themes and data as the rest of the app.
    */
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
+  import { useRoute } from 'vue-router';
   import { RouteName } from '@/types/router';
   import { Automations } from '@/types/automation.type';
   import { useHomeLayout } from '@/composables/home/useHomeLayout';
@@ -31,6 +32,7 @@
   import DefaultViewButton from '@/components/ui/DefaultViewButton.vue';
   import PanelDial from './PanelDial.vue';
   import PanelButton from './PanelButton.vue';
+  import PanelDeviceSheet from './PanelDeviceSheet.vue';
   import PanelEssentialsDialog from './PanelEssentialsDialog.vue';
   import { usePanelEssentials } from '@/composables/usePanelEssentials';
   import { usePanelAmbient } from '@/composables/usePanelAmbient';
@@ -39,6 +41,14 @@
   import type { PanelEssential } from '@/domain/panel-essentials';
 
   defineEmits<{ (e: 'open-appearance'): void }>();
+
+  const route = useRoute();
+  /** Returns to the Home lens that launched Panel mode; direct visits fall back to Home. */
+  const exitTarget = computed(() => {
+    const returnTo = route.query.returnTo;
+    if (typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//')) return returnTo;
+    return { name: RouteName.GroupDashboard };
+  });
 
   const ROOM_KEY = 'nodeherder_panel_room';
   const home = useHomeLayout();
@@ -93,7 +103,28 @@
   const essentialsOpen = ref(false);
   const page = ref<'rooms' | 'status'>('rooms');
   const roomIndex = ref(Number(safeStorage.getItem(ROOM_KEY)) || 0);
+  type PanelSelection = { deviceId: string; expose: string; label: string };
+  const selectedDevice = ref<PanelSelection | null>(null);
   watch(roomIndex, (i) => safeStorage.setItem(ROOM_KEY, String(i)));
+
+  /** Opens the panel detail sheet for one device control. */
+  function openDevice(device: PanelSelection) {
+    selectedDevice.value = device;
+  }
+
+  /** Closes the sheet and returns focus to the card that opened it. */
+  async function closeDevice() {
+    const deviceId = selectedDevice.value?.deviceId;
+    selectedDevice.value = null;
+    if (!deviceId) return;
+    await nextTick();
+    document.querySelector<HTMLElement>(`[data-panel-device="${deviceId}"]`)?.focus();
+  }
+
+  // A room/page change must not leave details from the previous room open.
+  watch([page, roomIndex], () => {
+    selectedDevice.value = null;
+  });
 
   const roomTabs = ref<HTMLElement | null>(null);
   const current = computed(() => {
@@ -235,7 +266,7 @@
 <template>
   <div class="hp" :class="{ 'is-night': night }">
     <header class="hp-strip">
-      <RouterLink :to="{ name: RouteName.GroupDashboard }" class="hp-logo" aria-label="Exit panel mode">
+      <RouterLink :to="exitTarget" class="hp-logo" aria-label="Exit panel mode to Home">
         <AppLogo :size="46" :wordmark="false" />
       </RouterLink>
       <div class="hp-clock">
@@ -325,7 +356,8 @@
                   v-if="item.kind === 'device'"
                   :device-id="item.button.deviceId"
                   :expose="item.button.expose"
-                  :label="item.button.label" />
+                  :label="item.button.label"
+                  @open="openDevice" />
                 <IntegrationTile v-else :card="item.card" :sources="sources" :source-error="sourceError" panel />
               </template>
               <p v-if="!panelItems.length && !climate" class="nh-muted">This area has no tiles yet.</p>
@@ -394,6 +426,13 @@
       </template>
     </main>
 
+    <PanelDeviceSheet
+      :open="!!selectedDevice"
+      :device-id="selectedDevice?.deviceId ?? null"
+      :expose="selectedDevice?.expose ?? null"
+      :room-name="room?.name ?? 'Panel'"
+      @close="closeDevice" />
+
     <PanelEssentialsDialog
       :open="essentialsOpen"
       :options="essentialOptions"
@@ -414,7 +453,7 @@
         <UiIcon name="gauge" />
         <span>Status</span>
       </button>
-      <RouterLink :to="{ name: RouteName.GroupDashboard }">
+      <RouterLink :to="exitTarget">
         <UiIcon name="signOut" />
         <span>Exit panel</span>
       </RouterLink>

@@ -73,6 +73,10 @@ export const store = createStore<RootState>({
   },
 });
 
+// Connection alerts are no longer produced (spec 074). Purge rows persisted by older builds so the
+// inbox does not keep showing a historical “Hub connection lost”.
+store.commit('notifications/removeCategory', 'connection');
+
 export function useStore_temp() {
   return baseUseStore(key);
 }

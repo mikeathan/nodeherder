@@ -35,7 +35,7 @@
     <RelativeTime v-if="compact" :value="device.last_seen" />
     <template v-else><template v-if="prefix">{{ prefix }} </template><RelativeTime :value="device.last_seen" />{{ suffix }}</template>
   </span>
-  <span v-else-if="!compact" class="nh-freshness is-unknown">No report yet</span>
+  <span v-else-if="!compact" class="nh-freshness is-unknown">No updates yet</span>
 </template>
 
 <style scoped>
