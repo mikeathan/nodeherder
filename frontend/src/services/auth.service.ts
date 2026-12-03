@@ -1,8 +1,14 @@
-import { get, post } from '@/contracts/api';
+import { apiUrl, get, post } from '@/contracts/api';
 import { createAuthSession } from '@/contracts/auth';
 import { UserSession } from '@/types/auth.type';
 
 export type AuthMode = 'local' | 'google';
+
+/** The sign-in path the hub offers this client; pinRequired only applies to local access. */
+export interface SignInOptions {
+  mode: AuthMode;
+  pinRequired: boolean;
+}
 
 async function authGet(endpoint: string): Promise<{ status: number; ok: boolean; data: unknown }> {
   const controller = new AbortController();
@@ -16,14 +22,23 @@ async function authGet(endpoint: string): Promise<{ status: number; ok: boolean;
   }
 }
 
-export async function getAuthMode(): Promise<AuthMode> {
+export async function getAuthMode(): Promise<SignInOptions> {
   const res = await authGet('auth/mode');
   if (!res.ok) throw new Error('Could not check sign-in mode');
   const data = res.data;
   if (typeof data === 'object' && data !== null && 'mode' in data && (data.mode === 'local' || data.mode === 'google')) {
-    return data.mode;
+    const pinRequired = data.mode === 'local' && 'pinRequired' in data && data.pinRequired === true;
+    return { mode: data.mode, pinRequired };
   }
   throw new Error('Invalid sign-in mode response');
+}
+
+/**
+ * Form action for PIN-protected local sign-in (spec 075 AC-14). It is submitted as a top-level
+ * POST so the hub's session cookie and redirect behave exactly like the PIN-less flow.
+ */
+export function localSignInUrl(): string {
+  return apiUrl('auth/offline/start');
 }
 
 export async function getOAuthUrl(): Promise<string> {

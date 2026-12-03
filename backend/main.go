@@ -17,6 +17,12 @@ import (
 
 func main() {
 	args := readArgs()
+	// Environment files are loaded before the file logger so LOGS_DIR from .env decides where
+	// logs are written; messages before this point go to the console only.
+	if err := prepareRuntime(); err != nil {
+		fmt.Fprintf(os.Stderr, "startup failed: %v\n", err)
+		os.Exit(1)
+	}
 	utils.InitFileLogger()
 	utils.SetLogLevel(args.logLevel)
 	if err := run(args.port); err != nil {
@@ -25,10 +31,15 @@ func main() {
 	}
 }
 
-func run(port int) error {
+// prepareRuntime loads environment files and verifies the data and log directories.
+func prepareRuntime() error {
 	if err := utils.LoadEnviromentConfig(); err != nil {
 		return fmt.Errorf("load environment: %w", err)
 	}
+	return utils.EnsureStorageDirs()
+}
+
+func run(port int) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	return runServer(ctx, port)

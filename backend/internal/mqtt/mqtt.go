@@ -52,19 +52,26 @@ func WithClientFactory(factory ClientFactory) func(c *MqttConfig) {
 	}
 }
 
+// publishWaitTimeout bounds how long a background check waits for a publish to be written.
+const publishWaitTimeout = 5 * time.Second
+
+// bridgeDevicesRequest asks Zigbee2MQTT to (re)send its device list.
+const bridgeDevicesRequest = "bridge/devices"
+
+// onConnectedHandler runs on paho's goroutine after every (re)connect: it restores the
+// subscriptions, then asks the bridge for its device list so the hub never misses the answer,
+// even when the broker was down at startup (spec 075 AC-22).
 func (m *MqttService) onConnectedHandler() func(client mqttlib.Client) {
 	return func(client mqttlib.Client) {
-		//defer m.mu.Unlock()
-		//m.mu.Lock()
-
 		utils.LogInfof("mqtt Client connected")
 		m.subscribeTopics()
+		m.Publish(bridgeDevicesRequest, nil)
 	}
 }
 
 func (m *MqttService) connectionLostHandler() func(client mqttlib.Client, err error) {
 	return func(client mqttlib.Client, err error) {
-		utils.LogDebugf("mqtt Connection Lost: %s", err.Error())
+		utils.LogWarnf("mqtt connection lost: %v", err)
 	}
 }
 
@@ -162,11 +169,18 @@ func (m *MqttService) OnMessageHandler(handler func(string, []byte)) {
 	m.messageHandler = handler
 }
 
+// Publish sends payload to the topic without waiting. Delivery stays QoS 0 with no retry
+// (NH-02); a failed write is logged in the background, bounded by publishWaitTimeout.
 func (m *MqttService) Publish(friendlyName string, payload interface{}) {
 	topic := fullTopic(friendlyName)
 
 	utils.LogDebugf("Publish: %s", topic)
-	m.client.Publish(topic, 0, false, payload)
+	token := m.client.Publish(topic, 0, false, payload)
+	go func() {
+		if token.WaitTimeout(publishWaitTimeout) && token.Error() != nil {
+			utils.LogWarnf("mqtt publish to %s failed: %v", topic, token.Error())
+		}
+	}()
 }
 
 func (m *MqttService) Connect() error {
@@ -192,24 +206,29 @@ func (m *MqttService) Connect() error {
 	options.OnConnect = m.onConnectedHandler()
 	options.OnConnectionLost = m.connectionLostHandler()
 	options.SetReconnectingHandler(func(c mqttlib.Client, options *mqttlib.ClientOptions) {
-		utils.LogDebug("...... mqtt reconnecting ......")
+		utils.LogInfo("mqtt reconnecting")
 	})
 
 	utils.LogInfof("Connecting to MQTT broker: %s", m.broker)
 	m.client = m.newClient(options)
 	token := m.client.Connect()
 
-	if token.Wait() && token.Error() != nil {
-		return token.Error()
-	}
-
-	utils.LogInfof("MQTT broker connected")
+	// With ConnectRetry the token completes only once connected (or on Disconnect), so the hub
+	// starts without waiting for the broker; OnConnect subscribes and requests the device list.
+	go func() {
+		if token.Wait() && token.Error() != nil {
+			utils.LogErrorf("mqtt connect to %s failed: %v", m.broker, token.Error())
+		}
+	}()
 	return nil
 }
 
 func (m *MqttService) subscribeTopics() {
+	m.mu.Lock()
+	topics := slices.Clone(m.topics)
+	m.mu.Unlock()
 
-	for _, topic := range m.topics {
+	for _, topic := range topics {
 		utils.LogInfof("Subscribe topic: %s", topic)
 		err := m.subscribe(topic)
 		if err != nil {
@@ -228,42 +247,48 @@ func (m *MqttService) subscribe(topic string) error {
 	return nil
 }
 
+// RemoveTopic unsubscribes topic and stops resubscribing it on reconnect. The lock is not held
+// while waiting for the broker, so message handling and OnConnect are never blocked by it.
 func (m *MqttService) RemoveTopic(topic string) error {
-
-	for idx, t := range m.topics {
-		if t == topic {
-
-			if token := m.client.Unsubscribe(fullTopic(topic)); token.Wait() && token.Error() != nil {
-				return token.Error()
-			}
-
-			newtopics := append(m.topics[:idx], m.topics[idx+1:]...)
-			m.topics = newtopics
-			utils.LogInfof("Remove topic: %s", t)
-
-			return nil
-		}
+	m.mu.Lock()
+	known := slices.Contains(m.topics, topic)
+	m.mu.Unlock()
+	if !known {
+		return fmt.Errorf("topic %s not found", topic)
 	}
 
-	return fmt.Errorf("topic %s not found", topic)
+	if token := m.client.Unsubscribe(fullTopic(topic)); token.Wait() && token.Error() != nil {
+		return token.Error()
+	}
+
+	m.mu.Lock()
+	m.topics = slices.DeleteFunc(m.topics, func(t string) bool { return t == topic })
+	m.mu.Unlock()
+	utils.LogInfof("Remove topic: %s", topic)
+	return nil
 }
 
+// AddTopic records topic so every (re)connect subscribes it, and subscribes now when the
+// connection is open. While disconnected the topic is only recorded: OnConnect subscribes it.
 func (m *MqttService) AddTopic(topic string) error {
-	//todo: remove unused topics if got renamed
-	for _, t := range m.topics {
-		if t == topic {
-			//utils.LogDebugf("skipping topic %s is already subscribed", t)
-			return nil
-		}
+	m.mu.Lock()
+	if slices.Contains(m.topics, topic) {
+		m.mu.Unlock()
+		return nil
 	}
+	// Recorded before subscribing, so a connect racing with this call cannot miss it.
+	m.topics = append(m.topics, topic)
+	m.mu.Unlock()
+
 	utils.LogInfof("Add topic: %s", topic)
-	err := m.subscribe(topic)
-	if err != nil {
+	if !m.client.IsConnectionOpen() {
+		return nil
+	}
+	// A failed subscribe stays recorded, so the next (re)connect retries it.
+	if err := m.subscribe(topic); err != nil {
 		utils.LogErrorf("%s failed: %s", topic, err.Error())
 		return fmt.Errorf("%s failed: %s", topic, err.Error())
 	}
-
-	m.topics = append(m.topics, topic)
 	return nil
 }
 

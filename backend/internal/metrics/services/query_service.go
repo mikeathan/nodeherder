@@ -43,7 +43,11 @@ const (
 	maxQueryRange  = 366 * 24 * time.Hour
 )
 
-var errQueryBudget = errors.New("metrics scan budget exceeded; narrow the range")
+// ErrInvalidQuery marks a metrics query the caller must change (limits, range or scan budget),
+// as opposed to a storage failure. Messages wrapping it are safe to return to the caller.
+var ErrInvalidQuery = errors.New("invalid metrics query")
+
+var errQueryBudget = fmt.Errorf("%w: metrics scan budget exceeded; narrow the range", ErrInvalidQuery)
 
 type queryBudget struct {
 	ctx       context.Context
@@ -74,11 +78,11 @@ func (s *QueryService) Query(ctx context.Context, req query.MetricsQueryRequest)
 		return nil, err
 	}
 	if len(req.DeviceIds) > maxQueryItems || len(req.Exposes) > maxQueryItems || req.Limit < 0 || req.Limit > maxQueryPoints {
-		return nil, fmt.Errorf("metrics query exceeds device, expose or result limits")
+		return nil, fmt.Errorf("%w: metrics query exceeds device, expose or result limits", ErrInvalidQuery)
 	}
 	from, to := query.ResolveTime(req.Time, time.Now().UTC())
 	if to.Before(from) || to.Sub(from) > maxQueryRange {
-		return nil, fmt.Errorf("metrics query range must be ordered and at most 366 days")
+		return nil, fmt.Errorf("%w: metrics query range must be ordered and at most 366 days", ErrInvalidQuery)
 	}
 	ctx, cancel := context.WithTimeout(ctx, queryTimeout)
 	defer cancel()

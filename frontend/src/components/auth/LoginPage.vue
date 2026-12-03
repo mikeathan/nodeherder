@@ -1,10 +1,14 @@
 <script setup lang="ts">
+  import { ref } from 'vue';
   import { useLoginSession } from '@/composables/useLoginSession';
   import AppLogo from '@/components/ui/AppLogo.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import GoogleIcon from '@/components/icons/GoogleIcon.vue';
 
-  const { mode, modeError, busy, statusText, unavailable, check, signIn, signingIn, error } = useLoginSession();
+  const { mode, pinRequired, pinError, localSignInUrl, modeError, busy, statusText, unavailable, check, signIn, signingIn, error } =
+    useLoginSession();
+  // Set while the browser submits the PIN form; the page then navigates away.
+  const pinSubmitting = ref(false);
   const year = new Date().getFullYear();
 </script>
 
@@ -25,14 +29,37 @@
         <button type="button" class="nh-google" @click="check">Retry connection</button>
       </template>
       <template v-else>
-        <button type="button" class="nh-google" :disabled="signingIn" :aria-busy="signingIn || undefined" @click="signIn">
+        <!-- A top-level form POST, so the hub sets the session cookie and redirects as in the PIN-less flow. -->
+        <form v-if="mode === 'local' && pinRequired" class="nh-login-pin" method="post" :action="localSignInUrl" @submit="pinSubmitting = true">
+          <label for="login-pin">Hub PIN</label>
+          <input
+            id="login-pin"
+            class="nh-input"
+            name="pin"
+            type="password"
+            inputmode="numeric"
+            autocomplete="off"
+            required
+            :aria-invalid="pinError ? 'true' : undefined"
+            :aria-describedby="pinError ? 'login-pin-error' : undefined"
+          />
+          <button type="submit" class="nh-google" :disabled="pinSubmitting" :aria-busy="pinSubmitting || undefined">
+            <span v-if="pinSubmitting" class="nh-spin" aria-hidden="true" />
+            <UiIcon v-else name="home" />
+            <span>{{ pinSubmitting ? 'Connecting…' : 'Continue on local network' }}</span>
+          </button>
+          <p v-if="pinError" id="login-pin-error" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ pinError }}</span></p>
+        </form>
+        <button v-else type="button" class="nh-google" :disabled="signingIn" :aria-busy="signingIn || undefined" @click="signIn">
           <span v-if="signingIn" class="nh-spin" aria-hidden="true" />
           <UiIcon v-else-if="mode === 'local'" name="home" />
           <GoogleIcon v-else class="nh-google-ic" aria-hidden="true" />
           <span>{{ signingIn ? 'Connecting…' : mode === 'local' ? 'Continue on local network' : 'Sign in with Google' }}</span>
         </button>
         <p v-if="error" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ error }}</span></p>
-        <p v-if="mode === 'local'" class="nh-login-note"><UiIcon name="home" />Local access uses the shared Offline User session. No Google account is needed.</p>
+        <p v-if="mode === 'local'" class="nh-login-note">
+          <UiIcon name="home" />Local access uses the shared Offline User session{{ pinRequired ? ' and the hub PIN' : '' }}. No Google account is needed.
+        </p>
         <p v-else class="nh-login-note"><UiIcon name="secure" />You will be sent to Google to sign in, then brought back here.</p>
       </template>
     </main>
@@ -91,6 +118,14 @@
     transition:
       background var(--nh-motion),
       box-shadow var(--nh-motion);
+  }
+  .nh-login-pin {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+  }
+  .nh-login-pin label {
+    font-weight: 600;
   }
   .nh-google:hover:not(:disabled) {
     background: var(--nh-surface-2);

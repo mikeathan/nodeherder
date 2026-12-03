@@ -12,6 +12,11 @@ export interface FetchOptions extends RequestInit {
   includeAuth?: boolean; // not used
 }
 
+/** Absolute or base-relative URL of a hub API endpoint, as used by every request helper. */
+export function apiUrl(endpoint: string): string {
+  return endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
+}
+
 export async function fetchWithAuth(endpoint: string, options: FetchOptions = {}): Promise<Response> {
   const { includeAuth = true, headers = {}, ...restOptions } = options;
 
@@ -25,8 +30,7 @@ export async function fetchWithAuth(endpoint: string, options: FetchOptions = {}
     ...headers,
   };
 
-  const url = endpoint.startsWith('http') ? endpoint : `${baseUrl}${endpoint.startsWith('/') ? '' : '/'}${endpoint}`;
-  return fetch(url, {
+  return fetch(apiUrl(endpoint), {
     ...restOptions,
     credentials: 'include',
     headers: mergedHeaders,

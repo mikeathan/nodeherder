@@ -1,0 +1,49 @@
+# Improvement plans (2026-12 review)
+
+Programme-level plans produced from the 2026-12-03 review of the backend, frontend, deployment,
+CI, tests and documentation. Each file groups one area into **workstreams** with stable IDs,
+evidence, a proposed design, constitution checks and proposed verification.
+
+These are plans, not authorisation. Under [NH-01](../../.specify/memory/constitution.md) and the
+[SDD workflow](../sdd/README.md), a behaviour-changing workstream gets its own
+`specs/<id>-<name>/` spec → plan → tasks when it is picked up; the workstream text here is
+that spec's starting point. Documentation-only and mechanical workstreams may use NH-01's
+lightweight path. Nothing here records approval, ratification or an exception.
+
+## Plans
+
+| # | Plan | Prefix | Focus |
+| --- | --- | --- | --- |
+| 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075) |
+| 02 | [Backend correctness](02-backend-correctness.md) | BEC | Concrete bugs: caches, MQTT, shutdown, timezone, status codes (implemented: spec 075) |
+| 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache |
+| 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA |
+| 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch |
+| 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases |
+| 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
+| 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene |
+| 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort |
+| 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests |
+
+## Suggested order
+
+1. **Now (security/data-integrity, small):** SEC-01, SEC-02, BEC-01, BEC-02, BEC-07, FEUI-01, E2E-01.
+   DEP-07 (backups) follows as soon as PERF-03 compaction is designed.
+2. **Next (correctness and CI signal):** BEC-03…BEC-08, PERF-01, E2E-02…E2E-05, CI-01…CI-03, TST-01.
+3. **Then (structural):** PERF-02…PERF-04, DEP-01…DEP-05, E2E-06…E2E-08.
+4. **Features:** FEAT-01 (health) first; it unlocks DEP-02 and E2E diagnostics.
+
+Cross-plan dependencies are listed in each workstream's *Depends* column.
+
+## Status keys
+
+- **Severity**: H (security, data loss, outage), M (wrong behaviour, noticeable cost), L (hygiene).
+- **Effort**: S (≤1 day), M (2–5 days), L (>1 week).
+- **Evidence**: *verified* = read in code/CI data on 2026-12-03; *needs check* = inferred, confirm
+  first when the spec is written.
+
+## Not reviewed in depth
+
+Observations, integrations runtime, spatial/presence engine, automation engine internals,
+ESPHome provider and most Vue screens were only skimmed. `.env*` files were not read.
+govulncheck, `npm audit` and bundle analysis were not run.

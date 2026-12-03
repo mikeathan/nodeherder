@@ -2,12 +2,17 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"crypto/subtle"
 	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"node-herder/internal/ratelimiter"
 	"node-herder/utils"
 	"os"
+	"strconv"
+	"strings"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -22,30 +27,76 @@ const CookieNameOAuthState = "oauthstate"
 const CookieNameSession = "session"
 const CookieNameOAuthPKCE = "oauthpkce"
 
+// Provider owns session issuing, validation and revocation for the HTTP API.
 type Provider struct {
 	jwt       *JWTService
 	oauth     AuthProvider
 	blacklist *TokenBlacklist
+	// tokenFailures throttles failed /api/auth/token attempts per client address.
+	tokenFailures *ratelimiter.FailureLimiter
 }
 
-func NewProvider(cfg JWTConfig, oauthCallbackURL string) *Provider {
+// ProviderOption configures optional Provider behaviour.
+type ProviderOption func(*providerOptions)
+
+type providerOptions struct {
+	revocationPath string
+}
+
+// WithRevocationStore persists revoked sessions to path so logouts survive restarts.
+// Without it revocations are memory-only (tests and tools).
+func WithRevocationStore(path string) ProviderOption {
+	return func(o *providerOptions) { o.revocationPath = path }
+}
+
+// Failed service-token attempts allowed per client address per window before 429.
+const (
+	serviceTokenMaxFailures = 5
+	serviceTokenFailWindow  = time.Minute
+)
+
+// NewProvider builds the hybrid Google/local sign-in provider.
+func NewProvider(cfg JWTConfig, oauthCallbackURL string, opts ...ProviderOption) *Provider {
+	options := providerOptions{}
+	for _, opt := range opts {
+		opt(&options)
+	}
 	j := NewJWTService(cfg)
 	b := NewTokenBlacklist()
+	if options.revocationPath != "" {
+		b = NewPersistentTokenBlacklist(options.revocationPath)
+	}
+	// Service-token and local sign-in PIN failures share one per-client limiter.
+	failures := ratelimiter.NewFailureLimiter(serviceTokenMaxFailures, serviceTokenFailWindow)
 	online := NewGoogleOAuth(j, b, oauthCallbackURL)
-	offline := NewOfflineOAuth(j, b, oauthCallbackURL)
+	pin := strings.TrimSpace(os.Getenv("LOCAL_SIGNIN_PIN"))
+	offline := &offlineOAuth{jwtService: j, blacklist: b, basePath: "/api/auth", RedirectURL: oauthCallbackURL, pin: pin, failures: failures}
 
-	decide := func(r *http.Request) bool {
-		if !utils.GetAuthLocalOfflineMode() {
+	decide := localSignInDecider(os.Getenv("LOCAL_SIGNIN_CIDRS"))
+	o := newAuthDelegator(online, offline, decide)
+	o.pinRequired = pin != ""
+
+	utils.LogInfof("Auth hybrid enabled (default offline=%v, local sign-in PIN=%v)", utils.GetAuthLocalOfflineMode(), pin != "")
+	return &Provider{jwt: j, oauth: o, blacklist: b, tokenFailures: failures}
+}
+
+// localSignInDecider reports whether a request may use local sign-in: OFFLINE_STRICT_LOCAL is
+// on, the client is local (IsLocalRequest) and, when LOCAL_SIGNIN_CIDRS is set, the client is
+// inside one of its ranges. An invalid list offers local sign-in to no one (Google remains), as
+// reported at startup by utils.NetworkConfigWarnings (spec 075 AC-13).
+func localSignInDecider(rawCIDRs string) func(*http.Request) bool {
+	allowed, err := utils.ParsePrefixList(rawCIDRs)
+	invalid := err != nil
+	return func(r *http.Request) bool {
+		if !utils.GetAuthLocalOfflineMode() || invalid || !utils.IsLocalRequest(r) {
 			return false
 		}
-
-		return utils.IsLocalRequest(r)
+		if len(allowed) == 0 {
+			return true
+		}
+		ip, ok := utils.ResolveClientIP(r)
+		return ok && utils.PrefixesContain(allowed, ip)
 	}
-
-	o := newAuthDelegator(online, offline, decide)
-
-	utils.LogInfof("Auth hybrid enabled (default offline=%v)", utils.GetAuthLocalOfflineMode())
-	return &Provider{jwt: j, oauth: o, blacklist: b}
 }
 
 func (m *Provider) Middleware() func(http.Handler) http.Handler {
@@ -88,7 +139,19 @@ type offlineOAuth struct {
 	blacklist   *TokenBlacklist
 	basePath    string
 	RedirectURL string
+	// pin, when set (LOCAL_SIGNIN_PIN), must be posted to start a local session.
+	pin      string
+	failures *ratelimiter.FailureLimiter
 }
+
+// maxPINFormBytes bounds the local sign-in form body.
+const maxPINFormBytes = 1 << 10
+
+// Values of the frontend ?auth= parameter after a refused local sign-in.
+const (
+	authResultPINInvalid = "pin-invalid"
+	authResultPINLocked  = "pin-locked"
+)
 
 func NewOfflineOAuth(jwtService *JWTService, blacklist *TokenBlacklist, callbackURL string) OAuth {
 	return &offlineOAuth{
@@ -117,7 +180,14 @@ func (o *offlineOAuth) HandleCallback(w http.ResponseWriter, r *http.Request) {
 	writeJSONAuthError(w, http.StatusNotImplemented, "callback not supported in offline mode")
 }
 
+// HandleOfflineStart creates the shared local session. Without a PIN it accepts GET (the
+// original flow) and POST. With LOCAL_SIGNIN_PIN set only a form POST carrying the matching
+// "pin" field succeeds; wrong PINs count towards the per-client failure limit, and the browser
+// is sent back to the login page with ?auth=pin-invalid or ?auth=pin-locked (spec 075 AC-14).
 func (o *offlineOAuth) HandleOfflineStart(w http.ResponseWriter, r *http.Request) {
+	if o.pin != "" && !o.checkPIN(w, r) {
+		return
+	}
 	// Create a local session for an offline user
 	token, expiresAt, err := o.jwtService.generateJWT("local", "Offline User")
 	if err != nil {
@@ -136,6 +206,43 @@ func (o *offlineOAuth) HandleOfflineStart(w http.ResponseWriter, r *http.Request
 
 	// Redirect back to frontend, just like online OAuth flow
 	http.Redirect(w, r, frontendURL, http.StatusFound)
+}
+
+// checkPIN verifies the posted PIN, answering the request itself when it is refused.
+func (o *offlineOAuth) checkPIN(w http.ResponseWriter, r *http.Request) bool {
+	if r.Method != http.MethodPost {
+		writeJSONAuthError(w, http.StatusForbidden, "local sign-in requires the PIN")
+		return false
+	}
+	client := utils.ClientKey(r)
+	if blocked, _ := o.failures.Blocked(client); blocked {
+		redirectAuthResult(w, r, authResultPINLocked)
+		return false
+	}
+	r.Body = http.MaxBytesReader(w, r.Body, maxPINFormBytes)
+	if err := r.ParseForm(); err != nil {
+		writeJSONAuthError(w, http.StatusBadRequest, "invalid sign-in form")
+		return false
+	}
+	posted := sha256.Sum256([]byte(r.PostFormValue("pin")))
+	want := sha256.Sum256([]byte(o.pin))
+	if subtle.ConstantTimeCompare(posted[:], want[:]) != 1 {
+		o.failures.Fail(client)
+		utils.LogWarnf("Local sign-in PIN rejected for %s", client)
+		redirectAuthResult(w, r, authResultPINInvalid)
+		return false
+	}
+	return true
+}
+
+// redirectAuthResult sends the browser back to the login page with ?auth=<result>.
+func redirectAuthResult(w http.ResponseWriter, r *http.Request, result string) {
+	base, err := utils.GetFrontendBaseURL()
+	if err != nil {
+		writeJSONAuthError(w, http.StatusForbidden, "local sign-in was refused")
+		return
+	}
+	http.Redirect(w, r, base+"/?auth="+result, http.StatusSeeOther)
 }
 
 func (o *offlineOAuth) HandleLogout(w http.ResponseWriter, r *http.Request) {
@@ -305,6 +412,8 @@ type authDelegator struct {
 	online  OAuth
 	offline OAuth
 	decide  func(*http.Request) bool
+	// pinRequired tells the login page to ask for LOCAL_SIGNIN_PIN.
+	pinRequired bool
 }
 
 func newAuthDelegator(online, offline OAuth, decide func(*http.Request) bool) *authDelegator {
@@ -354,7 +463,7 @@ func (s *authDelegator) HandleMode(w http.ResponseWriter, r *http.Request) {
 	}
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Type", "application/json")
-	_ = json.NewEncoder(w).Encode(authModeResponse{Mode: mode})
+	_ = json.NewEncoder(w).Encode(authModeResponse{Mode: mode, PinRequired: mode == AuthModeLocal && s.pinRequired})
 }
 
 func (s *authDelegator) RegisterRoutes(registrar RouteRegistrar) {
@@ -364,6 +473,7 @@ func (s *authDelegator) RegisterRoutes(registrar RouteRegistrar) {
 	registrar.PublicPOST(base+"/logout", http.HandlerFunc(s.HandleLogout))
 	registrar.PublicGET(base+"/callback", http.HandlerFunc(s.HandleCallback))
 	registrar.PublicGET(base+"/offline/start", http.HandlerFunc(s.HandleOfflineStart))
+	registrar.PublicPOST(base+"/offline/start", http.HandlerFunc(s.HandleOfflineStart))
 	registrar.GET(base+"/me", http.HandlerFunc(s.HandleMe))
 }
 
@@ -378,8 +488,19 @@ type serviceTokenResponse struct {
 	ExpiresIn   int64  `json:"expires_in"`
 }
 
+// ServiceTokenHandler issues bearer tokens for configured service clients
+// (SERVICE_CLIENTS / SERVICE_SECRET_<id>). Failed attempts are limited per client address:
+// after 5 failures in a minute the address receives 429 with Retry-After until the minute ends.
+// Successful requests are never limited. Each outcome is logged with the client id only.
 func (p *Provider) ServiceTokenHandler() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		client := utils.ClientKey(r)
+		if blocked, retry := p.tokenFailures.Blocked(client); blocked {
+			w.Header().Set("Retry-After", strconv.Itoa(int(retry.Seconds())+1))
+			writeJSONAuthError(w, http.StatusTooManyRequests, "too many failed attempts")
+			return
+		}
+
 		var req serviceTokenRequest
 
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -388,9 +509,12 @@ func (p *Provider) ServiceTokenHandler() http.Handler {
 		}
 
 		if !utils.ValidateServiceCredentials(req.ClientID, req.ClientSecret) {
+			p.tokenFailures.Fail(client)
+			utils.LogWarnf("Service token refused for client id %q from %s", req.ClientID, client)
 			writeJSONAuthError(w, http.StatusUnauthorized, "invalid credentials")
 			return
 		}
+		utils.LogInfof("Service token issued for client id %q", req.ClientID)
 
 		token, err := p.jwt.GenerateJWT(req.ClientID, "Service")
 		if err != nil {

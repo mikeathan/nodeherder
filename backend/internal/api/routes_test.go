@@ -495,6 +495,65 @@ func TestHubStateHandler_DirtyFlagTriggersReload(t *testing.T) {
 	}
 }
 
+func TestHubStateHandler_ChangeDuringRefreshIsNotLost(t *testing.T) {
+	store, err := utils_test.CreateStoreWithDevices()
+	if err != nil {
+		t.Fatalf("error creating store: %v", err)
+	}
+	hubState, err := store.LoadHubState()
+	if err != nil {
+		t.Fatalf("error loading hub state: %v", err)
+	}
+	var mockStore *mocks.NopAppStore
+	callCount := 0
+	mockStore = mocks.NewMockAppStoreWithLoadStateFunc(func() (*hub.HubState, error) {
+		callCount++
+		if callCount == 1 {
+			// A device write lands after the refresh started reading: spec 075 AC-18.
+			mockStore.TriggerDirty()
+		}
+		return hubState, nil
+	})
+	handler := api.NewHubStateHandler(mockStore, 5*time.Minute)
+
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if callCount != 2 {
+		t.Fatalf("a change during refresh must force the next request to reload; loads = %d", callCount)
+	}
+	handler.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", nil))
+	if callCount != 2 {
+		t.Fatalf("an unchanged state must be served from cache; loads = %d", callCount)
+	}
+}
+
+func TestHubStateHandler_SettingsSaveInvalidates(t *testing.T) {
+	store, err := utils_test.CreateStoreWithDevices()
+	if err != nil {
+		t.Fatalf("error creating store: %v", err)
+	}
+	handler := api.NewHubStateHandler(store, 15*time.Minute)
+	assistantURL := func() string {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+		var state hub.HubState
+		if err := json.Unmarshal(rr.Body.Bytes(), &state); err != nil {
+			t.Fatalf("decode: %v", err)
+		}
+		if state.Config.Hub.Assistant == nil {
+			return ""
+		}
+		return state.Config.Hub.Assistant.Url
+	}
+	before := assistantURL()
+	if _, err := store.AppConfig().SaveAssistantConfig(&settings.AssistantConfig{Url: "http://assistant.invalid/changed"}); err != nil {
+		t.Fatalf("save: %v", err)
+	}
+	if after := assistantURL(); after != "http://assistant.invalid/changed" {
+		t.Fatalf("hub state still serves %q (was %q) after a settings save", after, before)
+	}
+}
+
 func TestHubStateHandler_ExpirationTriggersReload(t *testing.T) {
 	store, err := utils_test.CreateStoreWithDevices()
 	if err != nil {
@@ -548,6 +607,19 @@ func TestAutomationTriggerHandler_MissingParams(t *testing.T) {
 
 	if w.Code != http.StatusUnsupportedMediaType {
 		t.Errorf("expected 415, got %d", w.Code)
+	}
+}
+
+func TestAutomationTriggerHandler_AcceptsJSONWithCharset(t *testing.T) {
+	hub := controllers.RegisterHubController(&mocks.NopWsServer{}, utils_test.CreateStore(), &mocks.MockMqttClient{})
+	handler := api.NewAutomationTriggerHandler(hub, time.Second)
+	req := httptest.NewRequest(http.MethodPost, "/api/automation/trigger", strings.NewReader(`{}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	// Passing the media-type check reaches body validation (400), not 415.
+	if w.Code != http.StatusBadRequest {
+		t.Fatalf("spec 075 AC-19: expected 400 from body validation, got %d", w.Code)
 	}
 }
 
@@ -947,6 +1019,29 @@ func TestDeviceContextHandler_ReturnsDeviceContext(t *testing.T) {
 	}
 }
 
+func TestDeviceContextHandler_LimitsPerClient(t *testing.T) {
+	t.Setenv("TRUSTED_PROXY_CIDRS", "")
+	handler := api.NewDeviceContextHandler(mocks.NewMockAppStoreWithLoadStateFunc(func() (*hub.HubState, error) {
+		return &hub.HubState{}, nil
+	}), time.Minute)
+	get := func(peer string) int {
+		req := httptest.NewRequest(http.MethodGet, "/api/context/devices", nil)
+		req.RemoteAddr = peer
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		return rr.Code
+	}
+	if code := get("192.168.1.10:1000"); code != http.StatusOK {
+		t.Fatalf("first request = %d", code)
+	}
+	if code := get("192.168.1.10:2000"); code != http.StatusTooManyRequests {
+		t.Fatalf("same client inside the interval = %d, want 429", code)
+	}
+	if code := get("192.168.1.11:1000"); code != http.StatusOK {
+		t.Fatalf("spec 075 AC-26: another client must not share the limit, got %d", code)
+	}
+}
+
 func TestDeviceContextHandler_FiltersNonMeasurementExposes(t *testing.T) {
 	store, err := utils_test.CreateStoreWithDevices()
 	if err != nil {
@@ -1337,6 +1432,53 @@ func TestAssistantMessageHandlerRejectsOversizedReply(t *testing.T) {
 	api.NewAssistantMessageHandler(app).ServeHTTP(response, request)
 	if response.Code != http.StatusBadGateway || response.Body.Len() > 1024 {
 		t.Fatalf("oversized reply status=%d bytes=%d", response.Code, response.Body.Len())
+	}
+}
+
+func TestAssistantMessageHandlerRelaysOnlyJSON(t *testing.T) {
+	for _, tc := range []struct {
+		name        string
+		contentType string
+		status      int
+		body        string
+		wantStatus  int
+	}{
+		{name: "JSON error is relayed", contentType: "application/json", status: http.StatusTooManyRequests, body: `{"error":"slow down"}`, wantStatus: http.StatusTooManyRequests},
+		{name: "JSON without content type is relayed", status: http.StatusOK, body: `{"reply":"hi"}`, wantStatus: http.StatusOK},
+		{name: "HTML error page becomes 502", contentType: "text/html", status: http.StatusInternalServerError, body: "<html>boom</html>", wantStatus: http.StatusBadGateway},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			upstream := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if tc.contentType != "" {
+					w.Header().Set("Content-Type", tc.contentType)
+				}
+				w.WriteHeader(tc.status)
+				_, _ = io.WriteString(w, tc.body)
+			}))
+			defer upstream.Close()
+			cfg := settings.NewAppConfig()
+			cfg.Hub.Assistant.Url = upstream.URL
+			app, cleanup := utils_test.CreateAssistantStore(t, mocks.NewMockAssistantRepo(), cfg)
+			defer cleanup()
+			request := httptest.NewRequest("POST", "/api/assistant/message", strings.NewReader(`{"conversation_id":"audit","message":"question"}`))
+			request.Header.Set("Content-Type", "application/json")
+			response := httptest.NewRecorder()
+			api.NewAssistantMessageHandler(app).ServeHTTP(response, request)
+			if response.Code != tc.wantStatus || response.Header().Get("Content-Type") != "application/json" || !json.Valid(response.Body.Bytes()) {
+				t.Fatalf("status=%d type=%q body=%s", response.Code, response.Header().Get("Content-Type"), response.Body.String())
+			}
+		})
+	}
+}
+
+func TestMetricsQueryHandlerInvalidQueryIs400(t *testing.T) {
+	handler := api.NewMetricsQueryHandler(ratelimiter.NewWindowRateLimiter(5, time.Second), utils_test.CreateStore())
+	req := httptest.NewRequest(http.MethodPost, "/api/metrics/query", strings.NewReader(`{"deviceIds":["a"],"exposes":["temperature"],"limit":20000}`))
+	req.Header.Set("Content-Type", "application/json")
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "limits") || strings.Contains(w.Body.String(), "invalid metrics query") {
+		t.Fatalf("spec 075 AC-25: status=%d body=%s", w.Code, w.Body.String())
 	}
 }
 

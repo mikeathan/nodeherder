@@ -1,5 +1,5 @@
 import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globals';
-import { getAuthMode, getOAuthUrl, logout, restoreSession } from '@/services/auth.service';
+import { getAuthMode, getOAuthUrl, localSignInUrl, logout, restoreSession } from '@/services/auth.service';
 
 // Sign-in contract (spec 007 FR-11): POST auth/login -> { url }; GET auth/me -> user; POST auth/logout.
 type Call = { url: string; init: RequestInit };
@@ -71,8 +71,22 @@ describe('auth service', () => {
 
   test.each(['local', 'google'])('mode is validated: %s', async (mode) => {
     mockFetch(200, { mode });
-    await expect(getAuthMode()).resolves.toBe(mode);
+    await expect(getAuthMode()).resolves.toEqual({ mode, pinRequired: false });
     expect(calls[0].url).toBe('http://localhost:4001/auth/mode');
+  });
+
+  // Spec 075 AC-14: the PIN flag is only honoured for local access and only when exactly true.
+  test.each([
+    [{ mode: 'local', pinRequired: true }, true],
+    [{ mode: 'local', pinRequired: 'yes' }, false],
+    [{ mode: 'google', pinRequired: true }, false],
+  ])('pinRequired is read strictly: %j', async (body, pinRequired) => {
+    mockFetch(200, body);
+    await expect(getAuthMode()).resolves.toEqual({ mode: body.mode, pinRequired });
+  });
+
+  test('local sign-in form posts to the hub API base', () => {
+    expect(localSignInUrl()).toBe('http://localhost:4001/auth/offline/start');
   });
 
   test('invalid mode is not guessed', async () => {

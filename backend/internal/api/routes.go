@@ -21,9 +21,9 @@ import (
 	"node-herder/models/logging"
 	"node-herder/store"
 	"node-herder/utils"
-	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -337,7 +337,7 @@ func NewLogFileHandler(fs fs.FileSystem) *LogFileHandler {
 
 func (h *LogFileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !utils.IsJSONContentType(r.Header.Get("Content-Type")) {
 		http.Error(w, "Content-Type header is not application/json", http.StatusUnsupportedMediaType)
 		return
 	}
@@ -361,26 +361,27 @@ func (h *LogFileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	cleanPath := filepath.Clean(request.File)
-	if filepath.IsAbs(cleanPath) || strings.HasPrefix(cleanPath, "..") || filepath.Ext(cleanPath) != utils.LogExtension {
+	// Only a single log file name is accepted, bare or with the "logs/" label the list returns;
+	// the file system resolves it inside the logs directory (spec 075 AC-17).
+	name, err := fs.LogBaseName(request.File, utils.LogExtension)
+	if err != nil {
 		http.Error(w, "Invalid file path", http.StatusBadRequest)
 		return
 	}
 
 	if request.Action == logging.DeleteAction {
-		if err := h.fs.Delete(cleanPath); err != nil {
-			utils.LogErrorf("LogFileHandler: delete %s failed: %s", cleanPath, err.Error())
+		if err := h.fs.Delete(name); err != nil {
+			utils.LogErrorf("LogFileHandler: delete %s failed: %s", name, err.Error())
 			http.Error(w, "Could not delete log file", http.StatusInternalServerError)
 			return
 		}
-		utils.LogWarnf("LogFileHandler: deleted archive %s", cleanPath)
+		utils.LogWarnf("LogFileHandler: deleted archive %s", name)
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(map[string]string{"deleted": cleanPath})
+		_ = json.NewEncoder(w).Encode(map[string]string{"deleted": request.File})
 		return
 	}
 
-	// we only support loading files for now
-	bytes, err := h.fs.Load(cleanPath)
+	bytes, err := h.fs.Load(name)
 	if err != nil {
 		http.Error(w, err.Error(), http.StatusBadRequest)
 		return
@@ -403,7 +404,7 @@ func NewDataCollectorHandler(hub *controllers.HubController) *DataCollectorHandl
 }
 
 func (h *DataCollectorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !utils.IsJSONContentType(r.Header.Get("Content-Type")) {
 		http.Error(w, "Content-Type header is not application/json", http.StatusUnsupportedMediaType)
 		return
 	}
@@ -440,98 +441,89 @@ func (h *DataCollectorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	w.Write([]byte("Success"))
 }
 
-// File
-type FileHandler struct {
-	handlerFunc func(http.ResponseWriter, *http.Request)
-}
-
-func (h *FileHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	h.handlerFunc(w, r)
-}
-
-func NewFileHandler(path string, redirectPath string) *FileHandler {
-	fh := &FileHandler{}
-
-	fh.handlerFunc = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		http.ServeFile(w, r, redirectPath)
-	})
-
-	return fh
-}
-
-// Hub State
+// HubStateHandler serves the encoded hub state from a cache that is reused until it expires or
+// the store reports a change.
+//
+// Freshness uses a generation counter instead of a dirty flag: every change increments it, and
+// a cached encoding is served only while the generation it was built from is still current. A
+// change that lands while a refresh is loading therefore leaves the new entry already stale,
+// where a flag cleared at the end of the refresh would have hidden it. Refreshes are serialised
+// so concurrent requests after an invalidation load the state once.
 type HubStateHandler struct {
-	store            store.AppStore
-	cachedHubState   []byte
-	hubStateIsDirty  bool
-	cacheLastUpdated time.Time
-	cacheExpiration  time.Duration
+	store           store.AppStore
+	cacheExpiration time.Duration
+	generation      atomic.Uint64
+
 	mu               sync.RWMutex
+	cachedHubState   []byte
+	cachedGeneration uint64
+	cacheLastUpdated time.Time
+
+	refreshMu sync.Mutex
 }
 
+// NewHubStateHandler builds the handler and subscribes it to the store's change notifications.
 func NewHubStateHandler(appStore store.AppStore, cacheExpiration time.Duration) *HubStateHandler {
 	sh := &HubStateHandler{
-		cachedHubState:  []byte{},
-		hubStateIsDirty: false,
 		store:           appStore,
 		cacheExpiration: cacheExpiration,
-		mu:              sync.RWMutex{},
 	}
 
-	sh.store.RegisterIsDirtyCallback(func() {
-		sh.setDirty()
-	})
+	sh.store.RegisterIsDirtyCallback(sh.setDirty)
 	return sh
 }
 
 func (h *HubStateHandler) setDirty() {
-	defer h.mu.Unlock()
-	h.mu.Lock()
-	h.hubStateIsDirty = true
-
+	h.generation.Add(1)
 }
 
-func (h *HubStateHandler) isStaleOrDirty() bool {
+// fresh returns the cached encoding when it was built from the current generation and has
+// not expired.
+func (h *HubStateHandler) fresh() ([]byte, bool) {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
-	return h.hubStateIsDirty || time.Since(h.cacheLastUpdated) > h.cacheExpiration || len(h.cachedHubState) == 0
+	if len(h.cachedHubState) == 0 || h.cachedGeneration != h.generation.Load() || time.Since(h.cacheLastUpdated) > h.cacheExpiration {
+		return nil, false
+	}
+	return h.cachedHubState, true
 }
 
-func (h *HubStateHandler) refreshCacheIfNeeded() error {
-	if !h.isStaleOrDirty() {
-		return nil
+func (h *HubStateHandler) current() ([]byte, error) {
+	if data, ok := h.fresh(); ok {
+		return data, nil
 	}
-
+	h.refreshMu.Lock()
+	defer h.refreshMu.Unlock()
+	if data, ok := h.fresh(); ok {
+		return data, nil // another request refreshed while this one waited
+	}
+	// Capture the generation before loading: changes after this point make the entry stale.
+	generation := h.generation.Load()
 	state, err := h.store.LoadHubState()
 	if err != nil {
-		return err
+		return nil, err
 	}
-
 	data, err := json.Marshal(state)
 	if err != nil {
-		return err
+		return nil, err
 	}
-
 	h.mu.Lock()
 	h.cachedHubState = data
+	h.cachedGeneration = generation
 	h.cacheLastUpdated = time.Now()
-	h.hubStateIsDirty = false
 	h.mu.Unlock()
-
-	return nil
+	return data, nil
 }
 
 func (h *HubStateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	if err := h.refreshCacheIfNeeded(); err != nil {
+	data, err := h.current()
+	if err != nil {
 		utils.LogErrorf("HubStateHandler: Failed to load hub state %s", err.Error())
 		writeJSONError(w, http.StatusInternalServerError, "Failed to load hub state")
 		return
 	}
-
-	h.mu.RLock()
-	defer h.mu.RUnlock()
-	w.Write(h.cachedHubState)
+	w.Write(data)
 }
 
 // Device Context Handler
@@ -554,7 +546,8 @@ func NewDeviceContextHandler(store deviceContextStore, rateLimit time.Duration) 
 
 func (h *DeviceContextHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
-	if !h.limiter.AllowWrite("DeviceContext", h.rateLimit) {
+	// Limited per client, so one busy caller cannot lock every other caller out (spec 075 AC-26).
+	if !h.limiter.AllowWrite(utils.ClientKey(r), h.rateLimit) {
 		writeJSONError(w, http.StatusTooManyRequests, "rate limit exceeded")
 		return
 	}
@@ -596,7 +589,7 @@ func NewAutomationTriggerHandler(hub automations.AutomationTrigger, rateLimit ti
 }
 
 func (h *AutomationTriggerHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !utils.IsJSONContentType(r.Header.Get("Content-Type")) {
 		writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return
 	}
@@ -663,7 +656,7 @@ func NewMetricsQueryHandler(limiter *ratelimiter.WindowRateLimiter, store store.
 }
 
 func (h *MetricsQueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !utils.IsJSONContentType(r.Header.Get("Content-Type")) {
 		writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return
 	}
@@ -689,8 +682,15 @@ func (h *MetricsQueryHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 	response, err := h.querier.Query(r.Context(), req)
+	if errors.Is(err, metrics.ErrInvalidQuery) {
+		// The caller must narrow or fix the query; the message explains how (spec 075 AC-25).
+		writeJSONError(w, http.StatusBadRequest, strings.TrimPrefix(err.Error(), metrics.ErrInvalidQuery.Error()+": "))
+		return
+	}
 	if err != nil {
-		writeJSONError(w, http.StatusInternalServerError, err.Error())
+		// Storage details stay in the local log, not in the response.
+		utils.LogLocalWarnf("MetricsQueryHandler: query failed: %v", err)
+		writeJSONError(w, http.StatusInternalServerError, "Metrics could not be read. Try again.")
 		return
 	}
 
@@ -715,7 +715,7 @@ func NewAssistantMessageHandler(store store.AppStore) *AssistantMessageHandler {
 }
 
 func (h *AssistantMessageHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !utils.IsJSONContentType(r.Header.Get("Content-Type")) {
 		writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return
 	}
@@ -779,6 +779,14 @@ func (h *AssistantMessageHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
+	// The browser parses this body as JSON, so only JSON is relayed; the upstream's own
+	// Content-Type is not trusted (an HTML error page would otherwise be served as-is).
+	if !json.Valid(respBytes) {
+		utils.LogLocalWarnf("AssistantMessageHandler: upstream returned status %d with a non-JSON body", resp.StatusCode)
+		writeJSONError(w, http.StatusBadGateway, "Assistant returned an invalid response")
+		return
+	}
+
 	// Store assistant reply
 	if reqPayload.ConversationID != "" && resp.StatusCode == http.StatusOK {
 		var respPayload struct {
@@ -792,7 +800,7 @@ func (h *AssistantMessageHandler) ServeHTTP(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	w.Header().Set("Content-Type", resp.Header.Get("Content-Type"))
+	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(resp.StatusCode)
 	w.Write(respBytes)
 }

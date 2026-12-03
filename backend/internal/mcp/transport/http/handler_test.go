@@ -97,6 +97,23 @@ func TestMCPHandler_ValidRequest(t *testing.T) {
 	}
 }
 
+func TestMCPHandler_AcceptsJSONWithCharset(t *testing.T) {
+	server := &mockMCPServer{
+		handleRequestFn: func(ctx context.Context, rawMessage json.RawMessage) json.RawMessage {
+			return []byte(`{"jsonrpc":"2.0","id":1,"result":{}}`)
+		},
+		running: true,
+	}
+	handler := mcphttp.NewMCPHandler(server, nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/mcp", bytes.NewBufferString(`{"jsonrpc":"2.0","id":1,"method":"ping"}`))
+	req.Header.Set("Content-Type", "application/json; charset=utf-8")
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("spec 075 AC-19: charset parameter must be accepted, got %d %s", rec.Code, rec.Body.String())
+	}
+}
+
 func TestMCPHandler_InvalidContentType(t *testing.T) {
 	server := &mockMCPServer{running: true}
 	handler := mcphttp.NewMCPHandler(server, nil)

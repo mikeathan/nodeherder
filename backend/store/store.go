@@ -66,6 +66,11 @@ func NewAppStore(devices devices.Repository, metrics metrics.Repository, config 
 		deviceIdMapper:   repository.NewDeviceIdMapper(devices),
 		isDirtyCallbacks: []AppStoreDirtyFlagCallback{},
 	}
+	if config != nil {
+		// Hub state embeds the configuration, so a settings save must invalidate it just like a
+		// device write does (spec 075 AC-18).
+		config.RegisterChangeListener(app.markDirty)
+	}
 
 	return app, nil
 }

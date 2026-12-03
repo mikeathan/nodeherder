@@ -21,11 +21,11 @@ import (
 	"node-herder/internal/ratelimiter"
 	"node-herder/internal/spatialhistory"
 	"node-herder/internal/ws"
-	"node-herder/models/devices"
 	observationsmodel "node-herder/models/observations"
 	"node-herder/store"
 	"node-herder/utils"
 	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -40,7 +40,8 @@ func registerApi(port int, eventHub ws.EventHub, hub *controllers.HubController,
 func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store store.AppStore, mcpServer *mcpserver.Server, ctx context.Context, options ...Option) (*api.Router, error) {
 
 	router := api.NewRouter()
-	fservice := fs.NewFileSystem()
+	// Log routes read only the directory the logger writes to (LOGS_DIR), never the working directory.
+	fservice := fs.NewLogDirectory(utils.GetLogsDir(), utils.LogExtension)
 
 	// Build OAuth callback URL from env with port substitution
 	callbackURL, err := utils.GetAuthCallbackURL(port)
@@ -48,7 +49,8 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 		return nil, fmt.Errorf("failed to get OAuth callback URL: %w", err)
 	}
 
-	authProvider := auth.NewProvider(auth.WithDefaultJWTConfig(), callbackURL)
+	authProvider := auth.NewProvider(auth.WithDefaultJWTConfig(), callbackURL,
+		auth.WithRevocationStore(filepath.Join(utils.GetDataDir(), "revoked-sessions.json")))
 	// middlewares
 
 	router.UseGlobal(api.CORS)
@@ -86,7 +88,9 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 		// per request, which allocated a whole optionsConfig on each call for a static value.
 		return configuration.summaryHistory
 	}))
-	router.GET("/api/system/storage", api.NewSystemStorageHandler(int(store.AppConfig().HistoryRetention().Hours()/24)))
+	router.GET("/api/system/storage", api.NewSystemStorageHandler(func() int {
+		return int(store.AppConfig().HistoryRetention().Hours() / 24)
+	}))
 	router.POST("/api/collect", api.NewDataCollectorHandler(hub))
 	router.POST("/api/logfile", api.NewLogFileHandler(fservice))
 	router.POST("/api/history/purge", api.NewPurgeMetricsHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store))
@@ -99,17 +103,25 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 	router.GET("/api/assistant/history/:id", api.NewAssistantHistoryHandler(store))
 	router.DELETE("/api/assistant/history/:id", api.NewAssistantDeleteHandler(store))
 
-	// public routes
-	router.PublicGET("/api/context/devices", api.NewDeviceContextHandler(publicDevices{source: store}, 1*time.Second))
+	// Device context and MCP: admitted by ContextAccess rather than the session middleware, so
+	// local-network clients keep tokenless access while other clients need a bearer token
+	// (spec 075). They are registered as router-public to avoid running authentication twice.
+	contextPolicy, policyWarnings := auth.ContextAccessPolicyFromEnv()
+	for _, warning := range append(policyWarnings, utils.NetworkConfigWarnings()...) {
+		utils.LogWarn(warning)
+	}
+	utils.LogInfof("MCP/context access: %s", contextPolicy.Mode)
+	contextAccess := authProvider.ContextAccess(contextPolicy)
+	router.PublicGET("/api/context/devices", contextAccess(api.NewDeviceContextHandler(publicDevices{source: store}, 1*time.Second)))
 	router.PublicPOST("/api/auth/token", authProvider.ServiceTokenHandler())
 
 	// MCP routes
 	if mcpServer != nil {
 		sseHandler := mcphttp.NewSSEHandler(mcpServer)
 		context.AfterFunc(ctx, sseHandler.Close)
-		router.PublicPOST("/api/mcp", mcphttp.NewMCPHandler(mcpServer, sseHandler))
-		router.PublicGET("/api/mcp", sseHandler)
-		router.PublicGET("/api/mcp/events", sseHandler)
+		router.PublicPOST("/api/mcp", contextAccess(mcphttp.NewMCPHandler(mcpServer, sseHandler)))
+		router.PublicGET("/api/mcp", contextAccess(sseHandler))
+		router.PublicGET("/api/mcp/events", contextAccess(sseHandler))
 	}
 
 	// authentication routes
@@ -126,7 +138,6 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 	for _, option := range options {
 		option(&configuration)
 	}
-	markProviderDevicesOffline(store)
 
 	eventHub := ws.NewWsHub()
 	eventHub.Start()
@@ -299,21 +310,4 @@ func startDeviceProviders(ctx context.Context, pipeline *controllers.HubControll
 		return nil
 	}
 	return manager
-}
-
-func markProviderDevicesOffline(store store.AppStore) {
-	all, err := store.AllDevices()
-	if err != nil {
-		utils.LogError("Unable to load provider device availability")
-		return
-	}
-	for _, device := range all {
-		if device == nil || device.Provider == "" || device.GetAvailability() == devices.OfflineAvailability {
-			continue
-		}
-		device.SetAvailability(devices.OfflineAvailability)
-		if err := store.StoreDevice(device.FriendlyName, device); err != nil {
-			utils.LogError("Unable to persist provider device availability")
-		}
-	}
 }

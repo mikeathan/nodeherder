@@ -72,6 +72,34 @@ test.describe('sign in', () => {
     await expect(ui.home.groupTitles(page).first()).toBeVisible();
   });
 
+  // Spec 075 AC-14: with LOCAL_SIGNIN_PIN the login page posts the PIN as a form.
+  test('local access with a PIN posts the form and explains a wrong PIN', async ({ page }) => {
+    const posted: string[] = [];
+    await page.route(`${HUB_API}/auth/mode`, (route) => route.fulfill({ json: { mode: 'local', pinRequired: true } }));
+    await page.route(`${HUB_API}/auth/offline/start`, async (route) => {
+      const request = route.request();
+      expect(request.method()).toBe('POST');
+      const pin = new URLSearchParams(request.postData() ?? '').get('pin') ?? '';
+      posted.push(pin);
+      if (pin !== '2468') {
+        await route.fulfill({ status: 303, headers: { location: 'http://localhost:4100/?auth=pin-invalid' } });
+        return;
+      }
+      await page.context().addCookies([{ name: 'session', value: 'mock-local', url: HUB_API, httpOnly: true, sameSite: 'Lax', expires: Date.now() / 1000 + 86400 }]);
+      await route.fulfill({ status: 302, headers: { location: 'http://localhost:4100/?auth=success' } });
+    });
+    await page.goto('/');
+    const pin = page.getByLabel('Hub PIN');
+    await pin.fill('0000');
+    await page.getByRole('button', { name: 'Continue on local network' }).click();
+    await expect(page.getByRole('alert')).toContainText('That PIN is not right');
+    await expect(page).toHaveURL(/\/$/);
+    await page.getByLabel('Hub PIN').fill('2468');
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/\/groupdashboard$/);
+    expect(posted).toEqual(['0000', '2468']);
+  });
+
   test('valid cookie restores sign-in without cached browser identity', async ({ page }) => {
     await signIn(page);
     await expect(ui.home.groupTitles(page).first()).toBeVisible();
