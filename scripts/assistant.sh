@@ -63,9 +63,9 @@ history -r "$HISTORY_FILE"
 
 while true; do
   if [ -t 0 ]; then
-    read -e -p "Message: " USER_MESSAGE
+    read -r -e -p "Message: " USER_MESSAGE
   else
-    read USER_MESSAGE
+    read -r USER_MESSAGE
   fi
 
   [[ "$USER_MESSAGE" == "exit" ]] && exit 0
@@ -94,6 +94,7 @@ while true; do
   ELAPSED_MS=$((END_TIME - START_TIME))
 
   echo
+  [[ "$STATUS" != "200" ]] && echo "HTTP $STATUS"
   echo "$BODY"
   echo "⏱  Time: ${ELAPSED_MS} ms"
 done

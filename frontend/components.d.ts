@@ -114,7 +114,6 @@ declare module 'vue' {
     IntegrationTile: typeof import('./src/components/home/IntegrationTile.vue')['default']
     IntegrationTypeCard: typeof import('./src/components/integrations/catalog/IntegrationTypeCard.vue')['default']
     IssueText: typeof import('./src/components/automations/editor/IssueText.vue')['default']
-    LastSeen: typeof import('./src/components/device/LastSeen.vue')['default']
     LinkQuality: typeof import('./src/components/device/LinkQuality.vue')['default']
     LogArchiveCard: typeof import('./src/components/hub/settings/LogArchiveCard.vue')['default']
     LoggerSettings: typeof import('./src/components/hub/settings/LoggerSettings.vue')['default']

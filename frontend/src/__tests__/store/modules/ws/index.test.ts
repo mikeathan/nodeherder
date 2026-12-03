@@ -124,6 +124,29 @@ describe('ws inbound routing', () => {
     expect(console.error).toHaveBeenCalledWith('Cannot send message: WebSocket is not open.');
   });
 
+  // Spec 075 AC-42/43: unsent changes are reported, reads stay silent, nothing is queued.
+  test('a change that cannot be sent is reported once and never replayed', async () => {
+    const before = store.getters['alerts/messages']().length;
+    await expect(store.dispatch('ws/emit', { event: 'saveAutomation', message: { id: 'a' } })).resolves.toBe(false);
+    const messages = store.getters['alerts/messages']();
+    expect(messages).toHaveLength(before + 1);
+    expect(JSON.stringify(messages.at(-1))).toContain('Not connected to the hub');
+    FakeSocket.last!.open();
+    expect(FakeSocket.last!.sent.some((raw) => raw.includes('saveAutomation'))).toBe(false);
+  });
+
+  test.each(['loadMetrics', 'loadAutomations', 'enableRemoteLogger'])('%s fails silently while offline', async (event) => {
+    const before = store.getters['alerts/messages']().length;
+    await expect(store.dispatch('ws/emit', { event, message: {} })).resolves.toBe(false);
+    expect(store.getters['alerts/messages']()).toHaveLength(before);
+  });
+
+  test('an open socket sends and reports success to the caller', async () => {
+    FakeSocket.last!.open();
+    await expect(store.dispatch('ws/emit', { event: 'saveAutomation', message: { id: 'a' } })).resolves.toBe(true);
+    expect(FakeSocket.last!.sent.at(-1)).toContain('saveAutomation');
+  });
+
   test('close moves to connecting and schedules a reconnect', () => {
     jest.useFakeTimers();
     FakeSocket.last!.onclose?.({});

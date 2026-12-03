@@ -142,6 +142,19 @@ suggested order: FEUI-01 ([plan 04](../../docs/improvement-plans/04-frontend-ui.
 - AC-39: Per-shard timing artifacts are kept 30 days for flake history.
 - AC-40: `docs/ci.md` describes the current test-level sharding and the summary.
 
+### US-09 — Quick follow-ups: unsent changes, shellcheck, dead code (P2)
+
+Added at the maintainer's request for further quick items (CI-05, FEUI-02, FEUI-03).
+
+- AC-41: CI shellchecks every tracked project `*.sh` (vendored `backend/third_party` excluded); current
+  scripts pass.
+- AC-42: A change (any `ws/emit` other than `load*` reads and the console stream toggle) attempted while the
+  socket is not open shows one "not connected — not sent" error; it is never queued or replayed (NH-02).
+  `ws/emit` resolves `false` when nothing was sent.
+- AC-43: Reads and the console stream toggle fail silently while offline; reconnect reloads them.
+- AC-44: Unused `LastSeen.vue`, `src/modules/time-elapsed.js` and the `timeago.js` dependency are removed
+  (`moment` stays: the mock server uses it).
+
 ## Requirements and success
 
 
@@ -153,6 +166,7 @@ suggested order: FEUI-01 ([plan 04](../../docs/improvement-plans/04-frontend-ui.
 - FR-05: Hygiene per US-06; AC-28..33.
 - FR-06: Unbounded, session-aware reconnect per US-07; AC-34..37.
 - FR-07: Browser-test run summary per US-08; AC-38..40.
+- FR-08: Quick follow-ups per US-09; AC-41..44.
 - NFR-01: No new runtime Go dependency.
 - NFR-02: Every new goroutine/map has an owner and bound (BE-03); `go test -race` on touched packages.
 - NFR-03: Existing clients keep working with unchanged configuration except: public-address MCP/context

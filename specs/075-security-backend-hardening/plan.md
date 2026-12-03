@@ -99,6 +99,9 @@ runs in the existing "Check deployment tooling" step.
 | AC-28..33 | docs, nginx.conf, compose, logger, middleware, vite.config.js | compose test, logger/middleware tests, review | pass (2026-12-03) |
 | AC-34..37 | frontend/src/store/modules/ws/index.ts | src/__tests__/store/modules/ws/index.test.ts; e2e StatusBanners.spec.ts | pass (2026-12-03) |
 | AC-38..40 | frontend/tools/quality/e2e-report.cjs, .github/workflows/ci.yml, docs/ci.md | frontend/tools/quality/e2e-report.test.cjs | pass (2026-12-03) |
+| AC-41 | .github/workflows/ci.yml; scripts/assistant.sh | local `shellcheck` on project scripts | pass (2026-12-03) |
+| AC-42..43 | frontend/src/store/modules/ws/index.ts | src/__tests__/store/modules/ws/index.test.ts | pass (2026-12-03) |
+| AC-44 | frontend/src/components/device, src/modules, package.json | lint, build, Jest | pass (2026-12-03) |
 
 ## Debt, risks, exceptions
 

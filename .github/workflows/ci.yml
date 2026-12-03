@@ -38,7 +38,9 @@ jobs:
           while IFS= read -r -d '' script; do
             bash -n "$script"
           done < <(git ls-files -z -- '*.sh')
-          shellcheck scripts/manage-stack.sh
+      # Vendored third_party scripts are kept as upstream ships them (spec 075 AC-41).
+      - name: Shellcheck project scripts
+        run: git ls-files -z -- '*.sh' ':!:backend/third_party/**' | xargs -0 shellcheck
 
   stack-tools:
     name: Deployment Tooling (Ubuntu)

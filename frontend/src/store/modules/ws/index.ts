@@ -79,6 +79,11 @@ async function checkSessionThenConnect(context: Context) {
   context.dispatch('connect', { automatic: true });
 }
 
+/** Read requests and the console's stream toggle are re-sent after reconnect, so failing them silently is safe. */
+function isSilentWhenOffline(event: string): boolean {
+  return event.startsWith('load') || event === 'enableRemoteLogger';
+}
+
 const actionEvents = new Map([
   ['automations', 'automations/init'], ['deviceList', 'hub/setDevices'],
   ['appConfig', 'hub/setAppConfig'], ['metrics', 'metrics/store'],
@@ -237,6 +242,18 @@ export const WSClientModule: Module<WSClientState, RootState> = {
   actions: {
     connect,
     disconnect,
-    emit({ commit }, { event, message }) { commit('sendMessage', { event, message }); },
+    /**
+     * Sends one event; resolves false when the socket is not open. Changes that could not be sent
+     * are reported to the user and never queued or replayed (NH-02, spec 075 AC-42); reads stay
+     * silent because the reconnect snapshot reloads them.
+     */
+    emit({ commit, dispatch, state }, { event, message }): boolean {
+      const open = state.socket?.readyState === WebSocket.OPEN;
+      commit('sendMessage', { event, message });
+      if (!open && !isSilentWhenOffline(event)) {
+        dispatch('alerts/showError', 'Not connected to the hub — the change was not sent. Try again once it reconnects.', { root: true });
+      }
+      return open;
+    },
   },
 };

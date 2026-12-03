@@ -42,3 +42,6 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - [x] T050 — Full checks (go build/vet/test, race, Jest, lint, build, type-check:e2e, affected e2e).
 - [x] T051 — Docs: setup.md, integrations.md, runtime-reliability.md, improvement plans status.
 - [x] T052 — Diff review against go/vue rules; record results in plan.
+- [x] T063 CI-05: shellcheck project scripts in CI; fix `scripts/assistant.sh` findings (AC-41).
+- [x] T064 FEUI-02: report unsent changes from `ws/emit`, silent reads, `false` result (AC-42..43).
+- [x] T065 FEUI-03: remove `LastSeen.vue`, `time-elapsed.js`, `timeago.js` (AC-44); rerun checks.
