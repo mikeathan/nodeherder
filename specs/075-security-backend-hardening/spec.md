@@ -115,13 +115,44 @@ before the upstream call (`TestAssistantMessageHandlerDoesNotConcealFailedWrite`
 - AC-33: Dead code (`fileserver.go`, `OfflineStartProxyHandler`, `FileDeviceRepo`, no-op
   `markProviderDevicesOffline`) is removed; `-buildType` is accepted but ignored.
 
+## Scope extension (2026-12-03): next "Now" items
+
+The maintainer asked to continue in the same PR with the next items from the improvement plans'
+suggested order: FEUI-01 ([plan 04](../../docs/improvement-plans/04-frontend-ui.md)) and E2E-01
+([plan 10](../../docs/improvement-plans/10-e2e-speed-and-reliability.md)).
+
+### US-07 — The browser never gives up reconnecting while signed in (P1)
+
+- AC-34: Given the hub is unreachable, when the socket keeps failing, then the client keeps retrying
+  with exponential backoff capped at 30 s (±20 % jitter) for the first 10 attempts, then every 60 s
+  (±20 %) indefinitely; it no longer stops after 10 attempts.
+- AC-35: After 10 failed attempts the status is "Disconnected" (banner with Reconnect stays) and does not
+  flicker back to "Reconnecting" on each slow attempt; a manual Reconnect resets the backoff.
+- AC-36: Before each slow attempt the client checks its session with `GET /api/auth/me`; a definite 401
+  signs the browser out (so an expired session goes to sign-in instead of looping); a network failure
+  is ignored and adds no session banner.
+- AC-37: Signing out or leaving the shell cancels pending retries and probes; no command is queued or
+  replayed on reconnect (NH-02).
+
+### US-08 — CI reports slow and flaky browser tests (P3)
+
+- AC-38: After the browser-test matrix (even when it fails) one job merges every shard's `timings.json`
+  and writes a job summary: per-shard duration and counts, the 15 slowest tests, flaky tests (passed on
+  retry) and failed tests.
+- AC-39: Per-shard timing artifacts are kept 30 days for flake history.
+- AC-40: `docs/ci.md` describes the current test-level sharding and the summary.
+
 ## Requirements and success
+
+
 
 - FR-01: Context/MCP access policy per US-01; AC-01..07.
 - FR-02: Credential handling per US-02; AC-08..12.
 - FR-03: Optional local sign-in narrowing per US-03; AC-13..14 (AC-15 removed).
 - FR-04: Backend correctness per US-04/05; AC-16..27.
 - FR-05: Hygiene per US-06; AC-28..33.
+- FR-06: Unbounded, session-aware reconnect per US-07; AC-34..37.
+- FR-07: Browser-test run summary per US-08; AC-38..40.
 - NFR-01: No new runtime Go dependency.
 - NFR-02: Every new goroutine/map has an owner and bound (BE-03); `go test -race` on touched packages.
 - NFR-03: Existing clients keep working with unchanged configuration except: public-address MCP/context

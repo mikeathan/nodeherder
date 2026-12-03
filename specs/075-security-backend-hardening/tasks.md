@@ -31,6 +31,12 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - [x] T042 — Roles/scopes; AC-15. **Removed from scope** by the maintainer (ADR-001).
 - [x] T043 — Remove FileDeviceRepo/no-op offline marking; AC-33.
 
+## Scope extension (2026-12-03)
+
+- [x] T060 — FEUI-01 unbounded, session-aware reconnect + tests; AC-34..37.
+- [x] T061 — E2E-01 run summary script, CI job, 30-day artifacts, docs/ci.md; AC-38..40.
+- [x] T062 — Rerun affected checks (Jest, lint, build, type-check:e2e, StatusBanners/desktop e2e, script tests).
+
 ## Handoff
 
 - [x] T050 — Full checks (go build/vet/test, race, Jest, lint, build, type-check:e2e, affected e2e).

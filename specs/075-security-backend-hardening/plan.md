@@ -44,6 +44,20 @@ section-aware `setup-backend.sh`; `Shutdown` then wait before hooks; typed metri
 disconnected and resubscribed on connect (the retained `bridge/devices` list is re-delivered; the
 old nil-payload request, which paho rejected, is removed), async publish-error logging.
 
+**FEUI-01 (AC-34..37).** `store/modules/ws`: `scheduleReconnect` no longer stops at 10 attempts. Attempts
+0–9 use `min(1 s·2^n, 30 s)`, later attempts 60 s; every delay gets ±20 % jitter. From attempt 10 the
+status stays `disconnected` (`connect` keeps it for automatic attempts) and each retry first calls the
+auth service's `restoreSession` directly: `null` (401) commits `auth/logout`, which already stops the
+hub connection; errors are ignored so a hub outage adds no session banner. A retry or probe that
+completes after `ws/disconnect` (status `idle`) does nothing. Manual Reconnect still resets attempts.
+
+**E2E-01 (AC-38..40).** `frontend/tools/quality/e2e-report.cjs` reads Playwright JSON reports (one per
+shard), and prints Markdown: per-shard duration/pass/fail/flaky, 15 slowest tests, flaky and failed
+lists. New CI job `e2e-report` (`needs: frontend-e2e`, `if: always()`) downloads
+`playwright-timings-*` and appends the output to `$GITHUB_STEP_SUMMARY`; it is informational and
+not part of the required `Run Tests` gate. Timing artifacts keep 30 days. Companion node:test file
+runs in the existing "Check deployment tooling" step.
+
 ## Constitution Check
 
 | Rule | Design/verification evidence | Before implementation | Before merge |
@@ -83,6 +97,8 @@ old nil-payload request, which paho rejected, is removed), async publish-error l
 | AC-16..21 | utils, internal/fs, internal/api, main.go, store, metrics/domain | companion tests | pass (2026-12-03) |
 | AC-22..27 | internal/mqtt, controllers, automations, api/server.go, ratelimiter, setup-backend.sh | companion tests, scripts/setup-backend.test.cjs | pass (2026-12-03) |
 | AC-28..33 | docs, nginx.conf, compose, logger, middleware, vite.config.js | compose test, logger/middleware tests, review | pass (2026-12-03) |
+| AC-34..37 | frontend/src/store/modules/ws/index.ts | src/__tests__/store/modules/ws/index.test.ts; e2e StatusBanners.spec.ts | pass (2026-12-03) |
+| AC-38..40 | frontend/tools/quality/e2e-report.cjs, .github/workflows/ci.yml, docs/ci.md | frontend/tools/quality/e2e-report.test.cjs | pass (2026-12-03) |
 
 ## Debt, risks, exceptions
 
@@ -100,3 +116,7 @@ old nil-payload request, which paho rejected, is removed), async publish-error l
 - Not run locally: `nginx -t` (Docker daemon not running); CI's frontend image job runs it.
 - Diff reviewed against the Go/Vue rules (T052); one fix made (consistent warning for an invalid
   `MCP_ALLOWED_CIDRS`).
+- Scope extension (FEUI-01, E2E-01): Jest 170 suites / 1149 tests; lint 0 errors; build;
+  `type-check:e2e`; full desktop e2e (226 passed, 9 skipped); `StatusBanners.spec.ts` on mobile (7 passed);
+  node script tests (77 passed, including `e2e-report.test.cjs`); report verified on a real Playwright
+  JSON file. Not run locally: actionlint (CI's workflow-lint job runs it).

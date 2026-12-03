@@ -27,10 +27,10 @@ main-push tagging job can write, after all checks succeed.
 
 ## E2E elapsed time and isolation
 
-E2E uses eight jobs: desktop/mobile × file-level shards 1/4. Each job starts a
-fresh mock hub, isolated Go automation hub, and Vite server, with one Playwright worker. Keep `workers: 1` and
-`fullyParallel: false`: the hub has mutable shared state, and files retain their
-internal execution order. Matrix failures do not cancel other partitions. All four
+E2E uses eight jobs: desktop/mobile × shards 1/4. `fullyParallel: true` shards by individual
+test rather than by file, which keeps the shards even. Each job starts a fresh mock hub, isolated
+Go automation hub, and Vite server, with one Playwright worker. Keep `workers: 1`: the hubs have
+mutable shared state, so tests in a job run one at a time. Matrix failures do not cancel other partitions. All four
 must pass through the existing `Run Tests` aggregate, on PRs, main and merge groups.
 The same tests, assertions, leak-cycle counts, retries and deadlines remain enabled.
 
@@ -70,8 +70,14 @@ ports for its automation cases. Stop it with SIGINT/SIGTERM when finished.
 Each completed partition uploads `playwright-timings-<project>-<shard>` containing
 `timings.json` with per-test durations, including successful runs. Failed partitions
 also upload `playwright-report-<project>-<shard>` with HTML, traces and screenshots.
-Retention is seven days. This lets a future slowdown be traced to a test rather
-than inferred from the total job time.
+Timings are kept 30 days and reports seven days. This lets a future slowdown be traced to a
+test rather than inferred from the total job time.
+
+The informational `Browser test summary` job runs after every shard (also when one fails),
+merges the timing files with `frontend/tools/quality/e2e-report.cjs` and writes the run
+summary: per-shard duration and counts, the 15 slowest tests, flaky tests (passed on the CI
+retry) and failures. It is not part of the `Run Tests` gate. Locally:
+`node frontend/tools/quality/e2e-report.cjs frontend/test-results/timings.json`.
 
 Measured before this change in [PR run 39298242659](https://github.com/mikeathan/nodeherder/actions/runs/39298242659)
 (2026-10-19):
@@ -114,8 +120,7 @@ the remaining floor is fixed overhead (about 33s container start plus Go/Node se
 and ~30 tests per shard, so more shards buy little while the repository is public and
 run minutes are not billed. Four E2E
 runners add installation/runner overhead and may queue under account concurrency
-limits. File-level sharding can become uneven as suites grow; inspect timing reports
-before increasing partition count. Tests execute afresh; existing dependency/build
+limits. Use the run summary's per-shard durations before changing the partition count. Tests execute afresh; existing dependency/build
 caches remain enabled.
 
 Reproduce one partition from `frontend/`, using Node from `.nvmrc` and only isolated
@@ -128,7 +133,8 @@ CI=true PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/timings.json \
 
 Repeat for desktop shards 2–4 and mobile shards 1–4. See
 [spec 023](../specs/023-ci-and-device-controls/plan.md) for discovery, local execution and
-remaining rollout verification. Sharding follows [Playwright's documented file-level behavior](https://playwright.dev/docs/test-sharding).
+remaining rollout verification. Sharding follows [Playwright's documented behaviour](https://playwright.dev/docs/test-sharding)
+with `fullyParallel` (test-level partitions).
 
 Local validation (macOS/Node 24): the unchanged suite passed in 3.7 minutes;
 individual fresh-server partitions passed in 54.4s, 51.4s, 66.7s and 54.2s.

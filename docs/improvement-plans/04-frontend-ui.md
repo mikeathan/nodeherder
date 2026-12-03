@@ -1,6 +1,6 @@
 # Plan: Frontend and UI
 
-Status: Draft (programme plan; no implementation authorised) | Updated: 2026-12-03
+Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md) | Updated: 2026-12-03
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Frontend/UI (FEUI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
