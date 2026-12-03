@@ -199,35 +199,84 @@ func TestAddTopicWhileDisconnectedSubscribesOnConnect(t *testing.T) {
 	}
 }
 
-// Spec 075 AC-22: every (re)connect asks the bridge for its device list after subscribing.
-func TestConnectRequestsBridgeDevicesOnEveryConnect(t *testing.T) {
-	requests := make(chan string, 8)
+// Spec 075 AC-22: every (re)connect resubscribes bridge/devices, whose retained message carries
+// the device list, and publishes nothing (paho rejects a nil payload).
+func TestConnectResubscribesBridgeDevicesOnEveryConnect(t *testing.T) {
+	published := make(chan string, 8)
 	var paho *mocks.FakePahoClient
 	client := mqtt.NewMqttClient(mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
 		paho = mocks.NewFakePahoClient(options)
-		paho.OnPublish(func(topic string, _ []byte) { requests <- topic })
+		paho.OnPublish(func(topic string, _ []byte) { published <- topic })
 		return paho
 	}))
 	if err := client.Connect(); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { paho.Disconnect(250) })
-	go func() {
-		for range paho.Subscriptions() {
-		}
-	}()
 	for attempt := 1; attempt <= 2; attempt++ {
-		select {
-		case topic := <-requests:
-			if topic != "zigbee2mqtt/bridge/devices" {
-				t.Fatalf("connect %d published %q", attempt, topic)
-			}
-			if !slices.Contains(paho.Subscribed(), "zigbee2mqtt/bridge/devices") {
-				t.Fatal("device list requested before its response topic was subscribed")
-			}
-		case <-time.After(5 * time.Second):
-			t.Fatalf("connect %d did not request bridge/devices", attempt)
+		if attempt > 1 {
+			paho.Connect() // reconnect
 		}
-		paho.Connect() // reconnect
+		// Wait for all six bridge subscriptions so this connect's OnConnect has finished.
+		timeout := time.After(5 * time.Second)
+		var topics []string
+		for len(topics) < 6 {
+			select {
+			case topic := <-paho.Subscriptions():
+				topics = append(topics, topic)
+			case <-timeout:
+				t.Fatalf("connect %d subscribed only %v", attempt, topics)
+			}
+		}
+		if !slices.Contains(topics, "bridge/devices") {
+			t.Fatalf("connect %d did not resubscribe bridge/devices: %v", attempt, topics)
+		}
+	}
+	select {
+	case topic := <-published:
+		t.Fatalf("connect published %q", topic)
+	default:
+	}
+}
+
+// pendingConnectClient never completes its connect token, like paho with ConnectRetry while
+// the broker is down.
+type pendingConnectClient struct {
+	*mocks.FakePahoClient
+	token pendingToken
+}
+
+func (c *pendingConnectClient) Connect() mqttlib.Token { return c.token }
+
+type pendingToken struct{ done chan struct{} }
+
+func (p pendingToken) Wait() bool { <-p.done; return true }
+func (p pendingToken) WaitTimeout(d time.Duration) bool {
+	select {
+	case <-p.done:
+		return true
+	case <-time.After(d):
+		return false
+	}
+}
+func (p pendingToken) Done() <-chan struct{} { return p.done }
+func (p pendingToken) Error() error          { return nil }
+
+// Spec 075 AC-22: the hub starts while the broker is unreachable.
+func TestConnectDoesNotWaitForTheBroker(t *testing.T) {
+	token := pendingToken{done: make(chan struct{})}
+	defer close(token.done)
+	client := mqtt.NewMqttClient(mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
+		return &pendingConnectClient{FakePahoClient: mocks.NewFakePahoClient(options), token: token}
+	}))
+	returned := make(chan error, 1)
+	go func() { returned <- client.Connect() }()
+	select {
+	case err := <-returned:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("Connect waited for an unreachable broker")
 	}
 }

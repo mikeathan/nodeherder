@@ -55,17 +55,13 @@ func WithClientFactory(factory ClientFactory) func(c *MqttConfig) {
 // publishWaitTimeout bounds how long a background check waits for a publish to be written.
 const publishWaitTimeout = 5 * time.Second
 
-// bridgeDevicesRequest asks Zigbee2MQTT to (re)send its device list.
-const bridgeDevicesRequest = "bridge/devices"
-
-// onConnectedHandler runs on paho's goroutine after every (re)connect: it restores the
-// subscriptions, then asks the bridge for its device list so the hub never misses the answer,
-// even when the broker was down at startup (spec 075 AC-22).
+// onConnectedHandler runs on paho's goroutine after every (re)connect and restores the
+// subscriptions. Zigbee2MQTT publishes bridge/devices as a retained message, so resubscribing
+// delivers the current device list again, even when the broker was down at startup (spec 075 AC-22).
 func (m *MqttService) onConnectedHandler() func(client mqttlib.Client) {
 	return func(client mqttlib.Client) {
 		utils.LogInfof("mqtt Client connected")
 		m.subscribeTopics()
-		m.Publish(bridgeDevicesRequest, nil)
 	}
 }
 

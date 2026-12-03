@@ -41,7 +41,8 @@ serialized refresh (mutex) + `AppConfigCache` change callback; `utils.IsJSONCont
 `HUB_TIMEZONE` (`time/tzdata` already linked via `models/integrations/calendar.go`); awk-based
 section-aware `setup-backend.sh`; `Shutdown` then wait before hooks; typed metrics errors
 (`ErrInvalidQuery`); bounded limiters; MQTT topic mutex, non-blocking connect, topics recorded while
-disconnected and resubscribed on connect, bridge request on every connect, async publish-error logging.
+disconnected and resubscribed on connect (the retained `bridge/devices` list is re-delivered; the
+old nil-payload request, which paho rejected, is removed), async publish-error logging.
 
 ## Constitution Check
 
@@ -66,7 +67,7 @@ disconnected and resubscribed on connect, bridge request on every connect, async
 - `/api/auth/logout` without session: 500 → 204. Metrics validation errors: 500 → 400 (internal errors:
   generic 500 text). Assistant non-JSON upstream: passthrough → 502 JSON. Trigger errors keep 412
   (spec 005). `/api/auth/mode` gains optional `pinRequired`; `POST /api/auth/offline/start` added.
-- MQTT: the hub no longer waits for the broker at startup; `bridge/devices` is requested on every connect.
+- MQTT: the hub no longer waits for the broker at startup; every connect resubscribes `bridge/devices`.
 - Log routes keep returning `logs/<file>` names and accept bare names.
 - New optional env vars only; no storage migration (new revocation file created on first logout).
 - Version: MAJOR, confirmed by the maintainer (0.25.0 → 1.0.0): remote MCP/context callers need a token.

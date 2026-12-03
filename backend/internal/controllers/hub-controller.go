@@ -154,8 +154,8 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 		return deviceProcessor
 	}
 
-	// Connect returns without waiting for the broker; the MQTT client requests
-	// bridge/devices on every (re)connect.
+	// Connect returns without waiting for the broker; every (re)connect resubscribes
+	// bridge/devices, whose retained message carries the device list.
 	err := h.mqtt.Connect()
 	if err != nil {
 		utils.LogErrorf("Failed to connect to MQTT broker: %v", err)

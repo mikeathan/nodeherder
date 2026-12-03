@@ -89,7 +89,8 @@ before the upstream call (`TestAssistantMessageHandlerDoesNotConcealFailedWrite`
 ### US-05 — Runtime robustness (P2)
 
 - AC-22: Concurrent MQTT topic additions and reconnect subscription are race-free; the HTTP server
-  starts while the broker is down and the hub requests `bridge/devices` on every (re)connect.
+  starts while the broker is down and every (re)connect resubscribes `bridge/devices` (Zigbee2MQTT's
+  retained device list; the former nil-payload publish was rejected by paho and is removed).
   Connection loss is logged at Warn; publish failures are logged.
 - AC-23: Schedules parse in `HUB_TIMEZONE` (default Europe/London); an invalid zone is reported and
   never panics; zones resolve without OS tzdata.
