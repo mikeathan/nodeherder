@@ -72,7 +72,7 @@ helpers swallowed every error.
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| AC-01…AC-05 | tools/server/{config,ws,routes}.mjs | `node --check`; `npm run test-server` review; full desktop suite | PASS: deterministic mode exercised by the suite; dev mode keeps timers |
+| AC-01…AC-05 | tools/server/{config,ws,routes}.mjs, tools/server/routes.test.mjs | `node --test tools/server/routes.test.mjs`; `node --check`; full desktop suite | PASS: route test covers connect snapshot, no periodic observations, device/observation/logger pushes, versioned reset; dev mode keeps timers |
 | AC-06, AC-07 | e2e/support/fixtures.ts, routes.mjs | reset helpers throw on non-2xx; wireless/home suite | PASS |
 | AC-08…AC-11 | ExposeControl, StatusBanners, devices specs | targeted Playwright runs with `page.clock` | PASS: 11 devices tests, ExposeControl and StatusBanners green |
 | AC-12…AC-14 | e2e/**, fixtures | `grep waitForTimeout|networkidle` returns nothing | PASS |
@@ -87,4 +87,8 @@ Selected commands: `npm run build:e2e`, `npm run type-check:e2e`, `npm run lint`
   keep a local send and a two-frame paint wait.
 - The 50-cycle leak case is marked `test.slow()` until E2E-07 moves it to the slow lane. The long
   spatial walk now runs on the default budget; the home cases no longer need 60 s overrides.
+- The calibration "Captured" assertion still waits for real ageing (~3 s) because the spatial
+  freshness window has no fixture control; it waits on the visible state, not a fixed sleep.
+- The pending-selection case uses two paints after a routed WebSocket frame because Playwright does
+  not expose those frames to the recorder and the mapping pane shows no live value to poll.
 - No exceptions requested.

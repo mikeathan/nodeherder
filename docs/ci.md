@@ -230,6 +230,7 @@ npm ci
 npm audit --omit=dev --audit-level=high
 npm run lint
 npm test -- --ci --runInBand
+node --test tools/server/history.test.mjs tools/server/routes.test.mjs
 npm run build -- --mode production
 ```
 

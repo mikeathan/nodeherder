@@ -436,8 +436,9 @@ test.describe('devices', () => {
       select.dispatchEvent(new Event('input', {bubbles:true}));
     });
     sendUpdate!({ id: MOCK.livingRoomLight.id, data: { target_x: 102, target2_x: 302 } });
-    // Let the delivered report and Vue's update paint before checking that the open native
-    // selector kept the value the operator had previewed.
+    // Routed WebSocket frames are not visible to Playwright's recorder, and the mapping pane
+    // shows no live value for this row. Two paints are the strongest readiness signal available
+    // here; the assertion below proves the preview stayed put once the report was applied.
     await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(pendingSelect).toHaveValue('');
     await pendingSelect.dispatchEvent('change');
@@ -540,6 +541,8 @@ test.describe('devices', () => {
     await expect(liveSlot).toHaveValue('1');
     await expect(page.getByText(/Latest raw .* mm at/)).toBeVisible();
     // Wait for the space to age (the visible "Captured" state) instead of sleeping past it.
+    // This is the one residual real-time wait in the suite; the spatial surface has no
+    // fixture control for its freshness window.
     await expect(page.getByText(/Captured .* mm at/)).toBeVisible({ timeout: 5_000 });
     await expect(liveSlot).toHaveValue('1');
 

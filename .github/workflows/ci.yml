@@ -103,7 +103,7 @@ jobs:
       - name: Check deployment tooling
         run: |
           node --check frontend/scripts/get-version.cjs
-          node --test scripts/manage-stack.test.cjs scripts/dev.test.mjs backend/scripts/setup-backend.test.cjs frontend/tools/quality/e2e-report.test.cjs
+          node --test scripts/manage-stack.test.cjs scripts/dev.test.mjs backend/scripts/setup-backend.test.cjs frontend/tools/quality/e2e-report.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs
 
       - name: Validate real Compose configuration (isolated, no containers)
         env:

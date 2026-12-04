@@ -12,7 +12,7 @@ import {
 } from './ws.mjs';
 import { CORS_ORIGIN } from './config.mjs';
 
-/** Increases on every fixture reset, so a test can prove it started from a clean state. */
+/** Increases on every fixture state change, so a test can prove which snapshot it observed. */
 let fixtureVersion = 0;
 
 export function registerRoutes(app) {
@@ -41,6 +41,7 @@ export function registerRoutes(app) {
     const payload = { id, data: req.body?.data ?? {} };
     if (typeof req.body?.availability === 'string') payload.availability = req.body.availability;
     if (typeof req.body?.last_seen === 'string') payload.last_seen = req.body.last_seen;
+    fixtureVersion++;
     broadcastMessage('deviceUpdated', payload);
     res.status(204).end();
   });

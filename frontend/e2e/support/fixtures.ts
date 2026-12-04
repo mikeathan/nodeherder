@@ -58,16 +58,6 @@ export async function pushDeviceUpdate(
 }
 
 /**
- * Publish the current wireless observation fixture on demand.
- *
- * @throws when the fixture rejects the publish.
- */
-export async function pushObservations(page: Page): Promise<void> {
-  const response = await page.request.post(`${HUB_API}/__test/observations/publish`);
-  if (!response.ok()) throw new Error(`observation push failed: ${response.status()} ${await response.text()}`);
-}
-
-/**
  * Wait for a route's content to finish its initial load without relying on network idleness.
  *
  * Passes once `#nh-content` is visible and no descendant still reports `aria-busy="true"`, so a

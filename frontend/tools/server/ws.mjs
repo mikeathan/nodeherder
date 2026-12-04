@@ -19,10 +19,24 @@ const DEVICE_CONFIG_SAVE_RESULT = 'deviceConfigSaveResult';
 /** Connected browser sessions, so test-only routes can push the same frames the hub would. */
 const clients = new Set();
 
-/** Broadcast one unsolicited frame to every connected page (test fixture control). */
+/**
+ * Broadcast one unsolicited frame to every connected page (test fixture control).
+ *
+ * A socket that closed between the readiness check and the send must not stop the frame from
+ * reaching later pages; drop it from the registry and continue.
+ */
 export function broadcastMessage(event, payload) {
   clients.forEach((client) => {
-    if (client.readyState === 1) sendMessage(client, event, payload);
+    if (client.readyState !== 1) {
+      clients.delete(client);
+      return;
+    }
+    try {
+      sendMessage(client, event, payload);
+    } catch (error) {
+      console.log('broadcast failed, dropping client', error);
+      clients.delete(client);
+    }
   });
 }
 

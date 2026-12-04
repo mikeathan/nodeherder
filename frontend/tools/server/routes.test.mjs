@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import { after, before, test } from 'node:test';
+import http from 'node:http';
+
+// The fixture mode is read when the mock modules load, so set it before importing them.
+process.env.NODEHERDER_E2E_RUN_ID = 'fixture-test';
+const express = (await import('express')).default;
+const { initState } = await import('./state.mjs');
+const { registerRoutes } = await import('./routes.mjs');
+const { registerWebsocket } = await import('./ws.mjs');
+
+let server;
+let base;
+let socket;
+let frames = [];
+let nextId = 0;
+const waiters = new Map();
+
+function waitFor(type, match = () => true, timeoutMs = 2_000) {
+  const existing = frames.find((frame) => frame.type === type && match(frame.payload));
+  if (existing) return Promise.resolve(existing);
+  const id = ++nextId;
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      waiters.delete(id);
+      reject(new Error(`timed out waiting for ${type}`));
+    }, timeoutMs);
+    waiters.set(id, (frame) => {
+      if (frame.type !== type || !match(frame.payload)) return false;
+      clearTimeout(timer);
+      waiters.delete(id);
+      resolve(frame);
+      return true;
+    });
+  });
+}
+
+async function post(path, body) {
+  const response = await fetch(`${base}${path}`, {
+    method: 'POST',
+    headers: body === undefined ? undefined : { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  assert.equal(response.ok, true, `${path} returned ${response.status}`);
+  return response.status === 204 ? null : response.json();
+}
+
+before(async () => {
+  initState();
+  const app = express();
+  app.use(express.json());
+  server = http.createServer(app);
+  registerWebsocket(app, server);
+  registerRoutes(app);
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  base = `http://127.0.0.1:${server.address().port}`;
+  socket = new WebSocket(`${base.replace('http', 'ws')}/ws`);
+  socket.addEventListener('message', (event) => {
+    const frame = JSON.parse(String(event.data));
+    frames.push(frame);
+    for (const waiter of [...waiters.values()]) waiter(frame);
+  });
+  await new Promise((resolve, reject) => {
+    socket.addEventListener('open', resolve, { once: true });
+    socket.addEventListener('error', reject, { once: true });
+  });
+});
+
+after(async () => {
+  socket?.close();
+  if (server) await new Promise((resolve) => server.close(resolve));
+});
+
+test('e2e mode sends the connect snapshot and stops periodic observations', async () => {
+  await waitFor('observations');
+  frames = frames.filter((frame) => frame.type !== 'observations');
+  await new Promise((resolve) => setTimeout(resolve, 2_100));
+  assert.equal(frames.filter((frame) => frame.type === 'observations').length, 0);
+});
+
+test('fixture push routes deliver device, observation and logger frames', async () => {
+  frames = [];
+  assert.equal(await post('/api/__test/device/light-1/update', { data: { state: 'ON' }, availability: 'online' }), null);
+  const device = await waitFor('deviceUpdated', (payload) => payload.id === 'light-1');
+  assert.equal(device.payload.availability, 'online');
+  assert.deepEqual(device.payload.data, { state: 'ON' });
+
+  frames = [];
+  assert.equal(await post('/api/__test/observations/publish'), null);
+  const observation = await waitFor('observations');
+  assert.equal(observation.payload.observing, true);
+
+  frames = [];
+  assert.equal(await post('/api/__test/console/log', { level: 'warning', message: 'fixture log' }), null);
+  const log = await waitFor('logger');
+  assert.equal(log.payload.level, 'warning');
+  assert.equal(log.payload.message, 'fixture log');
+});
+
+test('observation control publishes the new state and versions increase', async () => {
+  const first = await post('/api/__test/reset');
+  frames = [];
+  const off = await post('/api/__test/observation', { enabled: false });
+  assert.equal(off.observing, false);
+  assert.ok(off.version > first.version);
+  const observation = await waitFor('observations');
+  assert.equal(observation.payload.observing, false);
+
+  const second = await post('/api/__test/reset');
+  assert.ok(second.version > off.version);
+  await post('/api/__test/observation', { enabled: true });
+});

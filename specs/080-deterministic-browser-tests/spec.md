@@ -80,8 +80,8 @@ Independent verification: affected Playwright specs on the built bundle, desktop
 
 `frontend/tools/server/ws.mjs` owns connected clients and broadcasts. `routes.mjs` owns the
 `/api/__test/*` fixture surface. `frontend/e2e/support/fixtures.ts` exposes
-`pushDeviceUpdate`, `pushObservations`, `resetMockState`, `resetHomeLayout` and
-`waitForContentReady`. These are test-only interfaces; production consumers don't see them.
+`pushDeviceUpdate`, `resetMockState`, `resetHomeLayout` and `waitForContentReady`; the
+observation publisher is exercised directly through its fixture route. These are test-only interfaces; production consumers don't see them.
 
 ## Questions and assumptions
 
