@@ -1,6 +1,7 @@
 # Plan: CI and tooling
 
-Status: Draft (programme plan; no implementation authorised) | Updated: 2026-12-03
+Status: Draft (programme plan; no implementation authorised); CI-01 and CI-02 implemented by
+[spec 078](../../specs/078-ci-static-analysis-and-vuln-scan/spec.md) | Updated: 2026-12-04
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: CI/tooling (CI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -10,7 +11,7 @@ Catch more defect classes before merge (static analysis, vulnerabilities, secret
 dependencies current, and produce releases, without lengthening the critical path (E2E remains the
 longest job; see [plan 10](10-e2e-speed-and-reliability.md)).
 
-## Current behaviour (verified)
+## Current behaviour (before spec 078, verified 2026-12-03)
 
 From [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and [docs/ci.md](../ci.md):
 - Go: `go vet`, tests, race tests; no golangci-lint/staticcheck/gosec.
@@ -73,4 +74,4 @@ From [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and [docs/ci.md]
 
 | IDs | Paths | Procedure | Actual result |
 | --- | --- | --- | --- |
-| CI-01…09 | .github/workflows/ci.yml, new config files | Each job observed green on a PR (no first-run on merge, per AGENTS.md); `actionlint` passes; docs/ci.md updated | pending |
+| CI-01…09 | .github/workflows/ci.yml, new config files | Each job observed green on a PR (no first-run on merge, per AGENTS.md); `actionlint` passes; docs/ci.md updated | CI-01/02 done in spec 078: golangci-lint with new-issues baseline, govulncheck, npm audit and Trivy; 31 reachable Go and 4 npm advisories fixed. CI-03…09 pending |
