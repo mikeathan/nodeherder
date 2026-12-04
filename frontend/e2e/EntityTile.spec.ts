@@ -2,6 +2,24 @@ import { test, expect, signIn } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 
+test('Home tile footer shows only the report age', async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const light = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
+    light.last_seen = new Date().toISOString();
+    await route.fulfill({ response, json: body });
+  });
+  await signIn(page, ui.home.path);
+  const tile = ui.home.tile(page, 'living room group', 'Brightness');
+  const meta = tile.locator('.nh-tile-meta');
+  await expect(meta).toBeVisible();
+  await expect(meta).not.toContainText(/Living room light/i);
+  await expect(meta).toContainText('Last seen');
+  await expect(meta.locator('time')).toBeVisible();
+  await expect(meta.locator('svg.nh-ic')).toHaveCount(1);
+});
+
 test('Home tile retains its confirmed reading and appearance while a toggle awaits confirmation', async ({ page }) => {
   const commands: { id: string; name: string; value: unknown }[] = [];
   let confirm!: () => void;
