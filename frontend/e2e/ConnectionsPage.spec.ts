@@ -207,12 +207,20 @@ test('Form and YAML repair share a draft across Help and work without horizontal
   await page.getByRole('link', { name: 'Help', exact: true }).click();
   await page.getByRole('searchbox', { name: 'Find help' }).fill('schema');
   await expect(page.getByRole('heading', { name: 'Map the response fields' })).toBeVisible();
-  // Deliberately slow instance loading: focus must be restored after the disabled fieldset reopens.
+  // Deliberately hold instance loading open: focus must be restored after the fieldset reopens.
+  let releaseInstances!: () => void;
+  let requestInstances!: () => void;
+  const instancesGate = new Promise<void>((resolve) => { releaseInstances = resolve; });
+  const instancesRequested = new Promise<void>((resolve) => { requestInstances = resolve; });
   await page.route('**/api/integrations/instances', async (route) => {
-    await new Promise((resolve) => setTimeout(resolve, 200));
+    requestInstances();
+    await instancesGate;
     await route.fallback();
   });
-  await page.getByRole('link', { name: 'Configure operations', exact: true }).click();
+  const configure = page.getByRole('link', { name: 'Configure operations', exact: true }).click();
+  await instancesRequested;
+  releaseInstances();
+  await configure;
   await expect(page.getByRole('textbox', { name: 'Display name', exact: true })).toHaveValue('Waste dates provider');
   await expect(page.getByRole('textbox', { name: 'Provider URL', exact: true })).toBeFocused();
   await page.getByRole('button', { name: 'YAML', exact: true }).click();

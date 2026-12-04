@@ -1,6 +1,6 @@
 # Plan: E2E speed and reliability
 
-Status: Draft; E2E-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); E2E-02 and E2E-08 (dependency cache, per-shard build) by [spec 077](../../specs/077-e2e-ci-speed/spec.md) | Updated: 2026-12-04
+Status: Draft; E2E-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); E2E-02 and E2E-08 (dependency cache, per-shard build) by [spec 077](../../specs/077-e2e-ci-speed/spec.md); E2E-03…E2E-05 by [spec 080](../../specs/080-deterministic-browser-tests/spec.md) | Updated: 2026-12-04
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Browser tests (E2E)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -178,8 +178,8 @@ Rollback: each step is a config/fixture change revertible on its own; the dev-se
 | --- | --- | --- | --- |
 | E2E-01 | frontend/tools/quality, .github/workflows/ci.yml, docs/ci.md | Summary appears on a PR run; numbers match artifacts | pending |
 | E2E-02 | frontend/playwright.config.ts, e2e/support/fixtures.ts, vite.config.js | Full desktop + mobile suite green; startup time recorded | PASS by spec 077: desktop 226/9 skipped (4.4 min), mobile 235 (4.8 min) |
-| E2E-03 | frontend/tools/server/*.mjs, e2e/support/fixtures.ts, affected specs | `tools/server/history.test.mjs`-style unit tests for push routes; suite green 3× | pending |
-| E2E-04/05 | affected specs | No `waitForTimeout`/sleep/`networkidle` left (grep check in CI); timings before/after | pending |
+| E2E-03 | frontend/tools/server/*.mjs, e2e/support/fixtures.ts, affected specs | Deterministic push routes; no background timers in e2e; suite green | PASS by spec 080: push routes, loud resets, home/observation flows green |
+| E2E-04/05 | affected specs | No `waitForTimeout`/sleep/`networkidle` left (grep check in CI); timings before/after | PASS by spec 080: grep clean; confirmation/permit/ESPHome use `page.clock`; readiness replaced `networkidle` |
 | E2E-06/07 | specs (tags), playwright.config.ts, nightly workflow | Mobile case count and duration recorded; nightly run green | pending |
 | E2E-08 | .github/workflows/ci.yml | Cache hit observed; job overhead before/after | partial by spec 077: dependency cache + bundle/fixture per shard; duration-balanced shards pending; CI timings pending |
 | E2E-09 | fixtures, mock server, backend/internal/hub_test.go | Suite green with `workers: 4` 5× consecutively; `go test -race ./internal` | pending |

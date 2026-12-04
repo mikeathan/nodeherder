@@ -1,4 +1,4 @@
-import { test, expect, signIn, lazyModuleMatcher } from './support/fixtures';
+import { test, expect, signIn, lazyModuleMatcher, waitForContentReady } from './support/fixtures';
 import { MOCK } from './support/mock';
 
 // Spec 007 NFR-01, NFR-06: no screen scrolls sideways at desktop or phone width.
@@ -12,7 +12,7 @@ test.describe('responsive layout', () => {
     await signIn(page);
     for (const path of [...PATHS, ...SETTINGS_SECTIONS.map((id) => `/settings?section=${id}`)]) {
       await page.goto(path);
-      await page.waitForLoadState('networkidle');
+      await waitForContentReady(page);
       const overflow = await page.evaluate(() => {
         const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
         return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((d) => d > 1);

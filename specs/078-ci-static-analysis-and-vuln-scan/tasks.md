@@ -1,6 +1,6 @@
 # Tasks: CI static analysis and vulnerability scanning
 
-Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: in progress
+Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 ## Preparation
 

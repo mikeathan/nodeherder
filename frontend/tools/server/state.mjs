@@ -3,7 +3,7 @@ import moment from 'moment';
 import { readFileSync } from 'node:fs';
 import 'moment-timezone';
 import { createRequire } from 'module';
-import { paths } from './config.mjs';
+import { E2E, paths } from './config.mjs';
 import { currentTime, sendMessage } from './utils.mjs';
 
 // --- Constants for mock generation ---
@@ -900,6 +900,6 @@ export function runPermitJoin(ws, bridgeConfig) {
       appConfig.bridge.permitJoin = false;
       appConfig.bridge.maxTimeAllowed.value = 0;
       sendMessage(ws, 'bridgeConfig', appConfig.bridge);
-    }, 2000);
+    }, E2E ? 0 : 2000);
   }
 }

@@ -11,30 +11,50 @@ import {
 } from './state.mjs';
 import { sendMessage, sendReply, sendOperationSuccess, sendOperationFailed, currentTime } from './utils.mjs';
 import { getAllMetricsForDevice, getMetricsForDevice } from './metrics-mock.mjs';
+import { E2E } from './config.mjs';
 
 /** Correlated reply used by the real backend; the dev server acknowledges the same way. */
 const DEVICE_CONFIG_SAVE_RESULT = 'deviceConfigSaveResult';
+
+/** Connected browser sessions, so test-only routes can push the same frames the hub would. */
+const clients = new Set();
+
+/** Broadcast one unsolicited frame to every connected page (test fixture control). */
+export function broadcastMessage(event, payload) {
+  clients.forEach((client) => {
+    if (client.readyState === 1) sendMessage(client, event, payload);
+  });
+}
+
+/** Publish the current wireless observation fixture to every connected page. */
+export function broadcastObservationSnapshot() {
+  broadcastMessage('observations', buildObservationSnapshot());
+}
 
 export function registerWebsocket(app, server) {
   expressWs(app, server);
 
   app.ws('/ws', function (ws) {
     console.log('client connected');
+    clients.add(ws);
     let connected = true;
     const intervals = [];
     let consoleLogIntervalId = 0;
     const logSeverity = ['info', 'warning', 'error', 'critical'];
 
-    // periodic device updates per connected client
-    settings.forEach((s) => {
-      const id = setInterval(function () {
-        if (!connected) return;
-        const updatePayload = buildDeviceUpdatedPayload(s);
-        if (!updatePayload) return;
-        sendMessage(ws, 'deviceUpdated', updatePayload);
-      }, s.delayInMs);
-      intervals.push(id);
-    });
+    // Periodic device updates per connected client. Browser tests push the exact report they
+    // need (E2E-03); only the manual dev server keeps the live simulation.
+    if (!E2E) {
+      settings.forEach((s) => {
+        const id = setInterval(function () {
+          if (!connected) return;
+          const updatePayload = buildDeviceUpdatedPayload(s);
+          if (!updatePayload) return;
+          sendMessage(ws, 'deviceUpdated', updatePayload);
+        }, s.delayInMs);
+        intervals.push(id);
+      });
+    }
 
     ws.on('message', async function (msg) {
       console.log('message received', msg);
@@ -97,7 +117,7 @@ export function registerWebsocket(app, server) {
               console.log('permitjoin already set to', obj.payload.permitJoin);
               sendOperationFailed(ws, obj, 'Permit join is already set to ' + obj.payload.permitJoin);
             }
-          }, 2000);
+          }, E2E ? 0 : 2000);
           break;
         case 'loadMetrics': {
           console.log('loadMetrics request:', obj.payload);
@@ -203,7 +223,7 @@ export function registerWebsocket(app, server) {
           break;
         case 'saveLoggerConfig': {
           appConfig.hub.logger = obj.payload;
-          if (appConfig.hub.logger.enableRemoteLogger) {
+          if (appConfig.hub.logger.enableRemoteLogger && !E2E) {
             if (consoleLogIntervalId) {
               console.log('consoleLogIntervalId already running');
               clearInterval(consoleLogIntervalId);
@@ -214,6 +234,8 @@ export function registerWebsocket(app, server) {
               const msg = { level: severity, message: severity + ' message', timestamp: Date.now() };
               sendMessage(ws, 'logger', msg);
             }, 1000);
+          } else if (appConfig.hub.logger.enableRemoteLogger) {
+            console.log('enableRemoteLogger (test fixture: explicit pushes only)');
           } else {
             console.log('disableRemoteLogger');
             clearInterval(consoleLogIntervalId);
@@ -286,13 +308,16 @@ export function registerWebsocket(app, server) {
     // Wireless observation snapshot. The real hub broadcasts this whenever aggregated state
     // changes; the mock sends one so the viewer can be rendered and asserted in a browser.
     // Rebuilt per tick rather than captured once, so a spec that turns observation off actually
-    // receives the empty broadcast the real service publishes.
+    // receives the empty broadcast the real service publishes. In e2e mode only the connect
+    // snapshot and explicit test pushes are sent.
     sendMessage(ws, 'observations', buildObservationSnapshot());
-    const observationIntervalId = setInterval(function () {
-      if (!connected) return;
-      sendMessage(ws, 'observations', buildObservationSnapshot());
-    }, 2000);
-    intervals.push(observationIntervalId);
+    if (!E2E) {
+      const observationIntervalId = setInterval(function () {
+        if (!connected) return;
+        sendMessage(ws, 'observations', buildObservationSnapshot());
+      }, 2000);
+      intervals.push(observationIntervalId);
+    }
 
     ws.on('error', function (error) {
       console.log('Cannot start server', error);
@@ -300,6 +325,7 @@ export function registerWebsocket(app, server) {
 
     ws.on('close', function (code, message) {
       console.log('Disconnection:', code, message);
+      clients.delete(ws);
       connected = false;
       intervals.forEach((id) => clearInterval(id));
       if (consoleLogIntervalId) clearInterval(consoleLogIntervalId);

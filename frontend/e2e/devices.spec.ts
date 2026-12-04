@@ -437,7 +437,9 @@ test.describe('devices', () => {
       select.dispatchEvent(new Event('input', {bubbles:true}));
     });
     sendUpdate!({ id: MOCK.livingRoomLight.id, data: { target_x: 102, target2_x: 302 } });
-    await page.waitForTimeout(100);
+    // Let the delivered report and Vue's update paint before checking that the open native
+    // selector kept the value the operator had previewed.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
     await expect(pendingSelect).toHaveValue('');
     await pendingSelect.dispatchEvent('change');
     for (const role of ['X','Y','Active'] as const) {
@@ -538,9 +540,9 @@ test.describe('devices', () => {
     await liveSlot.selectOption({ label: 'Slot 1' });
     await expect(liveSlot).toHaveValue('1');
     await expect(page.getByText(/Latest raw .* mm at/)).toBeVisible();
-    await page.waitForTimeout(3500);
+    // Wait for the space to age (the visible "Captured" state) instead of sleeping past it.
+    await expect(page.getByText(/Captured .* mm at/)).toBeVisible({ timeout: 5_000 });
     await expect(liveSlot).toHaveValue('1');
-    await expect(page.getByText(/Captured .* mm at/)).toBeVisible();
 
     await page.getByRole('button', { name: 'Live', exact: true }).click();
 
@@ -983,16 +985,20 @@ test('ESPHome polling retains rows and does not erase a save failure', async ({ 
     await route.fulfill({ status: failLoad ? 503 : 200, json: { data: failLoad ? null : [{ id: 'fixture', name: 'Radar', address: '192.168.1.2', port: 6053 }], error: failLoad ? { code: 'unavailable' } : null } });
   });
   await signIn(page, '/devicedashboard');
+  await page.clock.install();
   await page.getByRole('button', { name: 'Manage ESPHome' }).click();
   const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });
   await dialog.getByRole('button', { name: 'Edit Radar' }).click();
   await dialog.getByRole('button', { name: 'Save connection' }).click();
   await expect(dialog).toContainText('The device settings could not be saved.');
   const before = reads;
-  await expect.poll(() => reads, { timeout: 8000 }).toBeGreaterThan(before);
+  // The dialog polls every five seconds; advance virtual time instead of waiting for it.
+  await page.clock.runFor(5_000);
+  await expect.poll(() => reads).toBeGreaterThan(before);
   await expect(dialog).toContainText('The device settings could not be saved.');
   failLoad = true;
-  await expect(dialog).toContainText('Showing the last loaded settings.', { timeout: 8000 });
+  await page.clock.runFor(5_000);
+  await expect(dialog).toContainText('Showing the last loaded settings.');
   await expect(dialog.getByRole('button', { name: 'Edit Radar' })).toBeVisible();
 });
 

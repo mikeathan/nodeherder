@@ -8,11 +8,12 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 
 | Check | Errors caught |
 | --- | --- |
-| Workflow and Shell Checks | Invalid Actions syntax/expressions/inline shell; Bash syntax in tracked scripts; stack-manager ShellCheck findings |
+| Workflow and Shell Checks | Invalid Actions syntax/expressions/inline shell; Bash syntax in tracked scripts; ShellCheck findings in every tracked project script (vendored `third_party` excluded) |
+| Secret Scan | New credentials in the commits a change adds, detected by gitleaks with test-fixture allowlists |
 | Deployment Tooling (Ubuntu) | Local launcher startup/shutdown/descendant cleanup; generated reporting-defaults drift and generator regressions; CLI scope/failure/dry-run/version regressions; real Compose merge, required variables, paths/ports/network using dummy fixtures |
-| Backend Tests and Build | Go module checksum changes, Linux compilation failures, uncached unit regressions, `go vet` findings, new golangci-lint findings (staticcheck, errcheck, gosec, bodyclose, ineffassign, unused) and reachable Go vulnerabilities |
+| Backend Tests and Build | Go module checksum changes, Linux compilation failures, uncached unit regressions, `go vet` findings, new golangci-lint findings (staticcheck, errcheck, gosec, bodyclose, ineffassign, unused), reachable Go vulnerabilities, and a Go coverage profile |
 | Backend Race Detection | Concurrent accesses exercised by backend tests; not proof that all races are absent |
-| Frontend Tests, Lint and Build | Locked install failures, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/browser-test TypeScript compilation and production bundle failures |
+| Frontend Tests, Lint and Build | Locked install failures, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/TypeScript compilation, production bundle failures, and a Jest coverage report |
 | Frontend E2E (desktop/mobile, shard 1/4) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
 | Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
 
@@ -110,10 +111,12 @@ minutes of tests.
 
 The E2E log contains 155 passed cases and nine existing desktop skips for phone-only
 checks. Entity-dialog tests cost about 145s across both viewports, including about
-50s for the two 50-cycle leak checks. Confirmation-timeout tests cost about 31s;
-the home light tests wait for periodic mock updates (~20s combined). Layout checks
-visit eleven routes and use `networkidle` (~20s combined). These checks retain their
-current behavior. Ordinary backend package execution is heaviest in automations
+50s for the two 50-cycle leak checks. Spec 080 removed the remaining timer waits:
+confirmation timeouts, the permit countdown and the ESPHome poll use `page.clock`;
+home pushes the device report it needs; layout checks wait for `#nh-content` and the
+absence of `aria-busy` skeletons instead of `networkidle`. The 50-cycle leak checks
+and the long spatial walk keep their deliberate budgets until the slow lane lands.
+Ordinary backend package execution is heaviest in automations
 (21.7s) and controllers (16.3s); some tests use real-time waits. Compilation and
 package scheduling also contribute to job duration.
 
@@ -161,10 +164,26 @@ queue's base SHA, which is why the backend checkout fetches full history.
 
 `govulncheck` v1.10.0 scans the backend module and fails on vulnerabilities reachable through
 called symbols. The frontend job audits shipped dependencies with
-`npm audit --omit=dev --audit-level=high` (dev-only advisories do not gate; the mock-server
-packages still sit in `dependencies` until dependency hygiene moves them). The containers job
+`npm audit --omit=dev --audit-level=high`; the mock server, moment and their peers are
+`devDependencies` now, so dev-only advisories do not gate the shipped surface. The containers job
 scans each image it builds with Trivy: fixed HIGH/CRITICAL OS/library findings fail;
 `ignore-unfixed` means a finding with no available fix never blocks.
+
+The `Secret Scan` job installs gitleaks v8.30.1 with Go and scans only the commits between the
+change's base and head (`pull_request.base.sha`, `merge_group.base_sha`, or the push's `before`).
+That keeps historical, already-removed values from failing unrelated work; the maintainer still
+owns credential rotation. [`../.gitleaks.toml`](../.gitleaks.toml) extends the upstream rules and
+allowlists test/fixture paths plus one known spec false positive; production paths are never
+allowlisted. The job is part of the `Run Tests` aggregate.
+
+Coverage is visible without a threshold. The backend test step writes `coverage.out`, adds the
+total to the job summary and uploads `backend-coverage`; Jest writes `frontend/coverage` and
+uploads `frontend-coverage`. Both artifacts are kept for 14 days.
+
+All third-party Actions are pinned by commit SHA with a version comment. [`../renovate.json`](../renovate.json)
+groups minor/patch updates, keeps majors separate, moves the Playwright package and browser image
+together and pins Action digests. Renovate needs the hosted app installed by a maintainer; the
+config alone does not schedule runs.
 
 Local equivalents:
 
@@ -175,6 +194,10 @@ govulncheck ./...
 
 # frontend/
 npm audit --omit=dev --audit-level=high
+npm test -- --ci --runInBand --coverage
+
+# root, scan the commits this branch adds
+gitleaks detect --source . --log-opts="origin/main..HEAD"
 
 # root, against a locally built image
 trivy image --severity HIGH,CRITICAL --ignore-unfixed nodeherder-backend:ci
@@ -234,12 +257,14 @@ still report runtime concurrency failures, but no longer hit the Bolt pointer-ch
 crash. Existing test assertions/CI checks remain enabled; see
 [scoped repair](../specs/003-backend-race-repair/plan.md) for evidence/rollout limits.
 
-Limits: frontend ESLint currently covers JS/config, not comprehensive Vue/TypeScript
-rules; the build checks compilation. Image smoke checks do not establish end-to-end
-API/WS/auth/device behavior or ARM64 support. Coverage thresholds and secret scanning
-remain follow-ups. Lint coverage for existing Go findings is incremental by design; the
-golangci-lint new-code baseline must not be read as a clean bill for untouched files.
-SDD acceptance and constitutional review remain manual. See the
+Limits: ESLint covers JS/config, TypeScript and Vue files, but the Vue rules stay at the
+`essential` set rather than the formatting-heavy recommended preset. Image smoke checks do
+not establish end-to-end API/WS/auth/device behavior or ARM64 support. Coverage is reported
+without thresholds, and secret scanning covers the change range rather than full history.
+Lint coverage for existing Go findings is incremental by design; the golangci-lint new-code
+baseline must not be read as a clean bill for untouched files. A real-stack smoke job
+(CI-06) still waits on health/readiness endpoints, and release publishing (CI-07) waits on
+multi-arch images. SDD acceptance and constitutional review remain manual. See the
 [verification spec](../specs/002-ci-verification/spec.md) for scope/results.
 
 References: [GitHub required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches),

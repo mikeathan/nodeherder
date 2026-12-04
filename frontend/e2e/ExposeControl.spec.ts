@@ -120,8 +120,11 @@ for (const gesture of ['keyboard', 'drag'] as const) {
     await signIn(page, `/devicepage/${MOCK.livingRoomLight.id}`);
     const slider = page.getByRole('slider', { name: 'Brightness', exact: true });
     await expect(slider).toBeEnabled();
+    let clockInstalled = false;
+    let adjustCount = 0;
 
     async function adjust() {
+      adjustCount++;
       if (gesture === 'keyboard') {
         await slider.focus();
         await slider.press('ArrowRight');
@@ -133,7 +136,13 @@ for (const gesture of ['keyboard', 'drag'] as const) {
       const max = Number(await slider.getAttribute('max'));
       const x = (v: number) => box.x + 8 + ((v - min) / (max - min)) * (box.width - 16);
       const y = box.y + box.height / 2;
-      await dragBetween(page, { x: x(value), y }, { x: x(value + 40), y });
+      // Install the virtual clock just before release, so the command and its confirmation
+      // timeout are created under fake time while the drag itself still paints in real time.
+      await dragBetween(page, { x: x(value), y }, { x: x(value + 40), y }, 14, async () => {
+        if (adjustCount !== 2 || clockInstalled) return;
+        await page.clock.install();
+        clockInstalled = true;
+      });
     }
 
     await adjust();
@@ -142,6 +151,10 @@ for (const gesture of ['keyboard', 'drag'] as const) {
     expect(commands[0].value).toBeGreaterThan(50);
     await expect(slider).toBeEnabled();
 
+    if (gesture === 'keyboard') {
+      await page.clock.install();
+      clockInstalled = true;
+    }
     await adjust();
     await expect.poll(() => commands.length).toBe(2);
     expect(commands[1].value).toBeGreaterThan(commands[0].value);
@@ -149,10 +162,13 @@ for (const gesture of ['keyboard', 'drag'] as const) {
     await expect(slider).toHaveAttribute('aria-busy', 'true');
     await expect(page.getByText(/Sending|Waiting for device confirmation/)).toHaveCount(0);
     await expect(page.locator('.nh-xc .nh-spin, .nh-xc-pending, .nh-xc-card-wait')).toHaveCount(0);
-    await expect(page.getByText(/did not confirm the change/)).toBeVisible({ timeout: 7000 });
+    // Advance past the 5 s confirmation window instead of waiting for it.
+    await page.clock.runFor(6_000);
+    await expect(page.getByText(/did not confirm the change/)).toBeVisible();
     await expect(slider).toBeEnabled();
     // A timed-out draft must return to the device-confirmed value.
     await expect(slider).toHaveValue(String(commands[0].value));
+    await page.clock.resume();
 
     await slider.focus();
     await adjust();
