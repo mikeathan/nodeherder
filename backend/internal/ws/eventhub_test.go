@@ -27,6 +27,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/olahol/melody"
 )
 
 func TestHubNewClientEventsAreReceived(t *testing.T) {
@@ -1956,7 +1957,7 @@ func TestWebSocketConcurrentClientLifecycle(t *testing.T) {
 	endpoint := ws.NewWebSocket()
 	const clients = 16
 	received := make(chan struct{}, clients)
-	endpoint.Start(func([]byte) { received <- struct{}{} })
+	endpoint.Start(func(*melody.Session, []byte) { received <- struct{}{} })
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if err := endpoint.HandleRequest(w, r); err != nil {
 			t.Errorf("upgrade: %v", err)
@@ -2096,4 +2097,229 @@ func TestInvalidCorrelatedDeviceConfigSaveDoesNotPersist(t *testing.T) {
 	if called.Load() || reply["type"] != ws.OperationFailed {
 		t.Fatal("invalid request persisted", reply)
 	}
+}
+
+// --- Correlated request/reply (spec 076) ---
+
+// correlatedClient owns one read goroutine so the test can wait for a frame and assert
+// silence without setting a read deadline: gorilla leaves a connection unusable after
+// a deadline expires, which would mask a healthy socket behind the next assertion.
+type correlatedClient struct {
+	conn   *websocket.Conn
+	frames chan []byte
+	errs   chan error
+}
+
+func newCorrelatedClient(t *testing.T, conn *websocket.Conn) *correlatedClient {
+	t.Helper()
+	client := &correlatedClient{conn: conn, frames: make(chan []byte, 16), errs: make(chan error, 1)}
+	go func() {
+		for {
+			_, message, err := conn.ReadMessage()
+			if err != nil {
+				client.errs <- err
+				return
+			}
+			client.frames <- message
+		}
+	}()
+	return client
+}
+
+// expectFrame reads one frame, requires its type, and returns the decoded envelope.
+func (c *correlatedClient) expectFrame(t *testing.T, wantType string) map[string]interface{} {
+	t.Helper()
+	select {
+	case message := <-c.frames:
+		var frame map[string]interface{}
+		if err := json.Unmarshal(message, &frame); err != nil {
+			t.Fatalf("decoding %q frame: %v", wantType, err)
+		}
+		if frame["type"] != wantType {
+			t.Fatalf("frame type = %v, want %q (frame %s)", frame["type"], wantType, message)
+		}
+		return frame
+	case err := <-c.errs:
+		t.Fatalf("reading %q frame: %v", wantType, err)
+	case <-time.After(3 * time.Second):
+		t.Fatalf("timed out waiting for %q frame", wantType)
+	}
+	return nil
+}
+
+// expectNoFrame asserts no frame arrives within the wait window. Reading stays possible
+// afterwards because no socket deadline is involved.
+func (c *correlatedClient) expectNoFrame(t *testing.T, wait time.Duration) {
+	t.Helper()
+	select {
+	case message := <-c.frames:
+		t.Fatalf("unexpected frame: %s", message)
+	case err := <-c.errs:
+		t.Fatalf("socket failed instead of staying silent: %v", err)
+	case <-time.After(wait):
+	}
+}
+
+// newCorrelatedClients starts two independent browser-style WebSocket clients on one
+// hub. Each client sends one uncorrelated loadMCPStatus request; reading both replies
+// proves both sessions are registered before the test sends a correlated frame.
+func newCorrelatedClients(t *testing.T, hub ws.EventHub) (*correlatedClient, *correlatedClient) {
+	t.Helper()
+	handler := api.NewWsHandler(hub)
+	serverA, connA := NewTestWsServer(t, handler)
+	serverB, connB := NewTestWsServer(t, handler)
+	t.Cleanup(func() {
+		_ = connA.Close()
+		_ = connB.Close()
+		serverA.Close()
+		serverB.Close()
+	})
+	clientA := newCorrelatedClient(t, connA)
+	clientB := newCorrelatedClient(t, connB)
+
+	ready := func(sender *websocket.Conn) {
+		SendMessage(t, sender, []byte(`{"type":"loadMCPStatus","payload":{}}`))
+		clientA.expectFrame(t, ws.MCPStatus)
+		clientB.expectFrame(t, ws.MCPStatus)
+	}
+	ready(connA)
+	ready(connB)
+	return clientA, clientB
+}
+
+func TestCorrelatedRequestRepliesOnlyToRequester(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnLoadMetrics(func(interface{}) (interface{}, error) {
+		return map[string]interface{}{"deviceId": "lamp"}, nil
+	})
+
+	requester, observer := newCorrelatedClients(t, hub)
+	SendMessage(t, requester.conn, []byte(`{"type":"loadMetrics","payload":{"id":"lamp"},"id":"req-metrics-1"}`))
+
+	reply := requester.expectFrame(t, ws.Metrics)
+	if reply["replyTo"] != "req-metrics-1" {
+		t.Fatalf("replyTo = %v, want req-metrics-1", reply["replyTo"])
+	}
+	observer.expectNoFrame(t, 300*time.Millisecond)
+
+	// The observer's socket stays healthy: an unrelated state broadcast still arrives.
+	if err := hub.Broadcast(ws.DeviceUpdated, map[string]interface{}{"id": "lamp"}); err != nil {
+		t.Fatalf("broadcast: %v", err)
+	}
+	observer.expectFrame(t, ws.DeviceUpdated)
+}
+
+func TestUncorrelatedRequestKeepsBroadcastReply(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnLoadMetrics(func(interface{}) (interface{}, error) {
+		return map[string]interface{}{"deviceId": "lamp"}, nil
+	})
+
+	requester, observer := newCorrelatedClients(t, hub)
+	SendMessage(t, requester.conn, []byte(`{"type":"loadMetrics","payload":{"id":"lamp"}}`))
+
+	for name, client := range map[string]*correlatedClient{"requester": requester, "observer": observer} {
+		frame := client.expectFrame(t, ws.Metrics)
+		if _, present := frame["replyTo"]; present {
+			t.Fatalf("%s received replyTo on a legacy broadcast: %v", name, frame["replyTo"])
+		}
+	}
+}
+
+func TestCorrelatedFailureRepliesOnlyToRequester(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnDeviceRemove(func(interface{}) error { return errors.New("device not found") })
+
+	requester, observer := newCorrelatedClients(t, hub)
+	SendMessage(t, requester.conn, []byte(`{"type":"deviceRemove","payload":{"id":"missing"},"id":"req-remove-1"}`))
+
+	reply := requester.expectFrame(t, ws.OperationFailed)
+	if reply["replyTo"] != "req-remove-1" || reply["payload"] != "device not found" {
+		t.Fatalf("unexpected failure frame: %v", reply)
+	}
+	observer.expectNoFrame(t, 300*time.Millisecond)
+}
+
+func TestCorrelatedMetricsErrorRepliesToRequester(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnLoadMetrics(func(interface{}) (interface{}, error) {
+		return nil, errors.New("LoadDeviceMetricsRequest failed. Device missing not found")
+	})
+
+	requester, observer := newCorrelatedClients(t, hub)
+	SendMessage(t, requester.conn, []byte(`{"type":"loadMetrics","payload":{"id":"missing"},"id":"req-metrics-error"}`))
+
+	reply := requester.expectFrame(t, ws.OperationFailed)
+	if reply["replyTo"] != "req-metrics-error" {
+		t.Fatalf("replyTo = %v, want req-metrics-error", reply["replyTo"])
+	}
+	if reply["payload"] != "LoadDeviceMetricsRequest failed. Device missing not found" {
+		t.Fatalf("unexpected failure payload: %v", reply["payload"])
+	}
+	observer.expectNoFrame(t, 300*time.Millisecond)
+}
+
+func TestCorrelatedStateResultStaysBroadcast(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnDeleteAutomation(func(interface{}) (interface{}, error) {
+		return []map[string]interface{}{{"id": "a1"}}, nil
+	})
+
+	requester, observer := newCorrelatedClients(t, hub)
+	SendMessage(t, requester.conn, []byte(`{"type":"deleteAutomation","payload":{"id":"a1"},"id":"req-delete-1"}`))
+
+	for name, client := range map[string]*correlatedClient{"requester": requester, "observer": observer} {
+		frame := client.expectFrame(t, ws.Automations)
+		if _, present := frame["replyTo"]; present {
+			t.Fatalf("%s received a targeted reply for shared state: %v", name, frame["replyTo"])
+		}
+	}
+}
+
+func TestInvalidRequestIDFallsBackToBroadcast(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnLoadMetrics(func(interface{}) (interface{}, error) { return map[string]interface{}{"ok": true}, nil })
+
+	requester, observer := newCorrelatedClients(t, hub)
+	SendMessage(t, requester.conn, []byte(`{"type":"loadMetrics","payload":{},"id":"req\u0000bad"}`))
+
+	for name, client := range map[string]*correlatedClient{"requester": requester, "observer": observer} {
+		frame := client.expectFrame(t, ws.Metrics)
+		if _, present := frame["replyTo"]; present {
+			t.Fatalf("%s received an echoed invalid id: %v", name, frame["replyTo"])
+		}
+	}
+}
+
+func TestCorrelatedSettingsSaveTargetsRequester(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnSaveDeviceConfigOverride(func(interface{}) error { return nil })
+
+	requester, observer := newCorrelatedClients(t, hub)
+	saveToken := "00000000-0000-0000-0000-000000000001"
+	SendMessage(t, requester.conn, []byte(`{"type":"saveDeviceConfigOverride","payload":{"id":"lamp","requestId":"`+saveToken+`"},"id":"req-save-1"}`))
+
+	reply := requester.expectFrame(t, ws.DeviceConfigSaveResult)
+	if reply["replyTo"] != "req-save-1" {
+		t.Fatalf("replyTo = %v, want req-save-1", reply["replyTo"])
+	}
+	result, ok := reply["payload"].(map[string]interface{})
+	if !ok || result["requestId"] != saveToken || result["success"] != true {
+		t.Fatalf("unexpected settings result: %v", reply["payload"])
+	}
+	observer.expectNoFrame(t, 300*time.Millisecond)
 }

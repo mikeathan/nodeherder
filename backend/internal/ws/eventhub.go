@@ -13,12 +13,18 @@ import (
 	"strings"
 
 	"github.com/google/uuid"
+	"github.com/olahol/melody"
 )
 
 const (
 	settingsRequestIDKey = "requestId"
 	settingsDeviceIDKey  = "id"
 	maxSettingsDeviceID  = 256
+
+	// maxRequestIDLength bounds an echoed envelope correlation id. The transport field
+	// is opaque; it is validated only so an oversized or control-character value cannot
+	// be reflected into a reply frame.
+	maxRequestIDLength = 128
 
 	settingsSaveFailure     = "Device settings could not be saved. Previous settings remain active."
 	invalidSettingsRequest  = "Invalid settings save request identifier."
@@ -380,11 +386,20 @@ func (h *eventHubImpl) Close() error {
 }
 
 func (h *eventHubImpl) Start() {
-	h.server.Start(func(message []byte) { h.handleHubEvents(message) })
+	h.server.Start(func(session *melody.Session, message []byte) {
+		h.handleHubEvents(wsRequest{session: session}, message)
+	})
+}
+
+// wsRequest carries the per-frame correlation context. Handlers run concurrently on
+// each session's read pump, so this must never live on eventHubImpl.
+type wsRequest struct {
+	session   *melody.Session
+	requestID string
 }
 
 // TODO: abstract this so we can mock it
-func (c *eventHubImpl) handleHubEvents(message []byte) {
+func (c *eventHubImpl) handleHubEvents(request wsRequest, message []byte) {
 	var eventMsg = &EventMessage{}
 
 	if err := json.Unmarshal(message, &eventMsg); err != nil {
@@ -393,121 +408,135 @@ func (c *eventHubImpl) handleHubEvents(message []byte) {
 		utils.LogLocalWarnf("wsServer handleHubEvents: unmarshal error: %s", err.Error())
 		return
 	}
+	// An invalid correlation id is ignored rather than reflected; the request keeps the
+	// legacy broadcast behaviour.
+	if validRequestID(eventMsg.ID) {
+		request.requestID = eventMsg.ID
+	}
 
 	switch eventMsg.Type {
 
 	case LoadAutomations:
 		msg := c.onLoadAutomations()
-		err := c.Broadcast(Automations, msg)
-		if err != nil {
-			utils.LogLocalErrorf("Failed to broadcast onLoadAutomations %s", err.Error())
+		if err := c.respond(request, Automations, msg, false); err != nil {
+			utils.LogLocalErrorf("Failed to respond with automations %s", err.Error())
 		}
 
 	case LoadMetrics:
-		c.execute(eventExecutorOptionsWithResultNoError(eventMsg.Payload, wrapPayloadWithResult(c.onLoadMetrics), Metrics))
+		// Correlation makes silence indistinguishable from a dropped reply, so handler
+		// errors must answer the requester instead of leaving the chart waiting.
+		c.execute(request, eventExecutorOptionsWithResult(eventMsg.Payload, wrapPayloadWithResult(c.onLoadMetrics), Metrics))
 
 	case LoadAppconfig:
-		c.execute(eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadAppConfig), AppConfig))
+		c.execute(request, eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadAppConfig), AppConfig))
 
 	case SaveDeviceConfigOverride:
-		c.saveDeviceConfigOverride(eventMsg.Payload)
+		c.saveDeviceConfigOverride(request, eventMsg.Payload)
 
 	case DeleteDeviceConfigOverride:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeleteDeviceConfigOverride)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeleteDeviceConfigOverride)))
 
 	case SaveObservationIdentity:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveObservationIdentity)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveObservationIdentity)))
 
 	case DeleteObservationIdentity:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeleteObservationIdentity)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeleteObservationIdentity)))
 
 	case SaveDeviceConfigDefaults:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveDeviceConfigDefaults)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveDeviceConfigDefaults)))
 
 	case SaveHistoryConfig:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveHistoryConfig)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveHistoryConfig)))
 
 	case SaveAutomation:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveAutomation)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveAutomation)))
 
 	case DeleteAutomation:
-		c.execute(eventExecutorOptionsWithResult(eventMsg.Payload, wrapPayloadWithResult(c.onDeleteAutomation), Automations))
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onDeleteAutomation), Automations))
 
 	case DeleteAutomationTrigger:
-		c.execute(eventExecutorOptionsWithResult(eventMsg.Payload, wrapPayloadWithResult(c.onDeleteAutomationTrigger), AutomationUpdated))
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onDeleteAutomationTrigger), AutomationUpdated))
 
 	case DeviceSetValue:
-		c.execute(eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceSetValue)))
+		c.execute(request, eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceSetValue)))
 
 	case DeviceRename:
-		c.execute(eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceRename)))
+		c.execute(request, eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceRename)))
 
 	case DeviceRemove:
-		c.execute(eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceRemove)))
+		c.execute(request, eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceRemove)))
 
 	case DeviceInterview:
-		c.execute(eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceInterview)))
+		c.execute(request, eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeviceInterview)))
 
 	case BridgePermitJoin:
-		c.execute(eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onBridgePermitJoin)))
+		c.execute(request, eventExecutorOptionsWithoutSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onBridgePermitJoin)))
 
 	case SaveLoggerConfig:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveLoggerConfig)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveLoggerConfig)))
 
 	case SaveAssistantConfig:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveAssistantConfig)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveAssistantConfig)))
 
 	case SaveDashboardGroup:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveDashboardGroup)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveDashboardGroup)))
 
 	case RenameDashboardGroup:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadWithResult(c.onRenameDashboardGroup)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadWithResult(c.onRenameDashboardGroup)))
 
 	case DeleteDashboardGroup:
-		c.execute(eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeleteDashboardGroup)))
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeleteDashboardGroup)))
 
 	case ImportDashboardGroups:
 		// will need refactoring
 		err := c.onImportDashboardGroups(eventMsg.Payload)
 		if err != nil {
 			utils.LogLocalErrorf("Failed to import dashboard groups: %v", err)
-			c.Broadcast(OperationFailed, err.Error())
+			if replyErr := c.respondFailure(request, err.Error()); replyErr != nil {
+				utils.LogLocalErrorf("Failed to report dashboard import failure: %v", replyErr)
+			}
 			return
 		}
 		res, err := c.onLoadDashboardGroups()
 		if err != nil {
 			utils.LogLocalErrorf("Failed to load dashboard groups: %v", err)
-			c.Broadcast(OperationFailed, err.Error())
-
+			if replyErr := c.respondFailure(request, err.Error()); replyErr != nil {
+				utils.LogLocalErrorf("Failed to report dashboard import failure: %v", replyErr)
+			}
 			return
 		}
 		ds, ok := res.(map[string]*settings.DashboardGroup)
 		if !ok {
 			utils.LogLocalErrorf("onLoadDashboardGroups: Failed to cast to map[string]*settings.DashboardGroup")
-			c.Broadcast(OperationFailed, "Failed to cast to map[string]*settings.DashboardGroup")
+			if replyErr := c.respondFailure(request, "Failed to cast to map[string]*settings.DashboardGroup"); replyErr != nil {
+				utils.LogLocalErrorf("Failed to report dashboard import failure: %v", replyErr)
+			}
 			return
 		}
 
-		err = c.Broadcast(DashboardGroups, ds)
-		if err != nil {
+		// The imported groups are shared state: every tab must converge, so this stays
+		// a broadcast even for a correlated request.
+		if err := c.respond(request, DashboardGroups, ds, true); err != nil {
 			utils.LogLocalErrorf("Failed to broadcast onLoadDashboardGroups %s", err.Error())
-			c.Broadcast(OperationFailed, err.Error())
+			if replyErr := c.respondFailure(request, err.Error()); replyErr != nil {
+				utils.LogLocalErrorf("Failed to report dashboard import failure: %v", replyErr)
+			}
 		}
 
 	case LoadDashboardGroups:
-		c.execute(eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadDashboardGroups), DashboardGroups))
+		c.execute(request, eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadDashboardGroups), DashboardGroups))
 
 	case LoadMCPStatus:
-		c.execute(eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadMCPStatus), MCPStatus))
+		c.execute(request, eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadMCPStatus), MCPStatus))
 
 	case RestartMCP:
-		c.execute(eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onRestartMCP), MCPStatus))
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(nil, wrapNoPayload(c.onRestartMCP), MCPStatus))
 
 	case StopMCP:
-		c.execute(eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onStopMCP), MCPStatus))
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(nil, wrapNoPayload(c.onStopMCP), MCPStatus))
 
 	case StartMCP:
-		c.execute(eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onStartMCP), MCPStatus))
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(nil, wrapNoPayload(c.onStartMCP), MCPStatus))
 
 	default:
 
@@ -516,7 +545,7 @@ func (c *eventHubImpl) handleHubEvents(message []byte) {
 	}
 }
 
-func (c *eventHubImpl) execute(opts *eventExecutorOptions) {
+func (c *eventHubImpl) execute(request wsRequest, opts *eventExecutorOptions) {
 
 	if opts.Action == nil {
 		return
@@ -532,9 +561,8 @@ func (c *eventHubImpl) execute(opts *eventExecutorOptions) {
 	result, err := opts.Action(opts.Payload)
 	if err != nil {
 		if opts.ReportError {
-			err = c.Broadcast(OperationFailed, err.Error())
-			if err != nil {
-				utils.LogLocalErrorf("Failed to broadcast OperationFailed %s", err.Error())
+			if replyErr := c.respondFailure(request, err.Error()); replyErr != nil {
+				utils.LogLocalErrorf("Failed to report OperationFailed %s", replyErr.Error())
 			}
 		}
 		return
@@ -553,15 +581,50 @@ func (c *eventHubImpl) execute(opts *eventExecutorOptions) {
 	if successEvent == "" {
 		successEvent = OperationSuccess
 	}
-	err = c.Broadcast(successEvent, reportResult)
+	err = c.respond(request, successEvent, reportResult, opts.BroadcastResult)
 	if err != nil {
-		utils.LogLocalErrorf("Failed to broadcast successEvent %s. Error: %s", successEvent, err.Error())
-		// A rejected result must still answer the request. LoadMetrics in particular uses
-		// ReportError=false, so without this the browser waits forever with no diagnostic.
-		if reportErr := c.Broadcast(OperationFailed, err.Error()); reportErr != nil {
-			utils.LogLocalErrorf("Failed to broadcast OperationFailed %s", reportErr.Error())
+		utils.LogLocalErrorf("Failed to send successEvent %s. Error: %s", successEvent, err.Error())
+		// A rejected result must still answer the request, otherwise the browser waits with
+		// no diagnostic until its timeout fires.
+		if replyErr := c.respondFailure(request, err.Error()); replyErr != nil {
+			utils.LogLocalErrorf("Failed to report OperationFailed %s", replyErr.Error())
 		}
 	}
+}
+
+// respond writes a successful result. A correlated per-request result goes only to the
+// requesting session; shared state (BroadcastResult) and uncorrelated requests keep the
+// legacy fan-out so other tabs stay in sync and older clients keep working.
+func (c *eventHubImpl) respond(request wsRequest, eventName string, data interface{}, broadcastResult bool) error {
+	if request.session == nil || request.requestID == "" || broadcastResult {
+		return c.server.Broadcast(eventName, data)
+	}
+	return c.server.Reply(request.session, eventName, data, request.requestID)
+}
+
+// respondFailure reports an error to the requester when the frame was correlated, and
+// broadcasts it otherwise. Failures are never silent: if a targeted reply cannot be
+// written, the caller logs it locally.
+func (c *eventHubImpl) respondFailure(request wsRequest, message string) error {
+	if request.session == nil || request.requestID == "" {
+		return c.server.Broadcast(OperationFailed, message)
+	}
+	return c.server.Reply(request.session, OperationFailed, message, request.requestID)
+}
+
+// validRequestID accepts a bounded printable correlation token. The value is opaque and
+// never authorises the request; validation only stops it being reflected oversized or
+// with control characters.
+func validRequestID(id string) bool {
+	if id == "" || len(id) > maxRequestIDLength {
+		return false
+	}
+	for index := 0; index < len(id); index++ {
+		if id[index] < 0x20 || id[index] == 0x7f {
+			return false
+		}
+	}
+	return true
 }
 
 // validSettingsRequestID accepts a canonical UUID correlation token. Tokens
@@ -578,23 +641,23 @@ type deviceConfigSaveResult struct {
 	Error     string `json:"error,omitempty"`
 }
 
-func (c *eventHubImpl) saveDeviceConfigOverride(payload interface{}) {
+func (c *eventHubImpl) saveDeviceConfigOverride(request wsRequest, payload interface{}) {
 	fields, _ := payload.(map[string]interface{})
 	token, correlated := fields[settingsRequestIDKey]
 	if !correlated {
-		c.execute(eventExecutorOptionsWithSuccess(payload, wrapPayloadNoResult(c.onSaveDeviceConfigOverride)))
+		c.execute(request, eventExecutorOptionsWithSuccess(payload, wrapPayloadNoResult(c.onSaveDeviceConfigOverride)))
 		return
 	}
 	requestID, ok := token.(string)
 	if !ok || !validSettingsRequestID(requestID) {
-		if err := c.Broadcast(OperationFailed, invalidSettingsRequest); err != nil {
+		if err := c.respondFailure(request, invalidSettingsRequest); err != nil {
 			utils.LogLocalErrorf("Failed to report invalid settings request: %v", err)
 		}
 		return
 	}
 	deviceID, _ := fields[settingsDeviceIDKey].(string)
 	if len(deviceID) > maxSettingsDeviceID || strings.TrimSpace(deviceID) == "" || strings.ContainsRune(deviceID, '\x00') {
-		if err := c.Broadcast(OperationFailed, invalidSettingsDeviceID); err != nil {
+		if err := c.respondFailure(request, invalidSettingsDeviceID); err != nil {
 			utils.LogLocalErrorf("Failed to report invalid settings device: %v", err)
 		}
 		return
@@ -615,7 +678,9 @@ func (c *eventHubImpl) saveDeviceConfigOverride(payload interface{}) {
 	} else {
 		result.Success = true
 	}
-	if err := c.Broadcast(DeviceConfigSaveResult, result); err != nil {
+	// The result belongs to the save subscriber on the requesting tab only; the payload
+	// still carries requestId for its own acknowledgement path.
+	if err := c.respond(request, DeviceConfigSaveResult, result, false); err != nil {
 		utils.LogLocalErrorf("Failed to report settings save result: %v", err)
 	}
 }
@@ -629,6 +694,10 @@ type eventExecutorOptions struct {
 	ReportResult  bool
 	ReportSuccess bool
 	ReportError   bool
+	// BroadcastResult marks a result other sessions consume as shared state. A
+	// correlated request still receives it through the broadcast, preserving the
+	// cross-tab convergence that existed before correlation.
+	BroadcastResult bool
 }
 
 func eventExecutorOptionsWithSuccess(payload interface{}, event eventAction) *eventExecutorOptions {
@@ -641,17 +710,6 @@ func eventExecutorOptionsWithSuccess(payload interface{}, event eventAction) *ev
 		ReportError:   true,
 	}
 }
-func eventExecutorOptionsWithResultNoError(payload interface{}, event eventAction, successEvent string) *eventExecutorOptions {
-	return &eventExecutorOptions{
-		Action:        event,
-		Payload:       payload,
-		SuccessEvent:  successEvent,
-		ReportResult:  true,
-		ReportSuccess: true,
-		ReportError:   false,
-	}
-}
-
 func eventExecutorOptionsWithResult(payload interface{}, event eventAction, successEvent string) *eventExecutorOptions {
 	return &eventExecutorOptions{
 		Action:        event,
@@ -661,6 +719,15 @@ func eventExecutorOptionsWithResult(payload interface{}, event eventAction, succ
 		ReportSuccess: true,
 		ReportError:   true,
 	}
+}
+
+// eventExecutorOptionsWithBroadcastResult is for mutations whose result is a shared
+// state snapshot (automation lists, dashboard groups, MCP status). Failures stay
+// correlated; the successful snapshot is broadcast.
+func eventExecutorOptionsWithBroadcastResult(payload interface{}, event eventAction, successEvent string) *eventExecutorOptions {
+	opts := eventExecutorOptionsWithResult(payload, event, successEvent)
+	opts.BroadcastResult = true
+	return opts
 }
 
 func eventExecutorOptionsWithoutSuccess(payload interface{}, event eventAction) *eventExecutorOptions {

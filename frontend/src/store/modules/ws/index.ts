@@ -1,4 +1,6 @@
 import { DEVICE_CONFIG_SAVE_RESULT, parseDeviceConfigSaveResult } from '@/contracts/device-settings';
+import { parseCorrelationId } from '@/contracts/ws';
+import type { HubReplyEnvelope, HubRequestEnvelope } from '@/contracts/ws';
 import { markRaw } from 'vue';
 import type { ActionContext, Module } from 'vuex';
 import type { RootState } from '../../state';
@@ -6,6 +8,7 @@ import type { WSClientState } from './state';
 import type { ConnectionStatusType } from '@/types/connection.type';
 import { getEnv } from '@/config/env';
 import { restoreSession } from '@/services/auth.service';
+import { createUUID } from '@/utils/unique';
 
 type Context = ActionContext<WSClientState, RootState>;
 type Timer = ReturnType<typeof setTimeout>;
@@ -18,6 +21,104 @@ const fastRetries = 10;
 const maxFastDelayMs = 30_000;
 const slowRetryMs = 60_000;
 const handshakeTimeout = 10_000;
+
+/**
+ * Requests whose answer the UI waits for. Events without an acknowledgement on the hub
+ * (`deviceSetValue`, `deviceRename`, `deviceRemove`, `deviceInterview`, `bridgePermitJoin`,
+ * `enableRemoteLogger`) stay untracked: their success arrives as a state broadcast.
+ * `loadMCPStatus` is emitted automatically on every connect, so tracking it would only
+ * duplicate the reconnect banner.
+ */
+const operationAck = ['operationSuccess', 'operationFailed'] as const;
+const replyTypes: Readonly<Record<string, readonly string[]>> = {
+  loadAutomations: ['automations', 'operationFailed'],
+  loadMetrics: ['metrics', 'operationFailed'],
+  loadAppConfig: ['appConfig', 'operationFailed'],
+  loadDashboardGroups: ['dashboardGroups', 'operationFailed'],
+  saveAutomation: operationAck,
+  deleteAutomation: ['automations', 'operationFailed'],
+  deleteAutomationTrigger: ['automationUpdated', 'operationFailed'],
+  deleteDeviceConfigOverride: operationAck,
+  saveObservationIdentity: operationAck,
+  deleteObservationIdentity: operationAck,
+  saveDeviceConfigDefaults: operationAck,
+  saveHistoryConfig: operationAck,
+  saveLoggerConfig: operationAck,
+  saveAssistantConfig: operationAck,
+  saveDashboardGroup: operationAck,
+  renameDashboardGroup: operationAck,
+  deleteDashboardGroup: operationAck,
+  importDashboardGroups: ['dashboardGroups', 'operationFailed'],
+};
+const trackedRequests = new Set(Object.keys(replyTypes));
+/** Long enough for a Raspberry-Pi metrics range; short enough to surface a lost reply. */
+const requestTimeoutMs = 30_000;
+/** Bounds untrusted-reply memory; the oldest pending request is evicted first. */
+const maxPendingRequests = 128;
+
+type PendingRequest = { expected: readonly string[]; timer: Timer };
+// Pending replies are transport bookkeeping, so they follow the module instance like the
+// reconnect resources and never enter Vuex state.
+const pendingByState = new WeakMap<WSClientState, Map<string, PendingRequest>>();
+
+function pendingRequests(state: WSClientState): Map<string, PendingRequest> {
+  let current = pendingByState.get(state);
+  if (!current) {
+    current = new Map();
+    pendingByState.set(state, current);
+  }
+  return current;
+}
+
+function releaseRequest(pending: Map<string, PendingRequest>, id: string) {
+  const entry = pending.get(id);
+  if (!entry) return;
+  clearTimeout(entry.timer);
+  pending.delete(id);
+}
+
+/**
+ * Registers the correlation id of a sent request. An unanswered request while the socket
+ * still reports connected raises one error after 30 s (spec 076 AC-09); a request lost to a
+ * disconnect is released silently because the reconnect snapshot reloads the state.
+ */
+function trackRequest(context: Context, id: string, event: string) {
+  if (!trackedRequests.has(event)) return;
+  const pending = pendingRequests(context.state);
+  if (pending.size >= maxPendingRequests) {
+    const oldest = pending.keys().next().value;
+    if (oldest !== undefined) releaseRequest(pending, oldest);
+  }
+  const timer = setTimeout(() => {
+    if (!pending.delete(id)) return;
+    if (context.state.connectionStatus === 'connected') {
+      context.dispatch('alerts/showError', `The hub did not answer the ${event} request in time. Try again.`, { root: true });
+    }
+  }, requestTimeoutMs);
+  pending.set(id, { expected: replyTypes[event] ?? [], timer });
+}
+
+/** Releases the matching pending request; an older hub that omits `replyTo` releases the
+ * oldest entry expecting this response type, so an in-flight request is not falsely timed out. */
+function settleRequest(context: Context, message: HubMessage) {
+  const pending = pendingRequests(context.state);
+  if (message.replyTo) {
+    releaseRequest(pending, message.replyTo);
+    return;
+  }
+  for (const [id, entry] of pending) {
+    if (entry.expected.includes(message.type)) {
+      releaseRequest(pending, id);
+      return;
+    }
+  }
+}
+
+/** Releases every pending request and its timer without user-visible noise. */
+function clearPendingRequests(context: Context) {
+  const pending = pendingRequests(context.state);
+  for (const id of [...pending.keys()]) releaseRequest(pending, id);
+}
 
 /** Spreads reconnects by ±20 % so several open tabs do not hit a restarting hub together. */
 function withJitter(ms: number): number {
@@ -114,11 +215,14 @@ function touchLastSynced(context: Context) {
   context.commit('hub/setLastSyncedAt', now, { root: true });
 }
 
-type HubMessage = { type: string; payload?: unknown };
+type HubMessage = HubReplyEnvelope;
 function decodeMessage(raw: string): HubMessage | null {
   try {
     const value: unknown = JSON.parse(raw);
-    if (typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string') return { type: value.type, payload: Reflect.get(value, 'payload') };
+    if (typeof value === 'object' && value !== null && 'type' in value && typeof value.type === 'string') {
+      const replyTo = parseCorrelationId(Reflect.get(value, 'replyTo'));
+      return { type: value.type, payload: Reflect.get(value, 'payload'), ...(replyTo ? { replyTo } : {}) };
+    }
   } catch {
     console.error('Invalid hub message');
   }
@@ -127,6 +231,7 @@ function decodeMessage(raw: string): HubMessage | null {
 
 function routeMessage(context: Context, message: HubMessage) {
   touchLastSynced(context);
+  settleRequest(context, message);
   const action = actionEvents.get(message.type);
   if (action) {
     context.dispatch(action, message.payload, { root: true });
@@ -177,7 +282,9 @@ function bindSocket(context: Context, socket: WebSocket) {
     if (message) routeMessage(context, message);
   };
   socket.onclose = () => {
-    if (isCurrent()) scheduleReconnect(context);
+    if (!isCurrent()) return;
+    clearPendingRequests(context);
+    scheduleReconnect(context);
   };
   // Browsers follow a failed handshake with close; close owns retry scheduling.
   socket.onerror = () => {};
@@ -191,6 +298,7 @@ function connect(context: Context, { automatic = false } = {}) {
   if (socket && socket.readyState <= WebSocket.OPEN) return;
   const current = resources(context.state);
   clearTimers(current);
+  clearPendingRequests(context);
   if (!automatic) current.attempts = 0;
   const previous = context.state.connectionStatus;
   // Slow automatic attempts keep "disconnected" so the banner does not flicker every minute.
@@ -208,6 +316,7 @@ function connect(context: Context, { automatic = false } = {}) {
 function disconnect(context: Context) {
   const current = resources(context.state);
   clearTimers(current);
+  clearPendingRequests(context);
   current.attempts = 0;
   const socket = context.state.socket;
   context.commit('setSocket', null);
@@ -231,9 +340,10 @@ export const WSClientModule: Module<WSClientState, RootState> = {
     },
     setSocket(state, socket: WebSocket | null) { state.socket = socket; },
     setConnectionStatus(state, status: ConnectionStatusType) { state.connectionStatus = status; },
-    sendMessage(state, { event, message }) {
+    sendMessage(state, { event, message, id }: { event: string; message: unknown; id?: string }) {
       if (state.socket?.readyState === WebSocket.OPEN) {
-        state.socket.send(JSON.stringify({ type: event, payload: message }));
+        const frame: HubRequestEnvelope = { type: event, payload: message, ...(id ? { id } : {}) };
+        state.socket.send(JSON.stringify(frame));
       } else {
         console.error('Cannot send message: WebSocket is not open.');
       }
@@ -246,10 +356,16 @@ export const WSClientModule: Module<WSClientState, RootState> = {
      * Sends one event; resolves false when the socket is not open. Changes that could not be sent
      * are reported to the user and never queued or replayed (NH-02, spec 075 AC-42); reads stay
      * silent because the reconnect snapshot reloads them.
+     *
+     * Every frame carries a correlation id (spec 076). Requests the UI waits for are tracked so a
+     * dropped reply becomes visible once; the hub answers only this socket.
      */
-    emit({ commit, dispatch, state }, { event, message }): boolean {
+    emit(context, { event, message }): boolean {
+      const { commit, dispatch, state } = context;
       const open = state.socket?.readyState === WebSocket.OPEN;
-      commit('sendMessage', { event, message });
+      const id = createUUID();
+      commit('sendMessage', { event, message, id });
+      if (open) trackRequest(context, id, event);
       if (!open && !isSilentWhenOffline(event)) {
         dispatch('alerts/showError', 'Not connected to the hub — the change was not sent. Try again once it reconnects.', { root: true });
       }

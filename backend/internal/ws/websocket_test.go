@@ -118,7 +118,7 @@ func closeWithoutBlocking(closeFn func()) {
 // after it has closed misses the window and does not exercise the bug.
 func TestRemoteLoggingDoesNotWedgeBroadcastOnClosedSession(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	utils.RegisterRemoteLoggerHook(rebroadcastEmitter{socket: socket})
 	utils.EnableRemoteLoggerHook(true)
 	t.Cleanup(func() {
@@ -212,7 +212,7 @@ func TestRemoteLoggingDoesNotWedgeBroadcastOnClosedSession(t *testing.T) {
 // must stay local instead of producing remote "logger" frames.
 func TestSlowClientDoesNotBlockFanoutAndErrorsStayLocal(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 
 	emitter := &countingLogEmitter{}
 	utils.RegisterRemoteLoggerHook(emitter)
@@ -331,7 +331,7 @@ func TestSlowClientDoesNotBlockFanoutAndErrorsStayLocal(t *testing.T) {
 // callback, before writePump/readPump, which closes that window.
 func TestFirstRequestResponseIsNotDroppedByRegistration(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	socket.conn.HandleMessage(func(s *melody.Session, _ []byte) {
 		socket.sessionsMu.RLock()
 		_, registered := socket.sessions[s]
@@ -367,7 +367,7 @@ func TestFirstRequestResponseIsNotDroppedByRegistration(t *testing.T) {
 
 func TestBroadcastRejectsOversizedFrame(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	server := socketServer(t, socket)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	if err != nil {
@@ -431,7 +431,7 @@ func TestLargestObservationSnapshotFitsBroadcastBound(t *testing.T) {
 	}
 
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	server := socketServer(t, socket)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	if err != nil {
@@ -464,7 +464,7 @@ func socketServer(t *testing.T, socket *webSocketImpl, middlewares ...func(http.
 }
 func TestWebSocketConnectionMemoryAndLargeMessages(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	server := socketServer(t, socket)
 	runtime.GC()
 	var before, after runtime.MemStats
@@ -502,7 +502,7 @@ func TestWebSocketConnectionMemoryAndLargeMessages(t *testing.T) {
 }
 func TestWebSocketClosesSlowClientOnQueueOverflow(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	fill := make(chan struct{})
 	done := make(chan struct{})
 	// Hold the producer before Melody starts its write pump, making overflow deterministic.
@@ -533,7 +533,7 @@ func TestWebSocketClosesSlowClientOnQueueOverflow(t *testing.T) {
 
 func TestWebSocketDisconnectPreservesEventContract(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	disconnected := make(chan struct{})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		_ = socket.HandleRequest(w, r)
@@ -576,7 +576,7 @@ func TestWebSocketDisconnectPreservesEventContract(t *testing.T) {
 func TestWebSocketIncomingMessageLimit(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
 	received := make(chan int, 2)
-	socket.Start(func(message []byte) { received <- len(message) })
+	socket.Start(func(_ *melody.Session, message []byte) { received <- len(message) })
 	server := socketServer(t, socket)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	if err != nil {
@@ -618,7 +618,7 @@ func TestWebSocketClosesRevokedAndExpiredSessions(t *testing.T) {
 			blacklist := auth.NewTokenBlacklist()
 			socket := NewWebSocket().(*webSocketImpl)
 			received := make(chan struct{}, 1)
-			socket.Start(func([]byte) { received <- struct{}{} })
+			socket.Start(func(*melody.Session, []byte) { received <- struct{}{} })
 			server := socketServer(t, socket, auth.Auth(jwt, blacklist))
 			token, err := jwt.GenerateJWT("user", "User")
 			if err != nil {
@@ -650,7 +650,7 @@ func TestWebSocketClosesRevokedAndExpiredSessions(t *testing.T) {
 func TestWebSocketOriginPolicy(t *testing.T) {
 	t.Setenv("FRONTEND_ALLOWED_ORIGINS", "https://frontend.example")
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	server := socketServer(t, socket)
 	for _, origin := range []string{"", server.URL, "https://frontend.example", "https://untrusted.example"} {
 		header := http.Header{}
@@ -677,7 +677,7 @@ func TestWebSocketOriginPolicy(t *testing.T) {
 
 func BenchmarkWebSocketConnection(b *testing.B) {
 	socket := NewWebSocket().(*webSocketImpl)
-	socket.Start(func([]byte) {})
+	socket.Start(func(*melody.Session, []byte) {})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _ = socket.HandleRequest(w, r) }))
 	defer server.Close()
 	defer socket.Close()
@@ -690,5 +690,42 @@ func BenchmarkWebSocketConnection(b *testing.B) {
 			b.Fatal(err)
 		}
 		conn.Close()
+	}
+}
+
+// The envelope must carry correlation fields for correlated replies and omit them on
+// broadcasts, including when the payload is pre-marshalled bytes.
+func TestEventMessageCarriesCorrelationFields(t *testing.T) {
+	targeted, err := json.Marshal(EventMessage{Type: "metrics", Payload: []byte(`{"ok":true}`), ReplyTo: "req-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var decoded map[string]interface{}
+	if err := json.Unmarshal(targeted, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	if decoded["replyTo"] != "req-1" {
+		t.Fatalf("replyTo = %v, want req-1", decoded["replyTo"])
+	}
+	if decoded["payload"] != `{"ok":true}` {
+		t.Fatalf("payload = %v, want the pre-marshalled string", decoded["payload"])
+	}
+
+	broadcast, err := json.Marshal(EventMessage{Type: "metrics", Payload: "data"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(broadcast), "replyTo") {
+		t.Fatalf("broadcast frame carries replyTo: %s", broadcast)
+	}
+}
+
+func TestReplyRejectsMissingSession(t *testing.T) {
+	socket := NewWebSocket().(*webSocketImpl)
+	socket.Start(func(*melody.Session, []byte) {})
+	t.Cleanup(func() { closeWithoutBlocking(func() { _ = socket.Close() }) })
+
+	if err := socket.Reply(nil, "metrics", "data", "req-1"); err == nil {
+		t.Fatal("Reply(nil) returned nil error")
 	}
 }

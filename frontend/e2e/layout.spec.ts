@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, lazyModuleMatcher } from './support/fixtures';
 import { MOCK } from './support/mock';
 
 // Spec 007 NFR-01, NFR-06: no screen scrolls sideways at desktop or phone width.
@@ -100,7 +100,7 @@ test('browser theme colour follows the active appearance on toggle and reload', 
     await expect(meta).toHaveAttribute('content', background);
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
-    await page.route((url) => url.pathname === '/src/components/shell/AppShell.vue', async (route) => {
+    await page.route(lazyModuleMatcher('shell/AppShell'), async (route) => {
       await gate;
       await route.continue();
     });

@@ -18,6 +18,8 @@ describe('hub store commands (wire contract)', () => {
     jest.spyOn(console, 'error').mockImplementation(() => {});
   });
   afterEach(() => {
+    // Released tracked request timers; these tests use a socket that never answers.
+    store.dispatch('ws/disconnect');
     capture.restore();
     jest.restoreAllMocks();
   });
@@ -113,7 +115,10 @@ describe('automation store commands (wire contract)', () => {
     store.commit('automations/clear');
     capture = captureWsFrames();
   });
-  afterEach(() => capture.restore());
+  afterEach(() => {
+    store.dispatch('ws/disconnect');
+    capture.restore();
+  });
 
   test('save commits and sends saveAutomation with the automation unchanged', () => {
     const a = { id: 'a1', friendlyname: 'A', type: 'device', description: '', enabled: true, schedules: [], triggers: [] };

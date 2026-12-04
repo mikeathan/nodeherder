@@ -9,7 +9,11 @@ beforeEach(() => {
   store.dispatch('hub/init', { devices: [], config: hubConfig() });
   capture = captureWsFrames();
 });
-afterEach(() => capture.restore());
+afterEach(() => {
+  // Release tracked request timers; these tests never answer the mock socket.
+  store.dispatch('ws/disconnect');
+  capture.restore();
+});
 
 test('one atomic policy edit produces one update and uses current Vuex state', () => {
   const settings = useDeviceSettings(() => 'sensor');

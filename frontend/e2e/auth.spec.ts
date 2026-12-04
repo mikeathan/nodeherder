@@ -1,4 +1,4 @@
-import { test, expect, signIn, HUB_API } from './support/fixtures';
+import { test, expect, signIn, HUB_API, lazyModuleMatcher } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 
@@ -21,7 +21,7 @@ test.describe('sign in', () => {
         });
         observer.observe(document, { childList: true, subtree: true });
       });
-      await page.route('**/src/components/home/GroupDashboard.vue', async (route) => {
+      await page.route(lazyModuleMatcher('home/GroupDashboard'), async (route) => {
         destinationRequested = true;
         await gate;
         await route.continue();

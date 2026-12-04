@@ -11,6 +11,15 @@ const externalServers = process.env.E2E_EXTERNAL_SERVERS === '1';
 if (externalServers && !process.env.NODEHERDER_E2E_RUN_ID) throw new Error('External servers require a matching NODEHERDER_E2E_RUN_ID fixture handshake.');
 process.env.NODEHERDER_E2E_RUN_ID ??= randomUUID();
 
+// Browser tests default to the production-mode bundle: no dependency optimizer can reload a
+// page mid-navigation, and pages load the way users receive them. The dev server stays available
+// for debugging with E2E_DEV_SERVER=1.
+const devServer = process.env.E2E_DEV_SERVER === '1';
+const hubBinary = process.env.E2E_HUB_BINARY;
+const hubCommand = hubBinary
+  ? `${hubBinary} -test.run '^TestAutomationBrowserHub$' -test.timeout=20m`
+  : 'go test -count=1 -timeout=20m -run "^TestAutomationBrowserHub$" ./internal';
+
 export default defineConfig({
   globalSetup: './e2e/support/global-setup.ts',
   testDir: './e2e',
@@ -46,15 +55,20 @@ export default defineConfig({
     : [
         { command: 'node tools/server/index.mjs', env: {NODEHERDER_E2E_RUN_ID:process.env.NODEHERDER_E2E_RUN_ID}, url: 'http://localhost:4110/api/__test/health', reuseExistingServer: false, stdout: 'ignore' },
         {
-          command: 'go test -count=1 -timeout=20m -run "^TestAutomationBrowserHub$" ./internal',
+          command: hubCommand,
           cwd: '../backend',
           env: { NODEHERDER_BROWSER_HUB: '1',NODEHERDER_E2E_RUN_ID:process.env.NODEHERDER_E2E_RUN_ID },
           url: 'http://localhost:4120/api/__test/health',
           reuseExistingServer: false,
-          // CI warms the Go build cache first; local cold runs may need this window.
+          // CI uses a precompiled binary; local cold `go test` runs may need this window.
           timeout: 300_000,
           stdout: 'pipe',
         },
-        { command: 'npx vite --mode e2e --port 4100 --strictPort', url: 'http://localhost:4100', reuseExistingServer: false, timeout: 120_000 },
+        {
+          command: devServer ? 'npx vite --mode e2e --port 4100 --strictPort' : 'npm run preview:e2e',
+          url: 'http://localhost:4100',
+          reuseExistingServer: false,
+          timeout: 120_000,
+        },
       ],
 });

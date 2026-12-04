@@ -27,6 +27,18 @@ export async function resetHomeLayout(page: Page): Promise<void> {
 
 export type Frame = { type: string; payload: any };
 
+/**
+ * Matches one lazy route module in both server modes: the `.vue` source path on the Vite dev
+ * server (`E2E_DEV_SERVER=1`) and the hashed route chunk in the built bundle. Tests that defer a
+ * chunk to prove loading behaviour stay valid after the suite moved to `vite preview` (spec 077).
+ */
+export function lazyModuleMatcher(componentPath: string): (url: URL) => boolean {
+  const chunk = componentPath.split('/').pop() ?? componentPath;
+  const source = new RegExp(`/src/components/${componentPath}\\.vue$`);
+  const built = new RegExp(`/assets/${chunk}-[^/]+\\.js$`);
+  return (url) => source.test(url.pathname) || built.test(url.pathname);
+}
+
 /** Records every WebSocket frame the page sends and receives (wire-contract assertions). */
 export class WsRecorder {
   readonly sent: Frame[] = [];
@@ -109,34 +121,7 @@ export async function signInAutomationHub(page: Page, path: string): Promise<voi
 
 type Fixtures = { ws: WsRecorder; routeTeardown: void; homeReset: void };
 
-/**
- * Routes exercised by the suites. Vite optimizes dependencies per module graph, so a route
- * that no earlier test visited can still trigger an optimizer reload after navigation starts;
- * a reload keeps the old URL and silently cancels the route change. Visit every route once per
- * worker (it runs once per shard) so optimization finishes before assertions depend on it.
- */
-const WARM_ROUTES = [
-  '/overview', '/groupdashboard', '/devicedashboard', '/devicelist', '/viewer', '/creator',
-  '/settings', '/consoleviewer', '/panel', '/assistant', '/connections',
-];
-
-export const test = base.extend<Fixtures, { warmRoutes: void }>({
-  // A cold dev server may reload mid-visit while it re-optimizes; the warm-up is best effort.
-  warmRoutes: [
-    async ({ browser }, use) => {
-      // Worker fixtures do not receive test options, so mirror the configured base URL here.
-      const context = await browser.newContext({ baseURL: process.env.E2E_BASE_URL ?? 'http://localhost:4100' });
-      const page = await context.newPage();
-      try {
-        await signIn(page, '/groupdashboard');
-        for (const route of WARM_ROUTES) await page.goto(route, { waitUntil: 'load' }).catch(() => undefined);
-      } finally {
-        await context.close();
-      }
-      await use();
-    },
-    { scope: 'worker', auto: true },
-  ],
+export const test = base.extend<Fixtures>({
   ws: async ({ page }, use) => {
     await use(new WsRecorder(page));
   },

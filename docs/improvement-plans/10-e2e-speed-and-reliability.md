@@ -1,6 +1,6 @@
 # Plan: E2E speed and reliability
 
-Status: Draft; E2E-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md) | Updated: 2026-12-03
+Status: Draft; E2E-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); E2E-02 and E2E-08 (dependency cache, per-shard build) by [spec 077](../../specs/077-e2e-ci-speed/spec.md) | Updated: 2026-12-04
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Browser tests (E2E)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -115,10 +115,12 @@ Expected saving: most of the ~520 s mobile repeat.
 runs `--grep @slow` on both projects and opens an issue on failure.
 
 **E2E-08 CI overhead.**
-- Cache `frontend/node_modules` with `actions/cache` keyed on `package-lock.json` + Node version + Playwright
-  image tag; skip `npm ci` on hit (saves ~40–60 s × jobs).
-- A `e2e-prepare` job builds the e2e bundle and the Go fixture test binary (`go test -c`) once and uploads
-  them; shard jobs download (seconds) instead of rebuilding. Playwright then starts the binary directly.
+- Cache `frontend/node_modules` with `actions/cache` keyed on `.nvmrc` + `package-lock.json`; skip
+  `npm ci` on hit (saves ~40–60 s × jobs).
+- Each shard restores `node_modules` from cache and builds its own e2e bundle and Go fixture
+  binary. A shared prepare job was evaluated and rejected: `needs:` serialized every shard
+  behind it, which can cost more wall clock than the few-second per-shard build. Playwright
+  starts the binary directly through `E2E_HUB_BINARY`.
 - Duration-balanced shards: `fullyParallel: true` already spreads cases from one file across shards, but
   by count. Use E2E-01 timings to pick the shard count, and remove the long tail (E2E-04/05/07) so case
   durations converge; do not split spec files into feature-named files (AGENTS.md test-file ownership).
@@ -175,11 +177,11 @@ Rollback: each step is a config/fixture change revertible on its own; the dev-se
 | IDs | Paths | Procedure | Actual result |
 | --- | --- | --- | --- |
 | E2E-01 | frontend/tools/quality, .github/workflows/ci.yml, docs/ci.md | Summary appears on a PR run; numbers match artifacts | pending |
-| E2E-02 | frontend/playwright.config.ts, e2e/support/fixtures.ts, vite.config.js | Full desktop + mobile suite green 3× consecutively; startup time recorded | pending |
+| E2E-02 | frontend/playwright.config.ts, e2e/support/fixtures.ts, vite.config.js | Full desktop + mobile suite green; startup time recorded | PASS by spec 077: desktop 226/9 skipped (4.4 min), mobile 235 (4.8 min) |
 | E2E-03 | frontend/tools/server/*.mjs, e2e/support/fixtures.ts, affected specs | `tools/server/history.test.mjs`-style unit tests for push routes; suite green 3× | pending |
 | E2E-04/05 | affected specs | No `waitForTimeout`/sleep/`networkidle` left (grep check in CI); timings before/after | pending |
 | E2E-06/07 | specs (tags), playwright.config.ts, nightly workflow | Mobile case count and duration recorded; nightly run green | pending |
-| E2E-08 | .github/workflows/ci.yml | Cache hit observed; job overhead before/after | pending |
+| E2E-08 | .github/workflows/ci.yml | Cache hit observed; job overhead before/after | partial by spec 077: dependency cache + bundle/fixture per shard; duration-balanced shards pending; CI timings pending |
 | E2E-09 | fixtures, mock server, backend/internal/hub_test.go | Suite green with `workers: 4` 5× consecutively; `go test -race ./internal` | pending |
 | E2E-10 | playwright.config.ts, docs/ci.md | Quarantine rules documented; flaky report present | pending |
 
