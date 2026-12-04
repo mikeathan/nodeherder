@@ -8,6 +8,9 @@ export const HUB_API = process.env.E2E_HUB_API ?? 'http://localhost:4110/api';
  * The mock server is shared by every browser test in a run, so a triage decision made by one spec
  * was still applied in the next — desktop marked a device known and mobile then started without it,
  * which surfaced as an intermittent failure that passed in isolation.
+ *
+ * @returns the mock's increasing reset version, for callers that assert isolation.
+ * @throws when the fixture is unreachable or rejects the reset, so the failure stays local.
  */
 export async function resetMockState(page: Page): Promise<number> {
   const response = await page.request.post(`${HUB_API}/__test/reset`);
@@ -22,6 +25,9 @@ export async function resetMockState(page: Page): Promise<number> {
  * what every later test sees. Tests previously restored by hand in a `finally`; two did not, and one
  * of those shipped and failed on CI. Resetting here makes the suite order-independent instead of
  * relying on each test to remember.
+ *
+ * @returns the fixture layout's ETag, for callers that need the fresh precondition.
+ * @throws when the fixture is unreachable or rejects the reset.
  */
 export async function resetHomeLayout(page: Page): Promise<string> {
   const response = await page.request.post(`${HUB_API}/__test/home/reset`);
@@ -34,6 +40,10 @@ export async function resetHomeLayout(page: Page): Promise<string> {
  *
  * Browser tests used to wait for the mock's background timer, which made the report arrive at a
  * random moment and sometimes during another assertion. They now push the exact report they need.
+ *
+ * @param options.availability optional availability to apply with the report.
+ * @param options.last_seen optional RFC3339 timestamp to apply with the report.
+ * @throws when the fixture rejects the push.
  */
 export async function pushDeviceUpdate(
   page: Page,
@@ -47,13 +57,22 @@ export async function pushDeviceUpdate(
   if (!response.ok()) throw new Error(`device push failed: ${response.status()} ${await response.text()}`);
 }
 
-/** Publish the current wireless observation fixture on demand. */
+/**
+ * Publish the current wireless observation fixture on demand.
+ *
+ * @throws when the fixture rejects the publish.
+ */
 export async function pushObservations(page: Page): Promise<void> {
   const response = await page.request.post(`${HUB_API}/__test/observations/publish`);
   if (!response.ok()) throw new Error(`observation push failed: ${response.status()} ${await response.text()}`);
 }
 
-/** Wait for a route's content to finish its initial load without relying on network idleness. */
+/**
+ * Wait for a route's content to finish its initial load without relying on network idleness.
+ *
+ * Passes once `#nh-content` is visible and no descendant still reports `aria-busy="true"`, so a
+ * loading skeleton cannot satisfy an assertion that was meant for loaded content.
+ */
 export async function waitForContentReady(page: Page): Promise<void> {
   await expect(page.locator('#nh-content')).toBeVisible();
   await expect(page.locator('#nh-content [aria-busy="true"]')).toHaveCount(0);

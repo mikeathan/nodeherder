@@ -11,10 +11,6 @@
       "groupName": "minor and patch dependencies"
     },
     {
-      "matchUpdateTypes": ["major"],
-      "separateMajorMinor": true
-    },
-    {
       "description": "Keep the Playwright package and browser container on one version.",
       "matchPackageNames": ["@playwright/test", "mcr.microsoft.com/playwright"],
       "groupName": "playwright"

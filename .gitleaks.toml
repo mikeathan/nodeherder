@@ -9,7 +9,7 @@ useDefault = true
 description = "Synthetic credentials in test and fixture code, plus false positives in specs"
 paths = [
   '''backend/.*_test\.go$''',
-  '''backend/third_party/.*''',
+  '''backend/third_party/.*_test\.go$''',
   '''frontend/e2e/.*''',
   '''frontend/tools/server/.*\.test\.mjs$''',
   '''frontend/src/__tests__/.*''',

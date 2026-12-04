@@ -41,6 +41,13 @@ jobs:
       # Vendored third_party scripts are kept as upstream ships them (spec 075 AC-41).
       - name: Shellcheck project scripts
         run: git ls-files -z -- '*.sh' ':!:backend/third_party/**' | xargs -0 shellcheck
+      # Real-time waits hide flaky races; specs use explicit pushes, readiness states or page.clock.
+      - name: Reject fixed waits in browser tests
+        run: |
+          if git grep -n -E 'waitForTimeout|networkidle' -- 'frontend/e2e/*.ts'; then
+            echo "::error::Replace fixed waits with a readiness condition or an explicit fixture push."
+            exit 1
+          fi
 
   secret-scan:
     name: Secret Scan
