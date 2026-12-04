@@ -82,10 +82,15 @@ jobs:
     env:
       GOTOOLCHAIN: local
       GOFLAGS: -mod=readonly
+    permissions:
+      contents: read
+      pull-requests: read
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+          # `only-new-issues` compares merge-group runs against the base SHA.
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version-file: "backend/go.mod"
@@ -106,6 +111,19 @@ jobs:
       - name: Go static analysis
         if: ${{ !cancelled() }}
         run: go vet ./...
+      - name: Go linters (new issues)
+        if: ${{ !cancelled() }}
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.15.0
+          working-directory: backend
+          # Existing findings are fixed incrementally; a PR only fails on issues it adds.
+          only-new-issues: true
+      - name: Go vulnerability scan
+        if: ${{ !cancelled() }}
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.10.0
+          "$(go env GOPATH)/bin/govulncheck" ./...
 
   backend-race:
     name: Backend Race Detection
@@ -157,6 +175,8 @@ jobs:
         env:
           APP_VERSION: ci-${{ github.sha }}
         run: npm run build -- --mode production
+      - name: Audit shipped dependencies
+        run: npm audit --omit=dev --audit-level=high
 
   frontend-e2e:
     name: Frontend E2E (${{ matrix.project }}, shard ${{ matrix.shard }}/4)
@@ -311,6 +331,15 @@ jobs:
         run: |
           docker run --rm --network none --add-host host.docker.internal:127.0.0.1 nodeherder-frontend:ci nginx -t
           docker run --rm --network none nodeherder-frontend:ci test -s /usr/share/nginx/html/index.html
+      - name: Scan the image for fixed vulnerabilities
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          image-ref: nodeherder-${{ matrix.component }}:ci
+          format: table
+          exit-code: "1"
+          ignore-unfixed: true
+          vuln-type: os,library
+          severity: HIGH,CRITICAL
 
   # Preserve the existing status name; skipped/failed checks must not produce green.
   test:

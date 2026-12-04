@@ -179,6 +179,9 @@ func (f *FakePahoClient) Subscribed() []string {
 
 func (f *FakePahoClient) AddRoute(topic string, callback mqttlib.MessageHandler) {}
 
+// DeleteRoute is a no-op: the fake has no route table to update.
+func (f *FakePahoClient) DeleteRoute(topic string) {}
+
 func (f *FakePahoClient) OptionsReader() mqttlib.ClientOptionsReader {
 	return mqttlib.ClientOptionsReader{}
 }

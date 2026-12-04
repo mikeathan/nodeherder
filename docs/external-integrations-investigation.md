@@ -330,7 +330,7 @@ data source.
 | `text/template` with restricted funcs | URL/body/header templates | Must prevent secret leakage into URLs/logs | Recommended with constraints |
 | `expr-lang/expr` | Safe mapping expressions | Adds a language/validation surface | Optional for advanced transforms |
 | `cel-go` | Sandboxed expressions | Additional runtime/language | Defer |
-| `goja` / Starlark | Embedded scripting | Sandbox/resource/debug/supply-chain burden; current goja README requires Go 1.26 while this repo uses Go 1.24 | Avoid |
+| `goja` / Starlark | Embedded scripting | Sandbox/resource/debug/supply-chain burden | Avoid |
 | `arran4/golang-ical` + RRULE | iCalendar parsing | Loses metadata | Optional |
 | stdlib `plugin` / `hashicorp/go-plugin` | Dynamic Go plugins | Build/version/process/security burden | Avoid |
 

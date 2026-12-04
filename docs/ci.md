@@ -10,11 +10,11 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 | --- | --- |
 | Workflow and Shell Checks | Invalid Actions syntax/expressions/inline shell; Bash syntax in tracked scripts; stack-manager ShellCheck findings |
 | Deployment Tooling (Ubuntu) | Local launcher startup/shutdown/descendant cleanup; generated reporting-defaults drift and generator regressions; CLI scope/failure/dry-run/version regressions; real Compose merge, required variables, paths/ports/network using dummy fixtures |
-| Backend Tests and Build | Go module checksum changes, Linux compilation failures, uncached unit regressions, `go vet` findings |
+| Backend Tests and Build | Go module checksum changes, Linux compilation failures, uncached unit regressions, `go vet` findings, new golangci-lint findings (staticcheck, errcheck, gosec, bodyclose, ineffassign, unused) and reachable Go vulnerabilities |
 | Backend Race Detection | Concurrent accesses exercised by backend tests; not proof that all races are absent |
-| Frontend Tests, Lint and Build | Locked install failures, existing ESLint errors, Jest regressions, Vue/browser-test TypeScript compilation and production bundle failures |
+| Frontend Tests, Lint and Build | Locked install failures, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/browser-test TypeScript compilation and production bundle failures |
 | Frontend E2E (desktop/mobile, shard 1/4) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
-| Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; nginx config and built index smoke checks |
+| Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
 
 Images are built/loaded on disposable runners, never published. Smoke containers
 use `--network none`; backend help exits before application initialization. nginx's
@@ -150,6 +150,38 @@ individual fresh-server partitions passed in 54.4s, 51.4s, 66.7s and 54.2s.
 The executed reports cover the same 164 cases exactly once (155 passes, nine
 existing skips). GitHub installation and queue time are excluded from these results.
 
+## Static analysis and vulnerability scanning
+
+The backend job runs `golangci-lint` v2.15.0 with the committed
+[`backend/.golangci.yml`](../backend/.golangci.yml): the standard set (errcheck, govet,
+ineffassign, staticcheck, unused) plus `bodyclose` and `gosec`. Existing findings are banked as
+a new-code baseline (`only-new-issues`), so a PR fails only on findings it introduces; the
+baseline is burned down over time rather than widened. Merge-group runs compare against the
+queue's base SHA, which is why the backend checkout fetches full history.
+
+`govulncheck` v1.10.0 scans the backend module and fails on vulnerabilities reachable through
+called symbols. The frontend job audits shipped dependencies with
+`npm audit --omit=dev --audit-level=high` (dev-only advisories do not gate; the mock-server
+packages still sit in `dependencies` until dependency hygiene moves them). The containers job
+scans each image it builds with Trivy: fixed HIGH/CRITICAL OS/library findings fail;
+`ignore-unfixed` means a finding with no available fix never blocks.
+
+Local equivalents:
+
+```bash
+# backend/
+golangci-lint run          # same config, report every finding
+govulncheck ./...
+
+# frontend/
+npm audit --omit=dev --audit-level=high
+
+# root, against a locally built image
+trivy image --severity HIGH,CRITICAL --ignore-unfixed nodeherder-backend:ci
+```
+
+Scanner versions and actions are pinned in the workflow; no step runs `latest`.
+
 ## Enforce before merge
 
 In GitHub branch protection/rulesets, require **Run Tests**, the retained aggregate
@@ -166,10 +198,13 @@ go mod verify
 go build ./...
 go test -count=1 -timeout=5m ./...
 go vet ./...
+golangci-lint run
+govulncheck ./...
 go test -race -count=1 -timeout=5m ./...
 
 # frontend/ (Node from .nvmrc)
 npm ci
+npm audit --omit=dev --audit-level=high
 npm run lint
 npm test -- --ci --runInBand
 npm run build -- --mode production
@@ -201,8 +236,9 @@ crash. Existing test assertions/CI checks remain enabled; see
 
 Limits: frontend ESLint currently covers JS/config, not comprehensive Vue/TypeScript
 rules; the build checks compilation. Image smoke checks do not establish end-to-end
-API/WS/auth/device behavior or ARM64 support. Coverage thresholds, vulnerability/secret
-scanning, and browser contract tests are useful follow-ups, not claimed checks.
+API/WS/auth/device behavior or ARM64 support. Coverage thresholds and secret scanning
+remain follow-ups. Lint coverage for existing Go findings is incremental by design; the
+golangci-lint new-code baseline must not be read as a clean bill for untouched files.
 SDD acceptance and constitutional review remain manual. See the
 [verification spec](../specs/002-ci-verification/spec.md) for scope/results.
 

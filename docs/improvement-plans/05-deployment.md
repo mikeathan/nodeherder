@@ -11,9 +11,10 @@ backup/restore and fewer moving parts in the stack manager.
 
 ## Current behaviour (verified)
 
-- Backend image: `golang:1.25` builder while `go.mod` pins `toolchain go1.24.8` (CI uses go.mod);
-  runtime `gcr.io/distroless/base-debian12` as root; no `-trimpath`/`-ldflags`; no version stamp;
-  no `HEALTHCHECK` ([backend/Dockerfile:2,17](../../backend/Dockerfile)).
+- Backend image: `golang:1.26` builder while `go.mod` pins Go 1.26.11 (CI reads go.mod);
+  runtime `gcr.io/distroless/static-debian12` as root since spec 078 (was `base-debian12`; the
+  static image needs embedded tzdata, now imported in `main.go`); no `-trimpath`/`-ldflags`; no
+  version stamp; no `HEALTHCHECK` ([backend/Dockerfile:2,17](../../backend/Dockerfile)).
 - No health/readiness endpoint exists in the backend.
 - Compose: `koenkk/zigbee2mqtt` (latest), `nginx:alpine`, `eclipse-mosquitto:2` unpinned; `depends_on`
   without health conditions; default json-file logging without size limits; `TZ: Europe/London` hard-coded

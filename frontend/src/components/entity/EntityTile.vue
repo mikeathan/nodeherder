@@ -113,14 +113,14 @@
         <UiIcon v-else-if="status === 'disabled'" name="disabled" />
         {{ value }}
       </span>
-      <span class="nh-tile-meta">
-        <span class="nh-tile-dev">{{ device?.friendly_name ?? deviceId }}</span>
+      <span v-if="device" class="nh-tile-meta">
+        <UiIcon name="clock" class="nh-tile-age-icon" />
+        <span class="sr-only">Last seen </span>
         <FreshnessLabel
-          v-if="device"
           class="nh-tile-age"
           :device="device"
           short
-          :mode="status === 'offline' ? 'seen' : 'updated'" />
+          mode="seen" />
       </span>
     </button>
     <button
@@ -223,20 +223,20 @@
   }
   .nh-tile-meta {
     display: flex;
-    align-items: baseline;
-    gap: 0.45rem;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 0.3rem;
     width: 100%;
     min-width: 0;
     margin-top: 0.15rem;
-  }
-  .nh-tile-dev {
-    flex: 1;
-    min-width: 0;
     font-size: 0.7rem;
     color: var(--nh-text-muted);
-    white-space: nowrap;
-    overflow: hidden;
-    text-overflow: ellipsis;
+  }
+  .nh-tile-age-icon {
+    inline-size: 0.85rem;
+    block-size: 0.85rem;
+    flex: none;
+    opacity: 0.8;
   }
   .nh-tile-age {
     flex: none;
@@ -297,12 +297,5 @@
   .nh-tile-del .nh-ic {
     width: 0.9rem;
     height: 0.9rem;
-  }
-  /* Phones keep only the age: the room and tile label already identify the reading, and the
-     device name truncates to a few characters in a two-column grid. */
-  @media (max-width: 640px) {
-    .nh-tile-dev {
-      display: none;
-    }
   }
 </style>
