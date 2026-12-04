@@ -30,7 +30,9 @@ type storageUsage struct {
 }
 
 // NewSystemStorageHandler reports read-only data-directory usage. It never exposes file contents.
-func NewSystemStorageHandler(metricsRetentionDays int) http.Handler {
+// metricsRetentionDays is read on each uncached request so a saved retention change is shown
+// within the 15-second cache window rather than only after a restart.
+func NewSystemStorageHandler(metricsRetentionDays func() int) http.Handler {
 	var mutex sync.Mutex
 	var cached storageUsage
 	var cachedAt time.Time
@@ -44,6 +46,7 @@ func NewSystemStorageHandler(metricsRetentionDays int) http.Handler {
 		}
 		mutex.Unlock()
 		dataDir := utils.GetDataDir()
+		metricsRetentionDays := metricsRetentionDays()
 		usage := storageUsage{
 			MetricsDays:   metricsRetentionDays,
 			PositionsDays: int(spatialhistory.Retention.Hours() / 24),

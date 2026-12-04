@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"node-herder/internal/auth"
 	"os"
 	"strings"
@@ -182,9 +183,44 @@ func TestGoogleOAuth_HandleLogout_NoToken(t *testing.T) {
 
 	oauth.HandleLogout(w, req)
 
-	body := assertJSONResponse(t, w, http.StatusInternalServerError)
-	if errMsg, ok := body["error"].(string); !ok || !strings.Contains(errMsg, "no auth token found") {
-		t.Errorf("expected 'no auth token found' error, got: %v", body["error"])
+	// Spec 075 AC-12: logout without a session is idempotent (204), not a server error.
+	if w.Code != http.StatusNoContent {
+		t.Fatalf("expected 204, got %d: %s", w.Code, w.Body.String())
+	}
+	if !strings.Contains(w.Header().Get("Set-Cookie"), auth.CookieNameSession+"=;") {
+		t.Errorf("expected stale session cookie to be cleared, got %q", w.Header().Get("Set-Cookie"))
+	}
+}
+
+func TestServiceTokenHandlerLimitsFailedAttemptsPerClient(t *testing.T) {
+	provider := setupTestProvider(t, false)
+	t.Setenv("SERVICE_CLIENTS", "llm-proxy")
+	t.Setenv("SERVICE_SECRET_llm_proxy", "right-secret")
+	t.Setenv("TRUSTED_PROXY_CIDRS", "")
+	handler := provider.ServiceTokenHandler()
+	request := func(peer, secret string) *httptest.ResponseRecorder {
+		r := httptest.NewRequest(http.MethodPost, "/api/auth/token", strings.NewReader(`{"client_id":"llm-proxy","client_secret":"`+secret+`"}`))
+		r.RemoteAddr = peer
+		w := httptest.NewRecorder()
+		handler.ServeHTTP(w, r)
+		return w
+	}
+	for i := 0; i < 5; i++ {
+		if w := request("203.0.113.9:1000", "wrong"); w.Code != http.StatusUnauthorized {
+			t.Fatalf("attempt %d: expected 401, got %d", i, w.Code)
+		}
+	}
+	blocked := request("203.0.113.9:1000", "right-secret")
+	if blocked.Code != http.StatusTooManyRequests || blocked.Header().Get("Retry-After") == "" {
+		t.Fatalf("expected 429 with Retry-After after 5 failures, got %d %v", blocked.Code, blocked.Header())
+	}
+	if w := request("192.168.1.30:1000", "right-secret"); w.Code != http.StatusOK {
+		t.Fatalf("another client must not be blocked, got %d", w.Code)
+	}
+	for i := 0; i < 10; i++ {
+		if w := request("192.168.1.30:1000", "right-secret"); w.Code != http.StatusOK {
+			t.Fatalf("successful requests must never be limited, got %d", w.Code)
+		}
 	}
 }
 
@@ -499,6 +535,7 @@ func TestAuthDelegator_RegisterRoutes(t *testing.T) {
 		{"POST", "/api/auth/logout", true},
 		{"GET", "/api/auth/callback", true},
 		{"GET", "/api/auth/offline/start", true},
+		{"POST", "/api/auth/offline/start", true},
 		{"GET", "/api/auth/me", false},
 	}
 
@@ -612,6 +649,113 @@ func TestAuthModeAndLocalStartUseSamePolicy(t *testing.T) {
 				t.Fatal("denied request issued cookie")
 			}
 		})
+	}
+}
+
+func localSignInProvider(t *testing.T, cidrs, pin string) (*auth.Provider, func(*http.Request) map[string]any) {
+	t.Helper()
+	t.Setenv("JWT_SECRET_KEY", "test-secret")
+	t.Setenv("OFFLINE_STRICT_LOCAL", "true")
+	t.Setenv("TRUSTED_PROXY_CIDRS", "")
+	t.Setenv("APP_ENV", "development")
+	t.Setenv("FRONTEND_BASE_URL", "http://localhost:4100")
+	t.Setenv("LOCAL_SIGNIN_CIDRS", cidrs)
+	t.Setenv("LOCAL_SIGNIN_PIN", pin)
+	p := auth.NewProvider(auth.WithDefaultJWTConfig(), "")
+	mode := func(r *http.Request) map[string]any {
+		w := httptest.NewRecorder()
+		p.OAuth().(interface {
+			HandleMode(http.ResponseWriter, *http.Request)
+		}).HandleMode(w, r)
+		return assertJSONResponse(t, w, http.StatusOK)
+	}
+	return p, mode
+}
+
+// Spec 075 AC-13: LOCAL_SIGNIN_CIDRS narrows local sign-in; unset keeps every local client.
+func TestLocalSignInCIDRsNarrowLocalClients(t *testing.T) {
+	for _, tc := range []struct {
+		name, cidrs, peer string
+		local             bool
+	}{
+		{"unset keeps LAN", "", "192.168.1.2:1234", true},
+		{"inside range", "192.168.1.0/24", "192.168.1.2:1234", true},
+		{"single address", "192.168.1.2", "192.168.1.2:1234", true},
+		{"other LAN range", "192.168.1.0/24", "10.0.0.5:1234", false},
+		{"public never local", "0.0.0.0/0", "203.0.113.1:1234", false},
+		{"invalid list denies", "192.168.1.0/99", "192.168.1.2:1234", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p, mode := localSignInProvider(t, tc.cidrs, "")
+			r := httptest.NewRequest(http.MethodGet, "/api/auth/offline/start", nil)
+			r.RemoteAddr = tc.peer
+			want := "google"
+			if tc.local {
+				want = "local"
+			}
+			if body := mode(r); body["mode"] != want {
+				t.Fatalf("mode=%v, want %s", body["mode"], want)
+			}
+			w := httptest.NewRecorder()
+			p.OAuth().(auth.OfflineAuth).HandleOfflineStart(w, r)
+			if tc.local != (w.Code == http.StatusFound) || (!tc.local && len(w.Result().Cookies()) != 0) {
+				t.Fatalf("start status=%d cookies=%d, local=%v", w.Code, len(w.Result().Cookies()), tc.local)
+			}
+		})
+	}
+}
+
+// Spec 075 AC-14: LOCAL_SIGNIN_PIN requires a posted PIN, refuses GET and limits failures.
+func TestLocalSignInPIN(t *testing.T) {
+	p, mode := localSignInProvider(t, "", "2468")
+	start := func(method, pin, peer string) *httptest.ResponseRecorder {
+		var r *http.Request
+		if method == http.MethodPost {
+			r = httptest.NewRequest(method, "/api/auth/offline/start", strings.NewReader(url.Values{"pin": {pin}}.Encode()))
+			r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		} else {
+			r = httptest.NewRequest(method, "/api/auth/offline/start", nil)
+		}
+		r.RemoteAddr = peer
+		w := httptest.NewRecorder()
+		p.OAuth().(auth.OfflineAuth).HandleOfflineStart(w, r)
+		return w
+	}
+	modeRequest := httptest.NewRequest(http.MethodGet, "/api/auth/mode", nil)
+	modeRequest.RemoteAddr = "192.168.1.2:1234"
+	if body := mode(modeRequest); body["mode"] != "local" || body["pinRequired"] != true {
+		t.Fatalf("mode response %v lacks pinRequired", body)
+	}
+	if w := start(http.MethodGet, "", "192.168.1.2:1234"); w.Code != http.StatusForbidden || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("GET with a PIN configured: status=%d", w.Code)
+	}
+	w := start(http.MethodPost, "0000", "192.168.1.2:1234")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "http://localhost:4100/?auth=pin-invalid" || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("wrong PIN: status=%d location=%q", w.Code, w.Header().Get("Location"))
+	}
+	w = start(http.MethodPost, "2468", "192.168.1.2:1234")
+	if w.Code != http.StatusFound || w.Header().Get("Location") != "http://localhost:4100/?auth=success" || len(w.Result().Cookies()) != 1 {
+		t.Fatalf("right PIN: status=%d location=%q", w.Code, w.Header().Get("Location"))
+	}
+	for i := 0; i < 5; i++ {
+		start(http.MethodPost, "1111", "192.168.1.3:1234")
+	}
+	w = start(http.MethodPost, "2468", "192.168.1.3:1234")
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "http://localhost:4100/?auth=pin-locked" || len(w.Result().Cookies()) != 0 {
+		t.Fatalf("locked client: status=%d location=%q", w.Code, w.Header().Get("Location"))
+	}
+	if w = start(http.MethodPost, "2468", "192.168.1.2:1234"); w.Code != http.StatusFound {
+		t.Fatalf("another client must not share the lock: status=%d", w.Code)
+	}
+}
+
+// Without LOCAL_SIGNIN_PIN the mode response is unchanged (no pinRequired field).
+func TestLocalSignInWithoutPINKeepsModeResponse(t *testing.T) {
+	_, mode := localSignInProvider(t, "", "")
+	r := httptest.NewRequest(http.MethodGet, "/api/auth/mode", nil)
+	r.RemoteAddr = "192.168.1.2:1234"
+	if body := mode(r); len(body) != 1 || body["mode"] != "local" {
+		t.Fatalf("mode response changed without a PIN: %v", body)
 	}
 }
 

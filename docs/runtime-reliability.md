@@ -122,12 +122,12 @@ Rollback restores backend/frontend images and their matching configuration toget
 The prior backend trusts forged client-IP headers, so keep its port restricted while
 rolling back. No deployment settings were guessed or applied here.
 
-## Deferred authentication migration
+## MCP/context access
 
-The user deferred MCP/context authentication migration; those routes retain their
-existing public access for a later review. Proxy hardening does not protect those
-public routes. The constitutions remain proposed; this document claims no ratification
-or approved exception.
+Spec 075 replaced the earlier deferral: MCP and device-context routes stay open to loopback
+and private-LAN callers and require a bearer token from other addresses (`MCP_ACCESS`, see
+[integrations](integrations.md#mcp)). `MCP_ACCESS=public` restores the previous open access.
+The constitutions remain proposed; this document claims no ratification or approved exception.
 
 ## Node serving dependency
 

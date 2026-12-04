@@ -252,6 +252,7 @@ func (d *DeviceConfigCache) GetDebounce(id string, exposeName string, category b
 type AppConfigCache struct {
 	deviceCache           *DeviceConfigCache
 	store                 Repository
+	changes               *changeNotifier
 	tasks                 []Task
 	configUpdateListeners []DeviceConfigUpdateListener
 	appConfig             *AppConfig
@@ -271,16 +272,25 @@ func NewAppConfigCache(store Repository, task []Task) (*AppConfigCache, error) {
 	if config.Hub.Devices.Defaults.CommandConfirmationTimeoutMs == nil {
 		config.Hub.Devices.Defaults.CommandConfirmationTimeoutMs = newDefaultConfirmationTimeout()
 	}
+	changes := &changeNotifier{}
 	cache := &AppConfigCache{
-		store:                 store,
+		store:                 &notifyingRepository{Repository: store, notifier: changes},
+		changes:               changes,
 		tasks:                 task,
 		configUpdateListeners: []DeviceConfigUpdateListener{},
 		appConfig:             config,
 	}
-	cache.deviceCache = NewDeviceConfigCache(store, config, &cache.mutex)
+	cache.deviceCache = NewDeviceConfigCache(cache.store, config, &cache.mutex)
 
 	cache.startTasks(config)
 	return cache, nil
+}
+
+// RegisterChangeListener adds a callback run after every successful settings write (any
+// section: hub, bridge, device overrides, Home). It may run while the cache lock is held, so it
+// must return quickly and must not call AppConfigCache methods.
+func (s *AppConfigCache) RegisterChangeListener(listener func()) {
+	s.changes.register(listener)
 }
 
 func (s *AppConfigCache) RegisterDeviceConfigUpdateListener(listener DeviceConfigUpdateListener) {

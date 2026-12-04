@@ -34,7 +34,9 @@ services:
     container_name: nodeherder-mqtt
     restart: unless-stopped
     ports:
-      - "1883:1883"
+      # Published on every interface by default so LAN MQTT clients keep working. Set
+      # MQTT_BIND_ADDRESS=127.0.0.1 in the root .env to keep the broker host-local.
+      - "${MQTT_BIND_ADDRESS:-0.0.0.0}:1883:1883"
     volumes:
       - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/mqtt/data:/mosquitto/data
       - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/mqtt/config:/mosquitto/config
@@ -50,7 +52,8 @@ services:
       - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/zigbee2mqtt-data:/app/data
       - /run/udev:/run/udev:ro
     ports:
-      - "8089:8080"
+      # Set Z2M_BIND_ADDRESS=127.0.0.1 to reach the Zigbee2MQTT UI only from the host.
+      - "${Z2M_BIND_ADDRESS:-0.0.0.0}:8089:8080"
     environment:
       - TZ=Europe/London
     devices:

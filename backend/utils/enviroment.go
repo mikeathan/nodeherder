@@ -1,6 +1,8 @@
 package utils
 
 import (
+	"crypto/sha256"
+	"crypto/subtle"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -39,12 +41,16 @@ func GetJwtSecretKey() ([]byte, error) {
 
 // ValidateServiceCredentials checks if the provided client ID and secret
 // match any of the configured service clients in the environment variables.
+// Comparison is constant-time over SHA-256 digests and visits every configured
+// client, so neither the secret length nor which client matched leaks through timing.
 func ValidateServiceCredentials(clientID, clientSecret string) bool {
 	raw := os.Getenv("SERVICE_CLIENTS")
-	if raw == "" {
+	if raw == "" || clientID == "" || clientSecret == "" {
 		return false
 	}
-
+	givenID := sha256.Sum256([]byte(clientID))
+	givenSecret := sha256.Sum256([]byte(clientSecret))
+	matched := 0
 	for _, id := range strings.Split(raw, ",") {
 		id = strings.TrimSpace(id)
 		if id == "" {
@@ -56,12 +62,12 @@ func ValidateServiceCredentials(clientID, clientSecret string) bool {
 			continue
 		}
 
-		if clientID == id && clientSecret == secret {
-			return true
-		}
+		wantID := sha256.Sum256([]byte(id))
+		wantSecret := sha256.Sum256([]byte(secret))
+		matched |= subtle.ConstantTimeCompare(givenID[:], wantID[:]) & subtle.ConstantTimeCompare(givenSecret[:], wantSecret[:])
 	}
 
-	return false
+	return matched == 1
 }
 
 func GetAuthLocalOfflineMode() bool {
@@ -122,7 +128,6 @@ func GetMQTTClientID() string {
 
 // GetDataDir returns the data directory path, creating it if needed.
 // Uses DATA_DIR env var if set, otherwise defaults to "data".
-// Falls back to temp directory if the primary path is not writable.
 // This allows running multiple instances pointing to the same database for debugging.
 func GetDataDir() string {
 	dataDir := os.Getenv("DATA_DIR")
@@ -134,7 +139,6 @@ func GetDataDir() string {
 
 // GetLogsDir returns the logs directory path, creating it if needed.
 // Uses LOGS_DIR env var if set, otherwise defaults to "logs".
-// Falls back to temp directory if the primary path is not writable.
 func GetLogsDir() string {
 	logsDir := os.Getenv("LOGS_DIR")
 	if logsDir == "" {
@@ -143,21 +147,38 @@ func GetLogsDir() string {
 	return EnsureDir(logsDir)
 }
 
-// EnsureDir creates the directory if it doesn't exist.
-// Falls back to temp directory if the primary path is not writable.
+// EnsureDir creates the directory if it doesn't exist and always returns dir unchanged.
+// It never substitutes another location: a directory that cannot be created makes the
+// caller's open fail with that path, instead of silently keeping data in a temp directory
+// that is lost on reboot (spec 075 AC-16). Startup checks both paths with EnsureStorageDirs.
 func EnsureDir(dir string) string {
 	if _, err := os.Stat(dir); os.IsNotExist(err) {
-		if err := os.MkdirAll(dir, os.ModePerm); err != nil {
-			// Fallback to temp dir if we can't write to current dir
-			tempDir := filepath.Join(os.TempDir(), dir)
-			if err := os.MkdirAll(tempDir, os.ModePerm); err == nil {
-				return tempDir
-			}
-			// If even temp dir fails, return original path (caller will handle error)
-			return dir
-		}
+		_ = os.MkdirAll(dir, 0o755)
 	}
 	return dir
+}
+
+// EnsureStorageDirs creates the data (DATA_DIR) and log (LOGS_DIR) directories when missing
+// and returns an error naming the path and variable when either cannot be created or is not
+// a directory. Call it after loading the environment and before opening any store or log.
+func EnsureStorageDirs() error {
+	for _, dir := range []struct{ env, fallback string }{{"DATA_DIR", "data"}, {"LOGS_DIR", "logs"}} {
+		path := os.Getenv(dir.env)
+		if path == "" {
+			path = dir.fallback
+		}
+		if err := os.MkdirAll(path, 0o755); err != nil {
+			return fmt.Errorf("%s directory %q cannot be created: %w", dir.env, path, err)
+		}
+		info, err := os.Stat(path)
+		if err != nil {
+			return fmt.Errorf("%s directory %q: %w", dir.env, path, err)
+		}
+		if !info.IsDir() {
+			return fmt.Errorf("%s path %q is not a directory", dir.env, path)
+		}
+	}
+	return nil
 }
 
 func LoadEnviromentConfig() error {

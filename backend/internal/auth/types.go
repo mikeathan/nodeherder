@@ -10,4 +10,6 @@ const (
 
 type authModeResponse struct {
 	Mode AuthMode `json:"mode"`
+	// PinRequired is sent only when local sign-in needs LOCAL_SIGNIN_PIN (additive, spec 075).
+	PinRequired bool `json:"pinRequired,omitempty"`
 }

@@ -54,7 +54,16 @@ func NewHttpServer(port int, opts ...func(s *ApiServer)) *ApiServer {
 	return api
 }
 
+// shutdownGrace bounds how long in-flight requests may run after cancellation before the
+// listener is closed forcibly.
+const shutdownGrace = 10 * time.Second
+
 // Listen serves until cancellation or failure and returns listener errors after removing its watcher.
+//
+// On cancellation the server stops accepting connections and waits up to shutdownGrace for
+// in-flight requests (spec 075 AC-24), then closes what remains. Shutdown hooks — which close
+// stores those requests use — run only after that wait. Long-lived streams (WS, MCP SSE) are
+// ended by their owners on the same context, so they do not hold the grace period open.
 func (s *ApiServer) Listen() (result error) {
 	defer func() {
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -63,8 +72,23 @@ func (s *ApiServer) Listen() (result error) {
 			result = errors.Join(result, hook(ctx))
 		}
 	}()
-	stop := context.AfterFunc(s.ctx, func() { _ = s.httpServer.Close() })
-	defer stop()
+	drained := make(chan struct{})
+	stop := context.AfterFunc(s.ctx, func() {
+		defer close(drained)
+		ctx, cancel := context.WithTimeout(context.Background(), shutdownGrace)
+		defer cancel()
+		if err := s.httpServer.Shutdown(ctx); err != nil {
+			utils.LogWarnf("HTTP server did not drain within %s; closing remaining connections", shutdownGrace)
+			_ = s.httpServer.Close()
+		}
+	})
+	defer func() {
+		// stop reports false once the shutdown callback has started; wait for it to finish
+		// so hooks never close stores under a request that is still being served.
+		if !stop() {
+			<-drained
+		}
+	}()
 	utils.LogInfof("HTTP Server Listening %s", s.httpServer.Addr)
 	if err := s.httpServer.ListenAndServe(); err != nil && err != http.ErrServerClosed {
 		utils.LogErrorf("HTTP server failed: %v", err)

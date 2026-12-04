@@ -38,7 +38,9 @@ jobs:
           while IFS= read -r -d '' script; do
             bash -n "$script"
           done < <(git ls-files -z -- '*.sh')
-          shellcheck scripts/manage-stack.sh
+      # Vendored third_party scripts are kept as upstream ships them (spec 075 AC-41).
+      - name: Shellcheck project scripts
+        run: git ls-files -z -- '*.sh' ':!:backend/third_party/**' | xargs -0 shellcheck
 
   stack-tools:
     name: Deployment Tooling (Ubuntu)
@@ -63,7 +65,7 @@ jobs:
       - name: Check deployment tooling
         run: |
           node --check frontend/scripts/get-version.cjs
-          node --test scripts/manage-stack.test.cjs scripts/dev.test.mjs
+          node --test scripts/manage-stack.test.cjs scripts/dev.test.mjs backend/scripts/setup-backend.test.cjs frontend/tools/quality/e2e-report.test.cjs
 
       - name: Validate real Compose configuration (isolated, no containers)
         env:
@@ -227,7 +229,8 @@ jobs:
         with:
           name: playwright-timings-${{ matrix.project }}-${{ matrix.shard }}
           path: frontend/test-results/timings.json
-          retention-days: 7
+          # Kept for a month to build flake history from run summaries (spec 075 AC-39).
+          retention-days: 30
       - name: Keep the report when tests fail
         if: ${{ failure() }}
         uses: actions/upload-artifact@v4
@@ -237,6 +240,30 @@ jobs:
             frontend/playwright-report
             frontend/test-results
           retention-days: 7
+
+  # Informational: summarises every shard's timings, including failed runs (spec 075 AC-38).
+  # Not part of the required "Run Tests" gate.
+  e2e-report:
+    name: Browser test summary
+    if: ${{ !cancelled() }}
+    needs: [frontend-e2e]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: playwright-timings-*
+          path: timings
+      - name: Write the run summary
+        run: |
+          shopt -s nullglob
+          reports=(timings/*/timings.json)
+          node frontend/tools/quality/e2e-report.cjs "${reports[@]}" >> "$GITHUB_STEP_SUMMARY" || echo "No timing reports were found." >> "$GITHUB_STEP_SUMMARY"
 
   containers:
     name: Container (${{ matrix.component }})

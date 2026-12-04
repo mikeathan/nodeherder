@@ -33,7 +33,7 @@ func NewMCPHandler(server MCPServer, sse *SSEHandler) *MCPHandler {
 }
 
 func (h *MCPHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !utils.IsJSONContentType(r.Header.Get("Content-Type")) {
 		utils.LogErrorf("MCPHandler: Invalid content type: %s", r.Header.Get("Content-Type"))
 		writeJSONError(w, http.StatusUnsupportedMediaType, "Content-Type must be application/json")
 		return

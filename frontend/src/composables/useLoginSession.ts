@@ -1,14 +1,32 @@
 import { computed, onBeforeUnmount, onMounted, readonly, ref } from 'vue';
 import { useRoute } from 'vue-router';
 import { useSession } from '@/composables/useSession';
-import { getAuthMode } from '@/services/auth.service';
+import { getAuthMode, localSignInUrl } from '@/services/auth.service';
 import type { AuthMode } from '@/services/auth.service';
+import { AUTH_RETURN_PARAM } from '@/composables/useSession';
+
+/** Messages for the ?auth= values the hub returns after refusing a local sign-in PIN. */
+const PIN_RESULTS: Record<string, string> = {
+  'pin-invalid': 'That PIN is not right. Try again.',
+  'pin-locked': 'Too many wrong PINs. Wait a minute, then try again.',
+};
+
+/** Reads and clears a refused-PIN result from the URL. */
+function takePinResult(): string {
+  const params = new URLSearchParams(window.location.search);
+  const message = PIN_RESULTS[params.get(AUTH_RETURN_PARAM) ?? ''];
+  if (!message) return '';
+  window.history.replaceState({}, document.title, window.location.pathname);
+  return message;
+}
 
 /** Owns sign-in checks and recovery for the lifetime of the standalone login page. */
 export function useLoginSession() {
   const route = useRoute();
   const session = useSession();
   const mode = ref<AuthMode | null>(null);
+  const pinRequired = ref(false);
+  const pinError = ref('');
   const checking = ref(true);
   const modeError = ref('');
   const unavailable = computed(() => session.validation.value === 'unavailable' || modeError.value !== '');
@@ -26,8 +44,10 @@ export function useLoginSession() {
     const [sessionResult, modeResult] = await Promise.allSettled([checkSession(), getAuthMode()]);
     if (!active) return;
 
-    if (modeResult.status === 'fulfilled') mode.value = modeResult.value;
-    else modeError.value = 'Could not check how to connect to the hub.';
+    if (modeResult.status === 'fulfilled') {
+      mode.value = modeResult.value.mode;
+      pinRequired.value = modeResult.value.pinRequired;
+    } else modeError.value = 'Could not check how to connect to the hub.';
 
     if (sessionResult.status === 'rejected') modeError.value = 'Could not check your session with the hub.';
   }
@@ -38,6 +58,7 @@ export function useLoginSession() {
 
     checking.value = true;
     mode.value = null;
+    pinRequired.value = false;
     modeError.value = '';
     session.error.value = '';
     pending = runCheck().finally(() => {
@@ -56,6 +77,7 @@ export function useLoginSession() {
   }
 
   onMounted(() => {
+    pinError.value = takePinResult();
     void check();
     window.addEventListener('online', recover);
     window.addEventListener('focus', recover);
@@ -71,6 +93,9 @@ export function useLoginSession() {
 
   return {
     mode: readonly(mode),
+    pinRequired: readonly(pinRequired),
+    pinError: readonly(pinError),
+    localSignInUrl: localSignInUrl(),
     modeError: readonly(modeError),
     busy,
     statusText,

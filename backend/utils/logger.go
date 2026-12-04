@@ -211,11 +211,35 @@ func (h *RemoteHook) Fire(entry *logrus.Entry) error {
 	return nil
 }
 
+// RegisterRemoteLoggerHook streams log entries to connected clients through emitter. The
+// optional LOG_STREAM_LEVEL (logrus level name, e.g. "warning") limits streaming to that level
+// and more severe ones; unset streams every level as before. Local logs are unaffected.
 func RegisterRemoteLoggerHook(emitter logging.RemoteHookEmitter) {
 	log.Infof("Remote hook registered")
 
+	remoteHook.levels = streamLevels(os.Getenv("LOG_STREAM_LEVEL"))
 	remoteHook.Configure(emitter)
 	log.AddHook(remoteHook)
+}
+
+// streamLevels returns the levels at or above (more severe than) name. An empty or invalid name
+// returns every level; an invalid one is reported so a typo does not go unnoticed.
+func streamLevels(name string) []logrus.Level {
+	if name == "" {
+		return logrus.AllLevels
+	}
+	limit, err := logrus.ParseLevel(name)
+	if err != nil {
+		log.Warnf("LOG_STREAM_LEVEL=%q is not a log level; streaming every level", name)
+		return logrus.AllLevels
+	}
+	levels := make([]logrus.Level, 0, len(logrus.AllLevels))
+	for _, level := range logrus.AllLevels {
+		if level <= limit {
+			levels = append(levels, level)
+		}
+	}
+	return levels
 }
 
 func RemoveRemoteLoggerHook() {

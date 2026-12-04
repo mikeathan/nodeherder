@@ -15,7 +15,10 @@ func LogoutHandler(jwtService *JWTService, blacklist *TokenBlacklist) http.Handl
 		}
 
 		if token == "" {
-			writeJSONAuthError(w, http.StatusInternalServerError, "no auth token found")
+			// Logout is idempotent: without a session there is nothing to revoke. Clear any
+			// stale cookie and succeed rather than reporting a server error (spec 075 AC-12).
+			clearCookie(w, r, CookieNameSession)
+			w.WriteHeader(http.StatusNoContent)
 			return
 		}
 
@@ -46,20 +49,5 @@ func MeHandler() http.HandlerFunc {
 			"id":       user.UserID,
 			"username": user.Username,
 		})
-	}
-}
-
-// OfflineStartProxyHandler forwards the offline popup start request
-// to the provided offline implementation if it supports HandleOfflineStart.
-func OfflineStartProxyHandler(offline OAuth) http.HandlerFunc {
-	type offlineStarter interface {
-		HandleOfflineStart(http.ResponseWriter, *http.Request)
-	}
-	return func(w http.ResponseWriter, r *http.Request) {
-		if h, ok := offline.(offlineStarter); ok {
-			h.HandleOfflineStart(w, r)
-			return
-		}
-		writeJSONAuthError(w, http.StatusNotFound, "offline start not available")
 	}
 }

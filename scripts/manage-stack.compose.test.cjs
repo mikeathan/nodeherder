@@ -89,9 +89,25 @@ exec "$NODEHERDER_COMPOSE_BINARY" "$@"
     for (const name of ['backend', 'frontend']) {
       assert.equal(services[name].build.context, path.join(f.root, name));
     }
+    // Spec 075 AC-30: broker and Zigbee2MQTT UI stay reachable on the LAN unless narrowed.
+    for (const name of ['mqtt', 'zigbee2mqtt']) {
+      assert.equal(services[name].ports[0].host_ip, '0.0.0.0');
+    }
     assert.ok(services.backend.volumes.some(v => v.source === path.join(f.root, 'backend/data')));
     assert.ok(services.mqtt.volumes.some(v => v.source === path.join(f.env.DATA_ROOT, 'mqtt/data')));
     assert.ok(services.zigbee2mqtt.devices.some(d => d.source === f.env.Z2M_DEVICE && d.target === f.env.Z2M_SERIAL_PORT));
+  });
+  await t.test('broker and Zigbee2MQTT UI bind addresses can be narrowed', t => {
+    const f = fixture(t);
+    const r = f.run('docker', ['compose', '--project-directory', f.root,
+      '-f', path.join(f.root, 'docker-compose.backend.yml'), 'config', '--format', 'json'],
+      { MQTT_BIND_ADDRESS: '127.0.0.1', Z2M_BIND_ADDRESS: '127.0.0.1' });
+    assert.equal(r.status, 0, r.stderr);
+    const services = JSON.parse(r.stdout).services;
+    assert.equal(services.mqtt.ports[0].host_ip, '127.0.0.1');
+    assert.equal(String(services.mqtt.ports[0].published), '1883');
+    assert.equal(services.zigbee2mqtt.ports[0].host_ip, '127.0.0.1');
+    assert.equal(String(services.zigbee2mqtt.ports[0].published), '8089');
   });
   for (const file of ['docker-compose.backend.yml', 'docker-compose.backend-dev.yml']) {
     await t.test(`${file} enables managed integration keys in a separate persistent volume`, t => {

@@ -43,8 +43,14 @@ func (k *TimestampedKeyGeneratorImp) CreateKeyFromTimestamp(id string, timestamp
 	return []byte(key)
 }
 
+// GetTimestampFromkey parses the fixed-width UTC timestamp prefix of a metrics key. A key shorter
+// than the prefix returns an error (and the clock's current time, as for other parse errors)
+// instead of panicking, so one corrupt key cannot abort a prune or query.
 func (k *TimestampedKeyGeneratorImp) GetTimestampFromkey(bytes []byte) (time.Time, error) {
-	timestamp, err := time.Parse(k.timeFormat, string(bytes[:30]))
+	if len(bytes) < len(k.timeFormat) {
+		return k.clock.Now(), fmt.Errorf("metrics key %q is shorter than its timestamp prefix", bytes)
+	}
+	timestamp, err := time.Parse(k.timeFormat, string(bytes[:len(k.timeFormat)]))
 	if err != nil {
 		return k.clock.Now(), err
 	}

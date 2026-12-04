@@ -1,4 +1,10 @@
-# Entity/history quality check
+# Quality tools
+
+- `e2e-report.cjs`: Markdown summary of Playwright JSON reports (slowest, flaky and failed
+  tests per shard); CI writes it to the run summary. See [docs/ci.md](../../../docs/ci.md).
+- `history-quality.cjs`: entity/history complexity check, below.
+
+## Entity/history quality check
 
 From the repository root, after a fresh frontend coverage run:
 

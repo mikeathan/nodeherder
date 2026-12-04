@@ -417,6 +417,7 @@ func TestConnectionsDoNotEnterPublicDevicesOrMCP(t *testing.T) {
 	requests := []struct{ method, path, body string }{{"GET", "/api/context/devices", ""}, {"POST", "/api/mcp", `{"jsonrpc":"2.0","id":1,"method":"resources/list"}`}, {"POST", "/api/mcp", `{"jsonrpc":"2.0","id":2,"method":"resources/read","params":{"uri":"nodeherder://system-prompt"}}`}}
 	for _, request := range requests {
 		r := httptest.NewRequest(request.method, request.path, strings.NewReader(request.body))
+		r.RemoteAddr = "192.168.1.20:5000" // LAN client: admitted without a token (spec 075)
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
@@ -459,12 +460,23 @@ func TestProviderDevicesExcludedFromPublicContextAndMCP(t *testing.T) {
 	}
 	for _, request := range requests {
 		r := httptest.NewRequest(request.method, request.path, strings.NewReader(request.body))
+		r.RemoteAddr = "192.168.1.20:5000" // LAN client: admitted without a token (spec 075)
 		r.Header.Set("Content-Type", "application/json")
 		w := httptest.NewRecorder()
 		router.ServeHTTP(w, r)
 		require.Equal(t, 200, w.Code, w.Body.String())
 		require.NotContains(t, w.Body.String(), "Private radar sentinel")
 		require.NotContains(t, w.Body.String(), "private-provider-id")
+	}
+	// Spec 075 AC-02: the same routes refuse an anonymous client outside the local network.
+	for _, request := range requests {
+		r := httptest.NewRequest(request.method, request.path, strings.NewReader(request.body))
+		r.Header.Set("Content-Type", "application/json")
+		r.RemoteAddr = "203.0.113.9:5000"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		require.Equal(t, 401, w.Code, request.path)
+		require.NotContains(t, w.Body.String(), "Private radar sentinel")
 	}
 	state, err := h.Store.LoadHubState()
 	require.NoError(t, err)

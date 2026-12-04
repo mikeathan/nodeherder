@@ -12,8 +12,19 @@ defaults disabled; the current CLI has no `--mcp` or `--mcp-only` option.
 | `/api/mcp` | POST | JSON-RPC requests |
 | `/api/mcp`, `/api/mcp/events` | GET | SSE notifications |
 
-These routes are currently public; restrict network exposure as described in
-[deployment](setup.md#deployment-and-access).
+Access follows `MCP_ACCESS` (spec 075):
+
+| `MCP_ACCESS` | Loopback / private LAN caller | Other callers |
+| --- | --- | --- |
+| `local` (default) | No token needed | `Authorization: Bearer <access_token>` required (401 otherwise) |
+| `token` | Bearer token required | Bearer token required |
+| `public` | Open (previous behaviour) | Open (previous behaviour) |
+
+`MCP_ALLOWED_CIDRS` (comma-separated CIDRs/addresses) adds ranges treated like the LAN, for
+example a VPN. Behind Nginx the client address comes from `TRUSTED_PROXY_CIDRS`; forged
+`X-Forwarded-For` headers from untrusted peers are ignored. An invalid list is reported at
+startup and grants nothing. The same policy covers `/api/context/devices`. A token comes from
+`POST /api/auth/token` (below); local services on the LAN need no change.
 
 Discover the actual registered resources/tools:
 
@@ -51,6 +62,8 @@ For update notifications, keep an SSE connection open:
 
 ```bash
 curl -N http://localhost:4110/api/mcp/events
+# From outside the LAN (MCP_ACCESS=local) or with MCP_ACCESS=token:
+curl -N http://<hub>:4110/api/mcp/events -H 'Authorization: Bearer <access_token>'
 ```
 
 Resource changes publish `notifications/resources/updated` for the system-prompt URI.
@@ -82,7 +95,8 @@ Replace the device/expose with your own. Queries also accept explicit time bound
 filters, limits, and ordering; see the
 [request model](../backend/internal/metrics/query/request.go).
 Metrics must have been enabled/recorded for historical queries to contain samples.
-Device context is also available at `GET /api/context/devices` (currently public).
+Device context is also available at `GET /api/context/devices` (same `MCP_ACCESS` policy as MCP;
+rate-limited per client).
 
 ## Assistant chat
 

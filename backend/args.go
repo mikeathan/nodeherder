@@ -7,22 +7,27 @@ import (
 )
 
 type cmdArgs struct {
-	port      int
-	buildType string
-	logLevel  string
+	port     int
+	logLevel string
 }
 
 func readArgs() *cmdArgs {
+	return parseArgs(flag.CommandLine, os.Args[1:])
+}
 
-	port := flag.Int("port", 4110, "port number")
-	buildType := flag.String("buildType", "", "client build type")
-	logLevel := flag.String("logLevel", "info", "logging level")
+// parseArgs parses command-line flags. -buildType is still accepted for existing service
+// definitions but ignored; it never had an effect. An invalid port exits with status 2 and a
+// message on stderr, matching the flag package's own usage errors.
+func parseArgs(flags *flag.FlagSet, arguments []string) *cmdArgs {
+	port := flags.Int("port", 4110, "port number")
+	_ = flags.String("buildType", "", "deprecated and ignored")
+	logLevel := flags.String("logLevel", "info", "logging level")
 
-	flag.Parse()
-	if *port <= 0 {
-		fmt.Print("Invalid port number")
-		os.Exit(-1)
+	_ = flags.Parse(arguments)
+	if *port <= 0 || *port > 65535 {
+		fmt.Fprintf(os.Stderr, "invalid port number %d\n", *port)
+		os.Exit(2)
 	}
 
-	return &cmdArgs{port: *port, buildType: *buildType, logLevel: *logLevel}
+	return &cmdArgs{port: *port, logLevel: *logLevel}
 }

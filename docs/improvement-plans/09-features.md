@@ -1,0 +1,99 @@
+# Plan: New features
+
+Status: Draft (programme plan; no implementation authorised) | Updated: 2026-12-03
+Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Features (FEAT)
+Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
+
+## Goal
+
+Ranked new capabilities that build on the existing architecture. Each feature is a separate spec
+when picked up (NH-01); this plan fixes scope boundaries, dependencies and the main design choices.
+Features that overlap a fix plan reuse that plan's design instead of duplicating it.
+
+## Ranking
+
+Value = user benefit for a self-hosted household; effort per the index scale.
+
+| Rank | ID | Feature | Value | Effort | Depends / overlaps |
+| --- | --- | --- | --- | --- | --- |
+| 1 | FEAT-01 | System health & status page | High | M | DEP-02, BEC-04, FEUI-10 |
+| 2 | FEAT-02 | Hub settings: timezone, Zigbee2MQTT base topic, MQTT TLS | High | M | BEC-06, PERF-05 |
+| 3 | FEAT-03 | Users & roles (viewer/admin), per-user assistant history | High | L | SEC-03 |
+| 4 | FEAT-04 | Last-known device state persisted across restarts | High | M | BEC-11, PERF-02 |
+| 5 | FEAT-05 | Backup & restore in the UI, scheduled local backups | High | M | DEP-07 |
+| 6 | FEAT-06 | Sun-based automation triggers (sunrise/sunset ± offset) | Med | M | FEAT-02 (location/timezone) |
+| 7 | FEAT-07 | Outbound notifications (ntfy, Pushover, Telegram, Web Push) | Med | M | FEAT-01 |
+| 8 | FEAT-08 | Fast long-range history (rollups) | Med | L | PERF-06 |
+| 9 | FEAT-09 | HTTPS out of the box | Med | M | SEC-08, DEP-03 |
+| 10 | FEAT-10 | Prometheus `/metrics` for operators | Low | S | PERF-00 |
+| 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell | Med | M | FEUI-06 |
+
+Already planned elsewhere (not duplicated): automation run history and duplicate —
+[spec 071](../../specs/071-automation-run-history/spec.md); manual-override latch (Option B) needs
+its own spec per AGENTS.md.
+
+## Feature outlines
+
+**FEAT-01 System health.** Backend aggregates: MQTT state (connected, last error, reconnects), Z2M
+bridge state (`bridge/state`, last `bridge/devices`), DB sizes and last prune/compaction, lane queue
+depths/rejections (`lanes.Executor`), WS `Diagnostics()`, integration scheduler status, version/uptime.
+Exposed as authenticated `GET /api/system/health` and a WS `systemHealth` event on change. UI: Settings →
+System page plus a header indicator when degraded. Acceptance: broker stop shows "MQTT disconnected"
+within one keepalive; no household values in the payload (NH-03).
+
+**FEAT-02 Hub settings.** `hub.timezone` (BEC-06), `mqtt.baseTopic` (default `zigbee2mqtt`; replaces the
+`baseTopic` const in `internal/mqtt/mqtt.go`), MQTT `ssl://` with CA/cert paths from env (secrets stay
+in env/keyring, not settings JSON). Changing base topic requires reconnect; UI warns. Optional hub
+location (lat/lon) for FEAT-06, reusing integrations' location search if suitable (*needs check*).
+
+**FEAT-03 Users & roles.** UI for SEC-03: list known users (from sign-ins), assign role; viewer UI hides
+mutating controls and the backend enforces (never UI-only). Assistant conversations get an owner;
+existing conversations assigned to the first admin (migration with fixture, BE-04).
+
+**FEAT-04 Last-known state.** Persist device snapshots (coalesced, PERF-02 style) so dashboards render
+real values immediately after restart, marked "last known at <time>" until the first live report
+(NH-02/FE-03: stale ≠ confirmed). Availability starts `unknown`/`offline` until Z2M reports.
+
+**FEAT-05 Backup & restore UI.** Settings → Storage: "Download backup", "Restore from file"
+(admin, confirmation describing scope, NH-06), scheduled daily backup with retention count to
+`DATA_DIR/backups`. Uses DEP-07 endpoint/format.
+
+**FEAT-06 Sun triggers.** New trigger type `sun` with `event: sunrise|sunset|dawn|dusk`, `offset`
+(±minutes); computed locally (NOAA algorithm, no network) from hub location/timezone; scheduled like
+existing time schedules (scheduler owns timers, BE-03). Must respect the spec-068 feedback-loop guard:
+a sun trigger is a primary trigger, conditions behave as today. Editor UI addition + summary sentence.
+
+**FEAT-07 Notifications out.** Channel definitions (ntfy URL/topic, Pushover token, Telegram bot) stored
+with secrets in the existing integration keyring (not settings JSON). Sources: automation action
+`notify`, system health degradations, device battery low. Rate-limited, deduplicated; failures visible
+in health. Assistant text never auto-sent (FE-05).
+
+**FEAT-08 Long-range history.** UI selects rollup resolution automatically by range (PERF-06), shows
+min/max band + mean, labels aggregated data clearly (NH-06: no fabricated samples; gaps stay gaps).
+
+**FEAT-09 HTTPS.** Compose `tls` profile with Caddy: `HOSTNAME` env, internal CA by default (instructions
+to trust it on tablets) or ACME DNS challenge; sets `AUTH_COOKIE_SECURE=true`; HSTS only when ACME.
+
+**FEAT-10 Prometheus.** `/metrics` (service-token scope `ops:read`) exposing process, lane, WS, MQTT,
+storage counters; no device values or names by default (NH-03).
+
+**FEAT-11 Panel kiosk.** Implements FEUI-06 as a user-facing feature with settings (wake lock on/off,
+exit PIN, dim schedule tie-in with the existing ambient-light night mode).
+
+## Constitution check (programme level; each spec repeats it in detail)
+
+| Rule | Evidence | Before implementation | Before merge |
+| --- | --- | --- | --- |
+| NH-01 | One spec per feature; this plan is the outline | PASS (plan) | pending |
+| NH-02 | FEAT-04 distinguishes last-known vs confirmed; FEAT-06 obeys spec 068 guard; FEAT-07 never actuates devices | PASS (design) | pending |
+| NH-03 | FEAT-01/10 exclude household values; FEAT-07 secrets in keyring; FEAT-03 enforces server-side | PASS (design) | pending |
+| NH-04 | New routes/events/settings documented; ADRs for roles (FEAT-03) and storage (FEAT-04/08) | PASS (design) | pending |
+| NH-05 | Each spec maps acceptance to tests; e2e for new UI on desktop + mobile | PASS (design) | pending |
+| NH-06 | Backups, migrations, rollups define recovery and missing-data semantics | PASS (design) | pending |
+| BE-01…05 | Applied per feature spec (scheduler lifecycle for FEAT-06, query meaning for FEAT-08) | PASS (design) | pending |
+| FE-01…05 | Applied per feature spec (status states, accessibility, sensitive data) | PASS (design) | pending |
+
+## Versioning
+
+Each feature is a MINOR bump (`X.Y.0` in `frontend/package.json`) per AGENTS.md; FEAT-03 may become
+MAJOR if role enforcement changes access for existing service clients without a compatibility window.

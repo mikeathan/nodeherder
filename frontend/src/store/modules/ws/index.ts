@@ -5,6 +5,7 @@ import type { RootState } from '../../state';
 import type { WSClientState } from './state';
 import type { ConnectionStatusType } from '@/types/connection.type';
 import { getEnv } from '@/config/env';
+import { restoreSession } from '@/services/auth.service';
 
 type Context = ActionContext<WSClientState, RootState>;
 type Timer = ReturnType<typeof setTimeout>;
@@ -12,8 +13,16 @@ type Resources = { retry: Timer | null; handshake: Timer | null; attempts: numbe
 // Transport handles are not reactive application data. Each module instance owns
 // its resources, and disconnect disposes them before invalidating the socket.
 const owned = new WeakMap<WSClientState, Resources>();
-const maxRetries = 10;
+/** Fast attempts back off exponentially; later attempts wait slowRetryMs, indefinitely (spec 075 AC-34). */
+const fastRetries = 10;
+const maxFastDelayMs = 30_000;
+const slowRetryMs = 60_000;
 const handshakeTimeout = 10_000;
+
+/** Spreads reconnects by ±20 % so several open tabs do not hit a restarting hub together. */
+function withJitter(ms: number): number {
+  return Math.round(ms * (0.8 + Math.random() * 0.4));
+}
 
 function resources(state: WSClientState): Resources {
   let current = owned.get(state);
@@ -31,20 +40,48 @@ function clearTimers(current: Resources) {
   current.handshake = null;
 }
 
+/**
+ * Retries never stop while the shell owns the connection. After fastRetries failures the status
+ * stays "disconnected" and each slow attempt first checks the session, so an expired sign-in goes to
+ * the login page instead of retrying forever (spec 075 AC-34..36).
+ */
 function scheduleReconnect(context: Context) {
   const current = resources(context.state);
   clearTimers(current);
-  if (current.attempts >= maxRetries) {
-    context.commit('setConnectionStatus', 'disconnected');
-    return;
-  }
-  context.commit('setConnectionStatus', 'reconnecting');
-  const delay = Math.min(1000 * 2 ** current.attempts, 30_000);
+  const slow = current.attempts >= fastRetries;
+  context.commit('setConnectionStatus', slow ? 'disconnected' : 'reconnecting');
+  const delay = slow ? slowRetryMs : Math.min(1000 * 2 ** current.attempts, maxFastDelayMs);
   current.retry = setTimeout(() => {
     current.retry = null;
     current.attempts += 1;
-    context.dispatch('connect', { automatic: true });
-  }, delay);
+    if (slow) void checkSessionThenConnect(context);
+    else context.dispatch('connect', { automatic: true });
+  }, withJitter(delay));
+}
+
+/**
+ * Probes GET auth/me before a slow attempt. A definite "no session" signs the browser out (the shell
+ * then stops the connection); a failed probe is ignored because the hub is simply unreachable.
+ */
+async function checkSessionThenConnect(context: Context) {
+  let session: Awaited<ReturnType<typeof restoreSession>> | undefined;
+  try {
+    session = await restoreSession();
+  } catch {
+    session = undefined;
+  }
+  // ws/disconnect (sign-out, leaving the shell) ran while the probe was in flight.
+  if (context.state.connectionStatus === 'idle') return;
+  if (session === null) {
+    context.commit('auth/logout', undefined, { root: true });
+    return;
+  }
+  context.dispatch('connect', { automatic: true });
+}
+
+/** Read requests and the console's stream toggle are re-sent after reconnect, so failing them silently is safe. */
+function isSilentWhenOffline(event: string): boolean {
+  return event.startsWith('load') || event === 'enableRemoteLogger';
 }
 
 const actionEvents = new Map([
@@ -155,7 +192,9 @@ function connect(context: Context, { automatic = false } = {}) {
   const current = resources(context.state);
   clearTimers(current);
   if (!automatic) current.attempts = 0;
-  const status = context.state.connectionStatus === 'idle' ? 'connecting' : 'reconnecting';
+  const previous = context.state.connectionStatus;
+  // Slow automatic attempts keep "disconnected" so the banner does not flicker every minute.
+  const status = previous === 'idle' ? 'connecting' : automatic && previous === 'disconnected' ? 'disconnected' : 'reconnecting';
   context.commit('setConnectionStatus', status);
   try {
     const next = markRaw(new WebSocket(getEnv('VITE_WS_BASE_URL')));
@@ -203,6 +242,18 @@ export const WSClientModule: Module<WSClientState, RootState> = {
   actions: {
     connect,
     disconnect,
-    emit({ commit }, { event, message }) { commit('sendMessage', { event, message }); },
+    /**
+     * Sends one event; resolves false when the socket is not open. Changes that could not be sent
+     * are reported to the user and never queued or replayed (NH-02, spec 075 AC-42); reads stay
+     * silent because the reconnect snapshot reloads them.
+     */
+    emit({ commit, dispatch, state }, { event, message }): boolean {
+      const open = state.socket?.readyState === WebSocket.OPEN;
+      commit('sendMessage', { event, message });
+      if (!open && !isSilentWhenOffline(event)) {
+        dispatch('alerts/showError', 'Not connected to the hub — the change was not sent. Try again once it reconnects.', { root: true });
+      }
+      return open;
+    },
   },
 };

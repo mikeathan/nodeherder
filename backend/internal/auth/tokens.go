@@ -36,12 +36,24 @@ type JWTService struct {
 	cfg *JWTConfig
 }
 
+// MinJWTSecretBytes is the recommended minimum HS256 secret length (RFC 7518 §3.2).
+const MinJWTSecretBytes = 32
+
+// tokenLeeway tolerates small clock differences when validating exp/iat.
+const tokenLeeway = 30 * time.Second
+
+// WithDefaultJWTConfig reads JWT_SECRET_KEY and returns a 24-hour session configuration. It
+// panics when the secret is unset (startup cannot continue) and logs a warning, without
+// refusing to start, when the secret is shorter than MinJWTSecretBytes.
 func WithDefaultJWTConfig() JWTConfig {
 
 	secret, err := utils.GetJwtSecretKey()
 	if err != nil {
 		utils.LogError("JWT_SECRET_KEY is not set")
 		panic("JWT_SECRET_KEY is not set")
+	}
+	if len(secret) < MinJWTSecretBytes {
+		utils.LogWarnf("JWT_SECRET_KEY is %d bytes; use at least %d random bytes (for example: openssl rand -base64 48)", len(secret), MinJWTSecretBytes)
 	}
 
 	return JWTConfig{
@@ -77,10 +89,18 @@ func (s *JWTService) generateJWT(userID, username string) (string, time.Time, er
 	return signed, claims.ExpiresAt.Time, err
 }
 
+// ValidateJWT parses tokenStr and returns its claims. Only HS256 tokens issued by this
+// service (Issuer) are accepted; expiry is enforced with a 30-second leeway. Any other
+// algorithm, issuer, a missing expiry or a bad signature returns an error.
 func (s *JWTService) ValidateJWT(tokenStr string) (*Claims, error) {
 	token, err := jwt.ParseWithClaims(tokenStr, &Claims{}, func(token *jwt.Token) (interface{}, error) {
 		return s.cfg.Secret, nil
-	})
+	},
+		jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}),
+		jwt.WithIssuer(Issuer),
+		jwt.WithExpirationRequired(),
+		jwt.WithLeeway(tokenLeeway),
+	)
 	if err != nil {
 		return nil, err
 	}

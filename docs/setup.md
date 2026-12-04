@@ -381,9 +381,26 @@ systemd units.
 | Container frontend | 80 | HTTP/nginx |
 
 Use HTTPS/WSS and appropriate reverse-proxy/firewall controls for deployment.
-Device context and MCP routes are public in `backend/internal/hub.go`; protected APIs
-accept session cookies or bearer tokens. The public offline-start route also exists,
-so `OFFLINE_STRICT_LOCAL=false` alone does not establish an internet-safe deployment.
+Device context and MCP routes are open to loopback and private-LAN callers and need a
+bearer token from anywhere else (`MCP_ACCESS`, see [integrations](integrations.md#mcp));
+protected APIs accept session cookies or bearer tokens. Local sign-in can be narrowed with
+`LOCAL_SIGNIN_CIDRS` and protected with `LOCAL_SIGNIN_PIN` (the login page then asks for it).
+`OFFLINE_STRICT_LOCAL=false` alone does not establish an internet-safe deployment.
+
+Optional hardening settings (all default to the previous behaviour):
+
+| Variable | Where | Effect |
+| --- | --- | --- |
+| `MCP_ACCESS`, `MCP_ALLOWED_CIDRS` | backend/.env | MCP/context access policy (`local` default) |
+| `LOCAL_SIGNIN_CIDRS` | backend/.env | Only these ranges are offered local sign-in |
+| `LOCAL_SIGNIN_PIN` | backend/.env | Local sign-in requires this PIN (5 wrong tries per minute per client) |
+| `HUB_TIMEZONE` | backend/.env | IANA zone for automation clock times (default Europe/London) |
+| `LOG_STREAM_LEVEL` | backend/.env | Lowest level streamed to the browser console (default: all) |
+| `MQTT_BIND_ADDRESS`, `Z2M_BIND_ADDRESS` | root .env | Host address for ports 1883/8089 (default `0.0.0.0`) |
+| `NODEHERDER_DEV_ALLOWED_HOSTS` | shell | Extra Vite dev-server host names (localhost, `*.local` and IPs always work) |
+
+`JWT_SECRET_KEY` shorter than 32 bytes logs a startup warning. Logouts are remembered in
+`DATA_DIR/revoked-sessions.json` (token hashes and expiry only) so they survive restarts.
 Keep secrets out of git, browser variables, and shared logs. Do not assume every
 environment filename is ignored: inspect the diff before committing.
 

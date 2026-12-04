@@ -16,6 +16,37 @@ func setup() {
 	utils.RemoveRemoteLoggerHook()
 }
 
+func TestRemoteLoggerStreamLevel(t *testing.T) {
+	setup()
+	defer setup()
+	t.Setenv("LOG_STREAM_LEVEL", "warning")
+	var mu sync.Mutex
+	var levels []string
+	emitter := mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
+		message, _ := json.Marshal(data)
+		var entry logging.LogMessage
+		_ = json.Unmarshal(message, &entry)
+		mu.Lock()
+		levels = append(levels, entry.Level)
+		mu.Unlock()
+		return nil
+	})
+	utils.RegisterRemoteLoggerHook(emitter)
+	utils.EnableRemoteLoggerHook(true)
+	defer utils.EnableRemoteLoggerHook(false)
+
+	utils.LogInfo("stream-level info")
+	utils.LogWarn("stream-level warning")
+	utils.LogError("stream-level error")
+
+	mu.Lock()
+	defer mu.Unlock()
+	// Spec 075 AC-31: only warning and more severe entries are streamed.
+	if len(levels) != 2 || levels[0] != "warning" || levels[1] != "error" {
+		t.Fatalf("streamed levels = %v, want [warning error]", levels)
+	}
+}
+
 func TestRemoteLoggerEmitter(t *testing.T) {
 
 	setup()

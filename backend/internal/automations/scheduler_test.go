@@ -304,3 +304,29 @@ func waitTimeout(wg *sync.WaitGroup, timeout time.Duration) bool {
 		return false
 	}
 }
+
+func TestConvertStringToTimeUTCUsesHubTimezone(t *testing.T) {
+	// 1 July: London is UTC+1, Berlin UTC+2, New York UTC-4.
+	clock := mocks.NewMockClock(func() time.Time { return time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC) })
+	for _, tc := range []struct {
+		zone string
+		want time.Time
+	}{
+		{zone: "", want: time.Date(2026, 7, 1, 7, 30, 0, 0, time.UTC)},
+		{zone: "Europe/Berlin", want: time.Date(2026, 7, 1, 6, 30, 0, 0, time.UTC)},
+		{zone: "America/New_York", want: time.Date(2026, 7, 1, 12, 30, 0, 0, time.UTC)},
+		// Spec 075 AC-23: an unknown zone keeps the previous behaviour instead of panicking.
+		{zone: "Not/AZone", want: time.Date(2026, 7, 1, 7, 30, 0, 0, time.UTC)},
+	} {
+		t.Run(tc.zone, func(t *testing.T) {
+			t.Setenv("HUB_TIMEZONE", tc.zone)
+			got, err := automations.ConvertStringToTimeUTC(clock, "08:30")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !got.Equal(tc.want) {
+				t.Fatalf("got %s, want %s", got, tc.want)
+			}
+		})
+	}
+}

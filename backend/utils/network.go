@@ -1,6 +1,7 @@
 package utils
 
 import (
+	"fmt"
 	"net/http"
 	"net/netip"
 	"os"
@@ -11,54 +12,111 @@ import (
 // flow. Forwarded requests require an explicitly trusted immediate proxy; a
 // proxy's own private address never substitutes for a missing client address.
 func IsLocalRequest(r *http.Request) bool {
+	client, ok := ResolveClientIP(r)
+	return ok && isLocalIP(client)
+}
+
+// ResolveClientIP returns the originating client address of r using the same trust
+// rules as local sign-in (ADR-024): forwarding headers are honoured only when the socket
+// peer is listed in TRUSTED_PROXY_CIDRS. ok is false when the address cannot be
+// established safely: an invalid peer or trust configuration, forwarding headers from an
+// untrusted peer, or a trusted proxy that omitted or malformed the client address. Callers
+// must treat ok=false as "not local", never fall back to the proxy address.
+func ResolveClientIP(r *http.Request) (netip.Addr, bool) {
 	peer, ok := requestIP(r.RemoteAddr)
 	if !ok {
-		return false
+		return netip.Addr{}, false
 	}
 	trusted, ok := trustedProxyPrefixes(os.Getenv("TRUSTED_PROXY_CIDRS"))
 	if !ok {
-		return false
+		return netip.Addr{}, false
 	}
 	if !containsIP(trusted, peer) {
 		// Fail closed for unconfigured private proxies too: merely ignoring
 		// headers would mistake their private peer address for a local client.
 		if len(r.Header.Values("X-Real-IP")) > 0 || len(r.Header.Values("X-Forwarded-For")) > 0 || len(r.Header.Values("Forwarded")) > 0 {
-			return false
+			return netip.Addr{}, false
 		}
-		return isLocalIP(peer)
+		return peer, true
 	}
 
 	if realIP := r.Header.Values("X-Real-IP"); len(realIP) > 0 {
 		if len(realIP) != 1 {
-			return false
+			return netip.Addr{}, false
 		}
-		client, valid := requestIP(realIP[0])
-		return valid && isLocalIP(client)
+		return requestIP(realIP[0])
 	}
 
 	chain := strings.Join(r.Header.Values("X-Forwarded-For"), ",")
 	if len(chain) == 0 || len(chain) > 4096 {
-		return false
+		return netip.Addr{}, false
 	}
 	hops := strings.Split(chain, ",")
 	if len(hops) > 32 {
-		return false
+		return netip.Addr{}, false
 	}
 	addresses := make([]netip.Addr, len(hops))
 	for i, hop := range hops {
 		addresses[i], ok = requestIP(hop)
 		if !ok {
-			return false
+			return netip.Addr{}, false
 		}
 	}
 	// A caller can prepend arbitrary values. Only skip proxies we explicitly
 	// trust, walking from the socket peer toward the original client.
 	for i := len(addresses) - 1; i >= 0; i-- {
 		if i == 0 || !containsIP(trusted, addresses[i]) {
-			return isLocalIP(addresses[i])
+			return addresses[i], true
 		}
 	}
-	return false
+	return netip.Addr{}, false
+}
+
+// ClientKey returns a stable per-client key for rate limiting: the resolved client
+// address when it can be established, otherwise the socket peer, otherwise "unknown".
+// It must never be used for trust decisions; use ResolveClientIP for those.
+func ClientKey(r *http.Request) string {
+	if client, ok := ResolveClientIP(r); ok {
+		return client.String()
+	}
+	if peer, ok := requestIP(r.RemoteAddr); ok {
+		return peer.String()
+	}
+	return "unknown"
+}
+
+// IsLocalAddr reports whether ip is loopback, RFC 1918/ULA private, or IPv6 link-local.
+func IsLocalAddr(ip netip.Addr) bool {
+	return isLocalIP(ip)
+}
+
+// ParsePrefixList parses a comma-separated list of CIDR prefixes or single addresses.
+// An empty or blank list returns no prefixes and no error; any invalid or empty entry
+// returns an error so callers can fail closed and report the configuration problem.
+func ParsePrefixList(raw string) ([]netip.Prefix, error) {
+	prefixes, ok := trustedProxyPrefixes(raw)
+	if !ok {
+		return nil, fmt.Errorf("invalid address list %q", raw)
+	}
+	return prefixes, nil
+}
+
+// PrefixesContain reports whether ip lies inside any of prefixes.
+func PrefixesContain(prefixes []netip.Prefix, ip netip.Addr) bool {
+	return containsIP(prefixes, ip.Unmap())
+}
+
+// NetworkConfigWarnings lists environment address lists that do not parse. Each listed
+// variable fails closed at request time, so a typo would otherwise silently deny access.
+// MCP_ALLOWED_CIDRS is reported by the access policy itself (an invalid list adds no ranges).
+func NetworkConfigWarnings() []string {
+	var warnings []string
+	for _, name := range []string{"TRUSTED_PROXY_CIDRS", "LOCAL_SIGNIN_CIDRS"} {
+		if _, err := ParsePrefixList(os.Getenv(name)); err != nil {
+			warnings = append(warnings, fmt.Sprintf("%s is invalid and is treated as denying every client: %v", name, err))
+		}
+	}
+	return warnings
 }
 
 func requestIP(raw string) (netip.Addr, bool) {

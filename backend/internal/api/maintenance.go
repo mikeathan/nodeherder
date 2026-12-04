@@ -38,7 +38,7 @@ func (h *PurgeMetricsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) 
 		http.Error(w, "Too many purge requests", http.StatusTooManyRequests)
 		return
 	}
-	if r.Header.Get("Content-Type") != "application/json" {
+	if !utils.IsJSONContentType(r.Header.Get("Content-Type")) {
 		http.Error(w, "Content-Type header is not application/json", http.StatusUnsupportedMediaType)
 		return
 	}

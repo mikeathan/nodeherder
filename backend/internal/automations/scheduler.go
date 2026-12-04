@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"node-herder/utils"
+	"os"
 	"regexp"
+	"strings"
 	"sync"
 	"time"
 
@@ -265,6 +267,42 @@ func (s *Scheduler) Do(action func() error) error {
 	return nil
 }
 
+// DefaultHubTimezone is the zone automation clock times are read in when HUB_TIMEZONE is unset.
+const DefaultHubTimezone = "Europe/London"
+
+var scheduleZone struct {
+	sync.Mutex
+	name string
+	loc  *time.Location
+}
+
+// ScheduleLocation returns the zone automation clock times (schedules and time ranges) are
+// interpreted in: HUB_TIMEZONE (an IANA name such as "Europe/Berlin") or DefaultHubTimezone.
+// An unknown name is reported once and falls back to the default, then to UTC, so a typo
+// never stops schedules (spec 075 AC-23).
+func ScheduleLocation() *time.Location {
+	name := strings.TrimSpace(os.Getenv("HUB_TIMEZONE"))
+	if name == "" {
+		name = DefaultHubTimezone
+	}
+	scheduleZone.Lock()
+	defer scheduleZone.Unlock()
+	if scheduleZone.loc != nil && scheduleZone.name == name {
+		return scheduleZone.loc
+	}
+	loc, err := time.LoadLocation(name)
+	if err != nil {
+		utils.LogWarnf("HUB_TIMEZONE=%q is not a known time zone; using %s", name, DefaultHubTimezone)
+		if loc, err = time.LoadLocation(DefaultHubTimezone); err != nil {
+			loc = time.UTC
+		}
+	}
+	scheduleZone.name, scheduleZone.loc = name, loc
+	return loc
+}
+
+// ConvertStringToTimeUTC reads a clock time ("15:04", "15:04:05" or "15:04:05.000") as today's
+// time in ScheduleLocation and returns it in UTC.
 func ConvertStringToTimeUTC(clock utils.Clock, timeString string) (time.Time, error) {
 
 	var layout string
@@ -278,8 +316,7 @@ func ConvertStringToTimeUTC(clock utils.Clock, timeString string) (time.Time, er
 		return time.Time{}, ErrUnsupportedTimeFormat
 	}
 
-	// TODO: for now we assume the automation schedule is in Europe/London timezone
-	loc, _ := time.LoadLocation("Europe/London")
+	loc := ScheduleLocation()
 	t, err := time.ParseInLocation(layout, timeString, loc)
 	if err != nil {
 		return time.Time{}, ErrUnsupportedTimeFormat

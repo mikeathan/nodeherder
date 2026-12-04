@@ -154,13 +154,13 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 		return deviceProcessor
 	}
 
-	// setup
+	// Connect returns without waiting for the broker; every (re)connect resubscribes
+	// bridge/devices, whose retained message carries the device list.
 	err := h.mqtt.Connect()
 	if err != nil {
 		utils.LogErrorf("Failed to connect to MQTT broker: %v", err)
 		return nil
 	}
-	h.mqtt.Publish("bridge/devices", nil) //zigbee2mqtt/ get devices for setup stuff
 	return h
 }
 

@@ -59,16 +59,7 @@ func WatchSession(r *http.Request, closeTransport func()) func() {
 func Auth(jwtService *JWTService, blacklist *TokenBlacklist) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			var token string
-
-			if c, err := r.Cookie(CookieNameSession); err == nil {
-				token = c.Value
-			}
-
-			if token == "" {
-				token = extractBearer(r.Header.Get("Authorization"))
-			}
-
+			token := requestToken(r)
 			if token == "" {
 				writeJSONAuthRequestError(w, r, http.StatusUnauthorized, "missing token")
 				return
@@ -86,15 +77,29 @@ func Auth(jwtService *JWTService, blacklist *TokenBlacklist) func(http.Handler) 
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), userKey, user)
-			session := requestSession{token: token, blacklist: blacklist}
-			if user.ExpiresAt != nil {
-				session.expires = user.ExpiresAt.Time
-			}
-			ctx = context.WithValue(ctx, sessionKey, session)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, withSession(r, token, user, blacklist))
 		})
 	}
+}
+
+// requestToken returns the session cookie value, else the Authorization bearer token.
+func requestToken(r *http.Request) string {
+	if c, err := r.Cookie(CookieNameSession); err == nil && c.Value != "" {
+		return c.Value
+	}
+	return extractBearer(r.Header.Get("Authorization"))
+}
+
+// withSession attaches validated claims and the revocable session lease to r, so
+// GetUserFromContext, SessionValid and WatchSession behave the same for every gate.
+func withSession(r *http.Request, token string, user *Claims, blacklist *TokenBlacklist) *http.Request {
+	ctx := context.WithValue(r.Context(), userKey, user)
+	session := requestSession{token: token, blacklist: blacklist}
+	if user.ExpiresAt != nil {
+		session.expires = user.ExpiresAt.Time
+	}
+	ctx = context.WithValue(ctx, sessionKey, session)
+	return r.WithContext(ctx)
 }
 
 func extractBearer(h string) string {

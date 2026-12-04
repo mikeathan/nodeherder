@@ -139,7 +139,16 @@ func (f *FakePahoClient) Subscribe(topic string, qos byte, callback mqttlib.Mess
 		token.complete()
 	}
 	if f.options.Order {
-		f.routerChan() <- ack
+		// Send under mu so Disconnect cannot close the router mid-send; a disconnected
+		// client fails the subscribe as paho does.
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		if f.router == nil {
+			token.err = mqttlib.ErrNotConnected
+			token.complete()
+			return token
+		}
+		f.router <- ack
 	} else {
 		ack()
 	}
@@ -190,6 +199,7 @@ func (m *fakeMessage) Ack()              {}
 type fakeToken struct {
 	done chan struct{}
 	once sync.Once
+	err  error
 }
 
 func newFakeToken() *fakeToken { return &fakeToken{done: make(chan struct{})} }
@@ -217,4 +227,4 @@ func (t *fakeToken) WaitTimeout(d time.Duration) bool {
 }
 
 func (t *fakeToken) Done() <-chan struct{} { return t.done }
-func (t *fakeToken) Error() error          { return nil }
+func (t *fakeToken) Error() error          { return t.err }

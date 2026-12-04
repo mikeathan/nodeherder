@@ -120,8 +120,14 @@ func NewFileSystem(opts ...func(s *FileSystemImpl)) *FileSystemImpl {
 	return fs
 }
 
+// Cache keys are namespaced by operation so a listing, a filtered listing and file contents
+// for the same path can never be confused with one another.
+func listKey(path string) string               { return "list:" + path }
+func listExtKey(path, extension string) string { return "list-ext:" + extension + ":" + path }
+func contentKey(file string) string            { return "file:" + file }
+
 func (s *FileSystemImpl) ListFiles(path string) ([]string, error) {
-	if files, ok := s.cache.Get(path); ok {
+	if files, ok := s.cache.Get(listKey(path)); ok {
 		return files.([]string), nil
 	}
 
@@ -129,12 +135,12 @@ func (s *FileSystemImpl) ListFiles(path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	s.cache.Add(path, files, cache.DefaultExpiration)
+	s.cache.Set(listKey(path), files, cache.DefaultExpiration)
 	return files, nil
 }
 
 func (s *FileSystemImpl) ListFilesWithExtension(path string, extension string) ([]string, error) {
-	if files, ok := s.cache.Get(path); ok {
+	if files, ok := s.cache.Get(listExtKey(path, extension)); ok {
 		return files.([]string), nil
 	}
 
@@ -142,13 +148,18 @@ func (s *FileSystemImpl) ListFilesWithExtension(path string, extension string) (
 	if err != nil {
 		return nil, err
 	}
-	s.cache.Add(path, files, cache.DefaultExpiration)
+	s.cache.Set(listExtKey(path, extension), files, cache.DefaultExpiration)
 	return files, nil
 }
 
-// Delete removes one file; no directory or wildcard operation is exposed here.
+// Delete removes one file; no directory or wildcard operation is exposed here. Cached
+// listings and the file's cached content are dropped so the next call reflects the delete.
 func (s *FileSystemImpl) Delete(file string) error {
-	return os.Remove(file)
+	if err := os.Remove(file); err != nil {
+		return err
+	}
+	s.cache.Flush()
+	return nil
 }
 
 // Stat returns metadata for one file without caching it; callers only need this on an
@@ -158,7 +169,7 @@ func (s *FileSystemImpl) Stat(file string) (os.FileInfo, error) {
 }
 
 func (s *FileSystemImpl) Load(file string) ([]byte, error) {
-	if buf, ok := s.cache.Get(file); ok {
+	if buf, ok := s.cache.Get(contentKey(file)); ok {
 		return buf.([]byte), nil
 	}
 
@@ -167,7 +178,7 @@ func (s *FileSystemImpl) Load(file string) ([]byte, error) {
 		return nil, err
 	}
 
-	s.cache.Add(file, buf, cache.DefaultExpiration)
+	s.cache.Set(contentKey(file), buf, cache.DefaultExpiration)
 	return buf, nil
 
 }

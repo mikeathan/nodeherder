@@ -9,6 +9,15 @@ const require = createRequire(import.meta.url);
 const { getAppVersion } = require('./scripts/get-version.cjs');
 const appVersion = process.env.APP_VERSION || getAppVersion();
 
+// Dev-server hosts: localhost, any *.local mDNS name and IP addresses (always allowed by Vite),
+// plus a comma-separated NODEHERDER_DEV_ALLOWED_HOSTS. Accepting every Host header allowed DNS
+// rebinding against the dev server; the server still listens on all interfaces for LAN testing.
+const devAllowedHosts = [
+  'localhost',
+  '.local',
+  ...(process.env.NODEHERDER_DEV_ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean),
+];
+
 export default defineConfig(({ mode }) => ({
   plugins: [
     vue(),
@@ -28,7 +37,7 @@ export default defineConfig(({ mode }) => ({
   server: {
     port: 4100,
     host: '0.0.0.0',
-    allowedHosts: true,
+    allowedHosts: devAllowedHosts,
     // Warm every route component so dependency optimization finishes before tests navigate.
     warmup: mode === 'e2e' ? { clientFiles: ['./src/router/index.ts', './src/components/**/*.vue'] } : undefined,
   },

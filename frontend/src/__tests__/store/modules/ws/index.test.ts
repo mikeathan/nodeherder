@@ -1,6 +1,12 @@
 import { describe, expect, test, beforeEach, afterEach, jest } from '@jest/globals';
 import { store } from '@/store/index';
 import { default as hubState } from '../../../../../../docs/hub_state.json';
+import { restoreSession } from '@/services/auth.service';
+
+jest.mock('@/services/auth.service', () => ({
+  ...jest.requireActual<typeof import('@/services/auth.service')>('@/services/auth.service'),
+  restoreSession: jest.fn(),
+}));
 
 // Characterization of inbound WebSocket routing (backend -> store). Spec 007 FR-03.
 type Handler = ((ev: { data?: string }) => void) | null;
@@ -118,6 +124,29 @@ describe('ws inbound routing', () => {
     expect(console.error).toHaveBeenCalledWith('Cannot send message: WebSocket is not open.');
   });
 
+  // Spec 075 AC-42/43: unsent changes are reported, reads stay silent, nothing is queued.
+  test('a change that cannot be sent is reported once and never replayed', async () => {
+    const before = store.getters['alerts/messages']().length;
+    await expect(store.dispatch('ws/emit', { event: 'saveAutomation', message: { id: 'a' } })).resolves.toBe(false);
+    const messages = store.getters['alerts/messages']();
+    expect(messages).toHaveLength(before + 1);
+    expect(JSON.stringify(messages.at(-1))).toContain('Not connected to the hub');
+    FakeSocket.last!.open();
+    expect(FakeSocket.last!.sent.some((raw) => raw.includes('saveAutomation'))).toBe(false);
+  });
+
+  test.each(['loadMetrics', 'loadAutomations', 'enableRemoteLogger'])('%s fails silently while offline', async (event) => {
+    const before = store.getters['alerts/messages']().length;
+    await expect(store.dispatch('ws/emit', { event, message: {} })).resolves.toBe(false);
+    expect(store.getters['alerts/messages']()).toHaveLength(before);
+  });
+
+  test('an open socket sends and reports success to the caller', async () => {
+    FakeSocket.last!.open();
+    await expect(store.dispatch('ws/emit', { event: 'saveAutomation', message: { id: 'a' } })).resolves.toBe(true);
+    expect(FakeSocket.last!.sent.at(-1)).toContain('saveAutomation');
+  });
+
   test('close moves to connecting and schedules a reconnect', () => {
     jest.useFakeTimers();
     FakeSocket.last!.onclose?.({});
@@ -136,6 +165,9 @@ describe('connection lifecycle', () => {
   FakeSocket.instances = [];
   jest.spyOn(console, 'log').mockImplementation(() => {});
   jest.spyOn(console, 'error').mockImplementation(() => {});
+  // Jitter factor 1.0 keeps delays exact; individual tests override it.
+  jest.spyOn(Math, 'random').mockReturnValue(0.5);
+  jest.mocked(restoreSession).mockReset().mockResolvedValue({ id: 'local', username: 'Offline User' } as never);
  });
  afterEach(() => {
   store.dispatch('ws/disconnect');
@@ -195,9 +227,10 @@ describe('connection lifecycle', () => {
   await store.dispatch('ws/disconnect');
   expect(jest.getTimerCount()).toBe(0);
  });
- test('ten failed retries stop until explicit retry, which resets the budget', async () => {
+ const flush = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
+ async function failFastRetries() {
   await store.dispatch('ws/connect');
-  for (let i=0; i<10; i++) {
+  for (let i = 0; i < 10; i++) {
    FakeSocket.last!.close();
    const delay = Math.min(1000 * 2 ** i, 30000);
    jest.advanceTimersByTime(delay - 1);
@@ -206,11 +239,73 @@ describe('connection lifecycle', () => {
    expect(FakeSocket.instances).toHaveLength(i + 2);
   }
   FakeSocket.last!.close();
+ }
+ // Spec 075 AC-34/35: no retry ceiling; after ten fast attempts it retries every minute as "disconnected".
+ test('ten failed fast retries continue every minute without flickering the status', async () => {
+  await failFastRetries();
   expect(store.getters['ws/getConnectionStatus']).toBe('disconnected');
-  expect(jest.getTimerCount()).toBe(0);
-  await store.dispatch('ws/connect');
+  expect(jest.getTimerCount()).toBe(1);
+  for (let slow = 1; slow <= 2; slow++) {
+   jest.advanceTimersByTime(59_999);
+   expect(FakeSocket.instances).toHaveLength(11 + slow - 1);
+   jest.advanceTimersByTime(1);
+   await flush();
+   expect(restoreSession).toHaveBeenCalledTimes(slow);
+   expect(FakeSocket.instances).toHaveLength(11 + slow);
+   expect(store.getters['ws/getConnectionStatus']).toBe('disconnected');
+   FakeSocket.last!.close();
+  }
   FakeSocket.last!.open();
   expect(store.getters['ws/getConnectionStatus']).toBe('connected');
+ });
+ // Spec 075 AC-36: an expired session goes to sign-in instead of retrying forever.
+ test('a slow attempt with no session signs out and stops retrying', async () => {
+  store.commit('auth/login', { id: 'local', username: 'Offline User' });
+  jest.mocked(restoreSession).mockResolvedValue(null);
+  await failFastRetries();
+  jest.advanceTimersByTime(60_000);
+  await flush();
+  expect(store.getters['auth/isAuthenticated']()).toBe(false);
+  expect(FakeSocket.instances).toHaveLength(11);
+ });
+ test('an unreachable session check still retries and adds no session notice', async () => {
+  store.commit('auth/login', { id: 'local', username: 'Offline User' });
+  jest.mocked(restoreSession).mockRejectedValue(new Error('offline'));
+  await failFastRetries();
+  jest.advanceTimersByTime(60_000);
+  await flush();
+  expect(FakeSocket.instances).toHaveLength(12);
+  expect(store.getters['auth/validation']).toBe('authenticated');
+ });
+ // Spec 075 AC-37: leaving the shell while the probe runs cancels the attempt.
+ test('disconnect during the session check cancels the slow attempt', async () => {
+  let release!: () => void;
+  jest.mocked(restoreSession).mockReturnValue(new Promise((resolve) => { release = () => resolve({ id: 'local', username: 'Offline User' } as never); }));
+  await failFastRetries();
+  jest.advanceTimersByTime(60_000);
+  await store.dispatch('ws/disconnect');
+  release();
+  await flush();
+  expect(FakeSocket.instances).toHaveLength(11);
+  expect(store.getters['ws/getConnectionStatus']).toBe('idle');
+  expect(jest.getTimerCount()).toBe(0);
+ });
+ test('retry delays carry ±20 % jitter', async () => {
+  jest.spyOn(Math, 'random').mockReturnValue(0);
+  await store.dispatch('ws/connect');
+  FakeSocket.last!.close();
+  jest.advanceTimersByTime(799);
+  expect(FakeSocket.instances).toHaveLength(1);
+  jest.advanceTimersByTime(1);
+  expect(FakeSocket.instances).toHaveLength(2);
+ });
+ test('manual reconnect from the slow phase resets to fast backoff', async () => {
+  await failFastRetries();
+  await store.dispatch('ws/connect');
+  expect(store.getters['ws/getConnectionStatus']).toBe('reconnecting');
+  FakeSocket.last!.close();
+  jest.advanceTimersByTime(1000);
+  expect(FakeSocket.instances).toHaveLength(13);
  });
 });
 

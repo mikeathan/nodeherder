@@ -3,6 +3,9 @@ package auth_test
 import (
 	"fmt"
 	"node-herder/internal/auth"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -320,5 +323,51 @@ func TestTokenBlacklistRevocationListenersAreCancelableAndReentrant(t *testing.T
 	blacklist.OnRevoke("token", func() { immediate = true })()
 	if !immediate {
 		t.Fatal("late observer missed revocation")
+	}
+}
+
+func TestPersistentBlacklistSurvivesRestart(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "revoked-sessions.json")
+	first := auth.NewPersistentTokenBlacklist(path)
+	first.Add("revoked-token", time.Now().Add(time.Hour))
+	first.Add("already-expired", time.Now().Add(-time.Minute))
+
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(data), "revoked-token") {
+		t.Fatal("persistence file must hold hashes, never tokens")
+	}
+
+	restarted := auth.NewPersistentTokenBlacklist(path)
+	if !restarted.IsBlacklisted("revoked-token") {
+		t.Fatal("revocation must survive a restart")
+	}
+	if restarted.IsBlacklisted("already-expired") || restarted.IsBlacklisted("other-token") {
+		t.Fatal("expired or unknown tokens must not be blacklisted")
+	}
+}
+
+func TestPersistentBlacklistIgnoresUnreadableFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "revoked-sessions.json")
+	if err := os.WriteFile(path, []byte("{not json"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	bl := auth.NewPersistentTokenBlacklist(path)
+	bl.Add("token", time.Now().Add(time.Hour))
+	if !bl.IsBlacklisted("token") {
+		t.Fatal("revocation must work after a malformed file")
+	}
+	if !auth.NewPersistentTokenBlacklist(path).IsBlacklisted("token") {
+		t.Fatal("malformed file must be replaced by a valid one on the next revocation")
+	}
+}
+
+func TestPersistentBlacklistLogoutStillWorksWhenDirectoryMissing(t *testing.T) {
+	bl := auth.NewPersistentTokenBlacklist(filepath.Join(t.TempDir(), "missing", "revoked-sessions.json"))
+	bl.Add("token", time.Now().Add(time.Hour))
+	if !bl.IsBlacklisted("token") {
+		t.Fatal("a failed save must not undo the in-memory revocation")
 	}
 }

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"io"
 	"net/http"
+	"time"
 
+	"node-herder/internal/ratelimiter"
 	"node-herder/utils"
 )
 
@@ -35,8 +37,15 @@ func LimitRequestBody(next http.Handler) http.Handler {
 	})
 }
 
+// blockedOriginLogInterval limits how often one blocked origin is logged.
+const blockedOriginLogInterval = 10 * time.Minute
+
+// CORS answers preflights and adds credentialed CORS headers for FRONTEND_ALLOWED_ORIGINS.
+// Other origins get no CORS headers; each is logged locally (never streamed to browsers) at most
+// once per blockedOriginLogInterval, so a misbehaving page cannot flood the log or the UI.
 func CORS(next http.Handler) http.Handler {
 	allowedOrigins := allowedOriginsMap()
+	blockedLog := ratelimiter.NewDeviceRateLimiter()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
 
@@ -56,8 +65,8 @@ func CORS(next http.Handler) http.Handler {
 			}
 			w.Header().Set("Access-Control-Allow-Headers", headers)
 			w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
-		} else if origin != "" {
-			utils.LogWarnf("CORS: Blocked request from origin: %s", origin)
+		} else if origin != "" && blockedLog.AllowWrite(origin, blockedOriginLogInterval) {
+			utils.LogLocalWarnf("CORS: Blocked request from origin: %q", origin)
 		}
 
 		// Handle preflight
