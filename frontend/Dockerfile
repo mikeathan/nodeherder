@@ -19,6 +19,10 @@ RUN npm run build -- --mode ${MODE}
 FROM nginx:alpine
 WORKDIR /usr/share/nginx/html
 
+# The floating nginx tag can trail Alpine security updates. Upgrade the base packages so the
+# image carries the current OpenSSL, libxml2 and BusyBox fixes that Trivy gates on.
+RUN apk upgrade --no-cache
+
 # Clean default nginx config
 RUN rm /etc/nginx/conf.d/default.conf
 

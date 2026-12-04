@@ -6,6 +6,9 @@ import (
 	"fmt"
 	"node-herder/internal/integrations"
 	"time"
+	// Embed the IANA timezone database: the runtime image is distroless/static and has no
+	// system tzdata, while configured weather/air-quality zones use time.LoadLocation.
+	_ "time/tzdata"
 
 	hub "node-herder/internal"
 	"node-herder/store"

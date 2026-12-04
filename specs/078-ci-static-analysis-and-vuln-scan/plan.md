@@ -74,6 +74,15 @@ The containers job scans each image it just built and loaded, with
 `severity: HIGH,CRITICAL`, `ignore-unfixed: true`, `vuln-type: os,library`, `exit-code: 1`.
 Scanning the loaded image needs no registry push and adds no permissions.
 
+The first PR run found fixed base-image CVEs, so the runtime images changed:
+
+- backend: `distroless/base-debian12` → `distroless/static-debian12`. The Go binary is built with
+  `CGO_ENABLED=0`, so it needs no libc/libssl; removing the base's OpenSSL package clears the
+  reported `libssl3` finding. `main.go` now embeds `time/tzdata` because the static image has no
+  system zoneinfo.
+- frontend: the floating `nginx:alpine` tag still carried older OpenSSL, libxml2 and BusyBox
+  packages, so the runtime stage runs `apk upgrade --no-cache` before copying the config/assets.
+
 ## Constitution Check
 
 | Rule | Design/verification evidence | Before implementation | Before merge |
@@ -105,7 +114,7 @@ Scanning the loaded image needs no registry push and adds no permissions.
 | AC-02 | ci.yml | review of action args/event mapping (PR, push, merge_group) | PASS by inspection: action supplies `--new-from-*`; no manual `--new*` args |
 | AC-04, FR-02 | backend/go.mod, go.sum | `govulncheck ./...` | PASS: "No vulnerabilities found." |
 | AC-05, FR-03 | frontend/package-lock.json, ci.yml | `npm audit --omit=dev --audit-level=high` | PASS: 0 vulnerabilities |
-| AC-06, FR-04 | ci.yml | Trivy action config review; image scan | UNRUN locally: Docker daemon unavailable; first result on PR |
+| AC-06, FR-04 | backend/Dockerfile, frontend/Dockerfile, ci.yml | Trivy scan in the PR containers job | First run found backend `libssl3` and frontend OpenSSL/libxml2/BusyBox fixes; runtime images hardened; re-run pending |
 | AC-07 | plan + lockfile diff | review of versions and advisories | PASS: every finding fixed, none suppressed |
 | AC-08 | ci.yml | job stays in `test.needs`; job-level checks fail the job | PASS by inspection |
 | AC-09 | docs/ci.md, improvement plans | review | PASS |
@@ -123,9 +132,10 @@ Selected checks: `go build ./...`, `go vet ./...`, `go test -timeout=10m ./...`,
 
 - **499 lint findings remain** behind the new-code baseline. Tracked as CI-01's incremental
   burn-down; the config is deliberately strict for new code.
-- **Trivy base-image findings** may include fixed HIGH/CRITICAL CVEs in `distroless/base-debian12`
-  or the nginx base. If the first PR run fails, rebuild or pin the base image; do not add a
-  blanket ignore. This is the one check without local evidence.
+- **Base-image drift:** the first Trivy run caught fixed CVEs in both runtime bases. The backend
+  now uses the static distroless image (with embedded tzdata); the frontend upgrades Alpine
+  packages at build time. A future base-image regression should be fixed by rebuilding/upgrading,
+  not by adding a blanket ignore.
 - **`mcp-go` v0.43.2 → v1.7.0** is a major upgrade; the MCP server/transport tests cover the
   used surface, but release notes were not reviewed line by line. Rollback is the dependency
   bump.
