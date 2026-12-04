@@ -85,6 +85,6 @@ Selected commands: `npm run build:e2e`, `npm run type-check:e2e`, `npm run lint`
 
 - `WsRecorder` cannot see frames injected through `page.routeWebSocket`; specs that own the socket
   keep a local send and a two-frame paint wait.
-- The 50-cycle leak case and the long spatial walk keep their per-test budgets until E2E-07 and the
-  duration-balanced shard work.
+- The 50-cycle leak case is marked `test.slow()` until E2E-07 moves it to the slow lane. The long
+  spatial walk now runs on the default budget; the home cases no longer need 60 s overrides.
 - No exceptions requested.

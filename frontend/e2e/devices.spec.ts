@@ -294,10 +294,9 @@ test.describe('devices', () => {
   });
 
   test('spatial mappings save and show only current provider reports', async ({ page }, info) => {
-    // This scenario now walks the whole spatial surface — mapping, live view, calibration, the
-    // Positions player and the spec 067 playback flows — in one ordered story. It is an intentional
-    // end-to-end walk, so it gets a longer budget rather than being fragmented into unrelated tests.
-    test.setTimeout(90_000);
+    // This scenario walks the whole spatial surface — mapping, live view, calibration, the
+    // Positions player and the spec 067 playback flows — in one ordered story. Keep it as one
+    // intentional walk; spec 080 removed the fixed timer waits that made it slow.
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const state = await response.json();

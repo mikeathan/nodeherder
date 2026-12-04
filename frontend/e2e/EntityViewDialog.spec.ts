@@ -158,7 +158,8 @@ test('history failures are explicit and refresh retries a read', async ({ page }
 });
 
 test('closing 50 completed views releases chart instances, keyboard listeners and body scroll', async ({ page }) => {
-  test.setTimeout(90000);
+  // Fifty sequential mounts are the point of the leak check; E2E-07 moves this case to the slow lane.
+  test.slow();
   await page.addInitScript(() => {
     const add = document.addEventListener.bind(document);
     const remove = document.removeEventListener.bind(document);

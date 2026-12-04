@@ -360,7 +360,6 @@ test('standalone cards align with the neighboring area tile rows', async ({ page
 test('individual integration cards move naturally between areas and Home with shared panel visibility', async ({
   page,
 }, info) => {
-  test.setTimeout(60_000);
   const errors: Error[] = [];
   page.on('pageerror', (error) => errors.push(error));
   await mixedHomeFixture(page);
@@ -730,7 +729,6 @@ test.describe('home dashboard', () => {
   // AC-27: a native source menu can report input before change; a live device report
   // must not restore the previous selection and hide the chosen group.
   test('a pending source choice in the tile picker survives live device reports', async ({ page, ws }) => {
-    test.setTimeout(60_000);
     await signIn(page, ui.home.path);
     await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
     await ui.home.editLayout(page);

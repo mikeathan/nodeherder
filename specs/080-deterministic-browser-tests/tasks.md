@@ -16,6 +16,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - [x] T007 — Replace `networkidle` and fixed sleeps; IDs: AC-12…AC-14; paths: Settings/layout/devices/ConnectionsPage specs; done: grep clean.
 - [x] T008 — Add virtual time for confirmation, permit and ESPHome timers; IDs: AC-08…AC-10; paths: ExposeControl/StatusBanners/devices specs; done: targeted runs green.
 - [x] T009 — Wait for the visible captured state in the spatial story; IDs: AC-11; paths: `frontend/e2e/devices.spec.ts`; done: devices suite green.
+- [x] T013 — Remove unnecessary 60–90 s overrides; mark the 50-cycle leak case `test.slow()`; IDs: AC-12; paths: home/devices/EntityViewDialog specs; done: targeted runs green.
 
 ## Handoff
 
