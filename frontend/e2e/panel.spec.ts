@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, lazyModuleMatcher } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 
@@ -96,7 +96,7 @@ test.describe('browser default view', () => {
     const gate = new Promise<void>((resolve) => { release = resolve; });
     let gated = false;
     // Vite can append an HMR timestamp; hold the module regardless of its query string.
-    await page.route((url) => url.pathname === '/src/components/shell/AppShell.vue', async (route) => {
+    await page.route(lazyModuleMatcher('shell/AppShell'), async (route) => {
       gated = true;
       await gate;
       await route.continue();

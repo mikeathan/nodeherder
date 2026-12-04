@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,8 +14,11 @@
     "type-check": "vue-tsc --noEmit --watch",
     "type-check:e2e": "tsc --noEmit --project tsconfig.e2e.json",
     "build": "vue-tsc --noEmit --project tsconfig.build.json && vite build",
+    "build:e2e": "vite build --mode e2e",
     "preview": "vite preview",
-    "test:e2e": "playwright test"
+    "preview:e2e": "vite preview --port 4100 --strictPort",
+    "test:e2e": "npm run build:e2e && playwright test",
+    "test:e2e:built": "playwright test"
   },
   "jest": {
     "globalSetup": "<rootDir>/jest.global-setup.cjs",

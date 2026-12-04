@@ -9,7 +9,7 @@ import {
   appConfig,
   runPermitJoin,
 } from './state.mjs';
-import { sendMessage, sendOperationSuccess, sendOperationFailed, currentTime } from './utils.mjs';
+import { sendMessage, sendReply, sendOperationSuccess, sendOperationFailed, currentTime } from './utils.mjs';
 import { getAllMetricsForDevice, getMetricsForDevice } from './metrics-mock.mjs';
 
 /** Correlated reply used by the real backend; the dev server acknowledges the same way. */
@@ -42,7 +42,7 @@ export function registerWebsocket(app, server) {
       if (!obj) return;
       switch (obj.type) {
         case 'loadAutomations':
-          sendMessage(ws, 'automations', getAutomations());
+          sendReply(ws, obj, 'automations', getAutomations());
           break;
         case 'deviceSetValue': {
           const updatePayload = {
@@ -56,15 +56,16 @@ export function registerWebsocket(app, server) {
         case 'saveAutomation': {
           const automation = obj.payload;
           automationMap.set(automation.id, automation);
-          sendOperationSuccess(ws);
+          sendOperationSuccess(ws, obj);
           break;
         }
         case 'deleteAutomation': {
           if (!automationMap.has(obj.payload.id)) {
-            sendOperationFailed(ws, 'Delete failed. Automation id ' + obj.payload.id + ' not found');
+            sendOperationFailed(ws, obj, 'Delete failed. Automation id ' + obj.payload.id + ' not found');
             return;
           }
           automationMap.delete(obj.payload.id);
+          // Shared state: the real backend broadcasts this untagged.
           sendMessage(ws, 'automations', getAutomations());
           break;
         }
@@ -72,20 +73,21 @@ export function registerWebsocket(app, server) {
           const aId = obj.payload.automationId;
           const tId = obj.payload.triggerId;
           if (!automationMap.has(aId)) {
-            sendOperationFailed(ws, 'Delete trigger. automation id ' + aId + ' not found');
+            sendOperationFailed(ws, obj, 'Delete trigger. automation id ' + aId + ' not found');
             return;
           }
           const automation = automationMap.get(aId);
           if (tId >= automation.triggers.length) {
-            sendOperationFailed(ws, 'trigger index ' + tId + ' out of bounds.');
+            sendOperationFailed(ws, obj, 'trigger index ' + tId + ' out of bounds.');
             return;
           }
           automation.triggers.splice(tId, 1);
+          // Shared state: the real backend broadcasts this untagged.
           sendMessage(ws, 'automationUpdated', automation);
           break;
         }
         case 'loadAppConfig':
-          sendMessage(ws, 'appConfig', appConfig);
+          sendReply(ws, obj, 'appConfig', appConfig);
           break;
         case 'bridgePermitJoin':
           setTimeout(() => {
@@ -93,7 +95,7 @@ export function registerWebsocket(app, server) {
               runPermitJoin(ws, obj.payload);
             } else {
               console.log('permitjoin already set to', obj.payload.permitJoin);
-              sendOperationFailed(ws, 'Permit join is already set to ' + obj.payload.permitJoin);
+              sendOperationFailed(ws, obj, 'Permit join is already set to ' + obj.payload.permitJoin);
             }
           }, 2000);
           break;
@@ -110,9 +112,10 @@ export function registerWebsocket(app, server) {
             const metricsData = getMetricsForDevice(deviceId, expose, from, to);
             if (!metricsData) {
               console.log('Metrics for device id', deviceId, 'expose', expose, 'not found');
-              return;
+              sendReply(ws, obj, 'metrics', { deviceId: deviceId, exposes: [] });
+              break;
             }
-            sendMessage(ws, 'metrics', {
+            sendReply(ws, obj, 'metrics', {
               deviceId: deviceId,
               exposes: [metricsData],
             });
@@ -122,10 +125,11 @@ export function registerWebsocket(app, server) {
 
             if (exposes.length === 0) {
               console.log('No metrics for device id', deviceId);
-              return;
+              sendReply(ws, obj, 'metrics', { deviceId: deviceId, exposes: [] });
+              break;
             }
 
-            sendMessage(ws, 'metrics', {
+            sendReply(ws, obj, 'metrics', {
               deviceId: deviceId,
               exposes: exposes,
             });
@@ -134,23 +138,36 @@ export function registerWebsocket(app, server) {
         }
         case 'saveHistoryConfig':
           appConfig.hub.history = obj.payload;
-          sendOperationSuccess(ws);
+          sendOperationSuccess(ws, obj);
           break;
         case 'saveAssistantConfig':
           appConfig.hub.assistant = obj.payload;
-          sendOperationSuccess(ws);
+          sendOperationSuccess(ws, obj);
           break;
         case 'loadDashboardGroups':
-          sendMessage(ws, 'dashboardGroups', appConfig.hub.dashboardGroups);
+          sendReply(ws, obj, 'dashboardGroups', appConfig.hub.dashboardGroups);
           break;
         case 'deleteDashboardGroup': {
           const name = obj.payload.groupName;
           delete appConfig.hub.dashboardGroups[name];
+          sendOperationSuccess(ws, obj);
           break;
         }
         case 'saveDashboardGroup': {
           const dashboardGroup = obj.payload;
           appConfig.hub.dashboardGroups[dashboardGroup.name] = dashboardGroup;
+          sendOperationSuccess(ws, obj);
+          break;
+        }
+        case 'renameDashboardGroup': {
+          const { oldName, newName } = obj.payload;
+          const renamed = appConfig.hub.dashboardGroups[oldName];
+          if (renamed) {
+            delete appConfig.hub.dashboardGroups[oldName];
+            renamed.name = newName;
+            appConfig.hub.dashboardGroups[newName] = renamed;
+          }
+          sendOperationSuccess(ws, obj);
           break;
         }
         case 'importDashboardGroups': {
@@ -158,6 +175,7 @@ export function registerWebsocket(app, server) {
           Object.entries(obj.payload).forEach(([name, dashboardGroup]) => {
             appConfig.hub.dashboardGroups[name] = dashboardGroup;
           });
+          // Shared state: the real backend broadcasts this untagged.
           sendMessage(ws, 'dashboardGroups', appConfig.hub.dashboardGroups);
           break;
         }
@@ -169,19 +187,19 @@ export function registerWebsocket(app, server) {
           const { requestId, ...config } = obj.payload;
           appConfig.hub.devices.overrides[deviceId] = config;
           if (requestId) {
-            sendMessage(ws, DEVICE_CONFIG_SAVE_RESULT, { requestId, deviceId, success: true });
+            sendReply(ws, obj, DEVICE_CONFIG_SAVE_RESULT, { requestId, deviceId, success: true });
           } else {
-            sendOperationSuccess(ws);
+            sendOperationSuccess(ws, obj);
           }
           break;
         }
         case 'deleteDeviceConfigOverride':
           delete appConfig.hub.devices.overrides[obj.payload.id];
-          sendOperationSuccess(ws);
+          sendOperationSuccess(ws, obj);
           break;
         case 'saveDeviceConfigDefaults':
           appConfig.hub.devices.defaults = obj.payload;
-          sendOperationSuccess(ws);
+          sendOperationSuccess(ws, obj);
           break;
         case 'saveLoggerConfig': {
           appConfig.hub.logger = obj.payload;
@@ -201,10 +219,11 @@ export function registerWebsocket(app, server) {
             clearInterval(consoleLogIntervalId);
             consoleLogIntervalId = 0;
           }
+          sendOperationSuccess(ws, obj);
           break;
         }
         case 'loadMCPStatus': {
-          sendMessage(ws, 'mcpStatus', {
+          sendReply(ws, obj, 'mcpStatus', {
             running: appConfig.hub.mcp.enabled,
             version: '1.0.0-mock',
             connectedClients: appConfig.hub.mcp.enabled ? 1 : 0,
@@ -214,6 +233,7 @@ export function registerWebsocket(app, server) {
         }
         case 'restartMCP': {
           appConfig.hub.mcp.enabled = true;
+          // Shared state: the real backend broadcasts this untagged.
           sendMessage(ws, 'mcpStatus', {
             running: true,
             version: '1.0.0-mock',
@@ -224,6 +244,7 @@ export function registerWebsocket(app, server) {
         }
         case 'stopMCP': {
           appConfig.hub.mcp.enabled = false;
+          // Shared state: the real backend broadcasts this untagged.
           sendMessage(ws, 'mcpStatus', {
             running: false,
             version: '1.0.0-mock',
@@ -234,6 +255,7 @@ export function registerWebsocket(app, server) {
         }
         case 'startMCP': {
           appConfig.hub.mcp.enabled = true;
+          // Shared state: the real backend broadcasts this untagged.
           sendMessage(ws, 'mcpStatus', {
             running: true,
             version: '1.0.0-mock',
@@ -251,7 +273,7 @@ export function registerWebsocket(app, server) {
           // control looked inert in the browser — the test could not tell a real defect from a
           // faithful-mock gap. Apply the decision to the fixture and resend.
           applyObservationDecision(obj.payload);
-          sendOperationSuccess(ws);
+          sendOperationSuccess(ws, obj);
           if (connected) sendMessage(ws, 'observations', buildObservationSnapshot());
           break;
         }

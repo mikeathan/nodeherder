@@ -14,6 +14,7 @@ export function captureWsFrames(): { frames: SentFrame[]; restore: () => void } 
   if (!g.WebSocket) g.WebSocket = { OPEN: 1 };
   const socket = {
     readyState: g.WebSocket.OPEN,
+    close: jest.fn(() => { socket.readyState = 3; }),
     send: jest.fn((raw: string) => {
       const parsed = JSON.parse(raw) as { type: string; payload: unknown };
       frames.push({ type: parsed.type, payload: parsed.payload });

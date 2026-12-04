@@ -18,7 +18,7 @@ const devAllowedHosts = [
   ...(process.env.NODEHERDER_DEV_ALLOWED_HOSTS ?? '').split(',').map((host) => host.trim()).filter(Boolean),
 ];
 
-export default defineConfig(({ mode }) => ({
+export default defineConfig(() => ({
   plugins: [
     vue(),
     Components({
@@ -29,17 +29,14 @@ export default defineConfig(({ mode }) => ({
     __APP_VERSION__: JSON.stringify(appVersion),
   },
   /*
-   * Browser tests load routes lazily, so the dependency optimizer would otherwise discover a
-   * route-only dependency (for example primevue/textarea for /assistant) mid-test and force a
-   * full page reload that keeps the previous URL. Scan the component graph up front in e2e mode
-   * so optimization happens before any navigation. Development and production are unchanged.
+   * The browser suite runs against a production-mode bundle (see playwright.config.ts), so the
+   * dev server's dependency optimizer is not involved and no route warm-up is needed. The dev
+   * server remains available for debugging through E2E_DEV_SERVER=1.
    */
   server: {
     port: 4100,
     host: '0.0.0.0',
     allowedHosts: devAllowedHosts,
-    // Warm every route component so dependency optimization finishes before tests navigate.
-    warmup: mode === 'e2e' ? { clientFiles: ['./src/router/index.ts', './src/components/**/*.vue'] } : undefined,
   },
   preview: {
     port: 9080,

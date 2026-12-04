@@ -1,6 +1,6 @@
 # Plan: Performance and optimisation
 
-Status: Draft (programme plan; no implementation authorised) | Updated: 2026-12-03
+Status: Draft; PERF-01 implemented by [spec 076](../../specs/076-correlated-ws-replies/spec.md) | Updated: 2026-12-04
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Performance (PERF)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -128,7 +128,7 @@ composable-level `computed`; load only used font weights; review route chunks wi
 | IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
 | PERF-00 | internal/metrics/storage, internal/api, internal/ws | `go test -bench` baselines recorded in each spec | pending |
-| PERF-01 | internal/ws, frontend/src/store/modules/ws, tools/server/ws.mjs | `eventhub_test.go`: two sessions, reply only to requester; `src/__tests__/store/modules/ws/index.test.ts`; e2e `DeviceMetrics.spec.ts`, `NotificationBell.spec.ts` | pending |
+| PERF-01 | internal/ws, frontend/src/store/modules/ws, tools/server/ws.mjs | `eventhub_test.go`: two sessions, reply only to requester; `src/__tests__/store/modules/ws/index.test.ts`; full desktop/mobile e2e | PASS by spec 076: targeted replies, correlated failures, bounded pending registry, full suites |
 | PERF-02/03 | utils/storage, internal/metrics/storage, store/tasks.go | `key-value_test.go`: batch durability on Close, prune early exit, chunk commits; `metrics_test.go` | pending |
 | PERF-04 | internal/api, store | `routes_test.go` invalidation per device/config; benchmark | pending |
 | PERF-05 | internal/mqtt | `mqtt_test.go` with fake client: one subscribe, filtering | pending |

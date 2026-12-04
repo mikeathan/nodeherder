@@ -27,12 +27,25 @@ main-push tagging job can write, after all checks succeed.
 
 ## E2E elapsed time and isolation
 
-E2E uses eight jobs: desktop/mobile × shards 1/4. `fullyParallel: true` shards by individual
-test rather than by file, which keeps the shards even. Each job starts a fresh mock hub, isolated
-Go automation hub, and Vite server, with one Playwright worker. Keep `workers: 1`: the hubs have
-mutable shared state, so tests in a job run one at a time. Matrix failures do not cancel other partitions. All four
+E2E uses eight independent shard jobs: desktop/mobile × shards 1/4.
+`fullyParallel: true` shards by individual test rather than by file, which keeps the shards
+even. Each shard starts a fresh mock hub, isolated Go automation hub, and prebuilt UI bundle
+server, with one Playwright worker. Keep `workers: 1`: the hubs have mutable shared state, so
+tests in a job run one at a time. Matrix failures do not cancel other partitions. All four
 must pass through the existing `Run Tests` aggregate, on PRs, main and merge groups.
 The same tests, assertions, leak-cycle counts, retries and deadlines remain enabled.
+
+Every shard restores `frontend/node_modules` from an `actions/cache` entry keyed on `.nvmrc`
+and the lockfile, and runs `npm ci` only on a miss. It then builds its own e2e bundle
+(`npm run build:e2e`, a few seconds) and compiles the Go browser fixture, and runs
+`playwright test` directly. Shards do not wait for a prepare job: a shared build job would
+serialize all eight shards behind it and could cost more wall clock than the repeated local
+build. The cache only removes install time; a miss still works.
+
+Browser tests run against the production-mode bundle served by `vite preview` on port 4100.
+Because a built bundle has no dependency optimizer, there is no mid-test reload and no route
+warm-up fixture. `E2E_DEV_SERVER=1` switches back to `vite --mode e2e` for local debugging.
+`vite preview` uses Vite's SPA fallback, matching nginx's `try_files … /index.html`.
 
 E2E jobs run inside `mcr.microsoft.com/playwright:v<version>-noble`, which ships
 Chromium and every system library it needs. Nothing is installed from apt at run
@@ -42,15 +55,10 @@ must equal the `@playwright/test` version in `frontend/package.json`; a dedicate
 fails with the fix if they drift. Container jobs use `--ipc=host`, as Playwright
 recommends for Chromium.
 
-`vite --mode e2e` warms the component graph at startup so Vite's dependency optimizer finishes
-before tests navigate; a first visit to a route whose dependencies were not optimized yet would
-otherwise trigger a full page reload that keeps the previous URL and cancels the route change. The
-shared Playwright fixture also visits every route once per worker, so a reload during a cold start
-cannot land inside an assertion.
-
 Playwright manages ports 4100 (UI), 4110 (Node mock), and 4120 (Go fixture).
-The Go toolchain comes from `backend/go.mod`; CI installs it alongside Node and
-compiles the fixture test binary before Playwright starts it. Fixture startup allows
+The Go toolchain comes from `backend/go.mod`. Each shard compiles the fixture test binary
+(`backend/e2e-hub.test`) and Playwright starts it through `E2E_HUB_BINARY`; a local
+`go test` run needs no prebuild. Fixture startup allows
 300s, so a slow cold build is not reported as a server failure.
 `backend/internal/hub_test.go` skips its long-running fixture unless
 `NODEHERDER_BROWSER_HUB=1`. It binds loopback, uses production auth/WS/routes and
@@ -131,7 +139,8 @@ CI=true PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/timings.json \
   npm run test:e2e -- --project=desktop --shard=1/4 --reporter=list,html,json
 ```
 
-Repeat for desktop shards 2–4 and mobile shards 1–4. See
+Repeat for desktop shards 2–4 and mobile shards 1–4. Locally `npm run test:e2e` builds the
+bundle first; `npm run test:e2e:built` reuses an existing `dist` for repeated runs. See
 [spec 023](../specs/023-ci-and-device-controls/plan.md) for discovery, local execution and
 remaining rollout verification. Sharding follows [Playwright's documented behaviour](https://playwright.dev/docs/test-sharding)
 with `fullyParallel` (test-level partitions).

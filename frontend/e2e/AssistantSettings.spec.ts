@@ -36,6 +36,8 @@ test('assistant field is labelled, keyboard reachable and inert while disconnect
     socket.connectToServer(); disconnect = () => socket.close();
   });
   await signIn(page, '/settings?section=assistant');
+  // The socket handler runs when the app mounts; wait for it before asking it to close.
+  await expect.poll(() => Boolean(disconnect)).toBe(true);
   const url = page.getByLabel('Assistant URL', { exact: true });
   await url.focus();
   await expect(url).toBeFocused();

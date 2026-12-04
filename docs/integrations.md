@@ -108,3 +108,25 @@ conversation history. The frontend sends `conversation_id`, `context_version`, a
 The external service must implement this contract; a model provider's generic API
 URL is not necessarily compatible. Conversation listing/history/deletion use protected
 `/api/assistant/conversations` and `/api/assistant/history/:id` routes.
+
+## Browser WebSocket request correlation
+
+The browser hub socket (`/ws`) uses one envelope in both directions:
+
+```json
+{ "type": "loadMetrics", "payload": { "id": "<device-id>" }, "id": "<correlation-id>" }
+{ "type": "metrics", "payload": { "deviceId": "<device-id>", "exposes": [] }, "replyTo": "<correlation-id>" }
+```
+
+`id` is optional on a request. When present, per-request results — metrics, read loads,
+success/failure acknowledgements and `deviceConfigSaveResult` — are written only to the
+requesting socket and echoed as `replyTo`. Shared state (`deviceUpdated`, `bridgeConfig`,
+`observations`, and the mutation snapshots `automations`, `automationUpdated`,
+`dashboardGroups`, `mcpStatus`) stays broadcast so every tab converges. A request without
+`id` keeps the previous broadcast reply, so older clients and mixed-version deployments keep
+working. Correlation ids are opaque, bounded to 128 printable characters, never authorise a
+request, and are not echoed when invalid.
+
+The browser releases its pending request on `replyTo`, or on the first frame of the expected
+response type when an older hub omits it; an unanswered request raises one alert after 30 s
+while the socket still reports connected (spec 076).

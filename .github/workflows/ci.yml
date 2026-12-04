@@ -186,16 +186,25 @@ jobs:
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - name: Prebuild the Go browser-fixture test binary
-        working-directory: backend
-        run: go test -run '^$' ./internal
       - uses: actions/setup-node@v4
         with:
           node-version-file: ".nvmrc"
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
-      - name: Install locked dependencies
+      - name: Restore E2E dependencies
+        id: e2e-deps
+        uses: actions/cache@v4
+        with:
+          path: frontend/node_modules
+          key: e2e-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'frontend/package-lock.json') }}
+      - name: Install locked dependencies (cache miss)
+        if: steps.e2e-deps.outputs.cache-hit != 'true'
         run: npm ci
+      # Building per shard keeps shards independent: a shared prepare job would serialize
+      # every shard behind it and can cost more wall clock than the repeated build.
+      - name: Build the browser-test bundle
+        run: npm run build:e2e
+      - name: Compile the Go browser fixture
+        working-directory: backend
+        run: go test -c -o ./e2e-hub.test ./internal
       - name: Verify the Playwright image matches the installed version
         # Container jobs default to `sh -e`; `[[ ]]` is a bash builtin, so the original
         # guard silently passed for every version. Derive the expected version from this
@@ -222,7 +231,9 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/timings.json
           E2E_PROJECT: ${{ matrix.project }}
           E2E_SHARD: ${{ matrix.shard }}
-        run: npm run test:e2e -- --project="$E2E_PROJECT" --shard="$E2E_SHARD/4" --reporter=list,html,json
+          E2E_HUB_BINARY: ./e2e-hub.test
+        # The bundle and fixture were built in this job; only the test run is per shard.
+        run: npx playwright test --project="$E2E_PROJECT" --shard="$E2E_SHARD/4" --reporter=list,html,json
       - name: Keep per-test timings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@v4

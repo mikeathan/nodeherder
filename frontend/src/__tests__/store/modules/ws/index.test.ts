@@ -32,8 +32,8 @@ class FakeSocket {
   send(raw: string) {
     this.sent.push(raw);
   }
-  receive(type: string, payload: unknown) {
-    this.onmessage?.({ data: JSON.stringify({ type, payload }) });
+  receive(type: string, payload: unknown, replyTo?: string) {
+    this.onmessage?.({ data: JSON.stringify({ type, payload, ...(replyTo ? { replyTo } : {}) }) });
   }
 }
 
@@ -151,6 +151,72 @@ describe('ws inbound routing', () => {
     jest.useFakeTimers();
     FakeSocket.last!.onclose?.({});
     expect(store.getters['ws/getConnectionStatus']).toBe('reconnecting');
+  });
+
+  // Spec 076: correlated request/reply. The hub answers only this socket.
+  test('every request carries a top-level correlation id', async () => {
+    const socket = FakeSocket.last!;
+    socket.open();
+    await store.dispatch('ws/emit', { event: 'saveAutomation', message: { id: 'a' } });
+    const frame = JSON.parse(socket.sent.at(-1)!);
+    expect(typeof frame.id).toBe('string');
+    expect(frame.id.length).toBeGreaterThan(0);
+    expect(frame.payload).toEqual({ id: 'a' });
+  });
+
+  test('a correlated reply releases the pending request without a timeout alert', async () => {
+    const socket = FakeSocket.last!;
+    socket.open();
+    const before = store.getters['alerts/messages']().length;
+    await store.dispatch('ws/emit', { event: 'loadMetrics', message: { id: 'lamp' } });
+    const request = JSON.parse(socket.sent.at(-1)!);
+    socket.receive('metrics', { deviceId: 'lamp' }, request.id);
+    jest.advanceTimersByTime(30_000);
+    expect(store.getters['alerts/messages']()).toHaveLength(before);
+    expect(store.getters['metrics/view']('lamp')).toEqual({ deviceId: 'lamp' });
+  });
+
+  test('a legacy reply without replyTo releases the pending request', async () => {
+    const socket = FakeSocket.last!;
+    socket.open();
+    const before = store.getters['alerts/messages']().length;
+    await store.dispatch('ws/emit', { event: 'loadMetrics', message: { id: 'lamp' } });
+    socket.receive('metrics', { deviceId: 'lamp' });
+    jest.advanceTimersByTime(30_000);
+    expect(store.getters['alerts/messages']()).toHaveLength(before);
+  });
+
+  test('an unanswered request raises an alert after 30 s while connected', async () => {
+    const socket = FakeSocket.last!;
+    socket.open();
+    const before = store.getters['alerts/messages']().length;
+    await store.dispatch('ws/emit', { event: 'loadMetrics', message: { id: 'lamp' } });
+    jest.advanceTimersByTime(29_999);
+    expect(store.getters['alerts/messages']()).toHaveLength(before);
+    jest.advanceTimersByTime(1);
+    const messages = store.getters['alerts/messages']();
+    expect(messages).toHaveLength(before + 1);
+    expect(JSON.stringify(messages.at(-1))).toContain('did not answer');
+  });
+
+  test('disconnect releases pending requests without an alert', async () => {
+    const socket = FakeSocket.last!;
+    socket.open();
+    await store.dispatch('ws/emit', { event: 'loadMetrics', message: { id: 'lamp' } });
+    expect(jest.getTimerCount()).toBe(1);
+    const before = store.getters['alerts/messages']().length;
+    await store.dispatch('ws/disconnect');
+    expect(jest.getTimerCount()).toBe(0);
+    jest.advanceTimersByTime(60_000);
+    expect(store.getters['alerts/messages']()).toHaveLength(before);
+  });
+
+  test('a reply for an unknown or malformed correlation id is still routed', () => {
+    const socket = FakeSocket.last!;
+    socket.receive('metrics', { deviceId: 'lamp' }, 'not-pending');
+    expect(store.getters['metrics/view']('lamp')).toEqual({ deviceId: 'lamp' });
+    socket.onmessage?.({ data: JSON.stringify({ type: 'metrics', payload: { deviceId: 'lamp' }, replyTo: 42 }) });
+    expect(store.getters['metrics/view']('lamp')).toEqual({ deviceId: 'lamp' });
   });
 });
 

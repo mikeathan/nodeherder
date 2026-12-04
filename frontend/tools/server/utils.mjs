@@ -13,17 +13,26 @@ export function loadJson(path) {
   return require(path);
 }
 
-export function sendMessage(ws, event, payload) {
-  const msg = JSON.stringify({ type: event, payload });
+export function sendMessage(ws, event, payload, replyTo) {
+  const msg = JSON.stringify({ type: event, payload, ...(replyTo ? { replyTo } : {}) });
   ws.send(msg);
 }
 
-export function sendOperationSuccess(ws) {
-  sendMessage(ws, 'operationSuccess', {});
+/**
+ * Answers one request on the same socket, echoing its envelope `id` as `replyTo`.
+ * Mirrors the backend's correlated reply so the browser's pending registry settles
+ * instead of timing out (spec 076).
+ */
+export function sendReply(ws, request, event, payload) {
+  sendMessage(ws, event, payload, request && request.id);
 }
 
-export function sendOperationFailed(ws, message) {
-  sendMessage(ws, 'operationFailed', message);
+export function sendOperationSuccess(ws, request) {
+  sendReply(ws, request, 'operationSuccess', {});
+}
+
+export function sendOperationFailed(ws, request, message) {
+  sendReply(ws, request, 'operationFailed', message);
 }
 
 export function unpackJsonToMap(value) {

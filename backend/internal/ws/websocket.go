@@ -62,9 +62,15 @@ type BroadcastDiagnostics struct {
 	OversizedFrames uint64
 }
 
+// EventMessage is the browser-facing WebSocket envelope. ID identifies a browser
+// request; ReplyTo echoes that ID on the single response frame. Both are optional:
+// a request without ID keeps the legacy broadcast behaviour, and state broadcasts
+// never carry ReplyTo.
 type EventMessage struct {
 	Type    string      `json:"type"`
 	Payload interface{} `json:"payload"`
+	ID      string      `json:"id,omitempty"`
+	ReplyTo string      `json:"replyTo,omitempty"`
 }
 
 func (e EventMessage) MarshalJSON() ([]byte, error) {
@@ -75,18 +81,25 @@ func (e EventMessage) MarshalJSON() ([]byte, error) {
 	return json.Marshal(&struct {
 		Type    string      `json:"type"`
 		Payload interface{} `json:"payload"`
+		ID      string      `json:"id,omitempty"`
+		ReplyTo string      `json:"replyTo,omitempty"`
 	}{
 		Type:    e.Type,
 		Payload: p,
+		ID:      e.ID,
+		ReplyTo: e.ReplyTo,
 	})
 }
 
 type WebSocket interface {
 	HandleRequest(w http.ResponseWriter, r *http.Request) error
 	Broadcast(eventName string, data interface{}) error
+	// Reply writes one frame to a single session, tagged with replyTo. It is used
+	// for correlated answers so other tabs never receive another request's data.
+	Reply(session *melody.Session, eventName string, data interface{}, replyTo string) error
 	Diagnostics() BroadcastDiagnostics
 	Close() error
-	Start(messageHandler func(message []byte))
+	Start(messageHandler func(session *melody.Session, message []byte))
 }
 
 type webSocketImpl struct {
@@ -194,16 +207,14 @@ func (h *webSocketImpl) HandleRequest(w http.ResponseWriter, r *http.Request) er
 }
 
 func (h *webSocketImpl) Broadcast(eventName string, data interface{}) error {
-	var wsData = EventMessage{Type: eventName, Payload: data}
-
-	bytes, err := json.Marshal(wsData)
+	bytes, err := encodeEvent(eventName, data, "")
 	if err != nil {
+		if errors.Is(err, errOversizedFrame) {
+			h.oversizedFrames.Add(1)
+			return err
+		}
 		utils.LogLocalErrorf("WebSocket.Broadcast failed to marshal server payload %s", err.Error())
-		return errors.New("failed to marshal server payload")
-	}
-	if len(bytes) > maxBroadcastBytes {
-		h.oversizedFrames.Add(1)
-		return fmt.Errorf("websocket frame %d bytes exceeds the %d byte limit", len(bytes), maxBroadcastBytes)
+		return err
 	}
 
 	// BroadcastFilter sends on an unbuffered channel owned by melody's single hub goroutine.
@@ -227,6 +238,59 @@ func (h *webSocketImpl) Broadcast(eventName string, data interface{}) error {
 		}
 	}
 	return nil
+}
+
+// Reply writes one correlated answer to the requesting session. It follows the
+// same frame limit and write-ordering rules as Broadcast, but a failure closes only
+// that session: one slow or vanished requester must not disturb the others. The
+// caller passes the session captured by Start's message handler, so a nil session or
+// an invalidated one is rejected rather than broadcast.
+func (h *webSocketImpl) Reply(session *melody.Session, eventName string, data interface{}, replyTo string) error {
+	if session == nil {
+		return errors.New("websocket reply requires a session")
+	}
+	if h.closed.Load() {
+		return melody.ErrClosed
+	}
+	if !auth.SessionValid(session.Request) {
+		return errors.New("websocket reply target session is not authorised")
+	}
+	bytes, err := encodeEvent(eventName, data, replyTo)
+	if err != nil {
+		if errors.Is(err, errOversizedFrame) {
+			h.oversizedFrames.Add(1)
+			return err
+		}
+		utils.LogLocalErrorf("WebSocket.Reply failed to marshal server payload %s", err.Error())
+		return err
+	}
+
+	// fanoutMu also orders broadcasts and replies to the same session, so a reply
+	// cannot overtake an earlier state frame.
+	h.fanoutMu.Lock()
+	defer h.fanoutMu.Unlock()
+	if err := session.Write(bytes); err != nil {
+		h.droppedFrames.Add(1)
+		_ = session.WebsocketConnection().Close()
+	}
+	return nil
+}
+
+// errOversizedFrame marks a frame rejected by maxBroadcastBytes so the transport can
+// count it in Diagnostics without treating it as a marshal bug.
+var errOversizedFrame = errors.New("websocket frame exceeds the outbound limit")
+
+// encodeEvent marshals one outbound envelope and enforces maxBroadcastBytes. replyTo
+// is empty for broadcasts, so the field is omitted from the JSON.
+func encodeEvent(eventName string, data interface{}, replyTo string) ([]byte, error) {
+	bytes, err := json.Marshal(EventMessage{Type: eventName, Payload: data, ReplyTo: replyTo})
+	if err != nil {
+		return nil, errors.New("failed to marshal server payload")
+	}
+	if len(bytes) > maxBroadcastBytes {
+		return nil, fmt.Errorf("%w: %d bytes exceeds the %d byte limit", errOversizedFrame, len(bytes), maxBroadcastBytes)
+	}
+	return bytes, nil
 }
 
 // fanoutSessions snapshots the registered sessions that are still authorised. It copies
@@ -265,7 +329,7 @@ func (h *webSocketImpl) Close() error {
 	return h.conn.Close()
 }
 
-func (h *webSocketImpl) Start(messageHandler func(message []byte)) {
+func (h *webSocketImpl) Start(messageHandler func(session *melody.Session, message []byte)) {
 
 	h.conn.HandleConnect(func(s *melody.Session) {
 		// Make the session broadcast-visible before it can send or receive a message.
@@ -333,6 +397,6 @@ func (h *webSocketImpl) Start(messageHandler func(message []byte)) {
 				utils.LogLocalWarnf("WebSocket: message handler failed; connection closed")
 			}
 		}()
-		messageHandler(msg)
+		messageHandler(s, msg)
 	})
 }
