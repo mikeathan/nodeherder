@@ -114,7 +114,7 @@ The first PR run found fixed base-image CVEs, so the runtime images changed:
 | AC-02 | ci.yml | review of action args/event mapping (PR, push, merge_group) | PASS by inspection: action supplies `--new-from-*`; no manual `--new*` args |
 | AC-04, FR-02 | backend/go.mod, go.sum | `govulncheck ./...` | PASS: "No vulnerabilities found." |
 | AC-05, FR-03 | frontend/package-lock.json, ci.yml | `npm audit --omit=dev --audit-level=high` | PASS: 0 vulnerabilities |
-| AC-06, FR-04 | backend/Dockerfile, frontend/Dockerfile, ci.yml | Trivy scan in the PR containers job | First run found backend `libssl3` and frontend OpenSSL/libxml2/BusyBox fixes; runtime images hardened; re-run pending |
+| AC-06, FR-04 | backend/Dockerfile, frontend/Dockerfile, ci.yml | Trivy scan in the PR containers job | PASS on PR #130 (run 47381609644): backend static distroless and frontend `apk upgrade` cleared the reported base-image CVEs; containers green |
 | AC-07 | plan + lockfile diff | review of versions and advisories | PASS: every finding fixed, none suppressed |
 | AC-08 | ci.yml | job stays in `test.needs`; job-level checks fail the job | PASS by inspection |
 | AC-09 | docs/ci.md, improvement plans | review | PASS |

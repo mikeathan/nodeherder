@@ -28,8 +28,8 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: in progress
   findings.
 - [x] T015 — Fix the Trivy findings from the first PR run; IDs: AC-06, FR-04; paths:
   `backend/Dockerfile`, `backend/main.go`, `frontend/Dockerfile`; done: backend runtime moved to
-  distroless/static with embedded tzdata, frontend runtime upgrades Alpine packages; local build
-  passes, image re-scan pending.
+  distroless/static with embedded tzdata, frontend runtime upgrades Alpine packages; containers
+  job green on PR #130.
 - [x] T009 — Update `docs/ci.md` and stale Go-version notes; IDs: AC-09; paths: `docs/ci.md`,
   `docs/external-integrations-investigation.md`, `backend/third_party/esphome_api/NODEHERDER.md`;
   done: review.
