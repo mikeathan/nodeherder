@@ -2161,8 +2161,9 @@ func (c *correlatedClient) expectNoFrame(t *testing.T, wait time.Duration) {
 }
 
 // newCorrelatedClients starts two independent browser-style WebSocket clients on one
-// hub. Each client sends one uncorrelated loadMCPStatus request; reading both replies
-// proves both sessions are registered before the test sends a correlated frame.
+// hub. Each client proves its own session is registered with a *correlated* status
+// request: only that client can receive the reply, so the helper cannot consume another
+// session's frame or depend on broadcast timing.
 func newCorrelatedClients(t *testing.T, hub ws.EventHub) (*correlatedClient, *correlatedClient) {
 	t.Helper()
 	handler := api.NewWsHandler(hub)
@@ -2177,13 +2178,15 @@ func newCorrelatedClients(t *testing.T, hub ws.EventHub) (*correlatedClient, *co
 	clientA := newCorrelatedClient(t, connA)
 	clientB := newCorrelatedClient(t, connB)
 
-	ready := func(sender *websocket.Conn) {
-		SendMessage(t, sender, []byte(`{"type":"loadMCPStatus","payload":{}}`))
-		clientA.expectFrame(t, ws.MCPStatus)
-		clientB.expectFrame(t, ws.MCPStatus)
+	ready := func(client *correlatedClient, replyID string) {
+		SendMessage(t, client.conn, []byte(`{"type":"loadMCPStatus","payload":{},"id":"`+replyID+`"}`))
+		frame := client.expectFrame(t, ws.MCPStatus)
+		if frame["replyTo"] != replyID {
+			t.Fatalf("ready replyTo = %v, want %q", frame["replyTo"], replyID)
+		}
 	}
-	ready(connA)
-	ready(connB)
+	ready(clientA, "ready-a")
+	ready(clientB, "ready-b")
 	return clientA, clientB
 }
 
