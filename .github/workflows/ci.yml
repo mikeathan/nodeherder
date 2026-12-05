@@ -535,6 +535,10 @@ jobs:
           echo "probe=$probe health_code=$health_code mode_code=$mode_code"
           echo "health body: $(cat /tmp/health-body 2>/dev/null || true)"
           echo "mode body: $(cat /tmp/mode-body 2>/dev/null || true)"
+          if [ "$health_code" != "401" ]; then
+            "${compose[@]}" logs frontend backend
+            "${compose[@]}" exec -T frontend sh -c 'nslookup backend || true; wget -S -O- http://backend:4110/healthz || true' || true
+          fi
           test "$probe" = 0
           test "$health_code" = "401"
           test "$mode_code" = "200"
