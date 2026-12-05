@@ -30,6 +30,8 @@ function fixture(t) {
 printf '%s\\t' "$@" >> "$MOCK_LOG"
 printf '\\n' >> "$MOCK_LOG"
 if [[ -n "\${MOCK_FAIL:-}" && " $* " == *" $MOCK_FAIL "* ]]; then exit 17; fi
+if [[ " $* " == *" chown -R 65532:65532 /data /logs "* ]]; then : > "$MOCK_OWNED"; fi
+if [[ " $* " == *" config "* && " $* " != *" --quiet "* && -n "\${MOCK_PROJECT:-}" ]]; then printf 'name: %s\n' "$MOCK_PROJECT"; fi
 `, { mode: 0o755 });
   const log = path.join(root, 'calls');
   return {
@@ -38,7 +40,7 @@ if [[ -n "\${MOCK_FAIL:-}" && " $* " == *" $MOCK_FAIL "* ]]; then exit 17; fi
       fs.writeFileSync(path.join(root, 'bin/uname'), '#!/bin/sh\necho Linux\n', { mode: 0o755 });
       fs.writeFileSync(path.join(root, 'bin/stat'), `#!/bin/sh
 case "$2" in
-  %u) printf '%s\\n' '${uid}' ;;
+  %u) if [ -f "${root}/owned" ]; then printf '%s\\n' '65532'; else printf '%s\\n' '${uid}'; fi ;;
   %a) printf '%s\\n' '${mode}' ;;
   *) exit 1 ;;
 esac
@@ -49,7 +51,7 @@ esac
       const result = spawnSync('/bin/bash', [path.join(root, 'scripts/manage-stack.sh'), ...args], {
         cwd: path.join(root, 'elsewhere'), encoding: 'utf8',
         env: { ...process.env, APP_VERSION: '1.2.3', NO_COLOR: '1',
-          PATH: `${root}/bin`, MOCK_LOG: log,
+          PATH: `${root}/bin`, MOCK_LOG: log, MOCK_OWNED: path.join(root, 'owned'),
           ...extra },
       });
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean)
@@ -109,6 +111,34 @@ test('linux backend storage owned by the container user starts normally', t => {
   assert.equal(r.status, 0, r.output);
   assert.match(r.output, /ownership matches the container user/);
   assert.ok(has(r, 'up'));
+});
+
+test('--fix-ownership repairs managed paths and continues start', t => {
+  const f = fixture(t);
+  f.installOwnershipTools('1000');
+  const r = f.run(['start', 'backend', '--fix-ownership'], { MOCK_PROJECT: 'nodeherder' });
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /Repairing managed ownership/);
+  assert.ok(r.calls.some((args) => args.some((arg) => String(arg).includes('chown -R 65532:65532'))));
+  assert.ok(r.calls.some((args) => args.some((arg) => String(arg).includes('nodeherder_integration-secrets'))));
+  assert.ok(has(r, 'up'));
+});
+
+test('--fix-ownership dry-run previews repairs without Docker', t => {
+  const f = fixture(t);
+  f.installOwnershipTools('1000');
+  const r = f.run(['start', 'backend', '--fix-ownership', '--dry-run']);
+  assert.equal(r.status, 0, r.output);
+  assert.equal(r.calls.length, 0);
+  assert.match(r.output, /alpine:3\.24/);
+  assert.match(r.output, /inspect and repair/);
+});
+
+test('--fix-ownership rejects non-build lifecycle actions before Docker', t => {
+  const r = fixture(t).run(['restart', '--fix-ownership']);
+  assert.notEqual(r.status, 0);
+  assert.equal(r.calls.length, 0);
+  assert.match(r.output, /--fix-ownership applies only to start\/rebuild/);
 });
 
 test('linux backend storage without owner write permission blocks start', t => {
