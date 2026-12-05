@@ -460,6 +460,9 @@ environment filename is ignored: inspect the diff before committing.
   in the root `.env` to keep the previous value.
 - Mosquitto, Zigbee2MQTT, nginx and the Go builder are pinned to exact tags. Roll back by
   restoring the previous Dockerfile/Compose files and image tags; no data format changed.
+- Local image tags now include the build version (`nodeherder-*:2.1.0`). `start` builds a
+  missing versioned image, but an existing checkout still needs `rebuild` after changing
+  tags/releases; use the image label or `rebuild` when the sidebar version looks stale.
 - Deployment uses one `compose.yml` with `core`/`ui` profiles. Stop the old two-file stack
   once, then start the new one with the same Compose project name; containers are
   recreated, data and volumes survive.
@@ -486,4 +489,12 @@ environment filename is ignored: inspect the diff before committing.
   On Linux, grant the deployment user the appropriate serial-device group if needed.
 - Empty charts: metrics recording defaults off; enable it for the relevant devices.
 - MCP unavailable: enable it in Settings → MCP Server; there is no `--mcp` flag.
+- Version shown is older than the tag: check the image label and rebuild. `start` only
+  builds missing images; use `rebuild` after checking out a release. Then hard-refresh
+  the browser because the old SPA shell may still be cached.
+
+  ```bash
+  docker image inspect nodeherder-frontend:2.1.0 --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
+  ./scripts/manage-stack.sh rebuild all
+  ```
 - Port conflict: the real backend and frontend mock both use 4110; run one at a time.

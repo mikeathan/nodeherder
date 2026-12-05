@@ -392,6 +392,9 @@ jobs:
             MODE=production
           cache-from: type=gha,scope=${{ matrix.component }}
           cache-to: type=gha,mode=max,scope=${{ matrix.component }}
+      - name: Image carries the build version label
+        run: |
+          test "$(docker inspect --format '{{index .Config.Labels "org.opencontainers.image.version"}}' nodeherder-${{ matrix.component }}:ci)" = "ci-${{ github.sha }}"
       - name: Backend binary smoke check (no initialization/devices)
         if: ${{ matrix.component == 'backend' }}
         run: docker run --rm --network none nodeherder-backend:ci -h

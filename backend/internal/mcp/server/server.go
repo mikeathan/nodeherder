@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	mcpintegrations "node-herder/internal/mcp/integrations"
 	"node-herder/internal/mcp/protocol"
 	"node-herder/internal/mcp/resolver"
 	"node-herder/internal/mcp/resources"
@@ -27,7 +28,10 @@ const (
 
 	SystemPromptResourceURI = "nodeherder://system-prompt"
 
-	QueryDeviceToolName = "query_device"
+	QueryDeviceToolName      = "query_device"
+	ListIntegrationsToolName = "list_integrations"
+	QueryIntegrationToolName = "query_integration"
+	IntegrationsResourceURI  = "nodeherder://integrations"
 
 	MethodResourcesSubscribe   = "resources/subscribe"
 	MethodResourcesUnsubscribe = "resources/unsubscribe"
@@ -62,6 +66,7 @@ type Server struct {
 	mcpServer      *server.MCPServer
 	intentHandler  *tools.IntentHandler
 	promptResource *resources.PromptResource
+	integrations   *mcpintegrations.Service
 	store          DeviceStore
 
 	// Notification listeners for HTTP/SSE transport
@@ -76,13 +81,28 @@ type Server struct {
 	configCache      *settings.AppConfigCache
 }
 
-func New(store DeviceStore, configCache *settings.AppConfigCache, querier *metrics.QueryService) *Server {
+// Option configures optional MCP surfaces without expanding the device/store contract.
+type Option func(*Server)
+
+// WithIntegrations adds the read-only integration tools and resource.
+func WithIntegrations(source mcpintegrations.Source) Option {
+	return func(s *Server) {
+		if source != nil {
+			s.integrations = mcpintegrations.New(source)
+		}
+	}
+}
+
+func New(store DeviceStore, configCache *settings.AppConfigCache, querier *metrics.QueryService, opts ...Option) *Server {
 	s := &Server{
 		intentHandler:  tools.NewIntentHandler(resolver.New(&deviceInfoAdapter{store}), querier, &deviceLookupAdapter{store}),
 		promptResource: resources.NewPromptResource(store),
 		listeners:      make(map[string]func(string)),
 		store:          store,
 		configCache:    configCache,
+	}
+	for _, opt := range opts {
+		opt(s)
 	}
 
 	// Server starts in running state
@@ -267,6 +287,20 @@ func (s *Server) registerTools() {
 	)
 
 	s.mcpServer.AddTool(queryDeviceTool, s.handleDeclareIntent)
+
+	if s.integrations == nil {
+		return
+	}
+	listIntegrationsTool := mcp.NewTool(ListIntegrationsToolName,
+		mcp.WithDescription("List configured integrations and their saved resource identifiers. Read-only; does not refresh providers."),
+		mcp.WithString("type", mcp.Description("Optional integration type, e.g. weather, waste_collection, fuel_prices")),
+	)
+	queryIntegrationTool := mcp.NewTool(QueryIntegrationToolName,
+		mcp.WithDescription(fmt.Sprintf("Read one configured integration and its last validated public resources. Read-only; never refreshes a provider. Use %s or %s first.", IntegrationsResourceURI, ListIntegrationsToolName)),
+		mcp.WithString("target_name", mcp.Required(), mcp.Description("Integration name or ID")),
+	)
+	s.mcpServer.AddTool(listIntegrationsTool, s.handleListIntegrations)
+	s.mcpServer.AddTool(queryIntegrationTool, s.handleQueryIntegration)
 }
 
 func (s *Server) registerResources() {
@@ -291,6 +325,28 @@ func (s *Server) registerResources() {
 		}, nil
 	})
 
+	if s.integrations == nil {
+		return
+	}
+	integrationsResource := mcp.NewResource(
+		IntegrationsResourceURI,
+		"Integrations",
+		mcp.WithResourceDescription("Configured integrations and saved public resource identifiers"),
+		mcp.WithMIMEType("application/json"),
+	)
+	s.mcpServer.AddResource(integrationsResource, func(ctx context.Context, req mcp.ReadResourceRequest) ([]mcp.ResourceContents, error) {
+		list, err := s.integrations.List("")
+		if err != nil {
+			return nil, err
+		}
+		data, err := json.Marshal(mcpintegrations.Result{Status: "success", Data: mcpintegrations.ListData{Integrations: list}})
+		if err != nil {
+			return nil, err
+		}
+		return []mcp.ResourceContents{mcp.TextResourceContents{
+			URI: IntegrationsResourceURI, MIMEType: "application/json", Text: string(data),
+		}}, nil
+	})
 }
 
 func (s *Server) handleDeclareIntent(ctx context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
@@ -301,6 +357,40 @@ func (s *Server) handleDeclareIntent(ctx context.Context, req mcp.CallToolReques
 
 	resp := s.intentHandler.Handle(ctx, args)
 	return formatToolResponse(resp), nil
+}
+
+func (s *Server) handleListIntegrations(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	filter := ""
+	if args, ok := req.Params.Arguments.(map[string]any); ok {
+		if value, ok := args["type"].(string); ok {
+			filter = value
+		}
+	}
+	list, err := s.integrations.List(filter)
+	if err != nil {
+		return mcp.NewToolResultError("integrations are unavailable"), nil
+	}
+	return formatMCPResult(mcpintegrations.Result{Status: "success", Data: mcpintegrations.ListData{Integrations: list}}), nil
+}
+
+func (s *Server) handleQueryIntegration(_ context.Context, req mcp.CallToolRequest) (*mcp.CallToolResult, error) {
+	target := ""
+	if args, ok := req.Params.Arguments.(map[string]any); ok {
+		target, _ = args["target_name"].(string)
+	}
+	result, err := s.integrations.Query(target)
+	if err != nil {
+		return mcp.NewToolResultError("integration lookup failed"), nil
+	}
+	return formatMCPResult(result), nil
+}
+
+func formatMCPResult(result mcpintegrations.Result) *mcp.CallToolResult {
+	data, _ := json.MarshalIndent(result, "", "  ")
+	if result.Status == "error" {
+		return mcp.NewToolResultError(string(data))
+	}
+	return mcp.NewToolResultText(string(data))
 }
 
 func formatToolResponse(resp *protocol.ToolResponse) *mcp.CallToolResult {

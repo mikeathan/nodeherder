@@ -229,3 +229,14 @@ never restores execution. Persisted recipes remain for successful later re-enabl
 already accepted commands remain non-joining. Ordinary configuration/save failures
 retain working generations. Disable is observed through existing configure/reload
 paths, not new polling. See [FR-20](../../specs/003-backend-race-repair/plan.md).
+
+## MCP integrations (spec 085)
+
+`internal/mcp/integrations` maps saved, sanitized integration instances onto a narrow
+read model and registers `list_integrations`, `query_integration` and
+`nodeherder://integrations`. The package never imports the integration runtime; the
+composition root (`internal/integrations/mcp.go`) copies only ID/name/provider/status,
+safe sources, validated public resources and a sanitized error. Saved search inputs,
+postcodes, credentials, runs, schedules and operation IDs are not exposed. All methods
+are read-only: no refresh, setup or provider HTTP is triggered. Missing/degraded
+integrations remove only this optional surface; device tools remain available.
