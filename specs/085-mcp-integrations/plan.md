@@ -33,10 +33,13 @@ Design:
 - `Service.Query(target)`:
   1. exact ID or case-insensitive exact name;
   2. token scoring via the existing `mcp/resolver` scorer;
-  3. bounded ambiguity candidates, then not-found.
+  3. bounded ambiguity candidates, then not-found;
+  4. project saved resources into capability-specific views.
 - `Result` envelope mirrors MCP tool style: success/ambiguous/error; errors are
   `{code,message}` only.
-- `Detail` exposes resources/sources plus safe summary; no postcode/credentials/runs/
+- `Detail` exposes projected `data`/sources plus safe summary; known contracts render
+  waste services and next dates, alerts, fuel stations/prices, weather and air-quality
+  views; unknown contracts keep their original payload. No postcode/credentials/runs/
   schedule/operation/ETag.
 
 ### 2. Composition adapter (`internal/integrations/mcp.go`)
@@ -137,8 +140,9 @@ No household device/provider request.
 Implemented on `feat/mcp-integrations`. Checks:
 
 - `go test ./internal/mcp/... ./internal/integrations/... -count=1` — pass, including
-  adapter list/filter/query/ambiguity/privacy tests, MCP tool/resource registration and
-  the no-source device-only test.
+  adapter list/filter/query/ambiguity/privacy tests, MCP tool/resource registration,
+  capability projections for waste days/alerts/fuel stations and the no-source
+  device-only test.
 - Full `go test ./...`, `go build ./...`, `go vet ./...` — pass.
 - `go test -race ./internal/mcp/... ./internal/integrations/...` — pass.
 - Frontend unaffected: 172 suites / 1169 tests, lint 0 errors, build and type-check:e2e

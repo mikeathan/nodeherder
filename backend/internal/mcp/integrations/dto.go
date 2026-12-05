@@ -24,9 +24,9 @@ type Summary struct {
 // Detail adds the validated public resources and safe source references to a Summary.
 type Detail struct {
 	Summary
-	Sources   []model.SourceReference `json:"sources,omitempty"`
-	Resources []model.Resource        `json:"resources"`
-	Error     *Failure                `json:"error,omitempty"`
+	Sources []model.SourceReference `json:"sources,omitempty"`
+	Data    []Data                  `json:"data"`
+	Error   *Failure                `json:"error,omitempty"`
 }
 
 // Candidate is one ambiguous integration match.

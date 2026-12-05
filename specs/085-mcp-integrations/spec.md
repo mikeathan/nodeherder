@@ -32,7 +32,8 @@ history, and any write tool.
 Independent verification: adapter and MCP tool tests.
 
 - AC-04: Given an exact ID or name, `query_integration` returns the sanitized detail with
-  its validated public resources and source references.
+  capability-specific `data` projections: waste services/next bin days, weather alerts,
+  fuel stations/prices, weather/air-quality views, or a raw fallback for unknown contracts.
 - AC-05: Given a fuzzy name matching multiple integrations, the tool returns
   `status:"ambiguous"` with bounded candidates and asks the caller to clarify.
 - AC-06: Given no match, the tool returns a bounded `not_found` error; unavailable
@@ -78,7 +79,9 @@ list_integrations {type?: string}
       status,enabled,continuous,updated_at,resource_ids}]}}
 
 query_integration {target_name: string}
-  -> {status:"success", data:{integration:{...summary,sources,resources,error?}}}
+  -> {status:"success", data:{integration:{...summary,sources,data:[
+       {kind,contract_version,resource_id,revision,values}
+     ],error?}}}
   -> {status:"ambiguous", candidates:[{id,name,type,score}]}
   -> {status:"error", error:{code,message}}
 
@@ -87,16 +90,16 @@ resource nodeherder://integrations -> same summary envelope (application/json)
 
 Source boundary (MCP package): `Instances()`/`Providers()` read models; composition root
 maps runtime `InstanceDTO`/`CatalogDTO` and drops postcode/credentials/runs/schedule.
-`Enabled`, `Continuous`, `Status`, `UpdatedAt`, `Resources`, safe `Sources` and sanitized
-`Error` are retained.
+`Enabled`, `Continuous`, `Status`, `UpdatedAt`, projected `Data`, safe `Sources` and
+sanitized `Error` are retained.
 
 ## Questions and assumptions
 
 - Q1 — Query semantics: exact ID/name first, then the existing token scorer with bounded
   ambiguity. Resolution is read-local against saved instances.
-- Q2 — Resource payloads: include validated resources because that is the useful answer;
-  omit setup inputs/postcode/secrets. The existing resource contract stays the source of
-  truth; no capability-specific reshaping.
+- Q2 — Resource payloads: decode known contracts into stable views (waste/next days,
+  alerts, fuel stations, weather/air quality) and keep the original payload only as an
+  unknown-contract fallback. Omit setup inputs/postcode/secrets.
 - Q3 — Refresh: explicitly out of scope. A future refresh tool needs a separate spec and
   authorization/rate-limit review.
 - Q4 — No integration runtime: omit tools/resource at construction (same as no source) or

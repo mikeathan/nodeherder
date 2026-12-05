@@ -182,9 +182,11 @@ internal/mcp/
 ### list_integrations / query_integration
 
 Read-only access to configured integrations. `list_integrations` accepts an optional
-`type` filter; `query_integration` accepts `target_name` (ID or name) and returns the
-last validated public resources. Responses omit saved search inputs/postcode,
-credentials, run history and operation state. Neither tool refreshes a provider.
+`type` filter; `query_integration` accepts `target_name` (ID or name) and returns
+capability-specific data: waste services and upcoming bin days, weather alerts, fuel
+stations and prices, weather/air-quality views, or a raw fallback for unknown contracts.
+Responses omit saved search inputs/postcode, credentials, run history and operation
+state. Neither tool refreshes a provider.
 
 ## MCP Resources
 

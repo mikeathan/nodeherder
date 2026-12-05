@@ -80,8 +80,10 @@ MCP tests: `go test ./internal/mcp/...` from `backend/`.
 When MCP is enabled, configured integrations are available read-only:
 
 - `list_integrations` with optional `type` summarizes saved integrations.
-- `query_integration` with `target_name` returns one integration's last validated public
-  resources; exact ID/name wins, fuzzy matches return bounded candidates.
+- `query_integration` with `target_name` returns one integration's last validated data;
+  exact ID/name wins, fuzzy matches return bounded candidates. Known contracts are
+  projected into readable views: waste services with next bin days, weather alerts,
+  fuel stations and prices, weather forecasts and air quality.
 - `nodeherder://integrations` returns the same summary list as a JSON resource.
 
 These tools never refresh a provider or change a setup. Responses deliberately omit saved

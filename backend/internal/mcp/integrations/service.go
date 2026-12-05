@@ -98,17 +98,15 @@ func (s *Service) Query(target string) (Result, error) {
 
 func (s *Service) detail(instance Instance, providers map[string]Provider) Result {
 	summary := summarize(instance, providers)
-	resources := make([]model.Resource, len(instance.Resources))
-	copy(resources, instance.Resources)
 	sources := make([]model.SourceReference, len(instance.Sources))
 	copy(sources, instance.Sources)
 	return Result{
 		Status: "success",
 		Data: QueryData{Integration: Detail{
-			Summary:   summary,
-			Sources:   sources,
-			Resources: resources,
-			Error:     instance.Error,
+			Summary: summary,
+			Sources: sources,
+			Data:    projectResources(instance.Resources),
+			Error:   instance.Error,
 		}},
 	}
 }
