@@ -515,20 +515,36 @@ jobs:
             echo "::error::backend did not become healthy"
             exit 1
           fi
+          frontend_ready=false
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1/ >/dev/null 2>&1; then frontend_ready=true; break; fi
+            sleep 1
+          done
+          if [ "$frontend_ready" != true ]; then
+            "${compose[@]}" logs frontend
+            echo "::error::frontend did not become reachable"
+            exit 1
+          fi
+          echo "proxy checks"
           "${compose[@]}" exec -T backend /backend/nodeherder -healthcheck
-          curl -fsS http://127.0.0.1/ >/dev/null
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/api/system/health)" = "401"
-          curl -fsS http://127.0.0.1/api/auth/mode >/dev/null
+          curl -fsS http://127.0.0.1/api/auth/mode
+          echo
+          echo "broker checks"
           "${compose[@]}" exec -T mqtt nc -z 127.0.0.1 1883
           # shellcheck disable=SC2016
           "${compose[@]}" exec -T mqtt sh -c '
-            mosquitto_sub -h 127.0.0.1 -t ci-smoke -C 1 -W 5 >/tmp/ci-smoke &
+            mosquitto_sub -h 127.0.0.1 -t ci-smoke -C 1 -W 10 >/tmp/ci-smoke &
             sub=$!
-            sleep 1
-            mosquitto_pub -h 127.0.0.1 -t ci-smoke -m ok
+            for i in $(seq 1 10); do
+              mosquitto_pub -h 127.0.0.1 -t ci-smoke -m ok
+              sleep 1
+              kill -0 "$sub" 2>/dev/null || break
+            done
             wait "$sub"
             test "$(cat /tmp/ci-smoke)" = ok
           '
+          echo "smoke checks passed"
 
   # Preserve the existing status name; skipped/failed checks must not produce green.
   test:
