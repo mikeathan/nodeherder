@@ -1360,3 +1360,31 @@ func TestHistoryTailBoundsAndScanCancellation(t *testing.T) {
 		t.Fatalf("empty cache hid recent persisted history: %+v, %v", restored.Data, err)
 	}
 }
+
+func TestMaintenanceRecordsPruneOutcome(t *testing.T) {
+	filename := utils_test.Tempfile()
+	defer os.Remove(filename)
+	repo, _, err := utils_test.CreateMetricsRepo(filename)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := repo.Prune(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	status := repo.Maintenance()
+	if status.LastStartedAt.IsZero() || status.LastFinishedAt.IsZero() || status.LastError != "" {
+		t.Fatalf("successful prune status = %+v", status)
+	}
+
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Prune(24 * time.Hour); err == nil {
+		t.Fatal("prune on a closed database returned nil error")
+	}
+	status = repo.Maintenance()
+	if status.LastError != "prune_failed" || status.LastFinishedAt.IsZero() {
+		t.Fatalf("failed prune status = %+v", status)
+	}
+}

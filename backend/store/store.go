@@ -33,6 +33,8 @@ type AppStore interface {
 	FindBridgeInfoById(id string) (*devices.BridgeInfo, error)
 
 	StoreMetrics(friendlyName string, data map[string]any) error
+	// MetricsMaintenance reports the last metrics retention prune for health collection.
+	MetricsMaintenance() metrics.MaintenanceStatus
 	// PurgeMetricsBefore deletes readings strictly before cutoff. Device/config state is untouched.
 	PurgeMetricsBefore(cutoff time.Time) error
 	ViewMetrics(device *devices.Device, from time.Time, to time.Time) (*metrics.DeviceMetricsResult, error)
@@ -106,6 +108,10 @@ func (s *appStore) LoadHubState() (*hub.HubState, error) {
 	}
 
 	return hub.NewHubState(appConfig, devs), nil
+}
+
+func (s *appStore) MetricsMaintenance() metrics.MaintenanceStatus {
+	return s.metrics.Maintenance()
 }
 
 func (s *appStore) PurgeMetricsBefore(cutoff time.Time) error {

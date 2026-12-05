@@ -66,10 +66,11 @@ const (
 
 	LoadMetrics = "loadMetrics"
 
-	LoadMCPStatus = "loadMCPStatus"
-	RestartMCP    = "restartMCP"
-	StopMCP       = "stopMCP"
-	StartMCP      = "startMCP"
+	LoadMCPStatus    = "loadMCPStatus"
+	LoadSystemHealth = "loadSystemHealth"
+	RestartMCP       = "restartMCP"
+	StopMCP          = "stopMCP"
+	StartMCP         = "startMCP"
 
 	// response
 	Automations   = "automations"
@@ -94,10 +95,15 @@ const (
 	BridgeConfig    = "bridgeConfig"
 	DashboardGroups = "dashboardGroups"
 	MCPStatus       = "mcpStatus"
+	// SystemHealth carries a read-only aggregate health snapshot. It is requested
+	// with loadSystemHealth and pushed only when the operator-visible state changes.
+	SystemHealth = "systemHealth"
 )
 
 type EventHub interface {
 	Broadcast(eventName string, data interface{}) error
+	// Diagnostics reports process-lifetime fan-out failures without logging or sending.
+	Diagnostics() BroadcastDiagnostics
 	Start()
 	Close() error
 	EmitBridgeConfig()
@@ -132,6 +138,7 @@ type EventHub interface {
 	OnLoadDashboardGroups(action func() (interface{}, error))
 	OnDeleteDashboardGroup(action func(payload interface{}) error)
 	OnLoadMCPStatus(action func() (interface{}, error))
+	OnLoadSystemHealth(action func() (interface{}, error))
 	OnRestartMCP(action func() (interface{}, error))
 	OnStopMCP(action func() (interface{}, error))
 	OnStartMCP(action func() (interface{}, error))
@@ -170,6 +177,7 @@ type eventHubImpl struct {
 	onImportDashboardGroups      func(payload interface{}) error
 	onLoadDashboardGroups        func() (interface{}, error)
 	onLoadMCPStatus              func() (interface{}, error)
+	onLoadSystemHealth           func() (interface{}, error)
 	onRestartMCP                 func() (interface{}, error)
 	onStopMCP                    func() (interface{}, error)
 	onStartMCP                   func() (interface{}, error)
@@ -208,6 +216,7 @@ func NewWsHub() EventHub {
 		onImportDashboardGroups:      func(payload interface{}) error { return nil },
 		onLoadDashboardGroups:        func() (interface{}, error) { return nil, nil },
 		onLoadMCPStatus:              func() (interface{}, error) { return nil, nil },
+		onLoadSystemHealth:           func() (interface{}, error) { return nil, nil },
 		onRestartMCP:                 func() (interface{}, error) { return nil, nil },
 		onStopMCP:                    func() (interface{}, error) { return nil, nil },
 		onStartMCP:                   func() (interface{}, error) { return nil, nil },
@@ -341,6 +350,10 @@ func (h *eventHubImpl) OnLoadMCPStatus(action func() (interface{}, error)) {
 	h.onLoadMCPStatus = action
 }
 
+func (h *eventHubImpl) OnLoadSystemHealth(action func() (interface{}, error)) {
+	h.onLoadSystemHealth = action
+}
+
 func (h *eventHubImpl) OnRestartMCP(action func() (interface{}, error)) {
 	h.onRestartMCP = action
 }
@@ -379,6 +392,10 @@ func (h *eventHubImpl) EmitDeviceList(ids []string) {
 
 func (h *eventHubImpl) Broadcast(eventName string, data interface{}) error {
 	return h.server.Broadcast(eventName, data)
+}
+
+func (h *eventHubImpl) Diagnostics() BroadcastDiagnostics {
+	return h.server.Diagnostics()
 }
 
 func (h *eventHubImpl) Close() error {
@@ -528,6 +545,9 @@ func (c *eventHubImpl) handleHubEvents(request wsRequest, message []byte) {
 
 	case LoadMCPStatus:
 		c.execute(request, eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadMCPStatus), MCPStatus))
+
+	case LoadSystemHealth:
+		c.execute(request, eventExecutorOptionsWithResult(nil, wrapNoPayload(c.onLoadSystemHealth), SystemHealth))
 
 	case RestartMCP:
 		c.execute(request, eventExecutorOptionsWithBroadcastResult(nil, wrapNoPayload(c.onRestartMCP), MCPStatus))

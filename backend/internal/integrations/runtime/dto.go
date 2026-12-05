@@ -16,6 +16,17 @@ type CatalogDTO struct {
 	Providers []ProviderDTO  `json:"providers"`
 }
 
+// StatusDTO is a transport-safe runtime summary for system health. Error is the
+// same sanitized failure message shown in the Connections catalog; queue and
+// worker counts describe the local scheduler only.
+type StatusDTO struct {
+	Available  bool   `json:"available"`
+	Error      string `json:"error,omitempty"`
+	QueueDepth int    `json:"queueDepth"`
+	Running    int    `json:"running"`
+	Capacity   int    `json:"capacity"`
+}
+
 // TypeDTO describes an installed capability category available in the Connections catalog.
 // ConfiguredCount/WorstStatus are read-time summaries; WorstStatus is empty when nothing is configured.
 type TypeDTO struct {
@@ -91,7 +102,7 @@ type InstanceDTO struct {
 	// It is sent rather than derived by the browser because only the server knows: the definition
 	// that would say so is unavailable to the client for exactly this kind of provider, so every
 	// client-side derivation was a guess that disagreed with the others.
-	Continuous bool `json:"continuous"`
+	Continuous bool   `json:"continuous"`
 	Status     string `json:"status"`
 	// Postcode retains the v1 wire name for the saved search value; interpretation belongs to the flow.
 	Postcode             string           `json:"postcode"`

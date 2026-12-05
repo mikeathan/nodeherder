@@ -45,6 +45,55 @@ export function broadcastObservationSnapshot() {
   broadcastMessage('observations', buildObservationSnapshot());
 }
 
+let healthDegraded = false;
+
+/** Aggregate health fixture for the mock hub (spec 082). */
+export function systemHealthPayload() {
+  const now = new Date().toISOString();
+  return {
+    status: healthDegraded ? 'degraded' : 'ok',
+    generatedAt: now,
+    uptimeSeconds: 3600,
+    version: '1.0.0-mock',
+    mqtt: {
+      status: healthDegraded ? 'disconnected' : 'connected',
+      connected: !healthDegraded,
+      reconnects: healthDegraded ? 1 : 0,
+      lastConnectedAt: now,
+      lastErrorAt: healthDegraded ? now : null,
+      lastError: healthDegraded ? 'connection_lost' : null,
+      lastMessageAt: now,
+    },
+    zigbee2mqtt: { status: healthDegraded ? 'degraded' : 'ok', state: healthDegraded ? 'offline' : 'online', stateAt: now, lastDevicesAt: now },
+    storage: {
+      status: 'ok',
+      entries: [{ id: 'metrics', label: 'Metrics database', bytes: 2048, retentionDays: 10 }],
+      dataDirBytes: 4096,
+      diskFreeBytes: 500000,
+      diskTotalBytes: 1000000,
+      metricsRetentionDays: 10,
+      positionsRetentionDays: 2,
+      lowDisk: false,
+      lastMetricsPruneAt: now,
+      lastMetricsPruneError: null,
+    },
+    lanes: { busy: 1, queued: 0, capacity: 1000, rejected: 0 },
+    websocket: { sessionErrors: 0, clientDrops: 0, droppedFrames: 0, oversizedFrames: 0 },
+    integrations: { status: 'ok', available: true, queueDepth: 0, running: 0, capacity: 64, error: null },
+  };
+}
+
+/** Switch the health fixture and publish it like the hub's change-only broadcast. */
+export function setSystemHealthDegraded(degraded) {
+  healthDegraded = degraded === true;
+  broadcastMessage('systemHealth', systemHealthPayload());
+}
+
+/** Restore the default healthy fixture between specs. */
+export function resetSystemHealth() {
+  healthDegraded = false;
+}
+
 export function registerWebsocket(app, server) {
   expressWs(app, server);
 
@@ -256,6 +305,10 @@ export function registerWebsocket(app, server) {
             consoleLogIntervalId = 0;
           }
           sendOperationSuccess(ws, obj);
+          break;
+        }
+        case 'loadSystemHealth': {
+          sendReply(ws, obj, 'systemHealth', systemHealthPayload());
           break;
         }
         case 'loadMCPStatus': {

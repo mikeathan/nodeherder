@@ -10,7 +10,7 @@ import {
   mdiCancel, mdiChartLine, mdiCheck, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiChevronUp, mdiClockOutline,
   mdiClose, mdiCodeJson, mdiCogOutline, mdiCompassOutline, mdiConsoleLine, mdiContentCopy, mdiCreationOutline, mdiCubeOutline, mdiDevices, mdiDownload,
   mdiDatabaseClock, mdiDoorOpen, mdiDotsVertical, mdiDragVertical, mdiExportVariant, mdiEyeOutline, mdiFlashOutline, mdiFlower, mdiFormatListBulleted, mdiGasStation, mdiGauge, mdiGestureTapButton,
-  mdiGoogle, mdiHarddisk, mdiHelpCircleOutline, mdiHistory, mdiHomeOutline, mdiImport, mdiInformationOutline, mdiLanDisconnect, mdiLeaf,
+  mdiGoogle, mdiHarddisk, mdiHeartPulse, mdiHelpCircleOutline, mdiHistory, mdiHomeOutline, mdiImport, mdiInformationOutline, mdiLanDisconnect, mdiLeaf,
   mdiLinkVariant, mdiLightbulbOnOutline, mdiLightbulbOutline, mdiLightningBolt, mdiLockOutline, mdiLogout, mdiMagnify, mdiMenu, mdiMinus,
   mdiMotionSensor, mdiPaletteOutline, mdiPause, mdiPencilOutline, mdiPlay, mdiPlus, mdiPowerPlugOutline, mdiRadar, mdiRefresh,
   mdiPin, mdiPinOutline, mdiPower, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiSignal, mdiSmokeDetectorVariant, mdiSync, mdiTabletDashboard,
@@ -89,6 +89,7 @@ export const ICONS = {
   palette: mdiPaletteOutline,
   // settings sections (distinct from navigation and integration glyphs)
   settingsDevices: mdiToggleSwitchVariant,
+  settingsHealth: mdiHeartPulse,
   settingsStorage: mdiDatabaseClock,
   settingsUsage: mdiHarddisk,
   settingsLogger: mdiTextBoxOutline,

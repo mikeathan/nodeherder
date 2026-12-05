@@ -10,6 +10,7 @@
   import AppLogo from '@/components/ui/AppLogo.vue';
   import DefaultViewButton from '@/components/ui/DefaultViewButton.vue';
   import ConnectionStatus from './ConnectionStatus.vue';
+  import SystemHealthIndicator from './SystemHealthIndicator.vue';
   import NotificationBell from '@/components/hub/notifications/NotificationBell.vue';
 
   defineProps<{ navOpen: boolean }>();
@@ -30,6 +31,7 @@
     <div class="nh-header-title">{{ title }}</div>
     <DefaultViewButton />
     <div class="nh-header-actions">
+      <SystemHealthIndicator />
       <ConnectionStatus />
       <NotificationBell />
       <UiButton variant="ghost" icon="console" :to="{ name: RouteName.ConsoleViewer }" label="Logs" />

@@ -17,7 +17,9 @@ import type {
 import type { KeyValuePair } from '@/types/types.type';
 import type { SpatialFrame } from '@/types/spatial';
 import { createAppconfig } from '@/contracts/settings';
+import { parseSystemHealth } from '@/contracts/system-health';
 import { parseSpatialFrame } from '@/domain/spatial/frames';
+import type { SystemHealth } from '@/types/system-health';
 
 // Shared by live Vuex commits and recovery replay; config changes have one implementation.
 export const appConfigMutations: MutationTree<Pick<HubStateModuleState, 'appConfig'>> = {
@@ -79,6 +81,7 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     loadStatus: 'idle',
     lastSyncedAt: null,
     mcpStatus: null as MCPStatusType | null,
+    systemHealth: null as SystemHealth | null,
   }),
 
   getters: {
@@ -125,6 +128,8 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     bridge: (state) => (): BridgeSettingsType => state.appConfig.bridge,
     dashboardGroups: (state) => (): DashboardGroups => state.appConfig.hub.dashboardGroups,
     mcpStatus: (state) => (): MCPStatusType | null => state.mcpStatus,
+    /** Latest aggregate health snapshot, or null before the hub answers. */
+    systemHealth: (state) => (): SystemHealth | null => state.systemHealth,
     findDeviceSetting:
       (state) =>
       (id: string): DeviceConfig | undefined => {
@@ -217,6 +222,11 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     setMCPStatus(state, mcpStatus: MCPStatusType) {
       state.mcpStatus = mcpStatus;
     },
+    /** Parses the untrusted health payload before it can reach view state. */
+    setSystemHealth(state, payload: unknown) {
+      const health = parseSystemHealth(payload);
+      if (health) state.systemHealth = health;
+    },
     /** Reset the snapshot-owned state, leaving live transport state (MCP status) intact. */
     resetSnapshot(state) {
       state.deviceMap = {};
@@ -234,6 +244,7 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       state.loadStatus = 'idle';
       state.lastSyncedAt = null;
       state.mcpStatus = null;
+      state.systemHealth = null;
     },
 
     setLoadStatus(state, status: HubLoadStatus) { state.loadStatus = status; },

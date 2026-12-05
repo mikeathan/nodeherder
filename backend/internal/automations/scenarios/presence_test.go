@@ -5,6 +5,7 @@ package scenarios
 
 import (
 	"node-herder/internal/automations"
+	"node-herder/internal/mqtt"
 	"node-herder/internal/services"
 	"node-herder/mocks"
 	"node-herder/models/devices"
@@ -41,6 +42,7 @@ func (c *commandRecorder) AddTopic(string) error                 { return nil }
 func (c *commandRecorder) RemoveTopic(string) error              { return nil }
 func (c *commandRecorder) Disconnect()                           {}
 func (c *commandRecorder) OnMessageHandler(func(string, []byte)) {}
+func (c *commandRecorder) Status() mqtt.Status                   { return mqtt.Status{Connected: true} }
 func (c *commandRecorder) Publish(topic string, payload interface{}) {
 	c.commands <- topic + " " + string(payload.([]byte))
 }

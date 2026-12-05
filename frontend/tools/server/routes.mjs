@@ -8,7 +8,9 @@ import {
   broadcastMessage,
   broadcastObservationSnapshot,
   resetObservationDecisions,
+  resetSystemHealth,
   setObservationEnabled,
+  setSystemHealthDegraded,
 } from './ws.mjs';
 import { CORS_ORIGIN } from './config.mjs';
 
@@ -24,7 +26,14 @@ export function registerRoutes(app) {
   // next. Tests that mutate state reset here to start from the fixture.
   app.post('/api/__test/reset', (_req, res) => {
     resetObservationDecisions();
+    resetSystemHealth();
     res.json({ reset: true, version: ++fixtureVersion });
+  });
+  // Spec 082: put the header/page into the degraded state, then clear it without a reload.
+  app.post('/api/__test/system-health', (req, res) => {
+    const degraded = req.body?.degraded === true;
+    setSystemHealthDegraded(degraded);
+    res.json({ degraded, version: ++fixtureVersion });
   });
   // Let a spec put the fixture into the state the radar has to explain: observation turned off.
   // The browser only learns about it through a broadcast, exactly as the hub announces a state

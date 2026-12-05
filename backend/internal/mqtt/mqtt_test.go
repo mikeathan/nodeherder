@@ -1,6 +1,7 @@
 package mqtt_test
 
 import (
+	"errors"
 	"fmt"
 	"node-herder/internal/mqtt"
 	"node-herder/mocks"
@@ -81,8 +82,8 @@ func newFakeMqttService(t *testing.T) (mqtt.MqttClient, *mocks.FakePahoClient) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { paho.Disconnect(250) })
-	// OnConnect subscribes the six bridge topics on its own goroutine.
-	for i := 0; i < 6; i++ {
+	// OnConnect subscribes the seven bridge topics on its own goroutine.
+	for i := 0; i < 7; i++ {
 		select {
 		case <-paho.Subscriptions():
 		case <-time.After(5 * time.Second):
@@ -217,10 +218,10 @@ func TestConnectResubscribesBridgeDevicesOnEveryConnect(t *testing.T) {
 		if attempt > 1 {
 			paho.Connect() // reconnect
 		}
-		// Wait for all six bridge subscriptions so this connect's OnConnect has finished.
+		// Wait for all seven bridge subscriptions so this connect's OnConnect has finished.
 		timeout := time.After(5 * time.Second)
 		var topics []string
-		for len(topics) < 6 {
+		for len(topics) < 7 {
 			select {
 			case topic := <-paho.Subscriptions():
 				topics = append(topics, topic)
@@ -278,5 +279,70 @@ func TestConnectDoesNotWaitForTheBroker(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatal("Connect waited for an unreachable broker")
+	}
+}
+
+// waitForTopic lets the ordered fake router finish earlier deliveries; the marker
+// arrives after the topic under test, so status reads happen-after it.
+func waitForTopic(t *testing.T, received <-chan string, want string) {
+	t.Helper()
+	select {
+	case got := <-received:
+		if got != want {
+			t.Fatalf("handler topic = %q, want %q", got, want)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("timed out waiting for %q", want)
+	}
+}
+
+func TestStatusTracksBridgeStateAndConnectionLoss(t *testing.T) {
+	client, paho := newFakeMqttService(t)
+	received := make(chan string, 16)
+	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
+
+	if status := client.Status(); !status.Connected || status.ConnectAttemptedAt.IsZero() {
+		t.Fatalf("initial status = %+v, want connected after Connect", status)
+	}
+
+	paho.Deliver("zigbee2mqtt/bridge/state", []byte("offline"))
+	paho.Deliver("zigbee2mqtt/marker", []byte(`{}`))
+	waitForTopic(t, received, "marker")
+	if status := client.Status(); status.BridgeState != "offline" || status.BridgeStateAt.IsZero() {
+		t.Fatalf("bridge status = %+v, want offline with a timestamp", status)
+	}
+
+	paho.Deliver("zigbee2mqtt/bridge/devices", []byte(`[]`))
+	paho.Deliver("zigbee2mqtt/marker", []byte(`{}`))
+	waitForTopic(t, received, "bridge/devices")
+	waitForTopic(t, received, "marker")
+	if status := client.Status(); status.LastDevicesAt.IsZero() {
+		t.Fatal("bridge/devices receipt was not recorded")
+	}
+
+	paho.Deliver("zigbee2mqtt/bridge/state", []byte("nonsense"))
+	paho.Deliver("zigbee2mqtt/marker", []byte(`{}`))
+	waitForTopic(t, received, "marker")
+	if status := client.Status(); status.BridgeState != "unknown" {
+		t.Fatalf("bridge state = %q, want unknown for an unrecognised payload", status.BridgeState)
+	}
+
+	paho.LoseConnection(errors.New("connection refused"))
+	status := client.Status()
+	if status.Connected || status.LastError != "connection_refused" || status.LastErrorAt.IsZero() {
+		t.Fatalf("status after loss = %+v", status)
+	}
+
+	paho.Reconnect()
+	status = client.Status()
+	if !status.Connected || status.Reconnects != 1 || status.LastConnectedAt.IsZero() {
+		t.Fatalf("status after reconnect = %+v, want connected with one reconnect", status)
+	}
+
+	// bridge/state is link metadata and must not reach the controller/topic handler.
+	select {
+	case topic := <-received:
+		t.Fatalf("bridge state reached the message handler as %q", topic)
+	default:
 	}
 }

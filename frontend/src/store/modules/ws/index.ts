@@ -26,8 +26,8 @@ const handshakeTimeout = 10_000;
  * Requests whose answer the UI waits for. Events without an acknowledgement on the hub
  * (`deviceSetValue`, `deviceRename`, `deviceRemove`, `deviceInterview`, `bridgePermitJoin`,
  * `enableRemoteLogger`) stay untracked: their success arrives as a state broadcast.
- * `loadMCPStatus` is emitted automatically on every connect, so tracking it would only
- * duplicate the reconnect banner.
+ * `loadMCPStatus` and `loadSystemHealth` are emitted automatically on every connect, so
+ * tracking them would only duplicate the reconnect banner.
  */
 const operationAck = ['operationSuccess', 'operationFailed'] as const;
 const replyTypes: Readonly<Record<string, readonly string[]>> = {
@@ -199,6 +199,7 @@ const mutationEvents = new Map([
   ['observations', 'observations/setSnapshot'],
   ['bridgeConfig', 'hub/setBridgeSettings'], ['deviceAdded', 'hub/addDevice'],
   ['dashboardGroups', 'hub/setDashboardGroups'], ['mcpStatus', 'hub/setMCPStatus'],
+  ['systemHealth', 'hub/setSystemHealth'],
 ]);
 
 /**
@@ -275,6 +276,7 @@ function bindSocket(context: Context, socket: WebSocket) {
     current.attempts = 0;
     context.commit('setConnectionStatus', 'connected');
     context.dispatch('emit', { event: 'loadMCPStatus', message: {} });
+    context.dispatch('emit', { event: 'loadSystemHealth', message: {} });
   };
   socket.onmessage = (event) => {
     if (!isCurrent()) return;

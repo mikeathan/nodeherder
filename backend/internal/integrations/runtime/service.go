@@ -196,6 +196,23 @@ func (s *Service) Close(ctx context.Context) error {
 	}
 }
 
+// Status reports runtime availability and scheduler depth for health collection.
+// It never calls a provider and never returns connection inputs or credentials.
+func (s *Service) Status() StatusDTO {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	status := StatusDTO{
+		Available:  s.availability == nil,
+		QueueDepth: len(s.queue),
+		Running:    len(s.running),
+		Capacity:   cap(s.queue),
+	}
+	if s.availability != nil {
+		status.Error = s.availability.Message
+	}
+	return status
+}
+
 // Catalog lists supported types and local provider definitions without network I/O.
 func (s *Service) Catalog() (CatalogDTO, error) {
 	result := CatalogDTO{

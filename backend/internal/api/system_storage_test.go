@@ -7,13 +7,13 @@ import (
 	"testing"
 
 	"node-herder/internal/api"
+	"node-herder/internal/systemhealth"
 )
 
 func TestSystemStorageHandlerReadsCurrentRetention(t *testing.T) {
-	t.Setenv("DATA_DIR", t.TempDir())
-	t.Setenv("LOGS_DIR", t.TempDir())
 	days := 30
-	handler := api.NewSystemStorageHandler(func() int { return days })
+	provider := systemhealth.NewStorageUsageProvider(t.TempDir(), t.TempDir(), func() int { return days }, 2)
+	handler := api.NewSystemStorageHandler(provider)
 	read := func() int {
 		w := httptest.NewRecorder()
 		handler.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api/system/storage", nil))
@@ -28,9 +28,10 @@ func TestSystemStorageHandlerReadsCurrentRetention(t *testing.T) {
 	if got := read(); got != 30 {
 		t.Fatalf("metricsRetentionDays = %d, want 30", got)
 	}
-	// A fresh handler (no cache) sees a changed setting; previously the value was fixed at startup.
+	// A fresh provider (no cache) sees a changed setting; previously the value was fixed at startup.
 	days = 7
-	handler = api.NewSystemStorageHandler(func() int { return days })
+	provider = systemhealth.NewStorageUsageProvider(t.TempDir(), t.TempDir(), func() int { return days }, 2)
+	handler = api.NewSystemStorageHandler(provider)
 	if got := read(); got != 7 {
 		t.Fatalf("metricsRetentionDays = %d, want 7 after a retention change", got)
 	}

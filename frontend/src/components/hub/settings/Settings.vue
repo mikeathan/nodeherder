@@ -38,6 +38,10 @@
         const defaults = store.getters['hub/deviceDefaults']();
         return defaults ? `${defaults.metricsEnabled ? 'history on' : 'history off'}` : 'Not loaded';
       }
+      case 'system': {
+        const health = store.getters['hub/systemHealth']() as { status: string } | null;
+        return health ? health.status : 'Not loaded';
+      }
       case 'storage': {
         const history = store.getters['hub/history']();
         return history ? `Keep ${history.expireAt.value} ${history.expireAt.unit}` : 'Not loaded';

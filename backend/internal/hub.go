@@ -20,6 +20,7 @@ import (
 	"node-herder/internal/observations/summaries"
 	"node-herder/internal/ratelimiter"
 	"node-herder/internal/spatialhistory"
+	"node-herder/internal/systemhealth"
 	"node-herder/internal/ws"
 	observationsmodel "node-herder/models/observations"
 	"node-herder/store"
@@ -88,9 +89,17 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 		// per request, which allocated a whole optionsConfig on each call for a static value.
 		return configuration.summaryHistory
 	}))
-	router.GET("/api/system/storage", api.NewSystemStorageHandler(func() int {
-		return int(store.AppConfig().HistoryRetention().Hours() / 24)
-	}))
+	storageUsage := configuration.storageUsage
+	if storageUsage == nil {
+		// Test routers may omit the shared provider; production always injects one.
+		storageUsage = systemhealth.NewStorageUsageProvider(utils.GetDataDir(), utils.GetLogsDir(), func() int { return 0 }, 0)
+	}
+	router.GET("/api/system/storage", api.NewSystemStorageHandler(storageUsage))
+	health := configuration.systemHealth
+	if health == nil {
+		health = systemhealth.NewCollector(systemhealth.Sources{}, "", time.Now())
+	}
+	router.GET("/api/system/health", api.NewSystemHealthHandler(health))
 	router.POST("/api/collect", api.NewDataCollectorHandler(hub))
 	router.POST("/api/logfile", api.NewLogFileHandler(fservice))
 	router.POST("/api/history/purge", api.NewPurgeMetricsHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store))
@@ -131,6 +140,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 }
 
 func Register(port int, store store.AppStore, ctx context.Context, options ...Option) (*api.ApiServer, error) {
+	startedAt := time.Now()
 	// Applied before anything is constructed rather than only inside the router, because the
 	// observation service needs to ask the integration runtime whether observation is wanted —
 	// and it starts before routing exists.
@@ -224,6 +234,79 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 		hub.SetProviderCommands(providerManager)
 		options = append(options, WithDeviceProviders(providerManager))
 	}
+	storageUsage := systemhealth.NewStorageUsageProvider(
+		utils.GetDataDir(),
+		utils.GetLogsDir(),
+		func() int { return int(store.AppConfig().HistoryRetention().Hours() / 24) },
+		int(spatialhistory.Retention.Hours()/24),
+	)
+	healthSources := systemhealth.Sources{
+		MQTT: func() systemhealth.MQTTTelemetry {
+			status := mqtt.Status()
+			return systemhealth.MQTTTelemetry{
+				Connected:          status.Connected,
+				Reconnects:         status.Reconnects,
+				LastConnectedAt:    status.LastConnectedAt,
+				LastErrorAt:        status.LastErrorAt,
+				LastError:          status.LastError,
+				LastMessageAt:      status.LastMessageAt,
+				BridgeState:        status.BridgeState,
+				BridgeStateAt:      status.BridgeStateAt,
+				LastDevicesAt:      status.LastDevicesAt,
+				ConnectAttemptedAt: status.ConnectAttemptedAt,
+			}
+		},
+		Storage: storageUsage.Usage,
+		Maintenance: func() systemhealth.MaintenanceTelemetry {
+			status := store.MetricsMaintenance()
+			return systemhealth.MaintenanceTelemetry{
+				LastStartedAt:  status.LastStartedAt,
+				LastFinishedAt: status.LastFinishedAt,
+				LastError:      status.LastError,
+			}
+		},
+		Lanes: func() systemhealth.LanesStatus {
+			stats := hub.LaneStats()
+			return systemhealth.LanesStatus{
+				Busy:     stats.Busy,
+				Queued:   stats.Queued,
+				Capacity: stats.Capacity,
+				Rejected: stats.Rejected,
+			}
+		},
+		WebSocket: func() systemhealth.WebSocketStatus {
+			diagnostics := eventHub.Diagnostics()
+			return systemhealth.WebSocketStatus{
+				SessionErrors:   diagnostics.SessionErrors,
+				ClientDrops:     diagnostics.ClientDrops,
+				DroppedFrames:   diagnostics.DroppedFrames,
+				OversizedFrames: diagnostics.OversizedFrames,
+			}
+		},
+	}
+	if configuration.connections != nil {
+		healthSources.Integrations = func() systemhealth.IntegrationsTelemetry {
+			status := configuration.connections.Status()
+			return systemhealth.IntegrationsTelemetry{
+				Available:  status.Available,
+				Error:      status.Error,
+				QueueDepth: status.QueueDepth,
+				Running:    status.Running,
+				Capacity:   status.Capacity,
+			}
+		}
+	}
+	healthCollector := systemhealth.NewCollector(healthSources, configuration.version, startedAt)
+	healthMonitor := systemhealth.NewMonitor(healthCollector, utils.NewRealClock(), 0, func(snapshot systemhealth.Snapshot) error {
+		return eventHub.Broadcast(ws.SystemHealth, snapshot)
+	})
+	healthMonitor.Start(ctx)
+	context.AfterFunc(ctx, healthMonitor.Wait)
+	eventHub.OnLoadSystemHealth(func() (interface{}, error) {
+		return healthCollector.Snapshot(time.Now()), nil
+	})
+	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage))
+
 	server, err := registerApi(port, eventHub, hub, store, mcpServer, ctx, options...)
 	if err != nil && providerManager != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -268,6 +351,24 @@ type optionsConfig struct {
 	connections    *integrations.Service
 	providers      *deviceproviders.Manager
 	summaryHistory api.ObservationHistorySource
+	systemHealth   *systemhealth.Collector
+	storageUsage   *systemhealth.StorageUsageProvider
+	version        string
+}
+
+// WithSystemHealth injects the collector shared by the HTTP route and WS event.
+func WithSystemHealth(collector *systemhealth.Collector) Option {
+	return func(c *optionsConfig) { c.systemHealth = collector }
+}
+
+// WithStorageUsage injects the cached filesystem report shared by both routes.
+func WithStorageUsage(provider *systemhealth.StorageUsageProvider) Option {
+	return func(c *optionsConfig) { c.storageUsage = provider }
+}
+
+// WithVersion sets the backend version reported by system health.
+func WithVersion(version string) Option {
+	return func(c *optionsConfig) { c.version = version }
 }
 
 // WithObservationHistory adds the protected observation history route.

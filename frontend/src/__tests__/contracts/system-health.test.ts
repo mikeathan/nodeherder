@@ -1,0 +1,60 @@
+import { parseSystemHealth } from '@/contracts/system-health';
+
+function healthFixture() {
+  return {
+    status: 'ok',
+    generatedAt: '2026-12-05T12:00:00Z',
+    uptimeSeconds: 60,
+    version: '1.2.3',
+    mqtt: {
+      status: 'connected',
+      connected: true,
+      reconnects: 0,
+      lastConnectedAt: '2026-12-05T11:59:00Z',
+      lastErrorAt: null,
+      lastError: null,
+      lastMessageAt: null,
+    },
+    zigbee2mqtt: { status: 'ok', state: 'online', stateAt: null, lastDevicesAt: null },
+    storage: {
+      status: 'ok',
+      entries: [{ id: 'metrics', label: 'Metrics database', bytes: 12, retentionDays: 10 }],
+      dataDirBytes: 100,
+      diskFreeBytes: 50,
+      diskTotalBytes: 100,
+      metricsRetentionDays: 10,
+      positionsRetentionDays: 2,
+      lowDisk: false,
+      lastMetricsPruneAt: null,
+      lastMetricsPruneError: null,
+    },
+    lanes: { busy: 1, queued: 0, capacity: 1000, rejected: 0 },
+    websocket: { sessionErrors: 0, clientDrops: 0, droppedFrames: 0, oversizedFrames: 0 },
+    integrations: { status: 'ok', available: true, queueDepth: 0, running: 0, capacity: 64, error: null },
+  };
+}
+
+test('parses a complete health snapshot and normalizes nullable fields', () => {
+  expect(parseSystemHealth(healthFixture())).toEqual(healthFixture());
+});
+
+test('rejects malformed snapshots instead of publishing partial state', () => {
+  const cases: unknown[] = [
+    null,
+    {},
+    { ...healthFixture(), status: 'broken' },
+    { ...healthFixture(), generatedAt: 'not-a-date' },
+    { ...healthFixture(), uptimeSeconds: -1 },
+    { ...healthFixture(), mqtt: { status: 'connected' } },
+    { ...healthFixture(), storage: { ...healthFixture().storage, entries: 'nope' } },
+    { ...healthFixture(), lanes: { ...healthFixture().lanes, queued: -1 } },
+  ];
+  for (const value of cases) expect(parseSystemHealth(value)).toBeNull();
+});
+
+test('ignores unknown fields while keeping the canonical shape', () => {
+  const parsed = parseSystemHealth({ ...healthFixture(), deviceId: 'secret', nested: { value: 1 } });
+  expect(parsed).not.toBeNull();
+  expect(parsed).not.toHaveProperty('deviceId');
+  expect(parsed).not.toHaveProperty('nested');
+});

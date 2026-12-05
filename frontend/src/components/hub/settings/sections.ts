@@ -21,7 +21,7 @@ export const SETTINGS_GROUP_LABELS: Readonly<Record<SettingsGroup, string>> = {
   hub: 'Hub',
 };
 
-export type SettingsSectionId = 'appearance' | 'cleanup' | 'device-defaults' | 'storage' | 'logger' | 'mcp' | 'assistant';
+export type SettingsSectionId = 'appearance' | 'cleanup' | 'device-defaults' | 'system' | 'storage' | 'logger' | 'mcp' | 'assistant';
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -55,6 +55,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     content: defineAsyncComponent(() => import('@/components/hub/settings/DeviceDefaultsSection.vue')),
   },
   {
+    id: 'system',
+    title: 'System health',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'settingsHealth',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/SystemHealthSection.vue')),
+  },
+  {
     id: 'storage',
     title: 'Storage & retention',
     group: SETTINGS_GROUPS.hub,
@@ -85,12 +92,11 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
 ] as const;
 
 /**
- * Retired ids that still appear in saved links and documentation. `history` and `system`
- * were merged into one section; both now open it.
+ * Retired ids that still appear in saved links and documentation. `history` was merged
+ * into storage; `system` is a real section again (spec 082), so only retired ids map here.
  */
 export const SETTINGS_SECTION_ALIASES: Readonly<Record<string, SettingsSectionId>> = {
   history: 'storage',
-  system: 'storage',
   'mcp-server': 'mcp',
 };
 

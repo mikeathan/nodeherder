@@ -1,0 +1,108 @@
+package systemhealth
+
+import (
+	"io/fs"
+	"os"
+	"path/filepath"
+	"sync"
+	"syscall"
+	"time"
+)
+
+const storageCacheTTL = 30 * time.Second
+
+// StorageUsageProvider walks the data and log directories at most once per
+// cache window and shares the result between the storage route and health.
+// It never returns paths or file contents.
+type StorageUsageProvider struct {
+	dataDir                string
+	logsDir                string
+	metricsRetentionDays   func() int
+	positionsRetentionDays int
+
+	now      func() time.Time
+	cacheTTL time.Duration
+
+	mu       sync.Mutex
+	cached   StorageUsage
+	cachedAt time.Time
+}
+
+// NewStorageUsageProvider builds a cached usage source. metricsRetentionDays is
+// read on each uncached refresh so a saved setting appears without a restart.
+func NewStorageUsageProvider(dataDir, logsDir string, metricsRetentionDays func() int, positionsRetentionDays int) *StorageUsageProvider {
+	if metricsRetentionDays == nil {
+		metricsRetentionDays = func() int { return 0 }
+	}
+	return &StorageUsageProvider{
+		dataDir:                dataDir,
+		logsDir:                logsDir,
+		metricsRetentionDays:   metricsRetentionDays,
+		positionsRetentionDays: positionsRetentionDays,
+		now:                    time.Now,
+		cacheTTL:               storageCacheTTL,
+	}
+}
+
+// Usage returns the cached filesystem report, refreshing it after the cache
+// window. One caller performs the walk while others wait for the same result.
+func (p *StorageUsageProvider) Usage() StorageUsage {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+
+	now := p.now()
+	if !p.cachedAt.IsZero() && now.Sub(p.cachedAt) < p.cacheTTL {
+		return p.cached
+	}
+
+	metricsDays := p.metricsRetentionDays()
+	usage := StorageUsage{
+		MetricsRetentionDays:   metricsDays,
+		PositionsRetentionDays: p.positionsRetentionDays,
+		Entries: []StorageEntry{
+			{ID: "metrics", Label: "Metrics database", Bytes: fileBytes(filepath.Join(p.dataDir, "metrics.db")), RetentionDays: metricsDays},
+			{ID: "spatial", Label: "Spatial history", Bytes: fileBytes(filepath.Join(p.dataDir, "spatial.db")), RetentionDays: p.positionsRetentionDays},
+			{ID: "logs", Label: "Logs", Bytes: dirBytes(p.logsDir)},
+		},
+	}
+	usage.DataDirBytes = dirBytes(p.dataDir)
+	var stat syscall.Statfs_t
+	if err := syscall.Statfs(p.dataDir, &stat); err == nil {
+		usage.DiskFreeBytes = int64(stat.Bavail) * int64(stat.Bsize)
+		usage.DiskTotalBytes = int64(stat.Blocks) * int64(stat.Bsize)
+	}
+	usage.LowDisk = isLowDisk(usage.DiskFreeBytes, usage.DiskTotalBytes)
+
+	p.cached = usage
+	p.cachedAt = now
+	return usage
+}
+
+func isLowDisk(free, total int64) bool {
+	if total <= 0 {
+		return false
+	}
+	return float64(free)/float64(total) < 0.05
+}
+
+func fileBytes(path string) int64 {
+	info, err := os.Stat(path)
+	if err != nil {
+		return 0
+	}
+	return info.Size()
+}
+
+func dirBytes(root string) int64 {
+	var total int64
+	_ = filepath.WalkDir(root, func(_ string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return nil
+		}
+		if info, infoErr := entry.Info(); infoErr == nil {
+			total += info.Size()
+		}
+		return nil
+	})
+	return total
+}

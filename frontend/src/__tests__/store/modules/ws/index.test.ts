@@ -39,6 +39,32 @@ class FakeSocket {
 
 const payload = (hubState as { payload: { devices: unknown[]; config: unknown } }).payload;
 
+function healthPayload() {
+  return {
+    status: 'ok',
+    generatedAt: '2026-12-05T12:00:00Z',
+    uptimeSeconds: 60,
+    version: '1.2.3',
+    mqtt: { status: 'connected', connected: true, reconnects: 0, lastConnectedAt: null, lastErrorAt: null, lastError: null, lastMessageAt: null },
+    zigbee2mqtt: { status: 'ok', state: 'online', stateAt: null, lastDevicesAt: null },
+    storage: {
+      status: 'ok',
+      entries: [{ id: 'metrics', label: 'Metrics database', bytes: 12, retentionDays: 10 }],
+      dataDirBytes: 100,
+      diskFreeBytes: 50,
+      diskTotalBytes: 100,
+      metricsRetentionDays: 10,
+      positionsRetentionDays: 2,
+      lowDisk: false,
+      lastMetricsPruneAt: null,
+      lastMetricsPruneError: null,
+    },
+    lanes: { busy: 1, queued: 0, capacity: 1000, rejected: 0 },
+    websocket: { sessionErrors: 0, clientDrops: 0, droppedFrames: 0, oversizedFrames: 0 },
+    integrations: { status: 'ok', available: true, queueDepth: 0, running: 0, capacity: 64, error: null },
+  };
+}
+
 describe('ws inbound routing', () => {
   const g = globalThis as unknown as { WebSocket: unknown };
   let previous: unknown;
@@ -63,10 +89,12 @@ describe('ws inbound routing', () => {
     jest.restoreAllMocks();
   });
 
-  test('open marks connected and requests MCP status', () => {
+  test('open marks connected and requests MCP status and system health', () => {
     FakeSocket.last!.open();
     expect(store.getters['ws/getConnectionStatus']).toBe('connected');
-    expect(FakeSocket.last!.sent.map((s) => JSON.parse(s).type)).toContain('loadMCPStatus');
+    const types = FakeSocket.last!.sent.map((s) => JSON.parse(s).type);
+    expect(types).toContain('loadMCPStatus');
+    expect(types).toContain('loadSystemHealth');
   });
 
   test('settings acknowledgements are validated before entering shared socket state', () => {
@@ -99,6 +127,15 @@ describe('ws inbound routing', () => {
     expect(store.getters['hub/bridge']().permitJoin).toBe(true);
     s.receive('mcpStatus', { running: true, enabled: true, name: 'm', version: '1', connectedClients: 2 });
     expect(store.getters['hub/mcpStatus']().connectedClients).toBe(2);
+  });
+
+  test('validated systemHealth updates state and malformed payloads are ignored', () => {
+    const s = FakeSocket.last!;
+    s.receive('systemHealth', healthPayload());
+    expect(store.getters['hub/systemHealth']().status).toBe('ok');
+
+    s.receive('systemHealth', { status: 'degraded' });
+    expect(store.getters['hub/systemHealth']().status).toBe('ok');
   });
 
   test('operationSuccess and operationFailed raise alerts', () => {
