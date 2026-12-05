@@ -69,8 +69,8 @@ func (p *StorageUsageProvider) Usage() StorageUsage {
 	usage.DataDirBytes = dirBytes(p.dataDir)
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(p.dataDir, &stat); err == nil {
-		usage.DiskFreeBytes = statBytes(stat.Bavail, stat.Bsize)
-		usage.DiskTotalBytes = statBytes(stat.Blocks, stat.Bsize)
+		usage.DiskFreeBytes = statBytes(stat.Bavail, int64(stat.Bsize))
+		usage.DiskTotalBytes = statBytes(stat.Blocks, int64(stat.Bsize))
 	}
 	usage.LowDisk = isLowDisk(usage.DiskFreeBytes, usage.DiskTotalBytes)
 
@@ -81,9 +81,12 @@ func (p *StorageUsageProvider) Usage() StorageUsage {
 
 // statBytes converts Statfs block counts without overflowing int64. Values above
 // the signed range are clamped; they are far beyond any real disk size.
-func statBytes(blocks uint64, blockSize uint32) int64 {
+func statBytes(blocks uint64, blockSize int64) int64 {
+	if blockSize <= 0 {
+		return 0
+	}
 	size := uint64(blockSize)
-	if size == 0 || blocks > uint64(math.MaxInt64)/size {
+	if blocks > uint64(math.MaxInt64)/size {
 		return math.MaxInt64
 	}
 	return int64(blocks * size) //nolint:gosec // product guarded against int64 overflow above

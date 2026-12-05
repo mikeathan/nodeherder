@@ -59,6 +59,9 @@ func TestStatBytesClampsOverflow(t *testing.T) {
 	if got := statBytes(8, 512); got != 4096 {
 		t.Fatalf("statBytes(8, 512) = %d, want 4096", got)
 	}
+	if got := statBytes(8, 0); got != 0 {
+		t.Fatalf("statBytes with a zero block size = %d, want 0", got)
+	}
 }
 
 func TestIsLowDisk(t *testing.T) {
