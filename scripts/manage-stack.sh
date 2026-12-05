@@ -7,6 +7,7 @@ STACK=all
 DRY_RUN=false
 NO_CACHE=false
 CONNECTIONS=false
+FIX_OWNERSHIP=false
 FOLLOW=false
 TAIL=100
 TAIL_SET=false
@@ -33,6 +34,7 @@ usage() {
     '  --dry-run    Print commands only; no Docker/config/daemon checks' \
     '  --no-cache   Disable build cache (build/rebuild only)' \
     '  --connections Use a pre-provisioned read-only host keyring instead of managed Docker keys' \
+    '  --fix-ownership Repair managed data/log and keyring ownership (start/rebuild only)' \
     '  --follow     Follow logs until interrupted (logs only)' \
     '  --tail N     Log lines per service, or all (logs only)' \
     '  --no-color   Disable color (also honors NO_COLOR)' \
@@ -71,6 +73,7 @@ while (($#)); do
     --dry-run) DRY_RUN=true ;;
     --no-cache) NO_CACHE=true ;;
     --connections) CONNECTIONS=true ;;
+    --fix-ownership) FIX_OWNERSHIP=true ;;
     --follow) FOLLOW=true ;;
     --no-color) COLOR=false ;;
     --tail)
@@ -89,6 +92,9 @@ case "$ACTION" in
 esac
 case "$STACK" in all|backend|frontend) ;; *) die "Unknown stack: $STACK." ;; esac
 if $CONNECTIONS && [[ "$STACK" == frontend ]]; then die "--connections needs backend or all."; fi
+if $FIX_OWNERSHIP && [[ "$ACTION" != start && "$ACTION" != rebuild ]]; then
+  die "--fix-ownership applies only to start/rebuild."
+fi
 if $NO_CACHE && [[ "$ACTION" != build && "$ACTION" != rebuild ]]; then
   die "--no-cache applies only to build/rebuild."
 fi
@@ -178,16 +184,66 @@ build_images() {
   run "${COMPOSE[@]}" "${args[@]}" "${SERVICES[@]}"
 }
 
+# Compose may normalize the project name, so ask Compose rather than deriving it from
+# the checkout directory. The override still wins for existing deployments.
+compose_project_name() {
+  if [[ -n "${COMPOSE_PROJECT_NAME:-}" ]]; then printf '%s' "$COMPOSE_PROJECT_NAME"; return; fi
+  "${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name:[[:space:]]*//p' | sed -n '1p'
+}
+
+# Explicit opt-in repair for upgrades from the old root-owned image. It touches only the
+# manager-owned data/log directories and managed keyring volumes; external keys and
+# --connections directories remain operator-owned.
+repair_managed_ownership() {
+  heading "Repairing managed ownership"
+  local data="$ROOT_DIR/backend/data" logs="$ROOT_DIR/backend/logs"
+  if $DRY_RUN; then
+    printf '  docker run --rm -v %q -v %q alpine:3.24 sh -c %q\n' "$data:/data" "$logs:/logs" 'chown -R 65532:65532 /data /logs'
+  else
+    run docker run --rm -v "$data:/data" -v "$logs:/logs" alpine:3.24 sh -c 'chown -R 65532:65532 /data /logs'
+  fi
+  if [[ -n "${INTEGRATION_KEYRING_FILE:-}" || -n "${DEVICE_PROVIDER_KEYRING_FILE:-}" ]]; then
+    printf 'External keyring file override set; leaving it untouched. Fix its ownership manually if needed.\n' >&2
+  fi
+  local project volume name
+  if $DRY_RUN; then
+    project=${COMPOSE_PROJECT_NAME:-<compose-project>}
+    for volume in integration-secrets device-provider-secrets; do
+      printf '  # inspect and repair %s_%s when present\n' "$project" "$volume"
+    done
+    return 0
+  fi
+  project=$(compose_project_name)
+  if [[ -z "$project" ]]; then
+    printf 'Warning: could not determine the Compose project; managed keyring volumes were not repaired.\n' >&2
+    return 0
+  fi
+  for volume in integration-secrets device-provider-secrets; do
+    name="${project}_${volume}"
+    if docker volume inspect "$name" >/dev/null 2>&1; then
+      run docker run --rm -v "$name:/secrets" alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && mkdir -p /secrets/managed && chmod 700 /secrets/managed'
+    fi
+  done
+}
+
 # The backend image runs as distroless nonroot (65532). Docker creates a missing
 # bind-mount directory as root, so a Linux host must own the two writable mounts with
-# that UID. Check only; never change ownership silently.
+# that UID. Check only by default; --fix-ownership repairs explicitly.
 prepare_backend_storage() {
   [[ " $* " == *" backend "* ]] || return 0
   if $DRY_RUN; then
-    printf '  # backend/data and backend/logs ownership checked on Linux before start\n'
+    if $FIX_OWNERSHIP; then
+      repair_managed_ownership
+    else
+      printf '  # backend/data and backend/logs ownership checked on Linux before start\n'
+    fi
     return 0
   fi
   heading "Backend storage"
+  mkdir -p "$ROOT_DIR/backend/data" "$ROOT_DIR/backend/logs"
+  if $FIX_OWNERSHIP; then
+    repair_managed_ownership
+  fi
   if [[ -f "$ROOT_DIR/.generated/compose.proxy-allowlist.yml" ]]; then
     printf 'Warning: .generated/compose.proxy-allowlist.yml is obsolete; remove it (the edge subnet now defines proxy trust).\n' >&2
   fi
@@ -197,7 +253,6 @@ prepare_backend_storage() {
       printf 'Warning: TRUSTED_PROXY_CIDRS is set in the root .env and overrides the edge-subnet default. Remove it or point it at the edge subnet.\n' >&2
     fi
   fi
-  mkdir -p "$ROOT_DIR/backend/data" "$ROOT_DIR/backend/logs"
   if ! command -v uname >/dev/null 2>&1 || [[ "$(uname -s)" != Linux ]]; then
     printf 'Skipping UID ownership check (only enforced on Linux hosts).\n'
     return 0
@@ -211,12 +266,14 @@ prepare_backend_storage() {
     uid=$(stat -c '%u' "$dir" 2>/dev/null || true)
     if [[ -n "$uid" && "$uid" != 65532 ]]; then
       die "$dir is owned by UID $uid, but the backend container runs as UID 65532.
-Run once: sudo chown -R 65532:65532 \"$ROOT_DIR/backend/data\" \"$ROOT_DIR/backend/logs\""
+Run once: sudo chown -R 65532:65532 \"$ROOT_DIR/backend/data\" \"$ROOT_DIR/backend/logs\"
+Or rerun with --fix-ownership."
     fi
     mode=$(stat -c '%a' "$dir" 2>/dev/null || true)
     if [[ "$mode" =~ ^[0-7]+$ ]] && (( (8#$mode & 0200) == 0 )); then
       die "$dir is not writable by its owner, so UID 65532 cannot write it.
-Run once: sudo chmod u+w \"$ROOT_DIR/backend/data\" \"$ROOT_DIR/backend/logs\""
+Run once: sudo chmod u+w \"$ROOT_DIR/backend/data\" \"$ROOT_DIR/backend/logs\"
+Or rerun with --fix-ownership."
     fi
   done
   printf 'Backend data/log ownership matches the container user.\n'

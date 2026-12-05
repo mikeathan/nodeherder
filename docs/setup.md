@@ -47,6 +47,18 @@ directories and stops with this command when ownership differs:
 sudo chown -R 65532:65532 backend/data backend/logs
 ```
 
+For a release upgrade, the manager can perform that bounded repair and the managed
+keyring volume repair explicitly:
+
+```bash
+./scripts/manage-stack.sh rebuild all --fix-ownership
+```
+
+It uses a temporary `alpine:3.24` helper, touches only `backend/data`,
+`backend/logs` and existing managed keyring volumes, and never changes an external
+`--connections` keyring. Without the flag, the manager fails with the manual command
+instead of changing ownership silently.
+
 Docker Desktop usually remaps bind-mount permissions, so the manager skips the Linux UID check.
 `backend/configs` is read by the process; persistent writes go to `backend/data`.
 
@@ -463,6 +475,8 @@ environment filename is ignored: inspect the diff before committing.
 - Local image tags now include the build version (`nodeherder-*:2.1.0`). `start` builds a
   missing versioned image, but an existing checkout still needs `rebuild` after changing
   tags/releases; use the image label or `rebuild` when the sidebar version looks stale.
+- For an upgrade from a root-owned deployment, `./scripts/manage-stack.sh rebuild all
+  --fix-ownership` repairs the managed directories/keyring volumes before continuing.
 - Deployment uses one `compose.yml` with `core`/`ui` profiles. Stop the old two-file stack
   once, then start the new one with the same Compose project name; containers are
   recreated, data and volumes survive.
