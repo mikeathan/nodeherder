@@ -3,6 +3,7 @@ package ws
 import (
 	"encoding/json"
 	"fmt"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"node-herder/internal/auth"
@@ -503,31 +504,38 @@ func TestWebSocketConnectionMemoryAndLargeMessages(t *testing.T) {
 func TestWebSocketClosesSlowClientOnQueueOverflow(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
 	socket.Start(func(*melody.Session, []byte) {})
-	fill := make(chan struct{})
-	done := make(chan struct{})
-	// Hold the producer before Melody starts its write pump, making overflow deterministic.
-	socket.conn.HandleConnect(func(session *melody.Session) {
-		<-fill
-		for i := 0; i <= messageQueueSize; i++ {
-			_ = session.Write([]byte("state"))
-		}
-		close(done)
-	})
 	server := socketServer(t, socket)
 	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer conn.Close()
-	close(fill)
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		t.Fatal("queue producer blocked")
+
+	// The client does not read. Keep pushing until the bounded queue or the socket
+	// write path actually drops the session; a fixed burst only overflows when the
+	// write pump drains nothing, which a loaded race runner does not guarantee.
+	session := awaitFanoutSessions(t, socket, 1)[0]
+	frame := []byte(strings.Repeat("x", 64<<10))
+	deadline := time.Now().Add(5 * time.Second)
+	for socket.Diagnostics().ClientDrops == 0 {
+		if time.Now().After(deadline) {
+			t.Fatalf("slow client was never dropped: %+v", socket.Diagnostics())
+		}
+		if err := session.Write(frame); err != nil {
+			break
+		}
 	}
+
+	// Drain frames already buffered in the kernel before the drop; the stream must
+	// then end with a close rather than sit open.
 	_ = conn.SetReadDeadline(time.Now().Add(5 * time.Second))
-	if _, _, err := conn.ReadMessage(); err == nil {
-		t.Fatal("overflowed client kept receiving an incomplete stream")
+	for {
+		if _, _, err := conn.ReadMessage(); err != nil {
+			if netErr, ok := err.(net.Error); ok && netErr.Timeout() {
+				t.Fatal("overflowed client kept receiving an incomplete stream")
+			}
+			return
+		}
 	}
 }
 
