@@ -89,7 +89,7 @@ test('frontend operations use only the ui profile', t => {
   const up = operation(r, 'up');
   assert.ok(up.includes('ui'));
   assert.ok(!up.includes('core'));
-  assert.deepEqual(up.slice(-1), ['frontend']);
+  assert.deepEqual(up.slice(-3), ['backend', 'mqtt', 'frontend']);
 });
 
 test('linux backend storage owned by another UID blocks start with the chown fix', t => {

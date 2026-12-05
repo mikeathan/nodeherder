@@ -132,6 +132,10 @@ fi
 if [[ "$STACK" == frontend || "$STACK" == all ]]; then
   SERVICES+=(frontend)
 fi
+# nginx resolves the static backend name at startup, so frontend starts its upstream
+# dependency. Stop/down/logs/status keep the caller's exact scope.
+UP_SERVICES=("${SERVICES[@]}")
+if [[ "$STACK" == frontend ]]; then UP_SERVICES=(backend mqtt frontend); fi
 
 # Node is optional on deployment hosts. Keep the existing git-aware helper when available.
 VERSION=
@@ -217,9 +221,9 @@ Run once: sudo chmod u+w \"$ROOT_DIR/backend/data\" \"$ROOT_DIR/backend/logs\""
 STEP="$ACTION services"
 case "$ACTION" in
   start)
-    prepare_backend_storage "${SERVICES[@]}"
+    prepare_backend_storage "${UP_SERVICES[@]}"
     STEP="$ACTION services"
-    run "${COMPOSE[@]}" up -d "${SERVICES[@]}" ;;
+    run "${COMPOSE[@]}" up -d "${UP_SERVICES[@]}" ;;
   stop) run "${COMPOSE[@]}" stop "${SERVICES[@]}" ;;
   down)
     if [[ "$STACK" == all ]]; then
@@ -237,10 +241,10 @@ case "$ACTION" in
     heading "Pull external images"
     run "${COMPOSE[@]}" pull --ignore-buildable "${SERVICES[@]}"
     build_images
-    prepare_backend_storage "${SERVICES[@]}"
+    prepare_backend_storage "${UP_SERVICES[@]}"
     STEP="replacing changed containers"
     heading "Apply built images"
-    run "${COMPOSE[@]}" up -d --no-build "${SERVICES[@]}" ;;
+    run "${COMPOSE[@]}" up -d --no-build "${UP_SERVICES[@]}" ;;
   status) run "${COMPOSE[@]}" ps --all "${SERVICES[@]}" ;;
   logs)
     LOG_ARGS=(logs --tail "$TAIL")

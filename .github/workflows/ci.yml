@@ -431,7 +431,7 @@ jobs:
       - name: Frontend config and built assets (offline)
         if: ${{ matrix.component == 'frontend' }}
         run: |
-          docker run --rm --network none nodeherder-frontend:ci nginx -t
+          docker run --rm --network none --add-host backend:127.0.0.1 nodeherder-frontend:ci nginx -t
           docker run --rm --network none nodeherder-frontend:ci test -s /usr/share/nginx/html/index.html
           docker run --rm nodeherder-frontend:ci grep -Fq 'location ^~ /api/' /etc/nginx/conf.d/default.conf
       - name: Scan the image for fixed vulnerabilities

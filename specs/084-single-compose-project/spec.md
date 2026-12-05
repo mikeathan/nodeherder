@@ -46,8 +46,9 @@ Independent verification: Compose model tests, manager tests and manual/compose 
   existing service names, env files, bind mounts and named volumes, and keeps
   `docker-compose.connections.yml` as an override.
 - AC-02: Given `manage-stack.sh start|rebuild backend|frontend|all`, then the scope maps
-  to the same services as before and `--connections`, `--dry-run`, `start`, `stop`,
-  `down`, `restart`, `status`, `logs`, `validate` keep their documented meaning.
+  to the same services and flags; `start frontend` also starts backend and mqtt so
+  nginx can resolve its static upstream, while stop/down/logs/status keep their scoped
+  service lists.
 - AC-03: Given MQTT/Z2M setup, then `setup-backend.sh` still generates the broker
   credentials and patches Z2M exactly as before; service hostnames remain `mqtt` and
   `zigbee2mqtt`, so `MQTT_URL=tcp://mqtt:1883` needs no change key or config rewrite.

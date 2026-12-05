@@ -21,8 +21,8 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 Images are built/loaded on disposable runners, never published. Container smoke
 containers use `--network none`, except the backend readiness probe and the disposable
 Real Stack Smoke project, which publish loopback ports and use dummy broker/config.
-backend help exits before application initialization. nginx resolves the Compose
-`backend` service through the Docker resolver, so the offline config test needs no upstream.
+backend help exits before application initialization. nginx targets the Compose
+`backend` service; the offline config test maps that name to a local address for syntax checking.
 No production credentials, broker, Zigbee coordinator, or household devices are used.
 Go/Node use repository toolchain files. The backend Dockerfile builder is pinned to
 the `go.mod` version and checked by the workflow; frontend builder tags remain declared

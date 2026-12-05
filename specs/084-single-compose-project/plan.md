@@ -41,8 +41,8 @@ Create one file replacing `docker-compose.backend.yml` and
   data mounts, TZ, logging, `depends_on: mqtt: service_healthy`, network `core`.
 - `frontend`: `profiles: ["ui"]`, build, `image:
   ${NODEHERDER_FRONTEND_IMAGE:-nodeherder-frontend:local}`, port 80, TZ, logging,
-  network `edge`, no `extra_hosts`, and no backend dependency so the frontend-only
-  profile can start before the backend; nginx resolves the upstream per request.
+  network `edge`, no `extra_hosts`. nginx uses the static Compose DNS name; the manager
+  starts backend and mqtt alongside `start frontend` so the name exists before nginx.
 - `networks`: `core` (default bridge) and `edge` (bridge with
   `${NODEHERDER_EDGE_SUBNET:-172.30.0.0/24}`).
 - volumes: `integration-secrets`, `device-provider-secrets`.
@@ -55,10 +55,9 @@ the production manager. Update only docs references if needed.
 ### 2. nginx
 
 Change both API/SSE/WS proxy targets from `http://host.docker.internal:4110` to the
-Compose `backend` service. Use the Docker resolver (`127.0.0.11`) with a variable
-upstream so nginx can start in the frontend-only profile before backend DNS exists; a
-request without a backend returns 502 instead of crashing nginx. Remove the frontend
-Compose `extra_hosts`; no other nginx caching/header change.
+Compose `backend` service. The manager starts backend and mqtt alongside `start frontend`
+so the static name resolves before nginx config load. Remove the frontend Compose
+`extra_hosts`; no other nginx caching/header change.
 
 ### 3. `manage-stack.sh`
 

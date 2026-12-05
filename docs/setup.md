@@ -216,7 +216,8 @@ Scope defaults to `all`; `backend` includes backend, Mosquitto, and Zigbee2MQTT;
 `nodeherder`, overridable with `COMPOSE_PROJECT_NAME`. Keep the same project name
 as existing deployments. Backend scope reads `backend/.env` and
 `backend/.env.production`; container `APP_ENV` is production. Frontend-only commands
-do not require backend env files, but the one Compose file still interpolates the root
+do not require backend env files, but `start frontend` also starts backend and mqtt so
+nginx can resolve the upstream, and the one Compose file still interpolates the root
 `DATA_ROOT`, `Z2M_DEVICE` and `Z2M_SERIAL_PORT`, so the root `.env` must define them.
 
 `--dry-run` prints commands without invoking Docker or checking configuration/daemon;

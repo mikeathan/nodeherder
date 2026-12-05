@@ -25,9 +25,8 @@ test('API paths cannot be shadowed by static extensions', () => {
   assert.doesNotMatch(config, /location\s+~\*?/, 'static regex locations must not compete with /api/');
   assert.doesNotMatch(config, /host\.docker\.internal/);
   assert.match(config, /upstream nodeherder_backend/);
-  assert.match(config, /server backend:4110 resolve;/);
+  assert.match(config, /server backend:4110;/);
   assert.equal((config.match(/proxy_pass http:\/\/nodeherder_backend;/g) || []).length, 3);
-  assert.match(config, /resolver 127\.0\.0\.11/);
 });
 
 test('only the hashed asset directory is long-cached and the shell revalidates', () => {
