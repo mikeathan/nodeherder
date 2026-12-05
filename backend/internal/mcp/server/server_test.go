@@ -2,12 +2,16 @@ package server_test
 
 import (
 	"encoding/json"
+	"fmt"
+	mcpintegrations "node-herder/internal/mcp/integrations"
 	"node-herder/internal/mcp/resolver"
 	"node-herder/internal/mcp/server"
 	"node-herder/models/devices"
 	"node-herder/models/hub"
+	model "node-herder/models/integrations"
 	"node-herder/models/settings"
 	"node-herder/store"
+	"strings"
 	"testing"
 )
 
@@ -352,5 +356,84 @@ func TestServer_Initialize(t *testing.T) {
 	}
 	if srv.Running() {
 		t.Error("Expected server to be stopped")
+	}
+}
+
+type fakeIntegrationSource struct {
+	instances []mcpintegrations.Instance
+}
+
+func (f *fakeIntegrationSource) Instances() ([]mcpintegrations.Instance, error) {
+	return f.instances, nil
+}
+func (f *fakeIntegrationSource) Providers() ([]mcpintegrations.Provider, error) {
+	return nil, nil
+}
+
+func TestIntegrationToolsAndResource(t *testing.T) {
+	repo := &mockSettingsRepo{}
+	cache, _ := settings.NewAppConfigCache(repo, nil)
+	store := &mockDeviceStore{configCache: cache}
+	resource, err := model.NewResource(map[string]any{
+		"contract_version": "waste/v1", "resource_id": "r1", "revision": 1, "collections": []any{},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := server.New(store, cache, nil, server.WithIntegrations(&fakeIntegrationSource{
+		instances: []mcpintegrations.Instance{{
+			ID: "int-1", Name: "Bins", ProviderKey: "waste_collection/whenisbins", Status: "ready", Enabled: true,
+			Resources: []model.Resource{resource},
+		}},
+	}))
+
+	call := func(id int, method string, params any) map[string]any {
+		body := map[string]any{"jsonrpc": "2.0", "id": id, "method": method}
+		if params != nil {
+			body["params"] = params
+		}
+		raw, _ := json.Marshal(body)
+		resp := srv.HandleRequest(t.Context(), raw)
+		var decoded map[string]any
+		if err := json.Unmarshal(resp, &decoded); err != nil {
+			t.Fatal(err)
+		}
+		return decoded
+	}
+
+	call(1, "initialize", map[string]any{
+		"protocolVersion": "2024-11-05", "capabilities": map[string]any{},
+		"clientInfo": map[string]any{"name": "test", "version": "1"},
+	})
+	tools := call(2, "tools/list", nil)
+	if tools["error"] != nil {
+		t.Fatalf("tools/list error = %v", tools["error"])
+	}
+	if !strings.Contains(fmt.Sprint(tools), "list_integrations") || !strings.Contains(fmt.Sprint(tools), "query_integration") {
+		t.Fatalf("integration tools missing: %v", tools)
+	}
+	listed := call(3, "tools/call", map[string]any{"name": "list_integrations", "arguments": map[string]any{}})
+	if listed["error"] != nil || !strings.Contains(fmt.Sprint(listed), "Bins") {
+		t.Fatalf("list result = %v", listed)
+	}
+	queried := call(4, "tools/call", map[string]any{"name": "query_integration", "arguments": map[string]any{"target_name": "Bins"}})
+	if queried["error"] != nil || !strings.Contains(fmt.Sprint(queried), "r1") {
+		t.Fatalf("query result = %v", queried)
+	}
+	resources := call(5, "resources/read", map[string]any{"uri": server.IntegrationsResourceURI})
+	if resources["error"] != nil || !strings.Contains(fmt.Sprint(resources), "Bins") {
+		t.Fatalf("resource result = %v", resources)
+	}
+}
+
+func TestNoIntegrationSourceLeavesDeviceToolsOnly(t *testing.T) {
+	repo := &mockSettingsRepo{}
+	cache, _ := settings.NewAppConfigCache(repo, nil)
+	store := &mockDeviceStore{configCache: cache}
+	srv := server.New(store, cache, nil)
+	raw, _ := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+	resp := string(srv.HandleRequest(t.Context(), raw))
+	if strings.Contains(resp, "list_integrations") || strings.Contains(resp, "query_integration") {
+		t.Fatalf("integration tools registered without a source: %s", resp)
 	}
 }

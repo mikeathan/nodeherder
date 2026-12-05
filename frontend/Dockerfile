@@ -17,6 +17,8 @@ RUN npm run build -- --mode ${MODE}
 
 # Nginx
 FROM nginx:1.31.10-alpine
+ARG APP_VERSION
+LABEL org.opencontainers.image.version=${APP_VERSION}
 WORKDIR /usr/share/nginx/html
 
 # The floating nginx tag can trail Alpine security updates. Upgrade the base packages so the

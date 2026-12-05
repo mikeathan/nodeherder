@@ -179,6 +179,15 @@ internal/mcp/
 
 ---
 
+### list_integrations / query_integration
+
+Read-only access to configured integrations. `list_integrations` accepts an optional
+`type` filter; `query_integration` accepts `target_name` (ID or name) and returns
+capability-specific data: waste services and upcoming bin days, weather alerts, fuel
+stations and prices, weather/air-quality views, or a raw fallback for unknown contracts.
+Responses omit saved search inputs/postcode, credentials, run history and operation
+state. Neither tool refreshes a provider.
+
 ## MCP Resources
 
 ### nodeherder://system-prompt
@@ -489,3 +498,7 @@ The `IntentHandler.Handle` method coordinates the flow:
 3. **Resolve**: Match "attic" to a specific `device_id` using token-scoring.
 4. **Translate**: `Intent` + `device_id` -> `MetricsQueryRequest`.
 5. **Execute**: Query the database and return structured results.
+
+### nodeherder://integrations
+
+Returns the same configured-integration summary list as `list_integrations` (JSON).

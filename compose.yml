@@ -8,10 +8,12 @@ services:
   backend:
     profiles: ["core"]
     container_name: nodeherder-backend
-    image: ${NODEHERDER_BACKEND_IMAGE:-nodeherder-backend:local}
+    image: ${NODEHERDER_BACKEND_IMAGE:-nodeherder-backend:${NODEHERDER_IMAGE_TAG:-local}}
     build:
       context: ./backend
       dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-}
     restart: unless-stopped
     # The image runs as distroless nonroot. Stated here so the bind-mount ownership
     # requirement is visible next to the mounts it applies to.
@@ -101,10 +103,12 @@ services:
 
   frontend:
     profiles: ["ui"]
-    image: ${NODEHERDER_FRONTEND_IMAGE:-nodeherder-frontend:local}
+    image: ${NODEHERDER_FRONTEND_IMAGE:-nodeherder-frontend:${NODEHERDER_IMAGE_TAG:-local}}
     build:
       context: ./frontend
       dockerfile: Dockerfile
+      args:
+        APP_VERSION: ${APP_VERSION:-}
     container_name: nodeherder-frontend
     ports:
       - "80:80"
