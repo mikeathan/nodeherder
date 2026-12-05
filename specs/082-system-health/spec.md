@@ -163,7 +163,7 @@ Snapshot (one shared backend type; HTTP and WS use the same JSON shape):
 - `status`, `generatedAt`, `uptimeSeconds`, `version`.
 - `mqtt`: `status` (`connected|disconnected|unknown`), `reconnects`, optional `lastConnectedAt`,
   optional `lastErrorAt`, `lastError` (bounded category: `connection_lost|connection_refused|
-  timeout|not_authorized|unknown`), optional `lastMessageAt`.
+  timeout|not_authorized|unknown`; historic and kept after recovery), optional `lastMessageAt`.
 - `zigbee2mqtt`: `status`, `state` (`online|offline|unknown`), optional `stateAt`, optional
   `lastDevicesAt`.
 - `storage`: `entries[]` (`id`, `label`, `bytes`, `retentionDays`), `dataDirBytes`,

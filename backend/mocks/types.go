@@ -39,10 +39,11 @@ type MockEventHub struct {
 
 	MockBroadcastEvent func(eventName string, data interface{}) error
 
-	OnLoadMCPEvent    func() (interface{}, error)
-	OnRestartMCPEvent func() (interface{}, error)
-	OnStopMCPEvent    func() (interface{}, error)
-	OnStartMCPEvent   func() (interface{}, error)
+	OnLoadMCPEvent          func() (interface{}, error)
+	OnLoadSystemHealthEvent func() (interface{}, error)
+	OnRestartMCPEvent       func() (interface{}, error)
+	OnStopMCPEvent          func() (interface{}, error)
+	OnStartMCPEvent         func() (interface{}, error)
 }
 
 func NewMockEventHub() *MockEventHub {
@@ -226,6 +227,7 @@ func (h *MockEventHub) OnLoadMCPStatus(action func() (interface{}, error)) {
 
 func (h *MockEventHub) OnLoadSystemHealth(action func() (interface{}, error)) {
 	fmt.Println("MockEventHub OnLoadSystemHealth")
+	h.OnLoadSystemHealthEvent = action
 }
 
 func (h *MockEventHub) OnRestartMCP(action func() (interface{}, error)) {

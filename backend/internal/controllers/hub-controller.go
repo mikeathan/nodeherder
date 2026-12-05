@@ -824,7 +824,8 @@ func (m *HubController) SpatialHistoryService() *spatialhistory.Service {
 }
 
 // LaneStats combines the ingress and device executors for health reporting.
-// Capacity is the larger per-lane bound; busy, queued and rejected are summed.
+// Capacity is the larger per-lane bound across both executors (an upper bound,
+// not the capacity of every lane); busy, queued and rejected are summed.
 func (m *HubController) LaneStats() lanes.Stats {
 	ingress := m.ingress.Stats()
 	devices := m.deviceLanes.Stats()

@@ -25,6 +25,7 @@ type MqttClient interface {
 // Status is a transport-safe view of the broker link and the Zigbee2MQTT bridge.
 // Times are local clock values; zero means the event has not happened since start.
 // LastError and BridgeState are bounded categories, never raw broker text/payloads.
+// LastError stays after recovery as history; compare LastErrorAt with LastConnectedAt.
 type Status struct {
 	Connected          bool
 	Reconnects         uint64

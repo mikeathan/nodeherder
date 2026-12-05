@@ -89,9 +89,10 @@ export function setSystemHealthDegraded(degraded) {
   broadcastMessage('systemHealth', systemHealthPayload());
 }
 
-/** Restore the default healthy fixture between specs. */
+/** Restore the default healthy fixture and notify any page still attached. */
 export function resetSystemHealth() {
   healthDegraded = false;
+  broadcastMessage('systemHealth', systemHealthPayload());
 }
 
 export function registerWebsocket(app, server) {

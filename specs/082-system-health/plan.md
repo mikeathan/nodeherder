@@ -75,18 +75,18 @@ connection inputs are returned.
 ### 5. Cached storage usage (`internal/api`, `internal/systemhealth`)
 
 Extract the size/disk logic from `system_storage.go` into a reusable provider with a single
-30-second cache and one walk at a time. Keep `/api/system/storage`'s response unchanged; both the
-existing route and the health collector use the same provider. The provider never returns paths or
-file contents. This avoids a second directory walk for every 5-second health poll.
+30-second cache and one walk at a time. Keep `/api/system/storage`'s existing fields intact and
+add `id`/`lowDisk` additively; both the existing route and the health collector use the same
+provider. The provider never returns paths or file contents. This avoids a second directory walk
+for every 5-second health poll.
 
 ### 6. Collector and monitor (`internal/systemhealth`)
 
 New package with:
 
 - `Snapshot` (the shared JSON shape from the spec) and component structs;
-- narrow source interfaces (`MQTTStatusSource`, `MetricsMaintenanceSource`, `LaneStatusSource`,
-  `WebSocketStatusSource`, `IntegrationStatusSource`, `StorageUsageSource`);
-- `Collector.Collect(now)` pure over those sources, producing `ok|degraded|unknown`, component
+- narrow source functions in `Sources` (MQTT, storage, maintenance, lanes, WebSocket, integrations);
+- `Collector.Snapshot(now)` pure over those sources, producing `ok|degraded|unknown`, component
   statuses and a change signature excluding volatile fields (uptime, generated time, sizes,
   counters, message time);
 - `Monitor` owning one goroutine and one timer chain. `Poll()` is callable directly by tests.
@@ -124,8 +124,9 @@ inside the 15-second acceptance bound.
 - `hub-state` module: `systemHealth` state, getter, `setSystemHealth` mutation that ignores invalid
   payloads, and clearing on logout. Keep it out of `resetSnapshot` because a device-snapshot reload
   does not invalidate hub health; request it on reconnect.
-- `ws` module: add `loadSystemHealth` to `replyTypes` (`systemHealth`, `operationFailed`), map
-  `systemHealth` to `hub/setSystemHealth`, and request it on socket open next to `loadMCPStatus`.
+- `ws` module: leave the automatic `loadSystemHealth` request untracked like `loadMCPStatus` (no
+  duplicate reconnect banner), map `systemHealth` to `hub/setSystemHealth`, and request it on socket
+  open. The System page owns a local watchdog for a missing reply.
 - `Settings → System`: add `system` to `SETTINGS_SECTIONS` (hub group, using a new health icon or
   the existing `settingsUsage` glyph), remove `system: 'storage'` from the alias map while keeping
   `history`, and update `sections.test.ts` plus the comment about retired ids.
@@ -185,7 +186,7 @@ GET /api/system/health                  (protected)
   "generatedAt": "2026-12-05T12:00:00Z",
   "uptimeSeconds": 1234,
   "version": "1.2.3",
-  "mqtt": {"status":"connected","reconnects":0,"lastError":"", ...},
+  "mqtt": {"status":"connected","reconnects":0,...},
   "zigbee2mqtt": {"status":"ok","state":"online", ...},
   "storage": {"entries":[{"id":"metrics","label":"Metrics database","bytes":123,"retentionDays":10}], ...},
   "lanes": {"busy":1,"queued":0,"capacity":1024,"rejected":0},

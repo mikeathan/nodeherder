@@ -58,3 +58,11 @@ test('ignores unknown fields while keeping the canonical shape', () => {
   expect(parsed).not.toHaveProperty('deviceId');
   expect(parsed).not.toHaveProperty('nested');
 });
+
+test('truncates an overlong optional error instead of rejecting the snapshot', () => {
+  const base = healthFixture();
+  const payload = { ...base, integrations: { ...base.integrations, error: 'x'.repeat(500) } };
+  const parsed = parseSystemHealth(payload);
+  expect(parsed).not.toBeNull();
+  expect(parsed!.integrations.error).toHaveLength(256);
+});

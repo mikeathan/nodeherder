@@ -339,6 +339,11 @@ func TestStatusTracksBridgeStateAndConnectionLoss(t *testing.T) {
 		t.Fatalf("status after reconnect = %+v, want connected with one reconnect", status)
 	}
 
+	client.Disconnect()
+	if status := client.Status(); status.Connected {
+		t.Fatalf("status after Disconnect = %+v, want disconnected", status)
+	}
+
 	// bridge/state is link metadata and must not reach the controller/topic handler.
 	select {
 	case topic := <-received:

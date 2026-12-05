@@ -168,3 +168,22 @@ func TestSnapshotPayloadIsBoundedAndFreeOfHouseholdIdentifiers(t *testing.T) {
 		}
 	}
 }
+
+func TestBridgeStateIsUnknownWhenBrokerLinkIsDown(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	sources := healthySources(now)
+	sources.MQTT = func() MQTTTelemetry {
+		return MQTTTelemetry{
+			LastConnectedAt: now.Add(-time.Minute),
+			BridgeState:     "online",
+			BridgeStateAt:   now.Add(-time.Minute),
+		}
+	}
+	snapshot := NewCollector(sources, "", now).Snapshot(now)
+	if snapshot.Zigbee2MQTT.State != BridgeUnknown || snapshot.Zigbee2MQTT.Status != StateUnknown {
+		t.Fatalf("bridge = %+v, want unknown while MQTT is disconnected", snapshot.Zigbee2MQTT)
+	}
+	if snapshot.Status != StateDegraded {
+		t.Fatalf("aggregate = %q, want degraded from MQTT loss", snapshot.Status)
+	}
+}

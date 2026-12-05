@@ -795,3 +795,11 @@ func TestStatusReportsDegradedAvailabilityWithoutProviderDetails(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestStatusReportsShutdownAsUnavailable(t *testing.T) {
+	service := &Service{closed: true}
+	status := service.Status()
+	if status.Available || !strings.Contains(status.Error, "shutting down") {
+		t.Fatalf("status = %+v, want unavailable during shutdown", status)
+	}
+}

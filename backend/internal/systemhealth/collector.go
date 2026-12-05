@@ -75,7 +75,7 @@ func NewCollector(sources Sources, version string, startedAt time.Time) *Collect
 // monitor and tests share one clock; it must not be before the process start.
 func (c *Collector) Snapshot(now time.Time) Snapshot {
 	mqtt, mqttTelemetry := c.mqtt(now)
-	zigbee := c.zigbee(mqttTelemetry)
+	zigbee := c.zigbee(mqtt, mqttTelemetry)
 	storage := c.storage()
 	lanes := c.lanes()
 	websocket := c.websocket()
@@ -135,13 +135,16 @@ func (c *Collector) mqtt(now time.Time) (MQTTStatus, MQTTTelemetry) {
 	return status, telemetry
 }
 
-func (c *Collector) zigbee(telemetry MQTTTelemetry) ZigbeeStatus {
+func (c *Collector) zigbee(link MQTTStatus, telemetry MQTTTelemetry) ZigbeeStatus {
 	state := BridgeUnknown
-	switch telemetry.BridgeState {
-	case string(BridgeOnline):
-		state = BridgeOnline
-	case string(BridgeOffline):
-		state = BridgeOffline
+	// A cached bridge value says nothing about the bridge while the broker link is down.
+	if link.Status == MQTTConnected {
+		switch telemetry.BridgeState {
+		case string(BridgeOnline):
+			state = BridgeOnline
+		case string(BridgeOffline):
+			state = BridgeOffline
+		}
 	}
 	status := StateUnknown
 	switch state {
@@ -217,8 +220,8 @@ func (c *Collector) integrations() IntegrationsStatus {
 }
 
 // signature returns the fields that change what an operator needs to see. It
-// deliberately excludes uptime, generated time, sizes, queue depth and
-// process-lifetime counters so an idle or busy hub does not broadcast every poll.
+// excludes uptime, generated time, sizes, queue depth and informational
+// process-lifetime counters; reconnects is included because it marks a link transition.
 func (s Snapshot) signature() string {
 	pruneAt := ""
 	if s.Storage.LastMetricsPruneAt != nil {

@@ -2,6 +2,7 @@ package systemhealth
 
 import (
 	"io/fs"
+	"math"
 	"os"
 	"path/filepath"
 	"sync"
@@ -68,14 +69,24 @@ func (p *StorageUsageProvider) Usage() StorageUsage {
 	usage.DataDirBytes = dirBytes(p.dataDir)
 	var stat syscall.Statfs_t
 	if err := syscall.Statfs(p.dataDir, &stat); err == nil {
-		usage.DiskFreeBytes = int64(stat.Bavail) * int64(stat.Bsize)
-		usage.DiskTotalBytes = int64(stat.Blocks) * int64(stat.Bsize)
+		usage.DiskFreeBytes = statBytes(stat.Bavail, stat.Bsize)
+		usage.DiskTotalBytes = statBytes(stat.Blocks, stat.Bsize)
 	}
 	usage.LowDisk = isLowDisk(usage.DiskFreeBytes, usage.DiskTotalBytes)
 
 	p.cached = usage
 	p.cachedAt = now
 	return usage
+}
+
+// statBytes converts Statfs block counts without overflowing int64. Values above
+// the signed range are clamped; they are far beyond any real disk size.
+func statBytes(blocks uint64, blockSize uint32) int64 {
+	size := uint64(blockSize)
+	if size == 0 || blocks > uint64(math.MaxInt64)/size {
+		return math.MaxInt64
+	}
+	return int64(blocks * size) //nolint:gosec // product guarded against int64 overflow above
 }
 
 func isLowDisk(free, total int64) bool {

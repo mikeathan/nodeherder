@@ -4,7 +4,7 @@
    * arrives from the hub store, requested on socket open and pushed on meaningful change;
    * this component never polls or calls a provider directly.
    */
-  import { computed, onMounted } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { store } from '@/store';
   import { formatLocalDateTime } from '@/utils/date.utils';
   import { formatQuantity } from '@/utils/units';
@@ -13,10 +13,13 @@
   import UiCard from '@/components/ui/UiCard.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
 
+  const requestTimeoutMs = 5000;
   const health = computed<SystemHealth | null>(() => store.getters['hub/systemHealth']());
   const connection = computed(() => store.getters['ws/getConnectionStatus'] as string);
   const offline = computed(() => connection.value !== 'connected');
+  const unavailable = ref(false);
   const loading = computed(() => !health.value && !offline.value);
+  let watchdog: ReturnType<typeof setTimeout> | null = null;
 
   const statusLabels: Record<SystemHealthState, string> = {
     ok: 'Healthy',
@@ -46,11 +49,40 @@
     return value ? formatLocalDateTime(value) : 'Not yet';
   }
 
-  function refresh() {
-    if (!offline.value) store.dispatch('ws/emit', { event: 'loadSystemHealth', message: {} });
+  /** The connect-time request is untracked, so this page owns its own timeout. */
+  function armWatchdog() {
+    if (watchdog) clearTimeout(watchdog);
+    unavailable.value = false;
+    watchdog = setTimeout(() => {
+      if (!health.value) unavailable.value = true;
+      watchdog = null;
+    }, requestTimeoutMs);
   }
 
+  function clearWatchdog() {
+    if (watchdog) clearTimeout(watchdog);
+    watchdog = null;
+  }
+
+  function refresh() {
+    if (offline.value) return;
+    armWatchdog();
+    store.dispatch('ws/emit', { event: 'loadSystemHealth', message: {} });
+  }
+
+  watch(health, (value) => {
+    if (!value) return;
+    unavailable.value = false;
+    clearWatchdog();
+  });
+  watch(offline, (value) => {
+    if (!value) return;
+    unavailable.value = false;
+    clearWatchdog();
+  });
+
   onMounted(refresh);
+  onBeforeUnmount(clearWatchdog);
 </script>
 
 <template>
@@ -65,6 +97,11 @@
     <p v-if="offline" class="nh-alert is-warn" role="status">
       <UiIcon name="offline" />
       <span>Connect to the hub to load system health. The last snapshot may be out of date.</span>
+    </p>
+    <p v-else-if="unavailable" class="nh-alert is-warn" role="status">
+      <UiIcon name="warn" />
+      <span>System health is unavailable on this hub. The connection is still live.</span>
+      <UiButton size="sm" variant="ghost" @click="refresh">Retry</UiButton>
     </p>
     <p v-else-if="loading" class="nh-muted" role="status">Loading system health…</p>
 
@@ -100,7 +137,7 @@
           <dd>{{ moment(health.mqtt.lastMessageAt) }}</dd>
           <dt>Reconnects</dt>
           <dd>{{ health.mqtt.reconnects }}</dd>
-          <dt v-if="health.mqtt.lastError">Last error</dt>
+          <dt v-if="health.mqtt.lastError">Previous error</dt>
           <dd v-if="health.mqtt.lastError">
             {{ health.mqtt.lastError }} <span class="nh-muted">at {{ moment(health.mqtt.lastErrorAt) }}</span>
           </dd>
@@ -156,7 +193,7 @@
           <dt>Busy lanes</dt>
           <dd>{{ health.lanes.busy }}</dd>
           <dt>Queued tasks</dt>
-          <dd>{{ health.lanes.queued }} <span class="nh-muted">of {{ health.lanes.capacity }} per lane</span></dd>
+          <dd>{{ health.lanes.queued }} <span class="nh-muted">of max {{ health.lanes.capacity }} per lane</span></dd>
           <dt>Rejected tasks</dt>
           <dd>{{ health.lanes.rejected }} <span class="nh-muted">since hub start</span></dd>
           <dt>WebSocket client drops</dt>

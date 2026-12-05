@@ -1,6 +1,7 @@
 package systemhealth
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -48,6 +49,15 @@ func TestStorageUsageProviderUsesInjectedClock(t *testing.T) {
 	provider.now = func() time.Time { return now }
 	if usage := provider.Usage(); usage.LowDisk {
 		t.Fatal("a normal disk was reported low")
+	}
+}
+
+func TestStatBytesClampsOverflow(t *testing.T) {
+	if got := statBytes(math.MaxUint64, 4096); got != math.MaxInt64 {
+		t.Fatalf("overflowing block count = %d, want MaxInt64", got)
+	}
+	if got := statBytes(8, 512); got != 4096 {
+		t.Fatalf("statBytes(8, 512) = %d, want 4096", got)
 	}
 }
 

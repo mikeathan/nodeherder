@@ -32,8 +32,9 @@ function text(value: unknown, max = MAX_TEXT): string | null {
   return typeof value === 'string' && value.length > 0 && value.length <= max ? value : null;
 }
 
+/** Optional backend text is bounded by truncation; an overlong error must not blank the snapshot. */
 function optionalText(value: unknown, max = MAX_TEXT): string | null {
-  return typeof value === 'string' && value.length <= max ? value : null;
+  return typeof value === 'string' ? value.slice(0, max) : null;
 }
 
 function counter(value: unknown): number | null {

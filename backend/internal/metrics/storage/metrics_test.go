@@ -1363,7 +1363,7 @@ func TestHistoryTailBoundsAndScanCancellation(t *testing.T) {
 
 func TestMaintenanceRecordsPruneOutcome(t *testing.T) {
 	filename := utils_test.Tempfile()
-	defer os.Remove(filename)
+	t.Cleanup(func() { _ = os.Remove(filename) })
 	repo, _, err := utils_test.CreateMetricsRepo(filename)
 	if err != nil {
 		t.Fatal(err)

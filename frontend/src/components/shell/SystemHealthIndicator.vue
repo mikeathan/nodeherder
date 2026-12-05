@@ -25,6 +25,7 @@
   const label = computed(() =>
     failed.value.length ? `Hub health degraded: ${failed.value.join(', ')}. Open system health.` : 'Hub health degraded. Open system health.'
   );
+  const liveLabel = computed(() => (degraded.value ? label.value : ''));
 </script>
 
 <template>
@@ -32,6 +33,7 @@
     <UiIcon name="warn" />
     <span class="hide-sm">Degraded</span>
   </RouterLink>
+  <span class="sr-only" role="status" aria-live="polite">{{ liveLabel }}</span>
 </template>
 
 <style scoped>

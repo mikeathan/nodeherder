@@ -2,6 +2,7 @@ package systemhealth
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -51,5 +52,27 @@ func TestMonitorBroadcastsOnlyWhenSignatureChanges(t *testing.T) {
 
 	if monitor.Poll() {
 		t.Fatal("Poll broadcast an unchanged snapshot")
+	}
+}
+
+func TestMonitorIgnoresBroadcastErrorsAndDuplicateStart(t *testing.T) {
+	calls := 0
+	monitor := NewMonitor(
+		NewCollector(Sources{}, "", time.Now()),
+		nil,
+		time.Hour,
+		func(Snapshot) error {
+			calls++
+			return errors.New("no clients")
+		},
+	)
+	ctx, cancel := context.WithCancel(context.Background())
+	monitor.Start(ctx)
+	monitor.Start(ctx) // no-op
+	monitor.Poll()     // unchanged signature
+	cancel()
+	monitor.Wait()
+	if calls != 1 {
+		t.Fatalf("broadcast calls = %d, want 1", calls)
 	}
 }
