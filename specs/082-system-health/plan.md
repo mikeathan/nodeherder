@@ -268,7 +268,7 @@ Implemented on `feat/system-health` (spec 082). Actual checks run from the compo
 
 - Backend: `go build ./...`, `go vet ./...`, `go test ./... -count=1` — pass.
 - Backend race: `go test -race ./internal/systemhealth/... ./internal/mqtt/... ./internal/lanes/... ./internal/ws/... ./internal/metrics/storage/... ./store/... -count=1` — pass.
-- Frontend: `npm test -- --runInBand` (172 suites, 1168 tests), `npm run lint` (0 errors; existing warnings), `npm run build` — pass.
+- Frontend: `npm test -- --runInBand` (172 suites, 1169 tests), `npm run lint` (0 errors; existing warnings), `npm run build` — pass.
 - Browser: `npm run test:e2e -- --project=desktop` (229 passed, 9 skipped) and the new spec on
   `--project=mobile` — pass. Settings and System health specs passed on both projects.
 - Privacy/size: `internal/systemhealth` payload test asserts under 8 KiB and rejects
