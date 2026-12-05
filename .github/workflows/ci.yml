@@ -41,6 +41,15 @@ jobs:
       # Vendored third_party scripts are kept as upstream ships them (spec 075 AC-41).
       - name: Shellcheck project scripts
         run: git ls-files -z -- '*.sh' ':!:backend/third_party/**' | xargs -0 shellcheck
+      # The image builder must match the repository toolchain (spec 083 AC-03/16).
+      - name: Check Dockerfile builder matches go.mod
+        run: |
+          version=$(awk '$1 == "go" { print $2; exit }' backend/go.mod)
+          test -n "$version"
+          if ! grep -Fq "FROM golang:${version} AS builder" backend/Dockerfile; then
+            echo "::error::backend/Dockerfile must build with golang:${version} from backend/go.mod."
+            exit 1
+          fi
       # Real-time waits hide flaky races; specs use explicit pushes, readiness states or page.clock.
       - name: Reject fixed waits in browser tests
         run: |
@@ -103,7 +112,7 @@ jobs:
       - name: Check deployment tooling
         run: |
           node --check frontend/scripts/get-version.cjs
-          node --test scripts/manage-stack.test.cjs scripts/dev.test.mjs backend/scripts/setup-backend.test.cjs frontend/tools/quality/e2e-report.test.cjs
+          node --test scripts/manage-stack.test.cjs scripts/dev.test.mjs backend/scripts/setup-backend.test.cjs frontend/tools/quality/e2e-report.test.cjs frontend/config/nginx.test.cjs
 
       - name: Validate real Compose configuration (isolated, no containers)
         env:
@@ -386,11 +395,45 @@ jobs:
       - name: Backend binary smoke check (no initialization/devices)
         if: ${{ matrix.component == 'backend' }}
         run: docker run --rm --network none nodeherder-backend:ci -h
+      - name: Backend non-root user and readiness probe (no broker)
+        if: ${{ matrix.component == 'backend' }}
+        run: |
+          set -euo pipefail
+          container=nodeherder-backend-ci
+          trap 'docker rm -f "$container" >/dev/null 2>&1 || true' EXIT
+          test "$(docker inspect --format '{{.Config.User}}' nodeherder-backend:ci)" = "nonroot:nonroot"
+          docker inspect --format '{{json .Config.Healthcheck}}' nodeherder-backend:ci | grep -q '/backend/nodeherder'
+          cid=$(docker create nodeherder-backend:ci)
+          managed=$(mktemp -d)
+          docker cp "$cid:/run/nodeherder-secrets/managed" "$managed/managed" >/dev/null
+          docker rm "$cid" >/dev/null
+          test "$(stat -c '%a' "$managed/managed")" = "700"
+          rm -rf "$managed"
+          docker run -d --name "$container" -p 127.0.0.1:4110:4110 \
+            -e JWT_SECRET_KEY=ci-only-readiness-secret-value-32bytes \
+            -e OAUTH_CALLBACK_URL=http://127.0.0.1:4110/api/auth/callback \
+            -e MQTT_URL=tcp://127.0.0.1:1 \
+            -e MQTT_CLIENT_ID=ci-readiness \
+            --tmpfs /backend/data:rw,mode=1777 \
+            --tmpfs /backend/logs:rw,mode=1777 \
+            -v "$PWD/backend/configs:/backend/configs:ro" \
+            nodeherder-backend:ci
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1:4110/healthz >/dev/null 2>&1; then break; fi
+            sleep 1
+          done
+          curl -fsS http://127.0.0.1:4110/healthz | grep -Fq '{"status":"ok"}'
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:4110/readyz)" = "503"
+          if docker exec "$container" /backend/nodeherder -healthcheck; then
+            echo "::error::readiness probe reported ready without a broker."
+            exit 1
+          fi
       - name: Frontend config and built assets (offline)
         if: ${{ matrix.component == 'frontend' }}
         run: |
-          docker run --rm --network none --add-host host.docker.internal:127.0.0.1 nodeherder-frontend:ci nginx -t
+          docker run --rm --network none --add-host backend:127.0.0.1 nodeherder-frontend:ci nginx -t
           docker run --rm --network none nodeherder-frontend:ci test -s /usr/share/nginx/html/index.html
+          docker run --rm nodeherder-frontend:ci grep -Fq 'location ^~ /api/' /etc/nginx/conf.d/default.conf
       - name: Scan the image for fixed vulnerabilities
         uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
         with:
@@ -401,11 +444,125 @@ jobs:
           vuln-type: os,library
           severity: HIGH,CRITICAL
 
+  smoke:
+    name: Real Stack Smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Build backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: nodeherder-backend:ci
+          build-args: APP_VERSION=ci-smoke
+          cache-from: type=gha,scope=backend
+      - name: Build frontend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: nodeherder-frontend:ci
+          build-args: |
+            APP_VERSION=ci-smoke
+            MODE=production
+          cache-from: type=gha,scope=frontend
+      - name: Start and probe the real stack
+        env:
+          NODEHERDER_BACKEND_IMAGE: nodeherder-backend:ci
+          NODEHERDER_FRONTEND_IMAGE: nodeherder-frontend:ci
+          DATA_ROOT: ${{ runner.temp }}/nodeherder-smoke
+          Z2M_DEVICE: /dev/null
+          Z2M_SERIAL_PORT: /dev/ttyUSB0
+        run: |
+          set -euo pipefail
+          mkdir -p backend/data backend/logs "$DATA_ROOT/mqtt/config"
+          printf 'listener 1883\nallow_anonymous true\npersistence false\n' > "$DATA_ROOT/mqtt/config/mosquitto.conf"
+          sudo chown -R 65532:65532 backend/data backend/logs
+          cat > backend/.env <<'EOF'
+          MQTT_URL=tcp://mqtt:1883
+          MQTT_CLIENT_ID=ci-smoke
+          EOF
+          cat > backend/.env.production <<'EOF'
+          APP_ENV=production
+          JWT_SECRET_KEY=ci-only-real-stack-secret-value-32bytes
+          OAUTH_CALLBACK_URL=http://127.0.0.1/api/auth/callback
+          FRONTEND_BASE_URL=http://127.0.0.1
+          FRONTEND_ALLOWED_ORIGINS=http://127.0.0.1
+          OFFLINE_STRICT_LOCAL=true
+          EOF
+          compose=(docker compose --profile core --profile ui -f compose.yml)
+          trap '"${compose[@]}" down -v --remove-orphans >/dev/null 2>&1 || true' EXIT
+          "${compose[@]}" up -d mqtt backend frontend
+          healthy=false
+          for _ in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' nodeherder-backend 2>/dev/null || true)
+            if [ "$status" = healthy ]; then healthy=true; break; fi
+            sleep 2
+          done
+          if [ "$healthy" != true ]; then
+            "${compose[@]}" logs backend mqtt
+            echo "::error::backend did not become healthy"
+            exit 1
+          fi
+          frontend_ready=false
+          for _ in $(seq 1 30); do
+            if curl -fsS http://127.0.0.1/ >/dev/null 2>&1; then frontend_ready=true; break; fi
+            sleep 1
+          done
+          if [ "$frontend_ready" != true ]; then
+            "${compose[@]}" logs frontend
+            echo "::error::frontend did not become reachable"
+            exit 1
+          fi
+          echo "proxy checks"
+          set +e
+          "${compose[@]}" exec -T backend /backend/nodeherder -healthcheck
+          probe=$?
+          health_code=$(curl -s -o /tmp/health-body -w '%{http_code}' http://127.0.0.1/api/system/health)
+          mode_code=$(curl -s -o /tmp/mode-body -w '%{http_code}' http://127.0.0.1/api/auth/mode)
+          set -e
+          echo "probe=$probe health_code=$health_code mode_code=$mode_code"
+          echo "health body: $(cat /tmp/health-body 2>/dev/null || true)"
+          echo "mode body: $(cat /tmp/mode-body 2>/dev/null || true)"
+          if [ "$health_code" != "401" ]; then
+            "${compose[@]}" logs frontend backend
+            "${compose[@]}" exec -T frontend sh -c 'nslookup backend || true; wget -S -O- http://backend:4110/healthz || true' || true
+          fi
+          test "$probe" = 0
+          test "$health_code" = "401"
+          test "$mode_code" = "200"
+          echo "broker checks"
+          "${compose[@]}" exec -T mqtt nc -z 127.0.0.1 1883
+          # shellcheck disable=SC2016
+          "${compose[@]}" exec -T mqtt sh -c '
+            mosquitto_sub -h 127.0.0.1 -t ci-smoke -C 1 -W 10 >/tmp/ci-smoke &
+            sub=$!
+            for i in $(seq 1 10); do
+              mosquitto_pub -h 127.0.0.1 -t ci-smoke -m ok
+              sleep 1
+              kill -0 "$sub" 2>/dev/null || break
+            done
+            wait "$sub"
+            test "$(cat /tmp/ci-smoke)" = ok
+          '
+          echo "smoke checks passed"
+
   # Preserve the existing status name; skipped/failed checks must not produce green.
   test:
     name: Run Tests
     if: ${{ always() }}
-    needs: [workflow-lint, secret-scan, stack-tools, backend, backend-race, frontend, frontend-e2e, containers]
+    needs: [workflow-lint, secret-scan, stack-tools, backend, backend-race, frontend, frontend-e2e, containers, smoke]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:

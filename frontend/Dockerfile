@@ -1,5 +1,5 @@
 # Build Vue app
-FROM node:24-alpine AS builder
+FROM node:24.23.0-alpine AS builder
 WORKDIR /frontend
 
 ARG MODE=production
@@ -16,7 +16,7 @@ COPY . .
 RUN npm run build -- --mode ${MODE}
 
 # Nginx
-FROM nginx:alpine
+FROM nginx:1.31.10-alpine
 WORKDIR /usr/share/nginx/html
 
 # The floating nginx tag can trail Alpine security updates. Upgrade the base packages so the

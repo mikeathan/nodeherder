@@ -1,3 +1,9 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
 services:
   backend:
     container_name: nodeherder-backend
@@ -5,6 +11,8 @@ services:
       context: ./backend
       dockerfile: Dockerfile
     restart: unless-stopped
+    user: "65532:65532"
+    logging: *default-logging
     ports:
       - "4110:4110"
     env_file:
@@ -22,7 +30,7 @@ services:
       INTEGRATION_KEYRING_DIR: /run/nodeherder-secrets/managed
       DEVICE_PROVIDER_KEYRING_FILE: ${DEVICE_PROVIDER_KEYRING_FILE:-}
       DEVICE_PROVIDER_KEYRING_DIR: /run/nodeherder-device-keys/managed
-      TZ: Europe/London
+      TZ: ${TZ:-UTC}
 
 volumes:
   integration-secrets:

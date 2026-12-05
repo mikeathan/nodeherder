@@ -172,6 +172,13 @@ process-lifetime and informational; only current conditions degrade the aggregat
 Settings → System page and the header indicator consume the same validated snapshot, and the
 storage route shares its 30-second cached filesystem report.
 
+Public probes are fixed booleans for container healthchecks (spec 083): `GET /healthz` is
+`200 {"status":"ok"}` while HTTP is served, and `GET /readyz` is `200 {"status":"ok"}` only
+while the MQTT link is connected, otherwise `503` with `degraded` or `unknown`. They never
+read cookies, expose component detail or include version/uptime; that remains on the
+authenticated snapshot. `nodeherder -healthcheck` probes `/readyz` without starting the
+application. Optional integrations deliberately do not affect readiness.
+
 ### Metric sampling
 
 Legacy settings named debounce are leading-edge interval sampling, not a wait for a

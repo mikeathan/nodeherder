@@ -1,0 +1,129 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  backend:
+    profiles: ["core"]
+    container_name: nodeherder-backend
+    image: ${NODEHERDER_BACKEND_IMAGE:-nodeherder-backend:local}
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    # The image runs as distroless nonroot. Stated here so the bind-mount ownership
+    # requirement is visible next to the mounts it applies to.
+    user: "65532:65532"
+    logging: *default-logging
+    env_file:
+      - ./backend/.env
+      - ./backend/.env.production
+    volumes:
+      - ./backend/configs:/backend/configs
+      - ./backend/data:/backend/data
+      - ./backend/logs:/backend/logs
+      - integration-secrets:/run/nodeherder-secrets
+      - device-provider-secrets:/run/nodeherder-device-keys
+    environment:
+      APP_ENV: production
+      INTEGRATION_KEYRING_FILE: ${INTEGRATION_KEYRING_FILE:-}
+      INTEGRATION_KEYRING_DIR: /run/nodeherder-secrets/managed
+      DEVICE_PROVIDER_KEYRING_FILE: ${DEVICE_PROVIDER_KEYRING_FILE:-}
+      DEVICE_PROVIDER_KEYRING_DIR: /run/nodeherder-device-keys/managed
+      TZ: ${TZ:-UTC}
+      # The frontend is the only peer on the edge network, so local sign-in trusts
+      # exactly that network. Set TRUSTED_PROXY_CIDRS explicitly to override.
+      TRUSTED_PROXY_CIDRS: ${TRUSTED_PROXY_CIDRS:-${NODEHERDER_EDGE_SUBNET:-172.30.0.0/24}}
+    healthcheck:
+      # Distroless has no shell or curl; the binary probes its own /readyz endpoint.
+      test: ["CMD", "/backend/nodeherder", "-healthcheck"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    depends_on:
+      mqtt:
+        condition: service_healthy
+    networks:
+      - core
+      - edge
+
+  mqtt:
+    profiles: ["core"]
+    image: eclipse-mosquitto:2.0.23
+    container_name: nodeherder-mqtt
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      # Published on every interface by default so LAN MQTT clients keep working. Set
+      # MQTT_BIND_ADDRESS=127.0.0.1 in the root .env to keep the broker host-local.
+      - "${MQTT_BIND_ADDRESS:-0.0.0.0}:1883:1883"
+    volumes:
+      - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/mqtt/data:/mosquitto/data
+      - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/mqtt/config:/mosquitto/config
+      - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/mqtt/log:/mosquitto/log
+    environment:
+      TZ: ${TZ:-UTC}
+    healthcheck:
+      # The broker requires a password, so a $SYS probe would put credentials in the
+      # Compose file. This proves the listener is up; backend readiness proves auth.
+      test: ["CMD", "nc", "-z", "127.0.0.1", "1883"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    networks:
+      - core
+
+  zigbee2mqtt:
+    profiles: ["core"]
+    image: koenkk/zigbee2mqtt:2.14.4
+    container_name: zigbee2mqtt
+    restart: unless-stopped
+    logging: *default-logging
+    volumes:
+      - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/zigbee2mqtt-data:/app/data
+      - /run/udev:/run/udev:ro
+    ports:
+      # Set Z2M_BIND_ADDRESS=127.0.0.1 to reach the Zigbee2MQTT UI only from the host.
+      - "${Z2M_BIND_ADDRESS:-0.0.0.0}:8089:8080"
+    environment:
+      - TZ=${TZ:-UTC}
+    devices:
+      - ${Z2M_DEVICE:?Set Z2M_DEVICE in the root .env}:${Z2M_SERIAL_PORT:?Set Z2M_SERIAL_PORT in the root .env}
+    depends_on:
+      mqtt:
+        condition: service_healthy
+    networks:
+      - core
+
+  frontend:
+    profiles: ["ui"]
+    image: ${NODEHERDER_FRONTEND_IMAGE:-nodeherder-frontend:local}
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: nodeherder-frontend
+    ports:
+      - "80:80"
+    restart: unless-stopped
+    logging: *default-logging
+    environment:
+      - TZ=${TZ:-UTC}
+    networks:
+      - edge
+
+networks:
+  core:
+    driver: bridge
+  edge:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: ${NODEHERDER_EDGE_SUBNET:-172.30.0.0/24}
+
+volumes:
+  integration-secrets:
+  device-provider-secrets:

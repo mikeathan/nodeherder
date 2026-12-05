@@ -73,6 +73,41 @@ func TestSnapshotKeepsStartupUnknownThenDegrades(t *testing.T) {
 	}
 }
 
+func TestMQTTStateSkipsOtherSources(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	called := false
+	collector := NewCollector(Sources{
+		MQTT: func() MQTTTelemetry { return MQTTTelemetry{Connected: true} },
+		Storage: func() StorageUsage {
+			called = true
+			return StorageUsage{}
+		},
+	}, "", now.Add(-time.Minute))
+
+	if got := collector.MQTTState(now); got != MQTTConnected {
+		t.Fatalf("state = %q, want connected", got)
+	}
+	if called {
+		t.Fatal("MQTTState called the storage source")
+	}
+
+	disconnected := NewCollector(Sources{
+		MQTT: func() MQTTTelemetry {
+			return MQTTTelemetry{LastConnectedAt: now.Add(-time.Minute), ConnectAttemptedAt: now.Add(-time.Minute)}
+		},
+	}, "", now.Add(-2*time.Minute))
+	if got := disconnected.MQTTState(now); got != MQTTDisconnected {
+		t.Fatalf("state = %q, want disconnected", got)
+	}
+
+	unknown := NewCollector(Sources{MQTT: func() MQTTTelemetry {
+		return MQTTTelemetry{ConnectAttemptedAt: now.Add(-time.Second)}
+	}}, "", now.Add(-time.Minute))
+	if got := unknown.MQTTState(now); got != MQTTUnknown {
+		t.Fatalf("state = %q, want unknown", got)
+	}
+}
+
 func TestSnapshotDegradesOnLossOfflineStorageAndIntegrations(t *testing.T) {
 	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
 	tests := []struct {

@@ -105,7 +105,7 @@ docker run --rm \
   -e MQTT_USERNAME="$MQTT_USERNAME" \
   -e MQTT_PASSWORD="$MQTT_PASSWORD" \
   -v "$CONFIG_DIR:/mosquitto/config" \
-  eclipse-mosquitto:2 \
+  eclipse-mosquitto:2.0.23 \
   sh -c 'touch /mosquitto/config/password.txt && chmod 600 /mosquitto/config/password.txt && mosquitto_passwd -b /mosquitto/config/password.txt "$MQTT_USERNAME" "$MQTT_PASSWORD"'
 
 chmod 600 "$CONFIG_DIR/password.txt"

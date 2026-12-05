@@ -21,6 +21,9 @@ import (
 
 func main() {
 	args := readArgs()
+	if args.healthcheck {
+		os.Exit(runHealthcheck(args.port))
+	}
 	// Environment files are loaded before the file logger so LOGS_DIR from .env decides where
 	// logs are written; messages before this point go to the console only.
 	if err := prepareRuntime(); err != nil {
@@ -29,19 +32,26 @@ func main() {
 	}
 	utils.InitFileLogger()
 	utils.SetLogLevel(args.logLevel)
-	if err := run(args.port, resolveVersion()); err != nil {
+	buildVersion := resolveVersion()
+	utils.LogInfof("NodeHerder %s starting", buildVersion)
+	if err := run(args.port, buildVersion); err != nil {
 		utils.LogErrorf("startup or shutdown failed: %v", err)
 		os.Exit(1)
 	}
 }
 
+// version is stamped at build time with -ldflags "-X main.version=...". The runtime
+// APP_VERSION still takes precedence so existing Compose deployments keep working.
+var version = "dev"
+
 // resolveVersion returns the build version supplied by the image or the local
-// environment. It falls back to "dev" so source builds still report something.
+// environment. It falls back to the stamped value so source builds still report
+// something truthful.
 func resolveVersion() string {
-	if version := strings.TrimSpace(os.Getenv("APP_VERSION")); version != "" {
-		return version
+	if runtimeVersion := strings.TrimSpace(os.Getenv("APP_VERSION")); runtimeVersion != "" {
+		return runtimeVersion
 	}
-	return "dev"
+	return version
 }
 
 // prepareRuntime loads environment files and verifies the data and log directories.

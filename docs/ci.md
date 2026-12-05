@@ -10,18 +10,23 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 | --- | --- |
 | Workflow and Shell Checks | Invalid Actions syntax/expressions/inline shell; Bash syntax in tracked scripts; ShellCheck findings in every tracked project script (vendored `third_party` excluded) |
 | Secret Scan | New credentials in the commits a change adds, detected by gitleaks with test-fixture allowlists |
-| Deployment Tooling (Ubuntu) | Local launcher startup/shutdown/descendant cleanup; generated reporting-defaults drift and generator regressions; CLI scope/failure/dry-run/version regressions; real Compose merge, required variables, paths/ports/network using dummy fixtures |
+| Deployment Tooling (Ubuntu) | Local launcher startup/shutdown/descendant cleanup; generated reporting-defaults drift and generator regressions; CLI scope/failure/dry-run/version regressions and backend storage ownership checks; nginx routing/caching assertions; real Compose merge, required variables, paths/ports/network, healthchecks, pinned images and logging using dummy fixtures |
 | Backend Tests and Build | Go module checksum changes, Linux compilation failures, uncached unit regressions, `go vet` findings, new golangci-lint findings (staticcheck, errcheck, gosec, bodyclose, ineffassign, unused), reachable Go vulnerabilities, and a Go coverage profile |
 | Backend Race Detection | Concurrent accesses exercised by backend tests; not proof that all races are absent |
 | Frontend Tests, Lint and Build | Locked install failures, mock fixture route regressions, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/TypeScript compilation, production bundle failures, and a Jest coverage report |
 | Frontend E2E (desktop/mobile, shard 1/4) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
-| Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
+| Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; non-root user and healthcheck metadata; `/healthz`/`/readyz` behaviour without a broker; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
+| Real Stack Smoke | One `compose.yml` project starts Mosquitto, backend and frontend from the built images with dummy config; backend health/readiness, nginx proxy, auth-mode route, broker listener and publish/subscribe round-trip; no Z2M or household device |
 
-Images are built/loaded on disposable runners, never published. Smoke containers
-use `--network none`; backend help exits before application initialization. nginx's
-test-only host mapping resolves its proxy name without accessing a backend.
+Images are built/loaded on disposable runners, never published. Container smoke
+containers use `--network none`, except the backend readiness probe and the disposable
+Real Stack Smoke project, which publish loopback ports and use dummy broker/config.
+backend help exits before application initialization. nginx targets the Compose
+`backend` service; the offline config test maps that name to a local address for syntax checking.
 No production credentials, broker, Zigbee coordinator, or household devices are used.
-Go/Node use repository toolchain files; Dockerfiles retain their builder versions.
+Go/Node use repository toolchain files. The backend Dockerfile builder is pinned to
+the `go.mod` version and checked by the workflow; frontend builder tags remain declared
+in the Dockerfile.
 Dependency and component-specific image caches reduce repeat cost. Jobs have explicit
 timeouts; verification gets read-only repository permission. Only the existing
 main-push tagging job can write, after all checks succeed.
@@ -259,13 +264,15 @@ crash. Existing test assertions/CI checks remain enabled; see
 [scoped repair](../specs/003-backend-race-repair/plan.md) for evidence/rollout limits.
 
 Limits: ESLint covers JS/config, TypeScript and Vue files, but the Vue rules stay at the
-`essential` set rather than the formatting-heavy recommended preset. Image smoke checks do
-not establish end-to-end API/WS/auth/device behavior or ARM64 support. Coverage is reported
+`essential` set rather than the formatting-heavy recommended preset. Image smoke checks and
+the real-stack smoke do not establish full end-to-end WebSocket/device behavior or ARM64
+support. Coverage is reported
 without thresholds, and secret scanning covers the change range rather than full history.
 Lint coverage for existing Go findings is incremental by design; the golangci-lint new-code
-baseline must not be read as a clean bill for untouched files. A real-stack smoke job
-(CI-06) still waits on health/readiness endpoints, and release publishing (CI-07) waits on
-multi-arch images. SDD acceptance and constitutional review remain manual. See the
+baseline must not be read as a clean bill for untouched files. The real-stack smoke job
+(CI-06) covers backend readiness, nginx proxying and the auth-mode route; release
+publishing (CI-07) still waits on multi-arch images. SDD acceptance and constitutional
+review remain manual. See the
 [verification spec](../specs/002-ci-verification/spec.md) for scope/results.
 
 References: [GitHub required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches),

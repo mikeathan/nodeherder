@@ -110,6 +110,13 @@ func (c *Collector) Snapshot(now time.Time) Snapshot {
 	}
 }
 
+// MQTTState reports only the broker-link state used by the readiness route. It reads
+// the injected MQTT source and performs no storage, filesystem or network access.
+func (c *Collector) MQTTState(now time.Time) MQTTConnectionState {
+	mqtt, _ := c.mqtt(now)
+	return mqtt.Status
+}
+
 func (c *Collector) mqtt(now time.Time) (MQTTStatus, MQTTTelemetry) {
 	if c.sources.MQTT == nil {
 		return MQTTStatus{Status: MQTTUnknown}, MQTTTelemetry{}

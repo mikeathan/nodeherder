@@ -7,8 +7,9 @@ import (
 )
 
 type cmdArgs struct {
-	port     int
-	logLevel string
+	port        int
+	logLevel    string
+	healthcheck bool
 }
 
 func readArgs() *cmdArgs {
@@ -22,6 +23,7 @@ func parseArgs(flags *flag.FlagSet, arguments []string) *cmdArgs {
 	port := flags.Int("port", 4110, "port number")
 	_ = flags.String("buildType", "", "deprecated and ignored")
 	logLevel := flags.String("logLevel", "info", "logging level")
+	healthcheck := flags.Bool("healthcheck", false, "probe the local readiness endpoint and exit")
 
 	_ = flags.Parse(arguments)
 	if *port <= 0 || *port > 65535 {
@@ -29,5 +31,5 @@ func parseArgs(flags *flag.FlagSet, arguments []string) *cmdArgs {
 		os.Exit(2)
 	}
 
-	return &cmdArgs{port: *port, logLevel: *logLevel}
+	return &cmdArgs{port: *port, logLevel: *logLevel, healthcheck: *healthcheck}
 }
