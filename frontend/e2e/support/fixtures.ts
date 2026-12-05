@@ -8,9 +8,14 @@ export const HUB_API = process.env.E2E_HUB_API ?? 'http://localhost:4110/api';
  * The mock server is shared by every browser test in a run, so a triage decision made by one spec
  * was still applied in the next — desktop marked a device known and mobile then started without it,
  * which surfaced as an intermittent failure that passed in isolation.
+ *
+ * @returns the mock's increasing reset version, for callers that assert isolation.
+ * @throws when the fixture is unreachable or rejects the reset, so the failure stays local.
  */
-export async function resetMockState(page: Page): Promise<void> {
-  await page.request.post(`${HUB_API}/__test/reset`).catch(() => undefined);
+export async function resetMockState(page: Page): Promise<number> {
+  const response = await page.request.post(`${HUB_API}/__test/reset`);
+  if (!response.ok()) throw new Error(`mock reset failed: ${response.status()} ${await response.text()}`);
+  return (await response.json()).version as number;
 }
 
 /**
@@ -20,9 +25,47 @@ export async function resetMockState(page: Page): Promise<void> {
  * what every later test sees. Tests previously restored by hand in a `finally`; two did not, and one
  * of those shipped and failed on CI. Resetting here makes the suite order-independent instead of
  * relying on each test to remember.
+ *
+ * @returns the fixture layout's ETag, for callers that need the fresh precondition.
+ * @throws when the fixture is unreachable or rejects the reset.
  */
-export async function resetHomeLayout(page: Page): Promise<void> {
-  await page.request.post(`${HUB_API}/__test/home/reset`).catch(() => undefined);
+export async function resetHomeLayout(page: Page): Promise<string> {
+  const response = await page.request.post(`${HUB_API}/__test/home/reset`);
+  if (!response.ok()) throw new Error(`home reset failed: ${response.status()} ${await response.text()}`);
+  return (await response.json()).data.etag as string;
+}
+
+/**
+ * Push one live device report through the mock, the way the hub broadcasts an MQTT update.
+ *
+ * Browser tests used to wait for the mock's background timer, which made the report arrive at a
+ * random moment and sometimes during another assertion. They now push the exact report they need.
+ *
+ * @param options.availability optional availability to apply with the report.
+ * @param options.last_seen optional RFC3339 timestamp to apply with the report.
+ * @throws when the fixture rejects the push.
+ */
+export async function pushDeviceUpdate(
+  page: Page,
+  id: string,
+  data: Record<string, unknown>,
+  options: { availability?: string; last_seen?: string } = {}
+): Promise<void> {
+  const response = await page.request.post(`${HUB_API}/__test/device/${encodeURIComponent(id)}/update`, {
+    data: { data, ...options },
+  });
+  if (!response.ok()) throw new Error(`device push failed: ${response.status()} ${await response.text()}`);
+}
+
+/**
+ * Wait for a route's content to finish its initial load without relying on network idleness.
+ *
+ * Passes once `#nh-content` is visible and no descendant still reports `aria-busy="true"`, so a
+ * loading skeleton cannot satisfy an assertion that was meant for loaded content.
+ */
+export async function waitForContentReady(page: Page): Promise<void> {
+  await expect(page.locator('#nh-content')).toBeVisible();
+  await expect(page.locator('#nh-content [aria-busy="true"]')).toHaveCount(0);
 }
 
 export type Frame = { type: string; payload: any };
@@ -187,7 +230,8 @@ export async function dragBetween(
   await send('touchStart', from);
   for (let i = 1; i <= steps; i++) {
     await send('touchMove', at(i));
-    await page.waitForTimeout(16);
+    // Let the browser paint the move instead of guessing at a 16 ms delay.
+    await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => resolve())));
   }
   await beforeRelease?.();
   await send('touchEnd');

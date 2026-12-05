@@ -6,6 +6,7 @@ import {
   AUTOMATION_HUB_API,
   HUB_API,
   dragBetween,
+  pushDeviceUpdate,
 } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
@@ -359,7 +360,6 @@ test('standalone cards align with the neighboring area tile rows', async ({ page
 test('individual integration cards move naturally between areas and Home with shared panel visibility', async ({
   page,
 }, info) => {
-  test.setTimeout(60_000);
   const errors: Error[] = [];
   page.on('pageerror', (error) => errors.push(error));
   await mixedHomeFixture(page);
@@ -645,8 +645,10 @@ test.describe('home dashboard', () => {
 
   test('switching a light sends deviceSetValue for its state expose', async ({ page, ws }) => {
     await signIn(page, ui.home.path);
-    // the mock brings the living room light online on its first update (~8 s)
-    await ws.waitForReceived('deviceUpdated', (p) => p.id === MOCK.livingRoomLight.id, 15_000);
+    await expect(page.locator('.nh-conn:not([aria-hidden="true"]).is-connected')).toBeVisible();
+    // Bring the fixture's light online with an explicit report instead of waiting for a timer.
+    await pushDeviceUpdate(page, MOCK.livingRoomLight.id, { state: 'ON' }, { availability: 'online' });
+    await ws.waitForReceived('deviceUpdated', (p) => p.id === MOCK.livingRoomLight.id);
     const tile = ui.home.tile(page, 'living room group', 'Brightness');
     await ui.home.toggleControl(tile).click();
     const frame = await ws.waitForSent('deviceSetValue');
@@ -727,7 +729,6 @@ test.describe('home dashboard', () => {
   // AC-27: a native source menu can report input before change; a live device report
   // must not restore the previous selection and hide the chosen group.
   test('a pending source choice in the tile picker survives live device reports', async ({ page, ws }) => {
-    test.setTimeout(60_000);
     await signIn(page, ui.home.path);
     await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
     await ui.home.editLayout(page);
@@ -735,8 +736,6 @@ test.describe('home dashboard', () => {
     const source = page.getByRole('combobox', { name: 'Device or integration' });
     const emptyResults = page.getByText('No saved integration results are available.', { exact: false });
     await expect(source).toHaveValue('-1');
-    const reportCount = () => ws.received.filter((frame) => frame.type === 'deviceUpdated').length;
-    const reports = reportCount();
     // Own the pending choice before its paired change event, as a native menu does.
     await source.evaluate((select: HTMLSelectElement) => {
       select.focus();
@@ -744,7 +743,8 @@ test.describe('home dashboard', () => {
       select.dispatchEvent(new Event('input', { bubbles: true }));
     });
     await expect(emptyResults).toBeVisible();
-    await expect.poll(reportCount, { timeout: 20_000 }).toBeGreaterThan(reports);
+    await pushDeviceUpdate(page, MOCK.livingRoomLight.id, { brightness: 42 });
+    await ws.waitForReceived('deviceUpdated', (p) => p.id === MOCK.livingRoomLight.id);
     await expect(source).toHaveValue('0');
     await expect(emptyResults).toBeVisible();
     await source.dispatchEvent('change');

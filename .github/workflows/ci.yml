@@ -20,10 +20,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version: "1.25.x"
           cache: false
@@ -41,6 +41,44 @@ jobs:
       # Vendored third_party scripts are kept as upstream ships them (spec 075 AC-41).
       - name: Shellcheck project scripts
         run: git ls-files -z -- '*.sh' ':!:backend/third_party/**' | xargs -0 shellcheck
+      # Real-time waits hide flaky races; specs use explicit pushes, readiness states or page.clock.
+      - name: Reject fixed waits in browser tests
+        run: |
+          if git grep -n -E 'waitForTimeout|networkidle' -- 'frontend/e2e/*.ts'; then
+            echo "::error::Replace fixed waits with a readiness condition or an explicit fixture push."
+            exit 1
+          fi
+
+  secret-scan:
+    name: Secret Scan
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # The scan needs the base commit of the change, not every historical object.
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version: "1.25.x"
+          cache: false
+      - name: Scan changed commits for secrets
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          HEAD_SHA: ${{ github.sha }}
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          scanner="$(go env GOPATH)/bin/gitleaks"
+          if [[ "$EVENT_NAME" == "pull_request" || "$EVENT_NAME" == "merge_group" ]]; then
+            range="${BASE_SHA}..${HEAD_SHA}"
+          elif [[ -z "$BASE_SHA" || "$BASE_SHA" =~ ^0+$ ]]; then
+            range="${HEAD_SHA}^..${HEAD_SHA}"
+          else
+            range="${BASE_SHA}..${HEAD_SHA}"
+          fi
+          "$scanner" detect --source . --no-banner --redact --verbose --log-opts="$range"
 
   stack-tools:
     name: Deployment Tooling (Ubuntu)
@@ -48,12 +86,12 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
       - name: Setup Node.js
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".nvmrc"
 
@@ -86,12 +124,12 @@ jobs:
       contents: read
       pull-requests: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           # `only-new-issues` compares merge-group runs against the base SHA.
           fetch-depth: 0
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: "backend/go.mod"
           cache-dependency-path: backend/go.sum
@@ -104,7 +142,20 @@ jobs:
           GOARCH: amd64
         run: go build -o "${RUNNER_TEMP}/nodeherder" .
       - name: Run backend tests (uncached)
-        run: go test -count=1 -timeout=5m ./...
+        run: go test -count=1 -timeout=5m -coverprofile=coverage.out ./...
+      - name: Summarise Go coverage
+        if: ${{ !cancelled() }}
+        run: |
+          if [ -f coverage.out ]; then
+            go tool cover -func=coverage.out | tail -n 1 >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Keep the Go coverage profile
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: backend-coverage
+          path: backend/coverage.out
+          retention-days: 14
       - name: Test patched ESPHome module
         working-directory: backend/third_party/esphome_api
         run: go test -race -count=1 -timeout=5m ./...
@@ -137,10 +188,10 @@ jobs:
       GOFLAGS: -mod=readonly
       CGO_ENABLED: "1"
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: "backend/go.mod"
           cache-dependency-path: backend/go.sum
@@ -155,20 +206,29 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".nvmrc"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked dependencies
         run: npm ci
+      - name: Test the mock fixture routes
+        run: node --test tools/server/history.test.mjs tools/server/routes.test.mjs
       - name: Lint
         run: npm run lint
-      - name: Jest (non-interactive)
-        run: npm test -- --ci --runInBand
+      - name: Jest (non-interactive, with coverage)
+        run: npm test -- --ci --runInBand --coverage
+      - name: Keep the Jest coverage report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: frontend-coverage
+          path: frontend/coverage
+          retention-days: 14
       - name: Type-check browser tests
         run: npm run type-check:e2e
       - name: Type-check and build production bundle
@@ -199,19 +259,19 @@ jobs:
       run:
         working-directory: frontend
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: backend/go.mod
           cache-dependency-path: backend/go.sum
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".nvmrc"
       - name: Restore E2E dependencies
         id: e2e-deps
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: frontend/node_modules
           key: e2e-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'frontend/package-lock.json') }}
@@ -256,7 +316,7 @@ jobs:
         run: npx playwright test --project="$E2E_PROJECT" --shard="$E2E_SHARD/4" --reporter=list,html,json
       - name: Keep per-test timings
         if: ${{ !cancelled() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-timings-${{ matrix.project }}-${{ matrix.shard }}
           path: frontend/test-results/timings.json
@@ -264,7 +324,7 @@ jobs:
           retention-days: 30
       - name: Keep the report when tests fail
         if: ${{ failure() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: playwright-report-${{ matrix.project }}-${{ matrix.shard }}
           path: |
@@ -283,10 +343,10 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
           pattern: playwright-timings-*
           path: timings
@@ -305,12 +365,12 @@ jobs:
       matrix:
         component: [backend, frontend]
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - name: Build production image without publishing
-        uses: docker/build-push-action@v7
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: ./${{ matrix.component }}
           file: ./${{ matrix.component }}/Dockerfile
@@ -345,7 +405,7 @@ jobs:
   test:
     name: Run Tests
     if: ${{ always() }}
-    needs: [workflow-lint, stack-tools, backend, backend-race, frontend, frontend-e2e, containers]
+    needs: [workflow-lint, secret-scan, stack-tools, backend, backend-race, frontend, frontend-e2e, containers]
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -371,12 +431,12 @@ jobs:
       contents: write
     steps:
       - name: Checkout code
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
 
       - name: Setup Node.js (for version extraction)
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version-file: ".nvmrc"
 

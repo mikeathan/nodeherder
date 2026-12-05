@@ -135,9 +135,13 @@ test('permit countdown survives panel navigation and resets for the next confirm
   });
   await signIn(page, '/groupdashboard');
   await expect(page.locator('.nh-conn:not([aria-hidden="true"]).is-connected')).toBeVisible();
+  await page.clock.install();
   send(true);
   const banner = page.getByRole('status').filter({ hasText: 'Permit join is open' });
   await expect(banner).toContainText('2:00 left');
+  // The countdown is browser-side; advance it without waiting five real seconds.
+  await page.clock.runFor(5_000);
+  await expect(banner).toContainText('1:55 left');
   // Stay in the SPA: a full reload would reconnect, restart the countdown and defeat the case.
   await page.getByRole('main').getByRole('link', { name: 'Panel mode', exact: true }).click();
   await expect(page).toHaveURL(/\/panel(\?|$)/);

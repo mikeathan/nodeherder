@@ -29,10 +29,11 @@ lightweight path. Nothing here records approval, ratification or an exception.
 
 1. **Done:** plans 01/02 (spec 075), FEUI-01…03, E2E-01, PERF-01 (spec 076), E2E-02 and the
    dependency-cache/per-shard-build part of E2E-08 (spec 077), CI-01 and CI-02 (spec 078).
-2. **Next (supply chain and remaining test speed):** CI-03, E2E-03…E2E-05, CI-04 (after the
-   broker credential is rotated).
-3. **Then (structural):** PERF-02…PERF-09, DEP-01…DEP-07, E2E-06…E2E-10, TST-06/09/11/12, DOC-02…DOC-09.
-4. **Features:** FEAT-01 (health) first; it unlocks DEP-02 and E2E diagnostics.
+2. **Done (specs 080–081):** E2E-03…E2E-05, CI-03, CI-04 (range scan; maintainer still owns
+   rotation), CI-08 and FEUI-04.
+3. **Next (structural):** PERF-02…PERF-09, DEP-01…DEP-07, E2E-06…E2E-10, TST-06/09/11/12,
+   DOC-02…DOC-09, CI-06/CI-07 after DEP-02/DEP-06.
+4. **Features:** FEAT-01 (health) first; it unlocks DEP-02, CI-06 and E2E diagnostics.
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.
 

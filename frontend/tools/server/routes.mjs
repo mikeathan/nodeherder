@@ -4,8 +4,16 @@ import { createMockToken } from './utils.mjs';
 import { registerHistoryRoute } from './history.mjs';
 import { getMetricsForDevice } from './metrics-mock.mjs';
 import { registerHomeRoutes } from './home.mjs';
-import { resetObservationDecisions, setObservationEnabled } from './ws.mjs';
+import {
+  broadcastMessage,
+  broadcastObservationSnapshot,
+  resetObservationDecisions,
+  setObservationEnabled,
+} from './ws.mjs';
 import { CORS_ORIGIN } from './config.mjs';
+
+/** Increases on every fixture state change, so a test can prove which snapshot it observed. */
+let fixtureVersion = 0;
 
 export function registerRoutes(app) {
   registerHomeRoutes(app, () => hubStatePayload);
@@ -16,12 +24,36 @@ export function registerRoutes(app) {
   // next. Tests that mutate state reset here to start from the fixture.
   app.post('/api/__test/reset', (_req, res) => {
     resetObservationDecisions();
-    res.json({ reset: true });
+    res.json({ reset: true, version: ++fixtureVersion });
   });
   // Let a spec put the fixture into the state the radar has to explain: observation turned off.
+  // The browser only learns about it through a broadcast, exactly as the hub announces a state
+  // change, so publish the snapshot rather than waiting for a periodic tick (E2E-03).
   app.post('/api/__test/observation', (req, res) => {
-    setObservationEnabled(req.body?.enabled !== false);
-    res.json({ observing: req.body?.enabled !== false });
+    const enabled = req.body?.enabled !== false;
+    setObservationEnabled(enabled);
+    broadcastObservationSnapshot();
+    res.json({ observing: enabled, version: ++fixtureVersion });
+  });
+  // Deterministic pushes replace the mock's background update timers in browser tests.
+  app.post('/api/__test/device/:id/update', (req, res) => {
+    const id = req.params.id;
+    const payload = { id, data: req.body?.data ?? {} };
+    if (typeof req.body?.availability === 'string') payload.availability = req.body.availability;
+    if (typeof req.body?.last_seen === 'string') payload.last_seen = req.body.last_seen;
+    fixtureVersion++;
+    broadcastMessage('deviceUpdated', payload);
+    res.status(204).end();
+  });
+  app.post('/api/__test/observations/publish', (_req, res) => {
+    broadcastObservationSnapshot();
+    res.status(204).end();
+  });
+  app.post('/api/__test/console/log', (req, res) => {
+    const level = ['info', 'warning', 'error', 'critical'].includes(req.body?.level) ? req.body.level : 'info';
+    const message = typeof req.body?.message === 'string' ? req.body.message : `${level} message`;
+    broadcastMessage('logger', { level, message, timestamp: Date.now() });
+    res.status(204).end();
   });
   // The ordinary Node mock exposes the same optional-feature degraded contract. Full Connections
   // browser flows use the production Go API with synthetic provider/temp repositories instead.

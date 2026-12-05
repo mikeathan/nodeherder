@@ -1,7 +1,9 @@
 # Plan: CI and tooling
 
-Status: Draft (programme plan; no implementation authorised); CI-01 and CI-02 implemented by
-[spec 078](../../specs/078-ci-static-analysis-and-vuln-scan/spec.md) | Updated: 2026-12-04
+Status: Draft (programme plan); CI-01/02 implemented by
+[spec 078](../../specs/078-ci-static-analysis-and-vuln-scan/spec.md); CI-03/04/08 implemented by
+[spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); CI-05 and CI-09 already covered
+by the workflow; CI-06/07 blocked on DEP-02/DEP-06 | Updated: 2026-12-04
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: CI/tooling (CI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -74,4 +76,4 @@ From [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and [docs/ci.md]
 
 | IDs | Paths | Procedure | Actual result |
 | --- | --- | --- | --- |
-| CI-01…09 | .github/workflows/ci.yml, new config files | Each job observed green on a PR (no first-run on merge, per AGENTS.md); `actionlint` passes; docs/ci.md updated | CI-01/02 done in spec 078: golangci-lint with new-issues baseline, govulncheck, npm audit and Trivy; 31 reachable Go and 4 npm advisories fixed. CI-03…09 pending |
+| CI-01…09 | .github/workflows/ci.yml, new config files | Each job observed green on a PR (no first-run on merge, per AGENTS.md); `actionlint` passes; docs/ci.md updated | CI-01/02 done in spec 078: golangci-lint with new-issues baseline, govulncheck, npm audit and Trivy; 31 reachable Go and 4 npm advisories fixed. CI-03 (Renovate, SHA-pinned Actions), CI-04 (gitleaks range scan) and CI-08 (coverage artifacts) done in spec 081. CI-05 already checks every tracked project script; CI-09 already lints TS/Vue. CI-06 needs DEP-02/FEAT-01 health endpoints; CI-07 needs DEP-06 multi-arch publishing. |

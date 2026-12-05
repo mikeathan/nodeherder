@@ -1,0 +1,22 @@
+title = "NodeHerder secret scanning"
+
+# Keep the upstream rules and allowlist only synthetic values owned by tests, fixtures and
+# release evidence. Production paths are never allowlisted.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Synthetic credentials in test and fixture code, plus false positives in specs"
+paths = [
+  '''backend/.*_test\.go$''',
+  '''backend/third_party/.*_test\.go$''',
+  '''frontend/e2e/.*''',
+  '''frontend/tools/server/.*\.test\.mjs$''',
+  '''frontend/src/__tests__/.*''',
+  '''scripts/.*\.test\.cjs$''',
+]
+regexes = [
+  # A review table row contains the words "idempotency key, pending", which the generic
+  # API-key heuristic reads as a secret assignment.
+  '''idempotency key, pending''',
+]

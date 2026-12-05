@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, waitForContentReady } from './support/fixtures';
 
 // Spec 059 US-01: one rail, two scopes, stable ids and browser-back-safe links.
 test('settings rail groups sections and keeps the open one in the URL', async ({ page }) => {
@@ -73,7 +73,7 @@ test('rail is keyboard operable and scrolls horizontally on a phone', async ({ p
 test('no settings section nests a card inside another card', async ({ page }) => {
   for (const id of ['appearance', 'cleanup', 'device-defaults', 'storage', 'logger', 'mcp', 'assistant']) {
     await signIn(page, `/settings?section=${id}`);
-    await page.waitForLoadState('networkidle');
+    await waitForContentReady(page);
     const nested = await page.evaluate(() => document.querySelectorAll('.nh-card .nh-card').length);
     expect(nested, `nested cards in ${id}`).toBe(0);
   }

@@ -31,7 +31,7 @@ gaps are concentrated where the findings are.
 | TST-09 | Targeted WS replies (two sessions) | `backend/internal/ws/eventhub_test.go`, `websocket_test.go` | H | S | PERF-01 |
 | TST-10 | Auth matrix (scopes, alg confusion, issuer, epoch, limiter) | `backend/internal/auth/*_test.go` | H | M | SEC-03/05/06 |
 | TST-11 | Metrics storage prune/batch/migration fixtures | `backend/utils/storage/key-value_test.go`, `backend/internal/metrics/storage/metrics_test.go` | M | M | PERF-02/03/06 |
-| TST-12 | Coverage visibility | CI artifacts (CI-08) | L | S | — |
+| TST-12 | Coverage visibility | CI artifacts (CI-08) — done in spec 081 | L | S | — |
 
 ## Design
 
@@ -57,4 +57,5 @@ gaps are concentrated where the findings are.
 ## Traceability
 
 Each TST row's *Actual result* is recorded in the linked fix's spec; this plan only tracks
-completion: all rows pending.
+completion. Done: TST-01…05/07/08 with spec 075, TST-09 with spec 076, TST-12 with spec 081.
+Remaining: TST-06 (needs CI-06/DEP-07), TST-10 (roles were descoped), TST-11 (needs PERF-02/03/06).

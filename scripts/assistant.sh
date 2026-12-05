@@ -5,7 +5,7 @@ LLM_URL="http://192.168.50.60:4001/api/conversation/message"
 # AUTH_URL="http://nodeherder.local:4110/api/auth/token"
 
 # CLIENT_ID="llm-proxy"
-# CLIENT_SECRET="***********="
+# CLIENT_SECRET="<set in the environment; never commit it>"
 
 
 
