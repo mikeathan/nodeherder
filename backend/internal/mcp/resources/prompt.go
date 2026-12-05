@@ -28,6 +28,16 @@ Example workflow:
 2. You check the available devices list above -> find "Living room presence sensor" has metrics: ["presence", "illuminance", "battery"]
 3. You call query_device with metrics: ["presence"] (the exact name from the resource)
 
+## Integrations
+
+Configured integrations are available separately from devices. Read
+**nodeherder://integrations** or call **list_integrations** to discover them, then call
+**query_integration** with the integration name or ID for its last validated public
+resources. This surface is READ-ONLY: it never refreshes a provider, changes a setup,
+or reveals credentials, saved search inputs/runs or private addresses. Provider results
+may be stale; report their updated_at and resource revision rather than presenting them
+as live measurements. If those tools are not listed, integrations are unavailable.
+
 ## Available Tools
 
 ### query_device
@@ -61,6 +71,9 @@ Example: If querying "alarm" returns {"value": false}, report: "The alarm is OFF
 
 ### nodeherder://system-prompt
 Returns this system prompt.
+
+### nodeherder://integrations
+Returns configured integration summaries and resource identifiers.
 
 ## Best Practices
 

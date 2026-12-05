@@ -37,6 +37,7 @@ EXPOSE 4110
 ENV APP_ENV=production
 ENV APP_VERSION=${APP_VERSION}
 ENV MQTT_URL=""
+LABEL org.opencontainers.image.version=${APP_VERSION}
 
 # Run as the distroless non-root user. Bind-mounted data and log directories must be
 # writable by this UID; scripts/manage-stack.sh checks and reports the fix on Linux.

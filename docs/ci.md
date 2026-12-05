@@ -15,7 +15,7 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 | Backend Race Detection | Concurrent accesses exercised by backend tests; not proof that all races are absent |
 | Frontend Tests, Lint and Build | Locked install failures, mock fixture route regressions, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/TypeScript compilation, production bundle failures, and a Jest coverage report |
 | Frontend E2E (desktop/mobile, shard 1/4) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
-| Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; non-root user and healthcheck metadata; `/healthz`/`/readyz` behaviour without a broker; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
+| Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; non-root user and healthcheck metadata; OCI version label; `/healthz`/`/readyz` behaviour without a broker; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
 | Real Stack Smoke | One `compose.yml` project starts Mosquitto, backend and frontend from the built images with dummy config; backend health/readiness, nginx proxy, auth-mode route, broker listener and publish/subscribe round-trip; no Z2M or household device |
 
 Images are built/loaded on disposable runners, never published. Container smoke

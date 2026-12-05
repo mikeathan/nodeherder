@@ -163,7 +163,11 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 
 	public := publicDevices{source: store}
 	querier := metrics.NewQueryService(public)
-	mcpServer := mcpserver.New(public, store.AppConfig(), querier)
+	var mcpOptions []mcpserver.Option
+	if configuration.connections != nil {
+		mcpOptions = append(mcpOptions, mcpserver.WithIntegrations(integrations.NewMCPSource(configuration.connections)))
+	}
+	mcpServer := mcpserver.New(public, store.AppConfig(), querier, mcpOptions...)
 
 	utils.LogInfo("Initializing MCP Server")
 	if err := mcpServer.Initialize(); err != nil {
