@@ -66,53 +66,40 @@ advertised endpoint must use HTTP replies or adopt the advertised session URL.
 
 ## Nginx trust and coordinated upgrade
 
-The frontend Dockerfile installs frontend/config/nginx.conf into nginx:alpine.
-Compose maps host.docker.internal to the host gateway; Nginx proxies API/WebSocket
-requests to host.docker.internal:4110. This routing and the published ports are unchanged.
-Nginx overwrites X-Real-IP and X-Forwarded-For with its observed client address.
+The frontend Dockerfile installs frontend/config/nginx.conf into nginx:1.31.10-alpine.
+Compose puts frontend and backend on a dedicated `edge` network with a fixed subnet
+(default `172.30.0.0/24`, `NODEHERDER_EDGE_SUBNET`); Nginx proxies API/WebSocket requests
+to `backend:4110`. MQTT and Zigbee2MQTT stay on the separate `core` network. The backend
+trusts only the edge subnet by default (`TRUSTED_PROXY_CIDRS`), and Nginx overwrites
+X-Real-IP and X-Forwarded-For with its observed client address.
 
 Before upgrading a deployment that uses local sign-in behind Nginx:
 
-1. Identify the Nginx peer address as seen by the backend. The frontend container's
-   current address is a starting point, available without reading secrets:
+1. Keep the same Compose project name. If the default edge subnet conflicts with the
+   host, set `NODEHERDER_EDGE_SUBNET` to the dedicated range; trusted proxy defaults to
+   the same value. Set `TRUSTED_PROXY_CIDRS` only to override it deliberately. Trust
+   only that range, never all private networks, all Docker peers or 0.0.0.0/0.
+2. Stop the old two-file stack once, then recreate with `compose.yml`:
+   `scripts/manage-stack.sh down` followed by `start`/`rebuild`. The backend port is no
+   longer published; move host-side scripts to container health/exec and move MCP/context
+   clients to `http://<host>/api/...`. Remove stale `TRUSTED_PROXY_CIDRS` values that
+   name the previous gateway unless you deliberately override the edge default.
+3. Confirm `GET /api/auth/mode` through Nginx returns `local` for a LAN client and
+   `google` for an external client. Confirm local sign-in still creates a usable session.
+   Forged IP headers on a direct untrusted request must not create a session. These are
+   deployment checks, not checks run against household services here.
+4. A fixed subnet removes the old address-discovery step, so container recreation does
+   not silently invalidate the allowlist. Recheck the immediate peer after changing the
+   subnet or proxy topology.
 
-   ```bash
-   docker inspect nodeherder-frontend --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{"\n"}}{{end}}'
-   ```
-
-   The host-gateway/published-port path may translate the source address. Confirm the
-   backend's immediate peer using host/container network diagnostics; a container IP
-   alone does not prove what the backend sees. Trust only dedicated proxy addresses,
-   never all private networks, all Docker peers or 0.0.0.0/0. Keep direct backend access
-   behind the deployment's firewall/access controls.
-2. `scripts/manage-stack.sh start|rebuild` does this automatically: it creates the
-   Compose network, asks Compose for the normalized project name, reads that project's
-   network gateway (and the frontend container address when that service is in scope),
-   and passes them to the backend through `.generated/compose.proxy-allowlist.yml`.
-   The resolved value lives in the backend container environment only; print it with
-   `docker inspect nodeherder-backend --format '{{range .Config.Env}}{{println .}}{{end}}'`. Keep `OFFLINE_STRICT_LOCAL=true` where
-   local sign-in is intended; false disables it. If you started the stack by hand, or
-   want to pin peers yourself, set `TRUSTED_PROXY_CIDRS` in backend/.env instead — an
-   explicit value always wins over the computed one. Do not trust all private networks,
-   all Docker peers or 0.0.0.0/0.
-3. Rebuild/recreate the backend and frontend together using the existing stack
-   lifecycle. Confirm GET /api/auth/mode through Nginx returns local for a LAN client
-   and google for an external client. Confirm local sign-in still creates a usable
-   session. Forged IP headers on a direct untrusted request must not create a session.
-   These are deployment checks, not checks run against household services here.
-4. [Docker may assign new addresses when containers are recreated](https://docs.docker.com/compose/how-tos/networking/#updating-containers-on-the-network). Recheck the immediate
-   peer and update/recreate the backend with the allowlist when it changes. A narrow
-   dedicated proxy range can be used where the operator controls that network. The
-   stack manager recomputes the peers on every `start`/`rebuild`, so a manual value in
-   backend/.env is the only thing that can go stale.
-
-The allowlist is empty by default. Unlisted peers with forwarding metadata, invalid
-allowlist entries, malformed client IPs and listed proxies lacking a client IP cannot
+The allowlist is the edge subnet by default. Unlisted peers with forwarding metadata,
+invalid allowlist entries, malformed client IPs and listed proxies lacking a client IP
+cannot
 select local sign-in: mode is google and offline/start returns 403 without a session.
 Direct local requests from peers outside the proxy allowlist, without forwarding metadata,
 retain local sign-in. A listed address must always supply a client address, including
-when that address is loopback. This fail-closed
-default requires configuring the proxy before upgrading to preserve proxied local login.
+when that address is loopback. A deployment that removes or overrides the edge default
+must configure the proxy range before relying on local sign-in.
 One X-Real-IP is authoritative; when absent, X-Forwarded-For is read right to left through
 listed proxies, with at most 32 hops/4096 bytes. Unsupported Forwarded alone cannot
 authorize local sign-in. No forwarded scheme header can enable Secure cookies; use the

@@ -18,7 +18,7 @@ existing sign-in, MCP clients or the Compose deployment. Every exposure change f
   Public access was a recorded deferral ([runtime-reliability.md](../runtime-reliability.md#deferred-authentication-migration)).
   Presence/occupancy history is part of the metrics it can return.
 - The routes are reachable through nginx `location /api/` on :80 and directly on :4110, which
-  Compose publishes on all interfaces ([docker-compose.backend.yml:9](../../docker-compose.backend.yml)).
+  Compose publishes on all interfaces ([compose.yml](../../compose.yml)).
 - `docs/notes` contains a broker username/password and a LAN address; `docs/auth/jwt` (98 bytes)
   may hold a token or secret (*needs check*, not opened); `docs/*.json` are real device dumps.
 - Local sign-in, when `OFFLINE_STRICT_LOCAL=true`, grants a full session to any loopback/RFC1918/ULA
@@ -32,7 +32,7 @@ existing sign-in, MCP clients or the Compose deployment. Every exposure change f
   secret length is not checked; the revocation list is in memory, so revoked tokens are valid again
   after a restart until they expire (24 h).
 - Mosquitto (1883) and the Zigbee2MQTT UI (8089) are published on 0.0.0.0
-  ([docker-compose.backend.yml:37,53](../../docker-compose.backend.yml)).
+  ([compose.yml](../../compose.yml)).
 - nginx sends no security headers ([frontend/config/nginx.conf](../../frontend/config/nginx.conf)); there is no TLS option.
 - The remote log hook broadcasts every log level to every WS client ([utils/logger.go:162](../../backend/utils/logger.go));
   CORS logs each blocked origin through that hook ([internal/api/middleware.go](../../backend/internal/api/middleware.go)).
@@ -93,7 +93,7 @@ refuse to start with a secret shorter than 32 bytes (documented as a required co
 the blacklist in the settings bolt DB with expiry-based pruning, or add a `sessionEpoch` claim
 compared with a persisted epoch (simpler; "sign out everywhere" bumps it). Prefer the epoch.
 
-**SEC-07.** Remove `ports` for mqtt and zigbee2mqtt in `docker-compose.backend.yml`, or bind to
+**SEC-07.** Remove `ports` for mqtt and zigbee2mqtt in `compose.yml`, or bind to
 `127.0.0.1`; document an opt-in override file for LAN MQTT clients. Set `frontend.auth_token` in
 the generated Z2M config.
 

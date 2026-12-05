@@ -100,6 +100,10 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 		health = systemhealth.NewCollector(systemhealth.Sources{}, "", time.Now())
 	}
 	router.GET("/api/system/health", api.NewSystemHealthHandler(health))
+	// Public probes are fixed booleans for container healthchecks. Detail stays on the
+	// authenticated snapshot above (spec 083).
+	router.PublicGET("/healthz", api.NewLivenessHandler())
+	router.PublicGET("/readyz", api.NewReadinessHandler(health))
 	router.POST("/api/collect", api.NewDataCollectorHandler(hub))
 	router.POST("/api/logfile", api.NewLogFileHandler(fservice))
 	router.POST("/api/history/purge", api.NewPurgeMetricsHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store))

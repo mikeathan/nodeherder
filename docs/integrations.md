@@ -26,6 +26,10 @@ example a VPN. Behind Nginx the client address comes from `TRUSTED_PROXY_CIDRS`;
 startup and grants nothing. The same policy covers `/api/context/devices`. A token comes from
 `POST /api/auth/token` (below); local services on the LAN need no change.
 
+The examples below use a native backend on `localhost:4110`. In the Docker stack the backend
+port is not published; use `http://<host>/api/...` (nginx proxies API, MCP and WebSocket
+paths on port 80).
+
 Discover the actual registered resources/tools:
 
 ```bash

@@ -18,12 +18,11 @@ backup/restore and fewer moving parts in the stack manager.
 - No health/readiness endpoint exists in the backend.
 - Compose: `koenkk/zigbee2mqtt` (latest), `nginx:alpine`, `eclipse-mosquitto:2` unpinned; `depends_on`
   without health conditions; default json-file logging without size limits; `TZ: Europe/London` hard-coded
-  in backend, Z2M and frontend services ([docker-compose.backend.yml](../../docker-compose.backend.yml),
-  [docker-compose.frontend.yml](../../docker-compose.frontend.yml)).
-- Two Compose files each declare a `nodeherder` network; nginx proxies to `host.docker.internal:4110`
-  ([frontend/config/nginx.conf:22,32](../../frontend/config/nginx.conf)), so the backend sees the bridge gateway
-  as the peer. `scripts/manage-stack.sh` therefore discovers gateway/container addresses to build
-  `TRUSTED_PROXY_CIDRS` (`prepare_proxy_allowlist`).
+  in backend, Z2M and frontend services ([compose.yml](../../compose.yml)).
+- The previous two Compose files each declared a `nodeherder` network; nginx proxied to
+  `host.docker.internal:4110` ([frontend/config/nginx.conf](../../frontend/config/nginx.conf)), so the
+  backend saw the bridge gateway as the peer. DEP-03 replaced this with one `compose.yml` and
+  a fixed edge subnet.
 - nginx: `index.html` not marked no-cache; `expires max` also covers non-hashed favicon/svg/manifest;
   the regex static location beats the `/api/` prefix for `.js/.svg`-suffixed API paths (use `^~`);
   `Connection "Upgrade"` hard-coded; no SSE-specific buffering settings; no security headers (SEC-08).

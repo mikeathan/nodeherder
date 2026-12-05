@@ -22,32 +22,34 @@ function fixture(t) {
     assert.equal(found.status, 0);
     fs.symlinkSync(found.stdout.trim(), path.join(root, 'bin', tool));
   }
-  for (const file of ['docker-compose.backend.yml', 'docker-compose.frontend.yml', 'docker-compose.connections.yml']) {
+  for (const file of ['compose.yml', 'docker-compose.connections.yml']) {
     fs.writeFileSync(path.join(root, file), 'services: {}\n');
   }
   fs.writeFileSync(path.join(root, 'frontend/package.json'), '{"version":"1.2.3"}\n');
   fs.writeFileSync(path.join(root, 'bin/docker'), `#!/bin/bash
 printf '%s\\t' "$@" >> "$MOCK_LOG"
 printf '\\n' >> "$MOCK_LOG"
-if [[ " $* " == *" config "* && " $* " != *" --quiet "* && -n "\${MOCK_PROJECT:-}" ]]; then printf 'name: %s\\n' "$MOCK_PROJECT"; fi
-if [[ " $* " == *" network ls "* && -n "\${MOCK_NETWORK:-}" ]]; then printf '%s\\n' "$MOCK_NETWORK"; fi
-if [[ " $* " == *" network inspect "* && -n "\${MOCK_GATEWAY:-}" ]]; then printf '%s\\n' "$MOCK_GATEWAY"; fi
-if [[ " $* " == *" ps -aq frontend "* && -n "\${MOCK_FRONTEND_IP:-}" ]]; then printf 'frontend-id\\n'; fi
-if [[ " $* " == *" inspect frontend-id "* && -n "\${MOCK_FRONTEND_IP:-}" ]]; then printf '%s\\n' "$MOCK_FRONTEND_IP"; fi
 if [[ -n "\${MOCK_FAIL:-}" && " $* " == *" $MOCK_FAIL "* ]]; then exit 17; fi
 `, { mode: 0o755 });
   const log = path.join(root, 'calls');
   return {
     root,
+    installOwnershipTools(uid, mode = '755') {
+      fs.writeFileSync(path.join(root, 'bin/uname'), '#!/bin/sh\necho Linux\n', { mode: 0o755 });
+      fs.writeFileSync(path.join(root, 'bin/stat'), `#!/bin/sh
+case "$2" in
+  %u) printf '%s\\n' '${uid}' ;;
+  %a) printf '%s\\n' '${mode}' ;;
+  *) exit 1 ;;
+esac
+`, { mode: 0o755 });
+    },
     run(args, extra = {}) {
       fs.writeFileSync(log, '');
       const result = spawnSync('/bin/bash', [path.join(root, 'scripts/manage-stack.sh'), ...args], {
         cwd: path.join(root, 'elsewhere'), encoding: 'utf8',
         env: { ...process.env, APP_VERSION: '1.2.3', NO_COLOR: '1',
           PATH: `${root}/bin`, MOCK_LOG: log,
-          // Compose reports a normalized project name and the networks it owns.
-          MOCK_PROJECT: extra.MOCK_GATEWAY ? 'fixture' : '',
-          MOCK_NETWORK: extra.MOCK_GATEWAY ? 'fixture_nodeherder' : '',
           ...extra },
       });
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean)
@@ -60,29 +62,72 @@ if [[ -n "\${MOCK_FAIL:-}" && " $* " == *" $MOCK_FAIL "* ]]; then exit 17; fi
 const has = (r, value) => r.calls.some(args => args.includes(value));
 const operation = (r, name) => r.calls.find(args => args.includes(name));
 
-test('backend-only start succeeds from another directory', t => {
+test('backend-only start uses the core profile from another directory', t => {
   const f = fixture(t), r = f.run(['start', 'backend']);
   assert.equal(r.status, 0, r.output);
   const up = operation(r, 'up');
   assert.deepEqual(up.slice(up.indexOf('up')), ['up', '-d', 'backend', 'mqtt', 'zigbee2mqtt']);
-  assert.ok(up.includes(path.join(f.root, 'docker-compose.backend.yml')));
-  assert.ok(!up.includes(path.join(f.root, 'docker-compose.frontend.yml')));
+  assert.ok(up.includes(path.join(f.root, 'compose.yml')));
+  assert.ok(up.includes('--profile') && up[up.indexOf('--profile') + 1] === 'core');
+  assert.ok(!up.includes('ui'));
 });
 
-test('all uses both files and one up command', t => {
+test('all uses core and ui profiles in one up command', t => {
   const f = fixture(t), r = f.run(['start']);
   assert.equal(r.status, 0, r.output);
   const up = operation(r, 'up');
-  assert.ok(up.includes(path.join(f.root, 'docker-compose.frontend.yml')));
+  assert.ok(up.includes(path.join(f.root, 'compose.yml')));
   assert.equal(r.calls.filter(c => c.includes('up')).length, 1);
+  assert.ok(up.includes('core') && up.includes('ui'));
   assert.deepEqual(up.slice(-4), ['backend', 'mqtt', 'zigbee2mqtt', 'frontend']);
 });
 
-test('frontend operations do not reference backend configuration', t => {
+test('frontend operations use only the ui profile', t => {
   const f = fixture(t), r = f.run(['start', 'frontend']);
   assert.equal(r.status, 0, r.output);
-  assert.ok(!r.calls.flat().includes(path.join(f.root, 'docker-compose.backend.yml')));
-  assert.deepEqual(operation(r, 'up').slice(-1), ['frontend']);
+  assert.ok(r.calls.flat().includes(path.join(f.root, 'compose.yml')));
+  const up = operation(r, 'up');
+  assert.ok(up.includes('ui'));
+  assert.ok(!up.includes('core'));
+  assert.deepEqual(up.slice(-1), ['frontend']);
+});
+
+test('linux backend storage owned by another UID blocks start with the chown fix', t => {
+  const f = fixture(t);
+  f.installOwnershipTools('1000');
+  const r = f.run(['start', 'backend']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /owned by UID 1000/);
+  assert.match(r.output, /sudo chown -R 65532:65532 .*backend\/data.*backend\/logs/);
+  assert.equal(has(r, 'up'), false);
+});
+
+test('linux backend storage owned by the container user starts normally', t => {
+  const f = fixture(t);
+  f.installOwnershipTools('65532');
+  const r = f.run(['start', 'backend']);
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /ownership matches the container user/);
+  assert.ok(has(r, 'up'));
+});
+
+test('linux backend storage without owner write permission blocks start', t => {
+  const f = fixture(t);
+  f.installOwnershipTools('65532', '500');
+  const r = f.run(['start', 'backend']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /not writable by its owner/);
+  assert.match(r.output, /sudo chmod u\+w/);
+  assert.equal(has(r, 'up'), false);
+});
+
+test('dry-run does not create or check backend storage', t => {
+  const f = fixture(t);
+  f.installOwnershipTools('1000');
+  const r = f.run(['start', 'backend', '--dry-run']);
+  assert.equal(r.status, 0, r.output);
+  assert.equal(fs.existsSync(path.join(f.root, 'backend/data')), false);
+  assert.match(r.output, /ownership checked on Linux/);
 });
 
 for (const args of [['start', 'unknown'], ['unknown'], ['start', 'all', 'extra'],
@@ -310,100 +355,16 @@ for (const action of ['start', 'stop', 'down', 'restart', 'pull', 'build', 'rebu
   });
 }
 
-test('start resolves trusted proxy peers for a clean install', t => {
-  const f = fixture(t);
-  const r = f.run(['start', 'backend'], { MOCK_GATEWAY: '172.18.0.1' });
-  assert.equal(r.status, 0, r.output);
-  const override = path.join(f.root, '.generated', 'compose.proxy-allowlist.yml');
-  assert.equal(
-    fs.readFileSync(override, 'utf8'),
-    'services:\n  backend:\n    environment:\n      TRUSTED_PROXY_CIDRS: "172.18.0.1/32"\n',
-  );
-  assert.ok(operation(r, 'up').includes(override));
-  assert.match(r.output, /Trusted proxy peers: 172\.18\.0\.1\/32/);
-});
-
-test('resolved peers include the frontend container without duplicating the gateway', t => {
-  const f = fixture(t);
-  const override = path.join(f.root, '.generated', 'compose.proxy-allowlist.yml');
-  const both = f.run(['start'], { MOCK_GATEWAY: '172.18.0.1', MOCK_FRONTEND_IP: '172.18.0.2' });
-  assert.equal(both.status, 0, both.output);
-  assert.match(fs.readFileSync(override, 'utf8'), /TRUSTED_PROXY_CIDRS: "172\.18\.0\.1\/32,172\.18\.0\.2\/32"/);
-
-  const same = f.run(['start'], { MOCK_GATEWAY: '172.18.0.1', MOCK_FRONTEND_IP: '172.18.0.1' });
-  assert.equal(same.status, 0, same.output);
-  assert.match(fs.readFileSync(override, 'utf8'), /TRUSTED_PROXY_CIDRS: "172\.18\.0\.1\/32"/);
-});
-
-test('configured proxy allowlist is never overridden', t => {
-  const f = fixture(t);
-  fs.writeFileSync(path.join(f.root, 'backend/.env'), 'TRUSTED_PROXY_CIDRS=10.0.0.5/32\n');
-  const fromFile = f.run(['start', 'backend'], { MOCK_GATEWAY: '172.18.0.1' });
-  assert.equal(fromFile.status, 0, fromFile.output);
-  assert.equal(has(fromFile, 'create'), false);
-  assert.equal(fs.existsSync(path.join(f.root, '.generated')), false);
-  assert.match(fromFile.output, /Using configured TRUSTED_PROXY_CIDRS/);
-
-  const fromShell = f.run(['start', 'backend'], { MOCK_GATEWAY: '172.18.0.1', TRUSTED_PROXY_CIDRS: '10.0.0.6/32' });
-  assert.equal(fromShell.status, 0, fromShell.output);
-  assert.equal(fs.existsSync(path.join(f.root, '.generated')), false);
-});
-
-test('unresolvable proxy peer warns and still starts', t => {
-  const f = fixture(t);
-  const r = f.run(['start', 'backend']);
-  assert.equal(r.status, 0, r.output);
-  assert.match(r.output, /TRUSTED_PROXY_CIDRS manually/);
-  assert.equal(fs.existsSync(path.join(f.root, '.generated')), false);
-  assert.ok(has(r, 'up'));
-
-  const placeholder = f.run(['start', 'backend'], { MOCK_GATEWAY: '<no value>' });
-  assert.equal(placeholder.status, 0, placeholder.output);
-  assert.equal(fs.existsSync(path.join(f.root, '.generated')), false);
-});
-
-test('frontend-only start never resolves backend proxy peers', t => {
-  const f = fixture(t);
-  const r = f.run(['start', 'frontend'], { MOCK_GATEWAY: '172.18.0.1' });
-  assert.equal(r.status, 0, r.output);
-  assert.equal(has(r, 'create'), false);
-  assert.equal(fs.existsSync(path.join(f.root, '.generated')), false);
-});
-
-test('malformed inspector output is never trusted', t => {
-  const f = fixture(t);
-  const override = path.join(f.root, '.generated', 'compose.proxy-allowlist.yml');
-  const r = f.run(['start'], { MOCK_GATEWAY: 'invalid IP', MOCK_FRONTEND_IP: 'not-an-address' });
-  assert.equal(r.status, 0, r.output);
-  assert.match(r.output, /TRUSTED_PROXY_CIDRS manually/);
-  assert.equal(fs.existsSync(override), false);
-
-  const ipv6 = f.run(['start', 'backend'], { MOCK_GATEWAY: 'fd00::1' });
-  assert.equal(ipv6.status, 0, ipv6.output);
-  assert.match(fs.readFileSync(override, 'utf8'), /TRUSTED_PROXY_CIDRS: "fd00::1\/128"/);
-});
-
-test('project name comes from Compose, not the checkout directory', t => {
-  const f = fixture(t);
-  // A directory Compose normalizes differently must still resolve its own network.
-  const r = f.run(['start', 'backend'], {
-    MOCK_PROJECT: 'nodeherder', MOCK_NETWORK: 'nodeherder_nodeherder', MOCK_GATEWAY: '172.19.0.1',
-  });
-  assert.equal(r.status, 0, r.output);
-  const override = path.join(f.root, '.generated', 'compose.proxy-allowlist.yml');
-  assert.match(fs.readFileSync(override, 'utf8'), /TRUSTED_PROXY_CIDRS: "172\.19\.0\.1\/32"/);
-  assert.ok(
-    r.calls.some((args) => args.includes('label=com.docker.compose.project=nodeherder')),
-    'network lookup must use the Compose project label',
-  );
-});
-
-test('a project without a resolvable gateway warns instead of trusting a guess', t => {
-  const f = fixture(t);
-  const r = f.run(['start', 'backend'], { MOCK_PROJECT: 'nodeherder' });
-  assert.equal(r.status, 0, r.output);
-  assert.match(r.output, /TRUSTED_PROXY_CIDRS manually/);
-  assert.equal(fs.existsSync(path.join(f.root, '.generated')), false);
+test('every scoped compose command carries the selected profile', t => {
+  for (const [scope, expected] of [['backend', 'core'], ['frontend', 'ui'], ['all', 'core']]) {
+    const r = fixture(t).run(['status', scope]);
+    assert.equal(r.status, 0, r.output);
+    const ps = operation(r, 'ps');
+    assert.ok(ps.includes('--profile'));
+    assert.ok(ps.includes(expected));
+    if (scope === 'all') assert.ok(ps.includes('ui'));
+    if (scope === 'frontend') assert.ok(!ps.includes('core'));
+  }
 });
 
 test('Connections key mount is explicit and never affects frontend-only commands', t => {

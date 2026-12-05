@@ -73,3 +73,14 @@ func TestResolveVersionUsesEnvironmentAndFallsBackToDev(t *testing.T) {
 		t.Fatalf("version = %q, want dev fallback", got)
 	}
 }
+
+func TestResolveVersionUsesStampedBuildVersion(t *testing.T) {
+	previous := version
+	version = "9.9.9"
+	t.Cleanup(func() { version = previous })
+	t.Setenv("APP_VERSION", "")
+
+	if got := resolveVersion(); got != "9.9.9" {
+		t.Fatalf("version = %q, want stamped build version", got)
+	}
+}

@@ -63,6 +63,17 @@ remains unavailable and requires the matching key backup; the fix does not inven
 If `INTEGRATION_KEYRING_FILE` was explicitly set in your root `.env`, that override still wins:
 check its actual mount rather than silently switching an existing database to a different key.
 
+The backend image runs as UID/GID 65532 (distroless `nonroot`). Existing keyring volumes created
+while it ran as root must be chowned once before the first non-root start:
+
+```sh
+docker run --rm -v nodeherder_integration-secrets:/secrets alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && chmod 700 /secrets/managed'
+docker run --rm -v nodeherder_device-provider-secrets:/secrets alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && chmod 700 /secrets/managed'
+```
+
+Prefix the volume names with the Compose project name when it is not `nodeherder`. New
+installations inherit the ownership and `0700` managed-directory mode from the image.
+
 Do not delete the secrets volume, use `docker compose down -v`, or prune it while retaining the DB
 unless you have a verified matching key backup. A different Compose project name selects a different
 volume and may require restoring/reattaching the original key. Do not run two backends against the
@@ -72,18 +83,24 @@ same data directory: one process owns the bbolt DB.
 
 For an existing externally held key or a deliberately read-only host keyring, retain the existing
 `--connections` override. This is an advanced option, not a requirement for ordinary startup.
-Create a private directory outside the checkout, owned by the container user. For a **new DB only**,
-a fresh host key can be provisioned after creating `/srv/nodeherder-secrets` with mode 0700:
+Create a private directory outside the checkout, owned by the container user (UID/GID 65532).
+Existing directories or files created for the previous root container must be chowned once; keep
+the directory `0700` and the key file `0600`. For a **new DB only**, provision the directory and a
+fresh host key:
 
 ```sh
+sudo install -d -m 0700 -o "$(id -u)" -g "$(id -g)" /srv/nodeherder-secrets
 node scripts/create-integration-keyring.mjs /srv/nodeherder-secrets/integration-keyring.json
+sudo chown -R 65532:65532 /srv/nodeherder-secrets
+sudo chmod 0700 /srv/nodeherder-secrets
+sudo chmod 0600 /srv/nodeherder-secrets/integration-keyring.json
 ```
 
 For an existing DB, copy its matching keyring there instead of generating a new one. Set the file
 mode to 0600 and set `NODEHERDER_SECRETS_DIR=/srv/nodeherder-secrets` in the root local `.env`.
 Then use `scripts/manage-stack.sh start all --connections`, retaining that flag on later backend/
-all commands. Direct Compose users add `-f docker-compose.connections.yml` alongside their usual
-files. The overlay replaces the default named-volume mount with the supplied host directory,
+all commands. Direct Compose users add `--profile core -f compose.yml -f
+docker-compose.connections.yml` to their usual command. The overlay replaces the default named-volume mount with the supplied host directory,
 read-only, and selects `/run/nodeherder-secrets/integration-keyring.json` as an existing explicit file.
 
 ### Diagnosing startup

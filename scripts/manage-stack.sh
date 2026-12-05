@@ -39,9 +39,11 @@ usage() {
     '  -h, --help   Show help without Docker' \
     '' \
     'backend includes backend, mqtt, zigbee2mqtt; frontend includes frontend.' \
-    'all uses both Compose files as one project. Run from any directory.' \
-    'start/rebuild also resolve TRUSTED_PROXY_CIDRS for local sign-in.' \
-    'Ubuntu/Linux: Bash, dirname, sed, Docker Engine + Compose v2; host Node optional.' \
+    'all uses compose.yml core/ui profiles as one project. Run from any directory.' \
+    'Backend 4110 is internal; use the frontend proxy for /api, /mcp and /ws.' \
+    'TRUSTED_PROXY_CIDRS defaults to the edge subnet NODEHERDER_EDGE_SUBNET.' \
+    'start/rebuild check backend/data and backend/logs ownership on Linux (container UID 65532).' \
+    'Ubuntu/Linux: Bash, dirname, sed, stat, Docker Engine + Compose v2; host Node optional.' \
     'APP_VERSION overrides build version; COMPOSE_PROJECT_NAME overrides project.' \
     'Setup and lifecycle details: docs/setup.md'
 }
@@ -114,14 +116,20 @@ run() {
 cd -- "$ROOT_DIR"
 COMPOSE=(docker compose --project-directory "$ROOT_DIR")
 if ! $COLOR || [[ ! -t 1 || -n "${NO_COLOR:-}" ]]; then COMPOSE+=(--ansi never); fi
+PROFILE_ARGS=()
+if [[ "$STACK" == backend || "$STACK" == all ]]; then
+  PROFILE_ARGS+=(--profile core)
+fi
+if [[ "$STACK" == frontend || "$STACK" == all ]]; then
+  PROFILE_ARGS+=(--profile ui)
+fi
+COMPOSE+=("${PROFILE_ARGS[@]}" -f "$ROOT_DIR/compose.yml")
 SERVICES=()
 if [[ "$STACK" == backend || "$STACK" == all ]]; then
-  COMPOSE+=(-f "$ROOT_DIR/docker-compose.backend.yml")
   SERVICES+=(backend mqtt zigbee2mqtt)
   if $CONNECTIONS; then COMPOSE+=(-f "$ROOT_DIR/docker-compose.connections.yml"); fi
 fi
 if [[ "$STACK" == frontend || "$STACK" == all ]]; then
-  COMPOSE+=(-f "$ROOT_DIR/docker-compose.frontend.yml")
   SERVICES+=(frontend)
 fi
 
@@ -162,91 +170,54 @@ build_images() {
   run "${COMPOSE[@]}" "${args[@]}" "${SERVICES[@]}"
 }
 
-# Local sign-in needs the backend to trust its proxy peers. Compose Nginx reaches the
-# backend through the host, so the observed peer is the network gateway; a
-# container-to-container proxy appears as the frontend address. Resolve both per run so
-# a clean install needs no host-specific TRUSTED_PROXY_CIDRS. Explicit configuration in
-# the shell or backend/.env* always wins.
-PROXY_OVERRIDE="$ROOT_DIR/.generated/compose.proxy-allowlist.yml"
-
-proxy_allowlist_configured() {
-  [[ -n "${TRUSTED_PROXY_CIDRS:-}" ]] && return 0
-  grep -qsE '^[[:space:]]*TRUSTED_PROXY_CIDRS=[^[:space:]]' \
-    "$ROOT_DIR/backend/.env" "$ROOT_DIR/backend/.env.production" \
-    "$ROOT_DIR/backend/.env.staging" "$ROOT_DIR/backend/.env.development" 2>/dev/null
-}
-
-# addressed_cidr prints one address as a single-host prefix, or nothing if it is not one.
-addressed_cidr() {
-  local address=${1:-}
-  [[ "$address" == *[.:]* ]] || return 0
-  [[ "$address" =~ ^[0-9A-Fa-f:.]+$ ]] || return 0
-  if [[ "$address" == *:* ]]; then
-    printf '%s/128' "$address"
-  else
-    printf '%s/32' "$address"
-  fi
-}
-
-prepare_proxy_allowlist() {
+# The backend image runs as distroless nonroot (65532). Docker creates a missing
+# bind-mount directory as root, so a Linux host must own the two writable mounts with
+# that UID. Check only; never change ownership silently.
+prepare_backend_storage() {
   [[ " $* " == *" backend "* ]] || return 0
   if $DRY_RUN; then
-    printf '  # TRUSTED_PROXY_CIDRS resolved from the Compose network before services start\n'
+    printf '  # backend/data and backend/logs ownership checked on Linux before start\n'
     return 0
   fi
-  heading "Proxy trust"
-  if proxy_allowlist_configured; then
-    printf 'Using configured TRUSTED_PROXY_CIDRS.\n'
-    return 0
+  heading "Backend storage"
+  if [[ -f "$ROOT_DIR/.generated/compose.proxy-allowlist.yml" ]]; then
+    printf 'Warning: .generated/compose.proxy-allowlist.yml is obsolete; remove it (the edge subnet now defines proxy trust).\n' >&2
   fi
-  local project networks network gateway frontend frontend_id cidr peers
-  STEP="creating the Compose network to resolve proxy peers"
-  "${COMPOSE[@]}" create "${SERVICES[@]}" >/dev/null
-  # Ask Compose for its normalized project name: it lowercases and strips characters
-  # from directory names, so deriving the network name by hand silently misses.
-  project=$("${COMPOSE[@]}" config 2>/dev/null | sed -n 's/^name:[[:space:]]*//p' | sed -n '1p' || true)
-  peers=''
-  if [[ -n "$project" ]]; then
-    STEP="reading the Compose network gateway"
-    networks=$(docker network ls --filter "label=com.docker.compose.project=$project" \
-      --format '{{.Name}}' 2>/dev/null || true)
-    for network in $networks; do
-      gateway=$(docker network inspect "$network" \
-        --format '{{(index .IPAM.Config 0).Gateway}}' 2>/dev/null | sed -n '1p' || true)
-      if [[ "$gateway" == '<no value>' ]]; then gateway=''; fi
-      cidr=$(addressed_cidr "$gateway")
-      if [[ -n "$cidr" && ",$peers," != *",$cidr,"* ]]; then
-        peers="${peers:+$peers,}$cidr"
-      fi
-    done
-  fi
-  if [[ " $* " == *" frontend "* ]]; then
-    STEP="reading the frontend container address"
-    frontend_id=$("${COMPOSE[@]}" ps -aq frontend 2>/dev/null | sed -n '1p' || true)
-    if [[ -n "$frontend_id" ]]; then
-      frontend=$(docker inspect "$frontend_id" \
-        --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{"\n"}}{{end}}' 2>/dev/null | sed -n '1p' || true)
-      frontend=${frontend//[[:space:]]/}
-      cidr=$(addressed_cidr "$frontend")
-      if [[ -n "$cidr" && ",$peers," != *",$cidr,"* ]]; then
-        peers="${peers:+$peers,}$cidr"
-      fi
+  if [[ -z "${TRUSTED_PROXY_CIDRS:-}" && -f "$ROOT_DIR/.env" ]]; then
+    configured=$(sed -n 's/^TRUSTED_PROXY_CIDRS=//p' "$ROOT_DIR/.env" | tail -n 1)
+    if [[ -n "$configured" ]]; then
+      printf 'Warning: TRUSTED_PROXY_CIDRS is set in the root .env and overrides the edge-subnet default. Remove it or point it at the edge subnet.\n' >&2
     fi
   fi
-  if [[ -z "$peers" ]]; then
-    printf 'Warning: could not resolve the Compose proxy peer; set TRUSTED_PROXY_CIDRS manually (docs/setup.md).\n' >&2
+  mkdir -p "$ROOT_DIR/backend/data" "$ROOT_DIR/backend/logs"
+  if ! command -v uname >/dev/null 2>&1 || [[ "$(uname -s)" != Linux ]]; then
+    printf 'Skipping UID ownership check (only enforced on Linux hosts).\n'
     return 0
   fi
-  mkdir -p "$(dirname "$PROXY_OVERRIDE")"
-  printf 'services:\n  backend:\n    environment:\n      TRUSTED_PROXY_CIDRS: "%s"\n' "$peers" \
-    >"$PROXY_OVERRIDE"
-  COMPOSE+=(-f "$PROXY_OVERRIDE")
-  printf 'Trusted proxy peers: %s (written to %s)\n' "$peers" "$PROXY_OVERRIDE"
+  if ! command -v stat >/dev/null 2>&1; then
+    printf 'Warning: stat is unavailable; cannot verify backend storage ownership.\n' >&2
+    return 0
+  fi
+  local dir uid mode
+  for dir in "$ROOT_DIR/backend/data" "$ROOT_DIR/backend/logs"; do
+    uid=$(stat -c '%u' "$dir" 2>/dev/null || true)
+    if [[ -n "$uid" && "$uid" != 65532 ]]; then
+      die "$dir is owned by UID $uid, but the backend container runs as UID 65532.
+Run once: sudo chown -R 65532:65532 \"$ROOT_DIR/backend/data\" \"$ROOT_DIR/backend/logs\""
+    fi
+    mode=$(stat -c '%a' "$dir" 2>/dev/null || true)
+    if [[ "$mode" =~ ^[0-7]+$ ]] && (( (8#$mode & 0200) == 0 )); then
+      die "$dir is not writable by its owner, so UID 65532 cannot write it.
+Run once: sudo chmod u+w \"$ROOT_DIR/backend/data\" \"$ROOT_DIR/backend/logs\""
+    fi
+  done
+  printf 'Backend data/log ownership matches the container user.\n'
 }
+
 STEP="$ACTION services"
 case "$ACTION" in
   start)
-    prepare_proxy_allowlist "${SERVICES[@]}"
+    prepare_backend_storage "${SERVICES[@]}"
     STEP="$ACTION services"
     run "${COMPOSE[@]}" up -d "${SERVICES[@]}" ;;
   stop) run "${COMPOSE[@]}" stop "${SERVICES[@]}" ;;
@@ -266,7 +237,7 @@ case "$ACTION" in
     heading "Pull external images"
     run "${COMPOSE[@]}" pull --ignore-buildable "${SERVICES[@]}"
     build_images
-    prepare_proxy_allowlist "${SERVICES[@]}"
+    prepare_backend_storage "${SERVICES[@]}"
     STEP="replacing changed containers"
     heading "Apply built images"
     run "${COMPOSE[@]}" up -d --no-build "${SERVICES[@]}" ;;

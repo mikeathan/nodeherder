@@ -14,7 +14,14 @@ func TestParseArgsAcceptsDeprecatedBuildType(t *testing.T) {
 
 func TestParseArgsDefaults(t *testing.T) {
 	args := parseArgs(flag.NewFlagSet("nodeherder", flag.ContinueOnError), nil)
-	if args.port != 4110 || args.logLevel != "info" {
+	if args.port != 4110 || args.logLevel != "info" || args.healthcheck {
+		t.Fatalf("args = %+v", args)
+	}
+}
+
+func TestParseArgsHealthcheck(t *testing.T) {
+	args := parseArgs(flag.NewFlagSet("nodeherder", flag.ContinueOnError), []string{"-healthcheck", "-port", "4120"})
+	if !args.healthcheck || args.port != 4120 {
 		t.Fatalf("args = %+v", args)
 	}
 }

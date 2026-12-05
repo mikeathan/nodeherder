@@ -1,6 +1,6 @@
+FROM golang:1.26.11 AS builder
 
 ARG APP_VERSION=dev
-FROM golang:1.26 AS builder
 
 WORKDIR /backend
 
@@ -12,14 +12,24 @@ RUN go mod download
 # Copy the rest
 COPY . .
 
-RUN CGO_ENABLED=0 GOOS=linux go build -o nodeherder .
+RUN CGO_ENABLED=0 GOOS=linux go build -trimpath -buildvcs=false \
+    -ldflags "-s -w -X main.version=${APP_VERSION}" -o nodeherder .
+
+# Writable mount points are pre-created with the runtime UID so Docker initialises a
+# new named volume with the correct owner. Bind-mounted host directories still need
+# their own ownership (scripts/manage-stack.sh checks that on Linux).
+RUN mkdir -p /out/backend/data /out/backend/logs \
+    /out/run/nodeherder-secrets/managed /out/run/nodeherder-device-keys/managed \
+    && chmod 700 /out/run/nodeherder-secrets/managed /out/run/nodeherder-device-keys/managed
 
 
-FROM gcr.io/distroless/static-debian12
+FROM gcr.io/distroless/static-debian12:nonroot@sha256:afa5c872c891853ca7fcf1f12c3edb23f7eeef36189728842dd51042ff57f7ab
 ARG APP_VERSION=dev
 
 WORKDIR /backend
-COPY --from=builder /backend/nodeherder .
+COPY --from=builder --chown=65532:65532 /out/backend /backend
+COPY --from=builder --chown=65532:65532 /out/run /run
+COPY --from=builder --chown=65532:65532 /backend/nodeherder .
 
 EXPOSE 4110
 
@@ -27,5 +37,13 @@ EXPOSE 4110
 ENV APP_ENV=production
 ENV APP_VERSION=${APP_VERSION}
 ENV MQTT_URL=""
+
+# Run as the distroless non-root user. Bind-mounted data and log directories must be
+# writable by this UID; scripts/manage-stack.sh checks and reports the fix on Linux.
+USER nonroot:nonroot
+
+# Distroless has no shell or curl, so the binary probes its own readiness route.
+HEALTHCHECK --interval=15s --timeout=5s --start-period=60s --retries=3 \
+    CMD ["/backend/nodeherder", "-healthcheck"]
 
 ENTRYPOINT ["./nodeherder"]

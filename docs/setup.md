@@ -37,6 +37,50 @@ Zigbee2MQTT's MQTT/serial configuration. Existing Zigbee2MQTT configuration is b
 up before patching. The script regenerates credentials on every run and prints the
 password; avoid sharing its output. Restart affected services after credential changes.
 
+## Container user and health
+
+The backend image runs as the distroless `nonroot` user (UID/GID 65532). On Linux the
+writable bind mounts must be owned by that user; `start`/`rebuild` creates missing
+directories and stops with this command when ownership differs:
+
+```bash
+sudo chown -R 65532:65532 backend/data backend/logs
+```
+
+Docker Desktop usually remaps bind-mount permissions, so the manager skips the Linux UID check.
+`backend/configs` is read by the process; persistent writes go to `backend/data`.
+
+Existing keyring volumes were created root-owned before the non-root image. On Linux,
+fix them once so integrations and device providers can write their managed keys:
+
+```bash
+docker run --rm -v nodeherder_integration-secrets:/secrets alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && chmod 700 /secrets/managed'
+docker run --rm -v nodeherder_device-provider-secrets:/secrets alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && chmod 700 /secrets/managed'
+```
+
+If `COMPOSE_PROJECT_NAME` is not `nodeherder`, prefix both volume names with that
+project name. New installations initialise these volumes with the image's ownership.
+
+The image uses its own probe; there is no shell or `curl` in the runtime image:
+
+- `GET /healthz` is a public liveness boolean, `200 {"status":"ok"}`.
+- `GET /readyz` is a public readiness boolean: `200` only while the MQTT broker is
+  connected, otherwise `503` with `degraded` or `unknown`. Optional integration
+  services do not affect readiness.
+- `GET /api/system/health` is the authenticated detail snapshot used by the
+  Settings → System page.
+- `backend/nodeherder -healthcheck [-port N]` performs one `/readyz` request and exits
+  non-zero when it is not ready. Compose uses it as the backend healthcheck.
+
+These probe paths are served by the backend inside the Compose project. The backend
+port is no longer published on the host, and nginx does not proxy them, so use the
+container health status or
+`docker compose --profile core exec backend /backend/nodeherder -healthcheck` instead
+of probing a host port. Native backend runs still listen on 4110.
+
+Compose services default to `TZ=UTC`. The previous hard-coded value was
+`Europe/London`; set `TZ=Europe/London` in the root `.env` to keep it.
+
 ## Backend environment
 
 For Compose, create `backend/.env.production`:
@@ -51,7 +95,7 @@ GOOGLE_CLIENT_ID=<your-google-client-id>
 GOOGLE_CLIENT_SECRET=<your-google-client-secret>
 # false uses Google; true permits eligible local clients (see proxy settings below).
 OFFLINE_STRICT_LOCAL=false
-# When enabling local sign-in behind Nginx, set its actual peer IP/CIDR in backend/.env:
+# When enabling local sign-in behind Nginx, the edge-subnet default applies:
 # TRUSTED_PROXY_CIDRS=
 # Enable only if HTTPS terminates at the proxy:
 # AUTH_COOKIE_SECURE=true
@@ -93,9 +137,9 @@ For local sign-in, use OFFLINE_STRICT_LOCAL=true and the matching configuration:
 | How requests reach the backend | TRUSTED_PROXY_CIDRS | AUTH_COOKIE_SECURE |
 | --- | --- | --- |
 | Direct localhost/LAN over HTTP, without Nginx | Unset/empty | Unset/false |
-| Docker Nginx over HTTP via `scripts/manage-stack.sh` | Computed automatically | Unset/false |
-| Docker Nginx over HTTP started by hand | Actual immediate proxy IP/CIDR | Unset/false |
-| Nginx terminating HTTPS | Actual immediate proxy IP/CIDR | true |
+| Docker Nginx over HTTP via `scripts/manage-stack.sh` | Edge subnet default (`172.30.0.0/24`) | Unset/false |
+| Docker Nginx over HTTP started by hand | Edge subnet default | Unset/false |
+| Nginx terminating HTTPS | Edge subnet default | true |
 
 The code defaults are empty proxy trust and false for the Secure-cookie override;
 direct HTTPS always sets Secure. OFFLINE_STRICT_LOCAL=false uses Google regardless
@@ -103,23 +147,19 @@ of the local/proxy settings. Checked-in backend env files include commented exam
 so they do not override deployment values supplied in backend/.env. Remove inherited
 proxy/HTTPS overrides from backend/.env or the shell when switching to direct local HTTP.
 
-`scripts/manage-stack.sh start|rebuild` resolves the proxy peers for you: once the
-Compose network exists it reads that network's gateway (and the frontend container
-address when the frontend is part of the stack) and passes them to the backend through
-a generated override in `.generated/` (ignored by version control). Nothing has to be
-pasted into backend/.env, and a clean install signs in locally without contacting
-Google. The value exists only in the backend container's environment, never in an env
-file, so inspect it with
-`docker inspect nodeherder-backend --format '{{range .Config.Env}}{{println .}}{{end}}' | grep TRUSTED_PROXY_CIDRS`
-or read `.generated/compose.proxy-allowlist.yml`. The network name comes from Compose's
-own project name, so checkouts whose directory name Compose normalizes still work. An explicit `TRUSTED_PROXY_CIDRS` in the shell or backend/.env still wins, and
-if the peers cannot be resolved the stack starts with a warning naming the setting.
-Only those dedicated addresses are trusted — never a whole Docker subnet or all
-private ranges.
+`compose.yml` puts the frontend and backend on a dedicated edge network with a fixed
+subnet (default `172.30.0.0/24`, override with `NODEHERDER_EDGE_SUBNET`). The backend
+trusts only that subnet by default, so a clean install signs in locally without
+discovering container addresses or writing `.generated` overrides. Set
+`TRUSTED_PROXY_CIDRS` explicitly in the shell or backend/.env to replace the default
+(for example when overriding the subnet). Inspect the value with
+`docker inspect nodeherder-backend --format '{{range .Config.Env}}{{println .}}{{end}}' | grep TRUSTED_PROXY_CIDRS`.
+Never trust all private ranges.
 
-For local sign-in behind Docker Nginx, configure TRUSTED_PROXY_CIDRS in backend/.env
-before upgrading. It accepts explicit proxy IPs/CIDRs; the empty default cannot authorize
-forwarded local sign-in. Follow the
+For local sign-in behind Docker Nginx, no extra setting is normally needed. If the
+default subnet conflicts with the host or an explicit value was previously set, change
+`NODEHERDER_EDGE_SUBNET`; the trust default follows it. Set `TRUSTED_PROXY_CIDRS` only for
+a deliberate override. Follow the
 [proxy identification, verification and recovery steps](runtime-reliability.md#nginx-trust-and-coordinated-upgrade).
 
 `APP_ENV` selects development/staging/production; callback URLs support `{PORT}`.
@@ -172,11 +212,12 @@ Host Node/Git are optional for deployment; Node from `.nvmrc` is needed for scri
 
 Scope defaults to `all`; `backend` includes backend, Mosquitto, and Zigbee2MQTT;
 `frontend` selects only nginx/frontend. Absolute script paths work from any directory.
-Both Compose files combine into one project for `all`; the default project is
+`core`/`ui` profiles combine into one project for `all`; the default project is
 `nodeherder`, overridable with `COMPOSE_PROJECT_NAME`. Keep the same project name
 as existing deployments. Backend scope reads `backend/.env` and
 `backend/.env.production`; container `APP_ENV` is production. Frontend-only commands
-do not require backend env files, but serving real data requires an accessible backend.
+do not require backend env files, but the one Compose file still interpolates the root
+`DATA_ROOT`, `Z2M_DEVICE` and `Z2M_SERIAL_PORT`, so the root `.env` must define them.
 
 `--dry-run` prints commands without invoking Docker or checking configuration/daemon;
 it is a preview, not validation. `validate` avoids printing resolved configuration;
@@ -192,7 +233,10 @@ There is no automatic rollback or readiness guarantee; inspect status/logs after
 Build/rebuild embed the frontend version: `APP_VERSION` overrides it, otherwise the
 Node helper derives it from Git/package metadata; without host Node, package version
 is used. `start` does not inject a version when building missing images. Docker builds
-use Node 24 and Go 1.25 (compatible with the Go minimum/toolchain in `go.mod`).
+use Node 24 and the Go version pinned in `go.mod` (the backend builder and the
+`golang` image tag are checked in CI). Runtime images are pinned in the Compose files:
+Mosquitto `2.0.23`, Zigbee2MQTT `2.14.4`, nginx `1.31.10-alpine`; Renovate updates
+them through pull requests.
 Context-specific `.dockerignore` files exclude backend secrets/data and frontend
 dependencies/output; production Vite env files remain build inputs. Never put secrets
 in browser configuration.
@@ -200,7 +244,7 @@ in browser configuration.
 Manual equivalent for starting/building both services (without manager version injection):
 
 ```bash
-docker compose -f docker-compose.backend.yml -f docker-compose.frontend.yml up -d --build
+docker compose --profile core --profile ui -f compose.yml up -d --build
 ```
 
 Integrations now use a separate persistent Docker key volume by default. First startup creates a
@@ -242,7 +286,7 @@ Back up configuration and persistent data before migration or destructive change
 With Mosquitto/Zigbee2MQTT running, stop the container backend to free port 4110:
 
 ```bash
-docker compose -f docker-compose.backend.yml stop backend
+docker compose --profile core -f compose.yml stop backend
 cd backend
 go build -o nodeherder .
 APP_ENV=development MQTT_URL=tcp://localhost:1883 ./nodeherder -port 4110
@@ -299,13 +343,13 @@ For production, configure `frontend/.env.production.local` with actual `https://
 and `wss://...` WebSocket URLs, then build:
 
 ```bash
-docker compose -f docker-compose.frontend.yml up -d --build
+docker compose --profile ui -f compose.yml up -d --build
 ```
 
 Alternatively, use `./scripts/manage-stack.sh rebuild frontend` from the repository root.
 
-It serves nginx on host port 80 and proxies `/api/` and `/ws` to
-`host.docker.internal:4110`. Vite variables are embedded at build time; changing
+It serves nginx on host port 80 and proxies `/api/` and `/ws` to `backend:4110` on the
+Compose edge network. Vite variables are embedded at build time; changing
 container environment alone does not update them. For native static serving,
 `npm run build`, then `npm start`, which requires `.env.production` and uses
 `PORT` (default 9080); it has no nginx API proxy.
@@ -375,7 +419,7 @@ systemd units.
 | Service | Host port | Interface |
 | --- | --- | --- |
 | Vite development UI | 4100 | HTTP |
-| Backend | 4110 | HTTP/WebSocket/MCP |
+| Backend | none (Compose internal) | HTTP/WebSocket/MCP via nginx |
 | Mosquitto | 1883 | MQTT, published by Compose |
 | Zigbee2MQTT UI | 8089 | HTTP |
 | Container frontend | 80 | HTTP/nginx |
@@ -404,14 +448,39 @@ Optional hardening settings (all default to the previous behaviour):
 Keep secrets out of git, browser variables, and shared logs. Do not assume every
 environment filename is ignored: inspect the diff before committing.
 
+### Upgrade notes (spec 083/084)
+
+- The backend image now runs as non-root UID 65532. On Linux, run
+  `sudo chown -R 65532:65532 backend/data backend/logs` once before the first start;
+  `manage-stack.sh` refuses to start with the exact command when ownership differs.
+  Existing keyring volumes also need the one-time chown commands in
+  [Container user and health](#container-user-and-health).
+- Compose services now default to `TZ=UTC`; set `TZ=Europe/London` (or another IANA zone)
+  in the root `.env` to keep the previous value.
+- Mosquitto, Zigbee2MQTT, nginx and the Go builder are pinned to exact tags. Roll back by
+  restoring the previous Dockerfile/Compose files and image tags; no data format changed.
+- Deployment uses one `compose.yml` with `core`/`ui` profiles. Stop the old two-file stack
+  once, then start the new one with the same Compose project name; containers are
+  recreated, data and volumes survive.
+- Backend port 4110 is no longer published. Move host-side scripts and MCP/context
+  clients to the frontend proxy (`http://<host>/api/...`, `/ws`, `/api/mcp`) or use
+  container health/exec. The old `.generated/compose.proxy-allowlist.yml` is obsolete;
+  remove any stale `TRUSTED_PROXY_CIDRS` value that names the previous gateway unless you
+  intentionally override the new edge-subnet default.
+
 ## Troubleshooting
 
+- Health: use the container health status or
+  `docker compose --profile core exec backend /backend/nodeherder -healthcheck`; the
+  backend port is not published. `/api/system/health` remains the authenticated detail
+  view. The backend container is unhealthy while readiness is `503`; this does not
+  restart it.
 - CORS/login: match frontend origin and callback URLs; include extra origins through
   `FRONTEND_ALLOWED_ORIGINS` (including the main frontend origin). Google callback
   URLs must match the authorized URI.
-- MQTT: check `docker compose -f docker-compose.backend.yml logs mqtt backend`;
+- MQTT: check `docker compose --profile core -f compose.yml logs mqtt backend`;
   native backend uses `localhost`, containers use `mqtt`. Check credentials privately.
-- Zigbee2MQTT: check `docker compose -f docker-compose.backend.yml logs zigbee2mqtt`
+- Zigbee2MQTT: check `docker compose --profile core -f compose.yml logs zigbee2mqtt`
   and `ls -l /dev/serial/by-id/`; verify the coordinator mapping and device permissions.
   On Linux, grant the deployment user the appropriate serial-device group if needed.
 - Empty charts: metrics recording defaults off; enable it for the relevant devices.
