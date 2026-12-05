@@ -150,7 +150,10 @@ if [[ "$ACTION" == start || "$ACTION" == build || "$ACTION" == rebuild ]]; then
     fi
   fi
   [[ "$VERSION" =~ ^[[:alnum:]][[:alnum:].+_-]*$ ]] || die "APP_VERSION must be a single version string."
+  # Build metadata ('+') is valid in APP_VERSION but not in a Docker tag.
+  IMAGE_TAG="${VERSION//+/_}"
   export APP_VERSION="$VERSION"
+  export NODEHERDER_IMAGE_TAG="$IMAGE_TAG"
 fi
 
 heading "NodeHerder | $ACTION | $STACK"

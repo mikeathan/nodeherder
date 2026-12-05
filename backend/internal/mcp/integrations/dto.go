@@ -26,7 +26,7 @@ type Detail struct {
 	Summary
 	Sources   []model.SourceReference `json:"sources,omitempty"`
 	Resources []model.Resource        `json:"resources"`
-	Error     *model.Failure          `json:"error,omitempty"`
+	Error     *Failure                `json:"error,omitempty"`
 }
 
 // Candidate is one ambiguous integration match.
@@ -74,7 +74,14 @@ type Instance struct {
 	UpdatedAt   time.Time
 	Sources     []model.SourceReference
 	Resources   []model.Resource
-	Error       *model.Failure
+	Error       *Failure
+}
+
+// Failure is the bounded integration error exposed to MCP. The runtime Failure keeps
+// hashes/retry metadata for its own recovery journal; those fields are not public.
+type Failure struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
 }
 
 // Provider is the safe catalog subset used for display names and type filtering.

@@ -138,7 +138,7 @@ exec "$NODEHERDER_COMPOSE_BINARY" "$@"
     const plain = JSON.parse(f.composeConfig().stdout).services;
     assert.equal(plain.backend.image, 'nodeherder-backend:local');
     assert.equal(plain.frontend.image, 'nodeherder-frontend:local');
-    const versioned = JSON.parse(f.composeConfig({ APP_VERSION: '2.1.0' }).stdout).services;
+    const versioned = JSON.parse(f.composeConfig({ NODEHERDER_IMAGE_TAG: '2.1.0' }).stdout).services;
     assert.equal(versioned.backend.image, 'nodeherder-backend:2.1.0');
     assert.equal(versioned.frontend.image, 'nodeherder-frontend:2.1.0');
   });

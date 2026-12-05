@@ -23,11 +23,13 @@ Design:
    build/rebuild), exports `APP_VERSION="$VERSION"`, and keeps the existing explicit
    `APP_VERSION` override/validation. `start` then builds a missing versioned image and
    cannot reuse an old `:local` image by default.
-3. Dockerfiles add `LABEL org.opencontainers.image.version=${APP_VERSION}`; frontend’s
+3. The manager converts a semver `+` to `_` for `NODEHERDER_IMAGE_TAG` while
+   `APP_VERSION` keeps the exact value; `nodeherder-*` image defaults use that tag.
+4. Dockerfiles add `LABEL org.opencontainers.image.version=${APP_VERSION}`; frontend’s
    final nginx stage needs its own `ARG APP_VERSION`.
-4. CI container job asserts both labels equal `ci-<sha>`. Smoke builds pass `ci-smoke`
+5. CI container job asserts both labels equal `ci-<sha>`. Smoke builds pass `ci-smoke`
    and are unaffected.
-5. Docs: upgrade uses `rebuild`, inspect commands, hard-refresh note; `.env.example`
+6. Docs: upgrade uses `rebuild`, inspect commands, hard-refresh note; `.env.example`
    documents `APP_VERSION` override.
 
 Alternatives: force `start` to rebuild every time (rejected; changes lifecycle cost);

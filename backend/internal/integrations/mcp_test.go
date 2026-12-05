@@ -27,6 +27,7 @@ func TestMCPSourceDropsPrivateInstanceFields(t *testing.T) {
 		ID: "int-1", Name: "Weather", ProviderKey: "weather/open_meteo", Status: "ready", Enabled: true,
 		Postcode: "SW1A 1AA", CredentialSlots: []string{"api_key"},
 		Resources: []model.Resource{resource},
+		Error:     &model.Failure{Code: "invalid_response", Message: "Provider response invalid", ContentHash: "private-hash"},
 	}}})
 	instances, err := source.Instances()
 	if err != nil {
@@ -34,6 +35,9 @@ func TestMCPSourceDropsPrivateInstanceFields(t *testing.T) {
 	}
 	if len(instances) != 1 || instances[0].ID != "int-1" || len(instances[0].Resources) != 1 {
 		t.Fatalf("instances = %+v", instances)
+	}
+	if instances[0].Error == nil || instances[0].Error.Code != "invalid_response" {
+		t.Fatalf("failure = %+v", instances[0].Error)
 	}
 	providers, err := source.Providers()
 	if err != nil || len(providers) != 1 || providers[0].Type != "weather" {

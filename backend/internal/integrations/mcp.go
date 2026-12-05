@@ -42,10 +42,17 @@ func (s *mcpSource) Instances() ([]mcpint.Instance, error) {
 			UpdatedAt:   instance.UpdatedAt,
 			Sources:     append([]model.SourceReference(nil), instance.Sources...),
 			Resources:   append([]model.Resource(nil), instance.Resources...),
-			Error:       instance.Error,
+			Error:       mcpFailure(instance.Error),
 		})
 	}
 	return out, nil
+}
+
+func mcpFailure(failure *model.Failure) *mcpint.Failure {
+	if failure == nil {
+		return nil
+	}
+	return &mcpint.Failure{Code: failure.Code, Message: failure.Message}
 }
 
 func (s *mcpSource) Providers() ([]mcpint.Provider, error) {

@@ -22,7 +22,9 @@ contract.
 
 - AC-01: Given a tag checkout, `manage-stack.sh start|build|rebuild` resolves the same
   version as `get-version.cjs` and uses versioned local image tags
-  (`nodeherder-{backend,frontend}:<version>`), not the fixed `:local` tag.
+  (`nodeherder-{backend,frontend}:<version>`), not the fixed `:local` tag. A
+  semver build-metadata `+` is sanitized to `_` for the Docker tag while `APP_VERSION`
+  retains the exact label value.
 - AC-02: Given backend and frontend images, their `org.opencontainers.image.version`
   label equals the build `APP_VERSION`; CI asserts this for both images.
 - AC-03: Given `start` on a clean checkout with an old `:local` image present, the stack
