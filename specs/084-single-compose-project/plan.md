@@ -213,6 +213,12 @@ Implemented on `feat/deployment-hardening` (spec 084). Actual checks:
 - MQTT/Z2M: `setup-backend.sh`, `MQTT_URL=tcp://mqtt:1883`, service names, credentials,
   keys and Z2M patching are unchanged; only the Compose topology changed.
 
-Unrun: the GitHub Actions `smoke` job itself (local equivalent passed), and Z2M startup
-with a real serial device. The old two-file stack is intentionally removed; rollback is
-restoring the previous files and tags.
+CI: PR run 47537912777 passed every check. `Real Stack Smoke` passed on the first run
+(2m36s) and again after a job rerun (3m10s), including backend readiness, nginx proxy,
+auth mode and the MQTT round-trip. The earlier failures came from Docker embedded DNS
+returning SERVFAIL for nginx dynamic upstream resolution on the runner; nginx now uses a
+static Compose upstream and `start frontend` includes backend/mqtt so the name exists at
+config load.
+
+Unrun: Z2M startup with a real serial device. The old two-file stack is intentionally
+removed; rollback is restoring the previous files and tags.
