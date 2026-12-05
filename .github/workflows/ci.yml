@@ -526,10 +526,18 @@ jobs:
             exit 1
           fi
           echo "proxy checks"
+          set +e
           "${compose[@]}" exec -T backend /backend/nodeherder -healthcheck
-          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/api/system/health)" = "401"
-          curl -fsS http://127.0.0.1/api/auth/mode
-          echo
+          probe=$?
+          health_code=$(curl -s -o /tmp/health-body -w '%{http_code}' http://127.0.0.1/api/system/health)
+          mode_code=$(curl -s -o /tmp/mode-body -w '%{http_code}' http://127.0.0.1/api/auth/mode)
+          set -e
+          echo "probe=$probe health_code=$health_code mode_code=$mode_code"
+          echo "health body: $(cat /tmp/health-body 2>/dev/null || true)"
+          echo "mode body: $(cat /tmp/mode-body 2>/dev/null || true)"
+          test "$probe" = 0
+          test "$health_code" = "401"
+          test "$mode_code" = "200"
           echo "broker checks"
           "${compose[@]}" exec -T mqtt nc -z 127.0.0.1 1883
           # shellcheck disable=SC2016
