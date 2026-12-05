@@ -198,6 +198,8 @@ declare module 'vue' {
     StatusBanners: typeof import('./src/components/shell/StatusBanners.vue')['default']
     StepAction: typeof import('./src/components/automations/editor/actions/StepAction.vue')['default']
     StorageSettings: typeof import('./src/components/hub/settings/StorageSettings.vue')['default']
+    SystemHealthIndicator: typeof import('./src/components/shell/SystemHealthIndicator.vue')['default']
+    SystemHealthSection: typeof import('./src/components/hub/settings/SystemHealthSection.vue')['default']
     Textarea: typeof import('primevue/textarea')['default']
     Toggle: typeof import('./src/components/input/Toggle.vue')['default']
     ToggleSwitch: typeof import('primevue/toggleswitch')['default']

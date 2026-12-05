@@ -222,6 +222,37 @@ func (e *Executor) Busy() int {
 	return len(e.lanes)
 }
 
+// Stats is a transport-safe snapshot of one executor. It never includes lane keys,
+// because those are device names in normal use.
+type Stats struct {
+	// Busy is the number of keys with a running lane.
+	Busy int
+	// Queued is the number of tasks waiting across all lanes.
+	Queued int
+	// Capacity is the maximum queued tasks per key.
+	Capacity int
+	// Rejected is the number of tasks rejected because a lane was full since start.
+	Rejected uint64
+}
+
+// Stats reports queue depth and rejection state without exposing lane keys.
+func (e *Executor) Stats() Stats {
+	e.mu.Lock()
+	queued := 0
+	for _, lane := range e.lanes {
+		queued += len(lane.queue)
+	}
+	busy := len(e.lanes)
+	capacity := e.capacity
+	e.mu.Unlock()
+	return Stats{
+		Busy:     busy,
+		Queued:   queued,
+		Capacity: capacity,
+		Rejected: e.rejected.Load(),
+	}
+}
+
 func (e *Executor) run(key string, l *lane) {
 	defer e.wg.Done()
 	for {

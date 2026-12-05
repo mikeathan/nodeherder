@@ -158,6 +158,20 @@ packet and diagnostic counters) publishes at the slower `telemetryGap`. Source n
 and identity kind/vendor/stable are payload-only, as in the original key. Payload values stay
 exact, so a consumer that misses a snapshot still reconverges on the next one.
 
+### System health
+
+`internal/systemhealth` owns the aggregate snapshot behind authenticated
+`GET /api/system/health` and the `systemHealth` WebSocket event. The collector reads narrow
+sources for the MQTT link (including `bridge/state` and the last `bridge/devices` receipt),
+metrics prune outcome, lane queue counters, WebSocket fan-out diagnostics and the integration
+runtime. A monitor polls every five seconds and broadcasts only when the operator-visible
+signature changes; `loadSystemHealth` answers one correlated request. The snapshot contains no
+device names, IDs, values, topics, paths or raw broker errors: the MQTT client records bounded
+error categories and the metrics repository reports `prune_failed`. Counters are
+process-lifetime and informational; only current conditions degrade the aggregate. The
+Settings → System page and the header indicator consume the same validated snapshot, and the
+storage route shares its 30-second cached filesystem report.
+
 ### Metric sampling
 
 Legacy settings named debounce are leading-edge interval sampling, not a wait for a

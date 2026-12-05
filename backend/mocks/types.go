@@ -9,6 +9,7 @@ import (
 	"node-herder/internal/automations"
 	mcpserver "node-herder/internal/mcp/server"
 	metrics "node-herder/internal/metrics/domain"
+	mqttservice "node-herder/internal/mqtt"
 	"node-herder/internal/ws"
 	"node-herder/models/assistant"
 	"node-herder/models/devices"
@@ -38,10 +39,11 @@ type MockEventHub struct {
 
 	MockBroadcastEvent func(eventName string, data interface{}) error
 
-	OnLoadMCPEvent    func() (interface{}, error)
-	OnRestartMCPEvent func() (interface{}, error)
-	OnStopMCPEvent    func() (interface{}, error)
-	OnStartMCPEvent   func() (interface{}, error)
+	OnLoadMCPEvent          func() (interface{}, error)
+	OnLoadSystemHealthEvent func() (interface{}, error)
+	OnRestartMCPEvent       func() (interface{}, error)
+	OnStopMCPEvent          func() (interface{}, error)
+	OnStartMCPEvent         func() (interface{}, error)
 }
 
 func NewMockEventHub() *MockEventHub {
@@ -75,6 +77,10 @@ func (s *MockEventHub) HandleRequest(w http.ResponseWriter, r *http.Request) err
 
 func (w *MockEventHub) Broadcast(eventName string, data interface{}) error {
 	return w.MockBroadcastEvent(eventName, data)
+}
+
+func (w *MockEventHub) Diagnostics() ws.BroadcastDiagnostics {
+	return ws.BroadcastDiagnostics{}
 }
 
 func (w *MockEventHub) EmitDevice(name string) error {
@@ -219,6 +225,11 @@ func (h *MockEventHub) OnLoadMCPStatus(action func() (interface{}, error)) {
 	h.OnLoadMCPEvent = action
 }
 
+func (h *MockEventHub) OnLoadSystemHealth(action func() (interface{}, error)) {
+	fmt.Println("MockEventHub OnLoadSystemHealth")
+	h.OnLoadSystemHealthEvent = action
+}
+
 func (h *MockEventHub) OnRestartMCP(action func() (interface{}, error)) {
 	fmt.Println("MockEventHub OnRestartMCP")
 	h.OnRestartMCPEvent = action
@@ -285,6 +296,12 @@ func (m *MockMqttClient) OnMessageHandler(handler func(id string, payload []byte
 	m.mutex.Lock()
 	defer m.mutex.Unlock()
 	m.messageHandler = handler
+}
+
+func (m *MockMqttClient) Status() mqttservice.Status {
+	m.mutex.RLock()
+	defer m.mutex.RUnlock()
+	return mqttservice.Status{Connected: true}
 }
 
 func (m *MockMqttClient) messagePubHandler() func(id string, payload []byte) {
@@ -409,6 +426,10 @@ func (s *NopWsServer) HandleRequest(w http.ResponseWriter, r *http.Request) erro
 func (w *NopWsServer) Broadcast(eventName string, data interface{}) error {
 	fmt.Println("WsServer: Mocked Broadcast")
 	return nil
+}
+
+func (w *NopWsServer) Diagnostics() ws.BroadcastDiagnostics {
+	return ws.BroadcastDiagnostics{}
 }
 func (w *NopWsServer) EmitDevice(name string) error {
 	fmt.Println("WsServer: Mocked EmitDevice")
@@ -549,6 +570,10 @@ func (h *NopWsServer) OnLoadMCPStatus(action func() (interface{}, error)) {
 	fmt.Println("WsServer OnLoadMCPStatus")
 }
 
+func (h *NopWsServer) OnLoadSystemHealth(action func() (interface{}, error)) {
+	fmt.Println("WsServer OnLoadSystemHealth")
+}
+
 func (h *NopWsServer) OnRestartMCP(action func() (interface{}, error)) {
 	fmt.Println("WsServer OnRestartMCP")
 }
@@ -669,6 +694,10 @@ func (s *NopMetricsRepo) invokeStoreHandler() func(id string, data map[string]an
 func (s *NopMetricsRepo) Prune(expireAt time.Duration) error {
 	fmt.Println("Mocked Prune")
 	return nil
+}
+
+func (s *NopMetricsRepo) Maintenance() metrics.MaintenanceStatus {
+	return metrics.MaintenanceStatus{}
 }
 
 func (s *NopMetricsRepo) DeleteBefore(cutoff time.Time) error {
@@ -827,6 +856,10 @@ func NewMockAppStoreFromDevicesRepo(devicesRepo devices.Repository) store.AppSto
 		config:         config,
 		deviceIdMapper: repository.NewDeviceIdMapper(devicesRepo),
 	}
+}
+
+func (s *NopAppStore) MetricsMaintenance() metrics.MaintenanceStatus {
+	return metrics.MaintenanceStatus{}
 }
 
 func (s *NopAppStore) RegisterIsDirtyCallback(cb store.AppStoreDirtyFlagCallback) {

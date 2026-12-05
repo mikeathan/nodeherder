@@ -11,6 +11,7 @@ test('settings rail groups sections and keeps the open one in the URL', async ({
   const hubGroup = rail.getByRole('list', { name: 'Hub' });
   await expect(hubGroup.getByRole('link')).toHaveText([
     /Device defaults/,
+    /System health/,
     /Storage & retention/,
     /Logs & diagnostics/,
     /MCP server/,
@@ -31,6 +32,7 @@ test('each section is reachable by URL and exposes exactly one section heading',
   const sections: [string, string][] = [
     ['appearance', 'Appearance'],
     ['device-defaults', 'Device defaults'],
+    ['system', 'System health'],
     ['storage', 'Storage & retention'],
     ['logger', 'Logs & diagnostics'],
     ['cleanup', 'Data & cleanup'],
@@ -49,7 +51,7 @@ test('retired and unknown section ids resolve instead of failing', async ({ page
   await signIn(page, '/settings?section=history');
   await expect(page.getByRole('heading', { level: 2, name: 'Storage & retention' })).toBeVisible();
   await page.goto('/settings?section=system');
-  await expect(page.getByRole('heading', { level: 2, name: 'Storage & retention' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'System health' })).toBeVisible();
   await page.goto('/settings?section=does-not-exist');
   await expect(page.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible();
 });

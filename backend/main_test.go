@@ -62,3 +62,14 @@ func TestRunWithConnectionsCleansUpEveryExit(t *testing.T) {
 		})
 	}
 }
+
+func TestResolveVersionUsesEnvironmentAndFallsBackToDev(t *testing.T) {
+	t.Setenv("APP_VERSION", " 1.2.3 ")
+	if got := resolveVersion(); got != "1.2.3" {
+		t.Fatalf("version = %q, want trimmed environment value", got)
+	}
+	t.Setenv("APP_VERSION", " ")
+	if got := resolveVersion(); got != "dev" {
+		t.Fatalf("version = %q, want dev fallback", got)
+	}
+}

@@ -23,6 +23,7 @@
 
   const groups = groupSettingsSections();
   const { mode, settings: theme } = useThemeSettings();
+  const healthLabels = { ok: 'Healthy', degraded: 'Degraded', unknown: 'Unknown' } as const;
 
   /** One-line live summary under a rail label; cheap reads only, no transport calls. */
   function summary(id: SettingsSectionId): string {
@@ -37,6 +38,10 @@
       case 'device-defaults': {
         const defaults = store.getters['hub/deviceDefaults']();
         return defaults ? `${defaults.metricsEnabled ? 'history on' : 'history off'}` : 'Not loaded';
+      }
+      case 'system': {
+        const health = store.getters['hub/systemHealth']() as { status: keyof typeof healthLabels } | null;
+        return health ? healthLabels[health.status] ?? health.status : 'Not loaded';
       }
       case 'storage': {
         const history = store.getters['hub/history']();

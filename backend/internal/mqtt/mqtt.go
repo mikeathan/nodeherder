@@ -19,11 +19,30 @@ type MqttClient interface {
 	Disconnect()
 	OnMessageHandler(handler func(string, []byte))
 	Publish(friendlyName string, payload interface{})
+	Status() Status
+}
+
+// Status is a transport-safe view of the broker link and the Zigbee2MQTT bridge.
+// Times are local clock values; zero means the event has not happened since start.
+// LastError and BridgeState are bounded categories, never raw broker text/payloads.
+// LastError stays after recovery as history; compare LastErrorAt with LastConnectedAt.
+type Status struct {
+	Connected          bool
+	Reconnects         uint64
+	LastConnectedAt    time.Time
+	LastErrorAt        time.Time
+	LastError          string
+	LastMessageAt      time.Time
+	BridgeState        string
+	BridgeStateAt      time.Time
+	LastDevicesAt      time.Time
+	ConnectAttemptedAt time.Time
 }
 
 const baseTopic string = "zigbee2mqtt/"
 
 var bridgeTopics = []string{
+	"bridge/state",
 	"bridge/devices",
 	"bridge/response/device/rename",
 	"bridge/response/device/remove",
@@ -61,6 +80,12 @@ const publishWaitTimeout = 5 * time.Second
 func (m *MqttService) onConnectedHandler() func(client mqttlib.Client) {
 	return func(client mqttlib.Client) {
 		utils.LogInfof("mqtt Client connected")
+		now := time.Now()
+		m.statusMu.Lock()
+		m.status.Connected = true
+		m.connections++
+		m.status.LastConnectedAt = now
+		m.statusMu.Unlock()
 		m.subscribeTopics()
 	}
 }
@@ -68,12 +93,20 @@ func (m *MqttService) onConnectedHandler() func(client mqttlib.Client) {
 func (m *MqttService) connectionLostHandler() func(client mqttlib.Client, err error) {
 	return func(client mqttlib.Client, err error) {
 		utils.LogWarnf("mqtt connection lost: %v", err)
+		m.recordConnectionError(err)
 	}
 }
 
 func (m *MqttService) messagePubHandler() func(client mqttlib.Client, msg mqttlib.Message) {
 	return func(client mqttlib.Client, msg mqttlib.Message) {
 		//fmt.Printf("mqtt Message => Topic: %s, Payload; %s\n", msg.Topic(), msg.Payload())
+
+		m.recordInbound(msg.Topic(), msg.Payload())
+		// Bridge state describes the link, not a device; it is recorded above and
+		// must not reach the controller, which would log it as an unknown topic.
+		if msg.Topic() == fullTopic("bridge/state") {
+			return
+		}
 
 		var name = sanitizeTopic(msg.Topic())
 		var payload = msg.Payload()
@@ -147,6 +180,10 @@ type MqttService struct {
 	messageHandler func(string, []byte)
 	topics         []string
 	mu             sync.Mutex
+
+	statusMu    sync.RWMutex
+	status      Status
+	connections uint64
 }
 
 // fullTopic and sanitizeTopic are the single mapping between hub topic names and
@@ -180,6 +217,10 @@ func (m *MqttService) Publish(friendlyName string, payload interface{}) {
 }
 
 func (m *MqttService) Connect() error {
+	attempted := time.Now()
+	m.statusMu.Lock()
+	m.status.ConnectAttemptedAt = attempted
+	m.statusMu.Unlock()
 
 	options := mqttlib.NewClientOptions()
 	options.AddBroker(m.broker)
@@ -214,9 +255,78 @@ func (m *MqttService) Connect() error {
 	go func() {
 		if token.Wait() && token.Error() != nil {
 			utils.LogErrorf("mqtt connect to %s failed: %v", m.broker, token.Error())
+			m.recordConnectionError(token.Error())
 		}
 	}()
 	return nil
+}
+
+// recordConnectionError stores a bounded category for health reporting. The full
+// error stays in the log because broker URLs and transport text are not browser data.
+func (m *MqttService) recordConnectionError(err error) {
+	now := time.Now()
+	m.statusMu.Lock()
+	m.status.Connected = false
+	m.status.LastErrorAt = now
+	m.status.LastError = classifyConnectionError(err)
+	m.statusMu.Unlock()
+}
+
+func classifyConnectionError(err error) string {
+	if err == nil {
+		return ""
+	}
+	message := strings.ToLower(err.Error())
+	switch {
+	case strings.Contains(message, "not authorized"), strings.Contains(message, "bad username"), strings.Contains(message, "unauthorized"):
+		return "not_authorized"
+	case strings.Contains(message, "refused"):
+		return "connection_refused"
+	case strings.Contains(message, "timeout"), strings.Contains(message, "timed out"):
+		return "timeout"
+	case strings.Contains(message, "connection lost"), strings.Contains(message, "network error"), strings.Contains(message, "broken pipe"), strings.Contains(message, "eof"):
+		return "connection_lost"
+	default:
+		return "unknown"
+	}
+}
+
+// recordInbound updates message and bridge timestamps on paho's router goroutine.
+func (m *MqttService) recordInbound(topic string, payload []byte) {
+	now := time.Now()
+	m.statusMu.Lock()
+	defer m.statusMu.Unlock()
+	m.status.LastMessageAt = now
+	switch topic {
+	case fullTopic("bridge/devices"):
+		m.status.LastDevicesAt = now
+	case fullTopic("bridge/state"):
+		m.status.BridgeStateAt = now
+		m.status.BridgeState = classifyBridgeState(payload)
+	}
+}
+
+func classifyBridgeState(payload []byte) string {
+	switch strings.ToLower(strings.TrimSpace(string(payload))) {
+	case "online":
+		return "online"
+	case "offline":
+		return "offline"
+	default:
+		return "unknown"
+	}
+}
+
+// Status reports the current broker and bridge telemetry. It never calls the
+// broker and never returns raw errors or payloads.
+func (m *MqttService) Status() Status {
+	m.statusMu.RLock()
+	defer m.statusMu.RUnlock()
+	status := m.status
+	if m.connections > 0 {
+		status.Reconnects = m.connections - 1
+	}
+	return status
 }
 
 func (m *MqttService) subscribeTopics() {
@@ -290,5 +400,8 @@ func (m *MqttService) AddTopic(topic string) error {
 
 func (m *MqttService) Disconnect() {
 	m.client.Disconnect(100)
+	m.statusMu.Lock()
+	m.status.Connected = false
+	m.statusMu.Unlock()
 	utils.LogInfo("zigbee2mqtt client disconnected")
 }

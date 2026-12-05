@@ -255,3 +255,27 @@ func TestShutdownDeadlineDiscardsQueuedTasks(t *testing.T) {
 		t.Fatal("discarded task ran")
 	}
 }
+
+func TestStatsReportsQueuePressureWithoutKeys(t *testing.T) {
+	e := lanes.New(lanes.WithCapacity(1))
+	release := blockLane(t, e, "private-device-name")
+	defer release()
+
+	if err := e.Submit("private-device-name", func() {}); err != nil {
+		t.Fatal(err)
+	}
+	stats := e.Stats()
+	if stats.Busy != 1 || stats.Queued != 1 || stats.Capacity != 1 || stats.Rejected != 0 {
+		t.Fatalf("stats = %+v, want busy 1 queued 1 capacity 1", stats)
+	}
+
+	if err := e.Submit("private-device-name", func() {}); !errors.Is(err, lanes.ErrLaneFull) {
+		t.Fatalf("third submit error = %v, want ErrLaneFull", err)
+	}
+	if stats := e.Stats(); stats.Rejected != 1 {
+		t.Fatalf("rejected = %d, want 1", stats.Rejected)
+	}
+
+	release()
+	shutdown(t, e)
+}

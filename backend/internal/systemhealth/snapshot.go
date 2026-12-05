@@ -1,0 +1,131 @@
+// Package systemhealth aggregates read-only hub health for the HTTP API and the
+// WebSocket status channel. It contains no transport code and no device state:
+// every source reports operational metadata only, never household values.
+package systemhealth
+
+import "time"
+
+// State is the aggregate or component health result. Unknown means there is not
+// enough evidence yet; it is not a failure and must not be rendered as one.
+type State string
+
+const (
+	StateOK       State = "ok"
+	StateDegraded State = "degraded"
+	StateUnknown  State = "unknown"
+)
+
+// MQTTConnectionState describes the broker link. It is separate from the
+// aggregate State because a disconnected broker is a specific condition.
+type MQTTConnectionState string
+
+const (
+	MQTTConnected    MQTTConnectionState = "connected"
+	MQTTDisconnected MQTTConnectionState = "disconnected"
+	MQTTUnknown      MQTTConnectionState = "unknown"
+)
+
+// BridgeState is Zigbee2MQTT's retained bridge/state value, mapped to a bounded
+// set. Anything else is unknown rather than echoed back as payload text.
+type BridgeState string
+
+const (
+	BridgeOnline  BridgeState = "online"
+	BridgeOffline BridgeState = "offline"
+	BridgeUnknown BridgeState = "unknown"
+)
+
+// Snapshot is the single JSON contract used by the HTTP route and the systemHealth
+// WS event. Times are optional; omitted values have not happened since hub start.
+type Snapshot struct {
+	Status        State              `json:"status"`
+	GeneratedAt   time.Time          `json:"generatedAt"`
+	UptimeSeconds int64              `json:"uptimeSeconds"`
+	Version       string             `json:"version"`
+	MQTT          MQTTStatus         `json:"mqtt"`
+	Zigbee2MQTT   ZigbeeStatus       `json:"zigbee2mqtt"`
+	Storage       StorageStatus      `json:"storage"`
+	Lanes         LanesStatus        `json:"lanes"`
+	WebSocket     WebSocketStatus    `json:"websocket"`
+	Integrations  IntegrationsStatus `json:"integrations"`
+}
+
+// MQTTStatus describes the broker link and message activity. Reconnects counts
+// connections after the first one in this process.
+type MQTTStatus struct {
+	Status          MQTTConnectionState `json:"status"`
+	Connected       bool                `json:"connected"`
+	Reconnects      uint64              `json:"reconnects"`
+	LastConnectedAt *time.Time          `json:"lastConnectedAt,omitempty"`
+	LastErrorAt     *time.Time          `json:"lastErrorAt,omitempty"`
+	LastError       string              `json:"lastError,omitempty"`
+	LastMessageAt   *time.Time          `json:"lastMessageAt,omitempty"`
+}
+
+// ZigbeeStatus describes the Zigbee2MQTT bridge and the last retained device
+// list. A stale device list alone is informational and does not degrade health.
+type ZigbeeStatus struct {
+	Status        State       `json:"status"`
+	State         BridgeState `json:"state"`
+	StateAt       *time.Time  `json:"stateAt,omitempty"`
+	LastDevicesAt *time.Time  `json:"lastDevicesAt,omitempty"`
+}
+
+// StorageEntry is one database or directory size. RetentionDays is omitted for
+// entries that have no history retention (for example logs).
+type StorageEntry struct {
+	ID            string `json:"id"`
+	Label         string `json:"label"`
+	Bytes         int64  `json:"bytes"`
+	RetentionDays int    `json:"retentionDays,omitempty"`
+}
+
+// StorageUsage is the cached filesystem report shared by the storage route and
+// health. LowDisk is true below 5% free space when a total is available.
+type StorageUsage struct {
+	Entries                []StorageEntry `json:"entries"`
+	DataDirBytes           int64          `json:"dataDirBytes"`
+	DiskFreeBytes          int64          `json:"diskFreeBytes"`
+	DiskTotalBytes         int64          `json:"diskTotalBytes"`
+	MetricsRetentionDays   int            `json:"metricsRetentionDays"`
+	PositionsRetentionDays int            `json:"positionsRetentionDays"`
+	LowDisk                bool           `json:"lowDisk"`
+}
+
+// StorageStatus adds metrics-prune state to the filesystem report. LastError is
+// a bounded category ("prune_failed"), never raw storage text or a path.
+type StorageStatus struct {
+	StorageUsage
+	Status                State      `json:"status"`
+	LastMetricsPruneAt    *time.Time `json:"lastMetricsPruneAt,omitempty"`
+	LastMetricsPruneError string     `json:"lastMetricsPruneError,omitempty"`
+}
+
+// LanesStatus reports queue pressure without lane keys, which are device names
+// in normal use. Rejected is process-lifetime.
+type LanesStatus struct {
+	Busy     int    `json:"busy"`
+	Queued   int    `json:"queued"`
+	Capacity int    `json:"capacity"`
+	Rejected uint64 `json:"rejected"`
+}
+
+// WebSocketStatus mirrors the existing fan-out failure counters. All values are
+// process-lifetime and informational; they do not change aggregate status.
+type WebSocketStatus struct {
+	SessionErrors   uint64 `json:"sessionErrors"`
+	ClientDrops     uint64 `json:"clientDrops"`
+	DroppedFrames   uint64 `json:"droppedFrames"`
+	OversizedFrames uint64 `json:"oversizedFrames"`
+}
+
+// IntegrationsStatus reports local runtime availability and scheduler depth.
+// Error is the sanitized catalog message, never connection inputs or secrets.
+type IntegrationsStatus struct {
+	Status     State  `json:"status"`
+	Available  bool   `json:"available"`
+	QueueDepth int    `json:"queueDepth"`
+	Running    int    `json:"running"`
+	Capacity   int    `json:"capacity"`
+	Error      string `json:"error,omitempty"`
+}

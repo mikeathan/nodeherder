@@ -2214,6 +2214,24 @@ func TestCorrelatedRequestRepliesOnlyToRequester(t *testing.T) {
 	observer.expectFrame(t, ws.DeviceUpdated)
 }
 
+func TestLoadSystemHealthRepliesOnlyToRequester(t *testing.T) {
+	hub := ws.NewWsHub()
+	hub.Start()
+	t.Cleanup(func() { _ = hub.Close() })
+	hub.OnLoadSystemHealth(func() (interface{}, error) {
+		return map[string]interface{}{"status": "ok", "version": "test"}, nil
+	})
+
+	requester, observer := newCorrelatedClients(t, hub)
+	SendMessage(t, requester.conn, []byte(`{"type":"loadSystemHealth","payload":{},"id":"req-health-1"}`))
+
+	reply := requester.expectFrame(t, ws.SystemHealth)
+	if reply["replyTo"] != "req-health-1" {
+		t.Fatalf("replyTo = %v, want req-health-1", reply["replyTo"])
+	}
+	observer.expectNoFrame(t, 300*time.Millisecond)
+}
+
 func TestUncorrelatedRequestKeepsBroadcastReply(t *testing.T) {
 	hub := ws.NewWsHub()
 	hub.Start()

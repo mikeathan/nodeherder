@@ -1,0 +1,189 @@
+package systemhealth
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+	"time"
+)
+
+func healthySources(now time.Time) Sources {
+	return Sources{
+		MQTT: func() MQTTTelemetry {
+			return MQTTTelemetry{
+				Connected:          true,
+				LastConnectedAt:    now.Add(-time.Minute),
+				LastMessageAt:      now.Add(-time.Second),
+				BridgeState:        "online",
+				BridgeStateAt:      now.Add(-time.Minute),
+				ConnectAttemptedAt: now.Add(-time.Minute),
+			}
+		},
+		Storage: func() StorageUsage {
+			return StorageUsage{DiskFreeBytes: 90, DiskTotalBytes: 100, Entries: []StorageEntry{{ID: "metrics", Label: "Metrics database"}}}
+		},
+		Maintenance: func() MaintenanceTelemetry {
+			return MaintenanceTelemetry{LastStartedAt: now.Add(-time.Hour), LastFinishedAt: now.Add(-time.Hour)}
+		},
+		Lanes:     func() LanesStatus { return LanesStatus{Busy: 1, Queued: 2, Capacity: 10, Rejected: 1} },
+		WebSocket: func() WebSocketStatus { return WebSocketStatus{SessionErrors: 1} },
+		Integrations: func() IntegrationsTelemetry {
+			return IntegrationsTelemetry{Available: true, Capacity: 64}
+		},
+	}
+}
+
+func snapshotWith(t *testing.T, mutate func(*Sources)) Snapshot {
+	t.Helper()
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	sources := healthySources(now)
+	if mutate != nil {
+		mutate(&sources)
+	}
+	return NewCollector(sources, "1.2.3", now.Add(-time.Minute)).Snapshot(now)
+}
+
+func TestSnapshotAggregatesHealthyState(t *testing.T) {
+	snapshot := snapshotWith(t, nil)
+	if snapshot.Status != StateOK || snapshot.Version != "1.2.3" || snapshot.UptimeSeconds != 60 {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+	if snapshot.MQTT.Status != MQTTConnected || snapshot.Zigbee2MQTT.State != BridgeOnline || snapshot.Storage.Status != StateOK {
+		t.Fatalf("component statuses = %+v %+v %+v", snapshot.MQTT, snapshot.Zigbee2MQTT, snapshot.Storage)
+	}
+}
+
+func TestSnapshotKeepsStartupUnknownThenDegrades(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	sources := healthySources(now)
+	sources.MQTT = func() MQTTTelemetry {
+		return MQTTTelemetry{ConnectAttemptedAt: now.Add(-10 * time.Second)}
+	}
+	snapshot := NewCollector(sources, "", now.Add(-time.Minute)).Snapshot(now)
+	if snapshot.MQTT.Status != MQTTUnknown || snapshot.Status != StateUnknown {
+		t.Fatalf("startup snapshot = %+v / %+v", snapshot.MQTT, snapshot.Status)
+	}
+
+	sources.MQTT = func() MQTTTelemetry {
+		return MQTTTelemetry{ConnectAttemptedAt: now.Add(-31 * time.Second)}
+	}
+	snapshot = NewCollector(sources, "", now.Add(-time.Minute)).Snapshot(now)
+	if snapshot.MQTT.Status != MQTTDisconnected || snapshot.Status != StateDegraded {
+		t.Fatalf("expired startup snapshot = %+v / %+v", snapshot.MQTT, snapshot.Status)
+	}
+}
+
+func TestSnapshotDegradesOnLossOfflineStorageAndIntegrations(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	tests := []struct {
+		name   string
+		mutate func(*Sources, time.Time)
+	}{
+		{"mqtt loss", func(s *Sources, now time.Time) {
+			s.MQTT = func() MQTTTelemetry {
+				return MQTTTelemetry{LastConnectedAt: now.Add(-time.Minute), LastError: "connection_lost", LastErrorAt: now}
+			}
+		}},
+		{"bridge offline", func(s *Sources, now time.Time) {
+			s.MQTT = func() MQTTTelemetry { return MQTTTelemetry{Connected: true, BridgeState: "offline"} }
+		}},
+		{"low disk", func(s *Sources, now time.Time) {
+			s.Storage = func() StorageUsage { return StorageUsage{DiskFreeBytes: 4, DiskTotalBytes: 100} }
+		}},
+		{"prune failure", func(s *Sources, now time.Time) {
+			s.Maintenance = func() MaintenanceTelemetry { return MaintenanceTelemetry{LastError: "prune_failed"} }
+		}},
+		{"integrations unavailable", func(s *Sources, now time.Time) {
+			s.Integrations = func() IntegrationsTelemetry { return IntegrationsTelemetry{Available: false, Error: "unavailable"} }
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			sources := healthySources(now)
+			tt.mutate(&sources, now)
+			snapshot := NewCollector(sources, "", now).Snapshot(now)
+			if snapshot.Status != StateDegraded {
+				t.Fatalf("status = %q, want degraded; snapshot = %+v", snapshot.Status, snapshot)
+			}
+		})
+	}
+}
+
+func TestSnapshotKeepsUnknownBridgeStateOutOfAggregateFailure(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	sources := healthySources(now)
+	sources.MQTT = func() MQTTTelemetry {
+		return MQTTTelemetry{Connected: true, BridgeState: "unknown"}
+	}
+	snapshot := NewCollector(sources, "", now).Snapshot(now)
+	if snapshot.Zigbee2MQTT.Status != StateUnknown || snapshot.Zigbee2MQTT.State != BridgeUnknown {
+		t.Fatalf("bridge = %+v, want unknown", snapshot.Zigbee2MQTT)
+	}
+	if snapshot.Status != StateOK {
+		t.Fatalf("aggregate = %q, want ok when only the bridge state is unknown", snapshot.Status)
+	}
+}
+
+func TestSignatureIgnoresVolatileFields(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	first := NewCollector(healthySources(now), "1", now).Snapshot(now)
+	second := NewCollector(healthySources(now), "1", now).Snapshot(now.Add(time.Minute))
+	second.Storage.DataDirBytes = 9999
+	second.Lanes.Queued = 99
+	second.WebSocket.SessionErrors = 99
+	second.MQTT.LastMessageAt = timePtr(now.Add(time.Minute))
+	if first.signature() != second.signature() {
+		t.Fatalf("volatile fields changed the signature:\n%s\n%s", first.signature(), second.signature())
+	}
+
+	second.MQTT.Reconnects = 1
+	if first.signature() == second.signature() {
+		t.Fatal("reconnects did not change the signature")
+	}
+}
+
+func TestSnapshotPayloadIsBoundedAndFreeOfHouseholdIdentifiers(t *testing.T) {
+	snapshot := snapshotWith(t, nil)
+	payload, err := json.Marshal(snapshot)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(payload) >= 8*1024 {
+		t.Fatalf("health payload = %d bytes, want under 8 KiB", len(payload))
+	}
+	text := strings.ToLower(string(payload))
+	for _, forbidden := range []string{"zigbee2mqtt/", "/var/", "password", "token", "0x"} {
+		if strings.Contains(text, forbidden) {
+			t.Fatalf("payload contains %q: %s", forbidden, payload)
+		}
+	}
+
+	var decoded map[string]json.RawMessage
+	if err := json.Unmarshal(payload, &decoded); err != nil {
+		t.Fatal(err)
+	}
+	for _, key := range []string{"status", "generatedAt", "uptimeSeconds", "version", "mqtt", "zigbee2mqtt", "storage", "lanes", "websocket", "integrations"} {
+		if _, ok := decoded[key]; !ok {
+			t.Fatalf("payload lacks %q: %s", key, payload)
+		}
+	}
+}
+
+func TestBridgeStateIsUnknownWhenBrokerLinkIsDown(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	sources := healthySources(now)
+	sources.MQTT = func() MQTTTelemetry {
+		return MQTTTelemetry{
+			LastConnectedAt: now.Add(-time.Minute),
+			BridgeState:     "online",
+			BridgeStateAt:   now.Add(-time.Minute),
+		}
+	}
+	snapshot := NewCollector(sources, "", now).Snapshot(now)
+	if snapshot.Zigbee2MQTT.State != BridgeUnknown || snapshot.Zigbee2MQTT.Status != StateUnknown {
+		t.Fatalf("bridge = %+v, want unknown while MQTT is disconnected", snapshot.Zigbee2MQTT)
+	}
+	if snapshot.Status != StateDegraded {
+		t.Fatalf("aggregate = %q, want degraded from MQTT loss", snapshot.Status)
+	}
+}

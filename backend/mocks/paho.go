@@ -73,6 +73,30 @@ func (f *FakePahoClient) IsConnected() bool {
 
 func (f *FakePahoClient) IsConnectionOpen() bool { return f.IsConnected() }
 
+// LoseConnection simulates the broker link dropping and invokes the configured
+// OnConnectionLost handler synchronously for deterministic status assertions.
+func (f *FakePahoClient) LoseConnection(err error) {
+	f.mu.Lock()
+	f.connected = false
+	handler := f.options.OnConnectionLost
+	f.mu.Unlock()
+	if handler != nil {
+		handler(f, err)
+	}
+}
+
+// Reconnect simulates a successful reconnect, including the configured OnConnect
+// handler and its subscription refresh.
+func (f *FakePahoClient) Reconnect() {
+	f.mu.Lock()
+	f.connected = true
+	handler := f.options.OnConnect
+	f.mu.Unlock()
+	if handler != nil {
+		handler(f)
+	}
+}
+
 func (f *FakePahoClient) Connect() mqttlib.Token {
 	f.mu.Lock()
 	f.connected = true

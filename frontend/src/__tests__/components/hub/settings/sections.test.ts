@@ -11,6 +11,7 @@ test('sections use stable literal ids in rail order', () => {
     'appearance',
     'cleanup',
     'device-defaults',
+    'system',
     'storage',
     'logger',
     'mcp',
@@ -29,12 +30,12 @@ test('appearance is browser scoped and hub sections are grouped after it', () =>
   const groups = groupSettingsSections();
   expect(groups.map((group) => group.label)).toEqual([SETTINGS_GROUP_LABELS.browser, SETTINGS_GROUP_LABELS.hub]);
   expect(groups[0].sections.map((section) => section.id)).toEqual(['appearance', 'cleanup']);
-  expect(groups[1].sections.map((section) => section.id)).toEqual(['device-defaults', 'storage', 'logger', 'mcp', 'assistant']);
+  expect(groups[1].sections.map((section) => section.id)).toEqual(['device-defaults', 'system', 'storage', 'logger', 'mcp', 'assistant']);
 });
 
-test('retired ids resolve to the merged storage section', () => {
+test('retired ids resolve to their replacements while system is a real section', () => {
   expect(resolveSettingsSection('history').id).toBe('storage');
-  expect(resolveSettingsSection('system').id).toBe('storage');
+  expect(resolveSettingsSection('system').id).toBe('system');
   expect(resolveSettingsSection('mcp-server').id).toBe('mcp');
 });
 

@@ -24,6 +24,9 @@ type MetricsRepo struct {
 	tailWindow    time.Duration
 	tailCache     map[string][]domain.CachedEntry
 	tailCacheLock sync.RWMutex
+
+	maintenanceLock sync.Mutex
+	maintenance     domain.MaintenanceStatus
 }
 
 func NewMetricsRepo() (domain.Repository, error) {
@@ -91,8 +94,12 @@ func (s *MetricsRepo) ViewDeviceTimeRange(device *devices.Device, from time.Time
 }
 
 func (s *MetricsRepo) Prune(expireAt time.Duration) error {
+	started := s.clock.Now()
+	s.maintenanceLock.Lock()
+	s.maintenance.LastStartedAt = started
+	s.maintenanceLock.Unlock()
 
-	currentTime := s.clock.Now()
+	currentTime := started
 	callback := func(key []byte) (bool, error) {
 
 		timestamp, err := s.keyGenerator.GetTimestampFromkey(key)
@@ -103,7 +110,26 @@ func (s *MetricsRepo) Prune(expireAt time.Duration) error {
 		return currentTime.Sub(timestamp) > expireAt, nil
 	}
 
-	return s.kvdb.Prune(callback)
+	err := s.kvdb.Prune(callback)
+
+	s.maintenanceLock.Lock()
+	s.maintenance.LastFinishedAt = s.clock.Now()
+	if err != nil {
+		// The full error may include storage paths; health only needs a bounded category.
+		s.maintenance.LastError = "prune_failed"
+	} else {
+		s.maintenance.LastError = ""
+	}
+	s.maintenanceLock.Unlock()
+	return err
+}
+
+// Maintenance reports the last prune outcome for health collection. The returned
+// value is a copy, so callers cannot mutate repository state.
+func (s *MetricsRepo) Maintenance() domain.MaintenanceStatus {
+	s.maintenanceLock.Lock()
+	defer s.maintenanceLock.Unlock()
+	return s.maintenance
 }
 
 // DeleteBefore removes readings older than cutoff and drops the tail cache, which may still

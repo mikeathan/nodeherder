@@ -3,6 +3,7 @@ import type { SpatialFrame } from '@/types/spatial';
 import type { AppConfig, MCPStatusType } from '@/types/settings.type';
 import type { HubLoadStatus } from '@/types/hub.type';
 import type { KeyValuePair } from '@/types/types.type';
+import type { SystemHealth } from '@/types/system-health';
 
 export interface HubStateModuleState {
   deviceMap: DeviceMap;
@@ -20,4 +21,6 @@ export interface HubStateModuleState {
    */
   lastSyncedAt: number | null;
   mcpStatus: MCPStatusType | null;
+  /** Latest validated aggregate health snapshot; null before the first request. */
+  systemHealth: SystemHealth | null;
 }

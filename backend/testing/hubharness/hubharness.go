@@ -217,9 +217,9 @@ func newFromBridge(tb testing.TB, bridgeList []byte, deviceCount int, transport 
 
 	h := &Harness{Hub: hub, EventHub: eventHub, Paho: paho, Store: appStore}
 
-	// OnConnect subscribes the bridge topics on its own goroutine; let it finish
+	// OnConnect subscribes the seven bridge topics on its own goroutine; let it finish
 	// before bridge/devices adds device topics.
-	h.AwaitSubscriptions(tb, 6)
+	h.AwaitSubscriptions(tb, 7)
 
 	paho.Deliver("zigbee2mqtt/bridge/devices", bridgeList)
 	h.AwaitSubscriptions(tb, deviceCount)

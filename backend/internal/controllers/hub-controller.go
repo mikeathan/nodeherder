@@ -52,6 +52,7 @@ type laneRunner interface {
 	Submit(key string, task func()) error
 	Do(ctx context.Context, key string, fn func() error) error
 	Shutdown(ctx context.Context) error
+	Stats() lanes.Stats
 }
 
 type HubController struct {
@@ -820,6 +821,24 @@ func (m *HubController) SpatialHistoryService() *spatialhistory.Service {
 		return recorder.Service()
 	}
 	return nil
+}
+
+// LaneStats combines the ingress and device executors for health reporting.
+// Capacity is the larger per-lane bound across both executors (an upper bound,
+// not the capacity of every lane); busy, queued and rejected are summed.
+func (m *HubController) LaneStats() lanes.Stats {
+	ingress := m.ingress.Stats()
+	devices := m.deviceLanes.Stats()
+	capacity := ingress.Capacity
+	if devices.Capacity > capacity {
+		capacity = devices.Capacity
+	}
+	return lanes.Stats{
+		Busy:     ingress.Busy + devices.Busy,
+		Queued:   ingress.Queued + devices.Queued,
+		Capacity: capacity,
+		Rejected: ingress.Rejected + devices.Rejected,
+	}
 }
 
 func (m *HubController) shutdownLanes() {

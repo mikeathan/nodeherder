@@ -484,3 +484,21 @@ func TestProviderDevicesExcludedFromPublicContextAndMCP(t *testing.T) {
 	require.NoError(t, err)
 	require.Contains(t, string(encoded), "Private radar sentinel")
 }
+
+func TestSystemHealthRouteRequiresAuthentication(t *testing.T) {
+	for key, value := range map[string]string{"APP_ENV": "development", "OAUTH_CALLBACK_URL": "http://localhost:4120/api/auth/callback", "JWT_SECRET_KEY": "isolated-health-boundary"} {
+		t.Setenv(key, value)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := hubharness.NewFromBridge(t, browserBridge, 2)
+	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
+	require.NoError(t, err)
+
+	r := httptest.NewRequest(http.MethodGet, "/api/system/health", nil)
+	r.RemoteAddr = "203.0.113.9:5000"
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.NotContains(t, w.Body.String(), "uptimeSeconds")
+}

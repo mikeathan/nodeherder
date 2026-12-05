@@ -15,6 +15,7 @@ import (
 	"node-herder/utils"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 )
 
@@ -28,10 +29,19 @@ func main() {
 	}
 	utils.InitFileLogger()
 	utils.SetLogLevel(args.logLevel)
-	if err := run(args.port); err != nil {
+	if err := run(args.port, resolveVersion()); err != nil {
 		utils.LogErrorf("startup or shutdown failed: %v", err)
 		os.Exit(1)
 	}
+}
+
+// resolveVersion returns the build version supplied by the image or the local
+// environment. It falls back to "dev" so source builds still report something.
+func resolveVersion() string {
+	if version := strings.TrimSpace(os.Getenv("APP_VERSION")); version != "" {
+		return version
+	}
+	return "dev"
 }
 
 // prepareRuntime loads environment files and verifies the data and log directories.
@@ -42,21 +52,21 @@ func prepareRuntime() error {
 	return utils.EnsureStorageDirs()
 }
 
-func run(port int) error {
+func run(port int, version string) error {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	return runServer(ctx, port)
+	return runServer(ctx, port, version)
 }
 
 type httpListener interface{ Listen() error }
 
-func runServer(ctx context.Context, port int) error {
+func runServer(ctx context.Context, port int, version string) error {
 	return runWithConnections(ctx, integrations.Bootstrap, func(ctx context.Context, connections *integrations.Service) (httpListener, error) {
 		appStore, err := store.Create(ctx)
 		if err != nil {
 			return nil, fmt.Errorf("create store: %w", err)
 		}
-		h, err := hub.Register(port, appStore, ctx, hub.WithConnections(connections))
+		h, err := hub.Register(port, appStore, ctx, hub.WithConnections(connections), hub.WithVersion(version))
 		if err != nil {
 			return nil, fmt.Errorf("register server: %w", err)
 		}

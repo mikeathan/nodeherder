@@ -781,3 +781,25 @@ func TestWeatherSetupManualRefresh(t *testing.T) {
 		t.Fatal("failed refresh lost last-good data", i, e)
 	}
 }
+
+func TestStatusReportsDegradedAvailabilityWithoutProviderDetails(t *testing.T) {
+	service := DegradedService("storage_unavailable")
+	status := service.Status()
+	if status.Available || status.Error == "" || strings.Contains(status.Error, "/") {
+		t.Fatalf("status = %+v, want unavailable with a sanitized message", status)
+	}
+	if status.QueueDepth != 0 || status.Running != 0 || status.Capacity != 0 {
+		t.Fatalf("degraded scheduler counts = %+v, want zero", status)
+	}
+	if err := service.Close(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestStatusReportsShutdownAsUnavailable(t *testing.T) {
+	service := &Service{closed: true}
+	status := service.Status()
+	if status.Available || !strings.Contains(status.Error, "shutting down") {
+		t.Fatalf("status = %+v, want unavailable during shutdown", status)
+	}
+}
