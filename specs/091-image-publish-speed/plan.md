@@ -16,8 +16,10 @@ Only `apk upgrade` (8.5s) actually needs target-architecture binaries.
    `TARGETOS`/`TARGETARCH`, and build with `GOOS=${TARGETOS} GOARCH=${TARGETARCH:-$(go env GOARCH)}`.
    The distroless stage contains no `RUN`, so arm64 needs no emulation at all.
 2. Frontend Dockerfile: `FROM --platform=$BUILDPLATFORM node:24.23.0-alpine AS builder`;
-   the nginx stage stays per-platform. Replace `RUN rm default.conf` with a `COPY` that
-   overwrites the file. Keep `apk upgrade` and therefore QEMU for the frontend entry only.
+   the nginx stage stays per-platform. Declare `APP_VERSION` after `npm ci` so a version
+   change does not invalidate the shared dependency layer. Replace `RUN rm default.conf`
+   with a `COPY` that overwrites the file. Keep `apk upgrade` and therefore QEMU for the
+   frontend entry only.
 3. Workflow: `tag` keeps checkout, Node setup and `tag_build.sh`; add step outputs
    `version`/`owner`; remove QEMU, Buildx, login and both publish steps; reduce its
    timeout to 5 minutes and permissions to `contents: write`.
@@ -62,6 +64,8 @@ run concurrently → ~3–4 minutes wall clock. Cold caches add one native depen
   expect one slower run.
 - Frontend arm64 still runs `apk upgrade` under QEMU (~10s measured). Removing it would
   save seconds but regress the CVE fix that Trivy gates on.
+- If one matrix entry fails after the other pushes, `latest` may momentarily reference the
+  mixed pair; version tags stay correct and re-running the failed entry fixes it.
 - `manage-stack.sh backup/restore/compact` still resolve a local image tag on
   published-image hosts (spec 090 review finding); out of scope here.
 - No arm64 runtime smoke; only build-time proof.

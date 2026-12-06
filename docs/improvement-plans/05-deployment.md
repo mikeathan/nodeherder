@@ -76,8 +76,9 @@ long cache only for hashed `/assets/`; `map $http_upgrade $connection_upgrade`; 
 `/api/mcp/events`: `proxy_buffering off; proxy_read_timeout 1h;`; WS `proxy_read_timeout 120s`.
 
 **DEP-06.** Buildx multi-arch (`linux/amd64,linux/arm64`) images pushed to `ghcr.io/<owner>/nodeherder-{backend,frontend}`
-on `v*` tags, with SBOM + provenance attestations. `manage-stack.sh pull|start --image-tag vX.Y.Z`
-uses published images; `rebuild` keeps local builds. arm64 is built by Buildx; a QEMU runtime smoke was deferred (spec 090).
+on `v*` tags, with SBOM + provenance attestations. `manage-stack.sh pull|start --image-tag X.Y.Z`
+uses published images (the image tag drops the git `v`); `rebuild` keeps local builds. Publishing
+runs in a parallel job from native builder stages (spec 091). arm64 is built by Buildx; a QEMU runtime smoke was deferred (spec 090).
 
 **DEP-07.** Implemented as `GET /api/system/backup` (session-authenticated, per-DB bbolt
 `tx.WriteTo` snapshots + configs) and offline `nodeherder -backup`/`-restore`, driven by

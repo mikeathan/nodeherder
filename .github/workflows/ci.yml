@@ -53,8 +53,10 @@ jobs:
       # Compilation must not run under QEMU for the published arm64 image (spec 091).
       - name: Check multi-arch build stages stay native
         run: |
-          grep -Fq "FROM --platform=\$BUILDPLATFORM golang:" backend/Dockerfile
-          grep -Fq "FROM --platform=\$BUILDPLATFORM node:" frontend/Dockerfile
+          grep -Fq "FROM --platform=\$BUILDPLATFORM golang:" backend/Dockerfile \
+            || { echo "::error::backend/Dockerfile builder must pin --platform=\$BUILDPLATFORM so arm64 compiles natively (spec 091)."; exit 1; }
+          grep -Fq "FROM --platform=\$BUILDPLATFORM node:" frontend/Dockerfile \
+            || { echo "::error::frontend/Dockerfile builder must pin --platform=\$BUILDPLATFORM so npm runs natively (spec 091)."; exit 1; }
       # Real-time waits hide flaky races; specs use explicit pushes, readiness states or page.clock.
       - name: Reject fixed waits in browser tests
         run: |
@@ -642,7 +644,7 @@ jobs:
       - name: Resolve the release tag
         id: release
         run: |
-          tag=$(git tag --points-at HEAD | head -n 1)
+          tag=$(git tag --points-at HEAD | grep '^v' | sort -V | tail -n 1)
           test -n "$tag"
           echo "version=${tag#v}" >> "$GITHUB_OUTPUT"
           echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
@@ -676,6 +678,8 @@ jobs:
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
 
       - name: Set up QEMU
         if: matrix.component == 'frontend'
