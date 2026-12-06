@@ -1,6 +1,9 @@
 import { AppConfig, DeviceConfig, DeviceDebounce, DeviceSettings } from '@/types/settings.type';
 import { TimeInterval, TimeUnit } from '@/types/types.type';
 
+/** Zigbee2MQTT prefix used when neither the hub nor the environment names one. */
+export const DEFAULT_MQTT_BASE_TOPIC = 'zigbee2mqtt';
+
 export function isTimeInterval(obj: any): obj is TimeInterval {
   return obj && typeof obj === 'object' && typeof obj.unit === 'string' && typeof obj.value === 'number';
 }
@@ -73,7 +76,7 @@ export function createAppconfig(): AppConfig {
       maxTimeAllowed: { value: 0, unit: 'days' },
     },
     mqtt: {
-      baseTopic: 'zigbee2mqtt',
+      baseTopic: DEFAULT_MQTT_BASE_TOPIC,
     },
   };
 }

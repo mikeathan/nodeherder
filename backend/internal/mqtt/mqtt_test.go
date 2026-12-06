@@ -105,8 +105,13 @@ func TestRemoveTopicStopsAcceptingTheTopic(t *testing.T) {
 	received := make(chan string, 2)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
 	paho.Deliver("zigbee2mqtt/fixture", []byte(`{}`))
-	if got := <-received; got != "fixture" {
-		t.Fatalf("handler topic = %q, want fixture", got)
+	select {
+	case got := <-received:
+		if got != "fixture" {
+			t.Fatalf("handler topic = %q, want fixture", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("known topic did not reach the handler")
 	}
 
 	if err := client.RemoveTopic("fixture"); err != nil {
@@ -192,19 +197,30 @@ func TestBaseTopicOptionChangesSubscriptionAndMapping(t *testing.T) {
 	if !slices.Contains(paho.Subscribed(), "home/zigbee/#") {
 		t.Fatalf("subscriptions %v lack home/zigbee/#", paho.Subscribed())
 	}
-	if err := client.AddTopic("lamp"); err != nil {
-		t.Fatal(err)
+	for _, topic := range []string{"lamp", "marker"} {
+		if err := client.AddTopic(topic); err != nil {
+			t.Fatal(err)
+		}
 	}
 	received := make(chan string, 2)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
 	paho.Deliver("home/zigbee/lamp", []byte(`{}`))
+	// The wrong-base topic would arrive before the marker if it were accepted.
 	paho.Deliver("zigbee2mqtt/lamp", []byte(`{}`))
+	paho.Deliver("home/zigbee/marker", []byte(`{}`))
 	if got := <-received; got != "lamp" {
-		t.Fatalf("handler topic = %q, want lamp", got)
+		t.Fatalf("first handler topic = %q, want lamp", got)
+	}
+	if got := <-received; got != "marker" {
+		t.Fatalf("wrong-base topic reached the handler as %q", got)
 	}
 }
 
 func TestTLSConfigFromEnv(t *testing.T) {
+	t.Setenv("MQTT_TLS_CA_FILE", "")
+	t.Setenv("MQTT_TLS_CERT_FILE", "")
+	t.Setenv("MQTT_TLS_KEY_FILE", "")
+	t.Setenv("MQTT_TLS_SERVER_NAME", "")
 	if config, err := mqtt.TLSConfigFromEnv(); err != nil || config != nil {
 		t.Fatalf("empty environment = (%v, %v), want (nil, nil)", config, err)
 	}
@@ -240,6 +256,7 @@ func TestTLSConfigFromEnv(t *testing.T) {
 }
 
 func TestConnectRejectsTLSWithCleartextBroker(t *testing.T) {
+	t.Setenv("MQTT_BROKER", "tcp://localhost:1883")
 	client := mqtt.NewMqttClient(
 		mqtt.WithDefaultMqttConfig(),
 		mqtt.WithTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12}),

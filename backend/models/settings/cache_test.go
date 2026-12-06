@@ -1081,3 +1081,44 @@ func TestValidateMQTTBaseTopic(t *testing.T) {
 		}
 	}
 }
+
+func TestDefaultMQTTConfigRejectsInvalidEnvironment(t *testing.T) {
+	t.Setenv("MQTT_BASE_TOPIC", "zigbee/#")
+	if got := settings.DefaultMQTTConfig().BaseTopic; got != settings.DefaultMQTTBaseTopic {
+		t.Fatalf("DefaultMQTTConfig() = %q, want %q", got, settings.DefaultMQTTBaseTopic)
+	}
+}
+
+type invalidHubSettingsRepo struct {
+	mocks.NopSettingsrepo
+}
+
+func (r *invalidHubSettingsRepo) Load() (*settings.AppConfig, error) {
+	config := settings.NewAppConfig()
+	config.Hub.Timezone = "Not/AZone"
+	config.MQTT = &settings.MQTTConfig{BaseTopic: "bad/#"}
+	return config, nil
+}
+
+func TestInvalidSavedHubSettingsFallBack(t *testing.T) {
+	cache, err := settings.NewAppConfigCache(&invalidHubSettingsRepo{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.HubTimezone(); got != settings.FallbackHubTimezone {
+		t.Fatalf("HubTimezone() = %q, want %q", got, settings.FallbackHubTimezone)
+	}
+	if got := cache.MQTTBaseTopic(); got != settings.DefaultMQTTBaseTopic {
+		t.Fatalf("MQTTBaseTopic() = %q, want %q", got, settings.DefaultMQTTBaseTopic)
+	}
+	snapshot, err := cache.LoadAppConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Hub.Timezone != settings.FallbackHubTimezone {
+		t.Fatalf("snapshot timezone = %q, want %q", snapshot.Hub.Timezone, settings.FallbackHubTimezone)
+	}
+	if snapshot.MQTT == nil || snapshot.MQTT.BaseTopic != settings.DefaultMQTTBaseTopic {
+		t.Fatalf("snapshot MQTT = %+v", snapshot.MQTT)
+	}
+}

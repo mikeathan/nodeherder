@@ -14,6 +14,7 @@ import { HomeModule as home } from './modules/home';
 import { ObservationsModule as observations } from './modules/observations';
 import { NotificationsModule as notifications } from './modules/notifications';
 import createPersistedState from 'vuex-persistedstate';
+import { setDisplayTimeZone } from '@/utils/display-time';
 
 // https://blog.openreplay.com/integrate-vuex-and-typescript/
 
@@ -21,12 +22,31 @@ export const key: InjectionKey<Store<RootState>> = Symbol();
 
 export type StoreType = Store<RootState>;
 
+/**
+ * Applies the committed hub display zone. Keeping this in a subscriber means the
+ * mutation table stays pure, so snapshot replay can apply mutations to a candidate
+ * without changing formatting for the live view.
+ */
+const displayTimeZonePlugin = (stateStore: Store<RootState>) => {
+  stateStore.subscribe((mutation) => {
+    if (
+      mutation.type !== 'hub/setAppConfig' &&
+      mutation.type !== 'hub/resetSnapshot' &&
+      mutation.type !== 'hub/clear'
+    ) {
+      return;
+    }
+    setDisplayTimeZone(stateStore.getters['hub/timezone'] as string);
+  });
+};
+
 export const store = createStore<RootState>({
   plugins: [
     (stateStore) =>
       stateStore.subscribe((mutation) => {
         if (mutation.type === 'auth/logout') void stateStore.dispatch('cleanup');
       }),
+    displayTimeZonePlugin,
     createPersistedState({
       key: 'nodeherder_auth',
       paths: ['auth.authenticated', 'auth.user'],

@@ -43,16 +43,38 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
   208.27 kB (71.53), `SpatialPanel` 80.54 kB (27.08), `DevicePage` 73.68 kB (25.11). All imported
   font weights are referenced (Figtree 400/500/600/700/800, Lexend 300/500), so none were removed.
 
+## Review follow-ups
+
+- [x] T040 — Move display-zone application from mutations to a store subscriber; test replay
+  mutation purity and reset/clear behaviour in `hub-state/index.test.ts`; IDs: FR-06, AC-16.
+- [x] T041 — Validate `MQTT_BASE_TOPIC` and saved timezone/base-topic values with safe fallbacks;
+  tests in `models/settings/cache_test.go`; IDs: FR-01/FR-03.
+- [x] T042 — Remove the optimistic `setHubSettings` commit; the `appConfig` broadcast is the
+  authoritative update; IDs: FR-01, FE-03.
+- [x] T043 — Reload automations only when the timezone changes; IDs: FR-01.
+- [x] T044 — Replace the known-topic slice with a map under `RWMutex`; IDs: FR-04/PERF-05.
+- [x] T045 — Single owners: `settings.FallbackHubTimezone`, `settings.DefaultMQTTBaseTopic`,
+  `DEFAULT_MQTT_BASE_TOPIC` and `useHubTimezone`; IDs: NH-04.
+- [x] T046 — Settings-form edited flag, help copy and `aria-describedby`; IDs: FE-03/FE-04.
+- [x] T047 — Remove unused `formatSmartDate`; IDs: NH-01.
+- [x] T048 — Make TLS/remove-topic/base-topic tests deterministic; IDs: NH-05.
+- [x] T049 — Correct programme-doc statuses for PERF-08 and FEUI-07 partial coverage.
+- [ ] T050 — Deferred: hub-zone calendar boundaries, panel/spatial clocks, chart date ticks and
+  chart-axis reactivity test; record as separate specs/tasks.
+
 ## Handoff
 
-- [x] T030 — Backend: `go build ./...` PASS; `go vet ./...` PASS; `go test ./...` PASS except one
-  transient `internal/services` failure that passed on rerun; affected `-race` packages PASS
-  (`mqtt`, `controllers`, `api`, `utils`, `automations`, `settings`).
-- [x] T031 — Frontend: `npm ci` PASS; `npm test -- --runInBand` PASS with Node 24
-  (173 suites / 1175 tests; Node 18 cannot run the ICU/File suites); `npm run lint` PASS
-  (0 errors); `npm run build` PASS under Node 24; `npm run type-check:e2e` PASS.
+- [x] T030 — Backend: `go build ./...` PASS; `go vet ./...` PASS; `go test ./... -count=1` PASS
+  (after review follow-ups); affected `-race` packages PASS (`mqtt`, `controllers`, `api`, `utils`,
+  `automations`, `settings`). One earlier `internal/services` failure was transient and passed on
+  rerun.
+- [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (173 suites / 1179 tests after the
+  follow-up tests; Node 18 cannot run the ICU/File suites); `npm run lint` PASS (0 errors);
+  `npm run build` PASS under Node 24; `npm run type-check:e2e` PASS.
 - [x] T032 — Browser: `Settings.spec.ts` desktop + mobile PASS (6 each), `DeviceMetrics.spec.ts`
-  desktop PASS (13) and mobile PASS (13), `layout.spec.ts` desktop PASS (5).
+  desktop PASS (13) and mobile PASS (13), `layout.spec.ts` desktop PASS (5). Running desktop and
+  mobile projects in one command can race the shared mock’s hub settings; run projects separately
+  as the repository commands do.
 - [x] T033 — Docs updated (`docs/improvement-plans` README/03/04/09, `docs/setup.md`); MINOR bump
   `frontend/package.json` 2.2.0 → 2.3.0.
 - [x] T034 — Final diff review in progress; findings recorded in the summary.

@@ -17,10 +17,9 @@ import type {
 } from '../../../types/settings.type';
 import type { KeyValuePair } from '@/types/types.type';
 import type { SpatialFrame } from '@/types/spatial';
-import { createAppconfig } from '@/contracts/settings';
+import { createAppconfig, DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
 import { parseSystemHealth } from '@/contracts/system-health';
 import { parseSpatialFrame } from '@/domain/spatial/frames';
-import { setDisplayTimeZone } from '@/utils/display-time';
 import type { SystemHealth } from '@/types/system-health';
 
 // Shared by live Vuex commits and recovery replay; config changes have one implementation.
@@ -32,12 +31,6 @@ export const appConfigMutations: MutationTree<Pick<HubStateModuleState, 'appConf
   },
   setAppConfig(state, config: AppConfig) {
     state.appConfig = config;
-    setDisplayTimeZone(config.hub?.timezone);
-  },
-  setHubSettings(state, settings: HubSettingsType) {
-    state.appConfig.hub.timezone = settings.timezone;
-    state.appConfig.mqtt = { baseTopic: settings.baseTopic };
-    setDisplayTimeZone(settings.timezone);
   },
   setDeviceDefaults(state, defaults: DeviceConfig) {
     state.appConfig.hub.devices.defaults = defaults;
@@ -137,7 +130,7 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     /** IANA display zone; empty means the view falls back to the browser zone. */
     timezone: (state): string => state.appConfig.hub?.timezone ?? '',
     /** Zigbee2MQTT topic prefix shown in settings. */
-    mqttBaseTopic: (state): string => state.appConfig.mqtt?.baseTopic ?? 'zigbee2mqtt',
+    mqttBaseTopic: (state): string => state.appConfig.mqtt?.baseTopic ?? DEFAULT_MQTT_BASE_TOPIC,
     bridge: (state) => (): BridgeSettingsType => state.appConfig.bridge,
     dashboardGroups: (state) => (): DashboardGroups => state.appConfig.hub.dashboardGroups,
     mcpStatus: (state) => (): MCPStatusType | null => state.mcpStatus,
@@ -245,7 +238,6 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       state.deviceMap = {};
       state.spatialFrames = {};
       state.appConfig = createAppconfig();
-      setDisplayTimeZone(undefined);
       state.initialized = false;
       state.loadStatus = 'idle';
       state.lastSyncedAt = null;
@@ -254,7 +246,6 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       state.deviceMap = {};
       state.spatialFrames = {};
       state.appConfig = createAppconfig();
-      setDisplayTimeZone(undefined);
       state.initialized = false;
       state.loadStatus = 'idle';
       state.lastSyncedAt = null;
@@ -387,8 +378,9 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       );
     },
 
-    saveHubSettings({ commit, dispatch }, settings: HubSettingsType) {
-      commit('setHubSettings', settings);
+    saveHubSettings({ dispatch }, settings: HubSettingsType) {
+      // The backend broadcasts the authoritative appConfig on success; committing
+      // here would leave a rejected value visible and re-format history early.
       dispatch(
         'ws/emit',
         {

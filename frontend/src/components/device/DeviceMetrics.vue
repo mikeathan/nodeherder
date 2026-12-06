@@ -12,10 +12,9 @@
   import { formatHistoryRange } from '@/domain/history/format';
   import HistoryView from '@/components/chart/history/HistoryView.vue';
   import HistoryToolbar from '@/components/chart/history/HistoryToolbar.vue';
-  import { store } from '@/store';
-  import { displayTimeZoneLabel } from '@/utils/display-time';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   const props = defineProps<{ id: string }>();
-  const zoneLabel = computed(() => (store.getters['hub/timezone'] as string) || displayTimeZoneLabel());
+  const { label: zoneLabel } = useHubTimezone();
   const route = useRoute();
   const device = computed(() => findDevice(props.id));
   const options = computed(() => historyEntityOptions(device.value));

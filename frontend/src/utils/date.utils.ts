@@ -121,35 +121,6 @@ export function parseTimestamp(value: string | number | undefined, fallback: num
   return typeof value === 'string' ? new Date(value).getTime() : value;
 }
 
-// formatting: Today / Yesterday / same-year / cross-year.
-export function formatSmartDate(dateInput: Date | number): string {
-  const date = typeof dateInput === 'number' ? new Date(dateInput) : dateInput;
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  const dateOnly = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-  const timeStr = displayFormatter({ hour: '2-digit', minute: '2-digit' }, 'en-GB').format(date);
-
-  if (dateOnly.getTime() === today.getTime()) {
-    return `Today ${timeStr}`;
-  }
-
-  if (dateOnly.getTime() === yesterday.getTime()) {
-    return `Yesterday ${timeStr}`;
-  }
-
-  if (date.getFullYear() === now.getFullYear()) {
-    const dateStr = displayFormatter({ day: '2-digit', month: 'short' }, 'en-GB').format(date);
-    return `${dateStr} ${timeStr}`;
-  }
-
-  const dateStr = displayFormatter({ day: '2-digit', month: 'short', year: 'numeric' }, 'en-GB').format(date);
-  return `${dateStr} ${timeStr}`;
-}
-
 let calendarFormatter: { timezone: string; value: Intl.DateTimeFormat } | undefined;
 
 /** Resolve an instant to a Gregorian calendar date in the specified IANA timezone. */

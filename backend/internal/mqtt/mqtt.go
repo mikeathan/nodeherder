@@ -4,9 +4,9 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"fmt"
+	"node-herder/models/settings"
 	"node-herder/utils"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -41,9 +41,6 @@ type Status struct {
 	ConnectAttemptedAt time.Time
 }
 
-// defaultBaseTopic is the Zigbee2MQTT prefix used when no settings value is supplied.
-const defaultBaseTopic string = "zigbee2mqtt"
-
 var bridgeTopics = []string{
 	"bridge/state",
 	"bridge/devices",
@@ -60,8 +57,8 @@ type MqttConfig struct {
 	Password   string
 	ClientType string
 	ClientId   string
-	// BaseTopic is the Zigbee2MQTT prefix without a trailing slash. Empty uses
-	// defaultBaseTopic so existing tests and callers keep the historical value.
+	// BaseTopic is the Zigbee2MQTT prefix without a trailing slash. Empty uses the
+	// settings default so existing tests and callers keep the historical value.
 	BaseTopic string
 	// TLSConfig is applied when the broker URL uses ssl://, tls:// or wss://.
 	TLSConfig *tls.Config
@@ -146,7 +143,7 @@ func brokerUsesTLS(broker string) bool {
 func normalizeBaseTopic(baseTopic string) string {
 	baseTopic = strings.Trim(strings.TrimSpace(baseTopic), "/")
 	if baseTopic == "" {
-		return defaultBaseTopic
+		return settings.DefaultMQTTBaseTopic
 	}
 	return baseTopic
 }
@@ -252,8 +249,8 @@ func NewMqttClient(opts ...func(*MqttConfig)) MqttClient {
 		messageHandler: func(s string, b []byte) {},
 		baseTopic:      normalizeBaseTopic(config.BaseTopic),
 		tlsConfig:      config.TLSConfig,
-		topics:         slices.Clone(bridgeTopics), // RemoveTopic edits in place
-		mu:             sync.Mutex{},
+		topics:         newKnownTopicSet(),
+		mu:             sync.RWMutex{},
 	}
 
 	if config.ClientType != "" {
@@ -273,8 +270,8 @@ type MqttService struct {
 	messageHandler func(string, []byte)
 	baseTopic      string
 	tlsConfig      *tls.Config
-	topics         []string
-	mu             sync.Mutex
+	topics         map[string]struct{}
+	mu             sync.RWMutex
 
 	statusMu    sync.RWMutex
 	status      Status
@@ -291,13 +288,23 @@ func (m *MqttService) sanitizeTopic(topic string) string {
 	return strings.TrimPrefix(topic, m.baseTopic+"/")
 }
 
+// newKnownTopicSet starts with the bridge topics every connection accepts.
+func newKnownTopicSet() map[string]struct{} {
+	topics := make(map[string]struct{}, len(bridgeTopics))
+	for _, topic := range bridgeTopics {
+		topics[topic] = struct{}{}
+	}
+	return topics
+}
+
 // isKnownTopic reports whether a message belongs to a bridge topic or a registered
 // device. The wildcard subscription sees every broker topic, so unknown topics must
 // be dropped before the controller can create a device from them.
 func (m *MqttService) isKnownTopic(topic string) bool {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return slices.Contains(m.topics, topic)
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, known := m.topics[topic]
+	return known
 }
 
 // KnowsTopic reports whether the wildcard handler currently accepts topic. It is a
@@ -469,9 +476,9 @@ func (m *MqttService) subscribe(topic string) error {
 // open; the message handler filters removed topics out.
 func (m *MqttService) RemoveTopic(topic string) error {
 	m.mu.Lock()
-	known := slices.Contains(m.topics, topic)
+	_, known := m.topics[topic]
 	if known {
-		m.topics = slices.DeleteFunc(m.topics, func(t string) bool { return t == topic })
+		delete(m.topics, topic)
 	}
 	m.mu.Unlock()
 	if !known {
@@ -485,11 +492,11 @@ func (m *MqttService) RemoveTopic(topic string) error {
 // deliberately not a broker subscription: one wildcard covers every topic.
 func (m *MqttService) AddTopic(topic string) error {
 	m.mu.Lock()
-	if slices.Contains(m.topics, topic) {
+	if _, known := m.topics[topic]; known {
 		m.mu.Unlock()
 		return nil
 	}
-	m.topics = append(m.topics, topic)
+	m.topics[topic] = struct{}{}
 	m.mu.Unlock()
 
 	utils.LogInfof("Add topic: %s", topic)

@@ -1,6 +1,6 @@
 # Plan: Performance and optimisation
 
-Status: Draft; PERF-01 implemented by [spec 076](../../specs/076-correlated-ws-replies/spec.md); PERF-03 by [spec 088](../../specs/088-metrics-prune-and-compaction/spec.md); PERF-05/07/08/09 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-06
+Status: Draft; PERF-01 implemented by [spec 076](../../specs/076-correlated-ws-replies/spec.md); PERF-03 by [spec 088](../../specs/088-metrics-prune-and-compaction/spec.md); PERF-05/07/09 and the PERF-08 round-trip by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-06
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Performance (PERF)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -95,8 +95,9 @@ v1 bucket readable until complete; rollback reads v1 (BE-04 fixtures for old fil
 **PERF-07.** Compose middleware once at route registration; `CORS` reads origins once at construction
 (config reload is a restart today).
 
-**PERF-08.** Hook builds `logging.LogMessage` directly and broadcasts the struct; levels from
-config (default warn+).
+**PERF-08.** Hook builds `logging.LogMessage` directly and broadcasts the struct. The configurable
+warn+ default was deliberately not applied: spec 075 kept every level streamed by default, and
+`LOG_STREAM_LEVEL` still narrows it. That level-policy part remains a follow-up.
 
 **PERF-09.** Convert hot closure getters (`listAllDevices`, `findDevice`) to cached getters or
 composable-level `computed`; load only used font weights; review route chunks with the analyzer.
@@ -133,7 +134,7 @@ composable-level `computed`; load only used font weights; review route chunks wi
 | PERF-04 | internal/api, store | `routes_test.go` invalidation per device/config; benchmark | pending |
 | PERF-05 | internal/mqtt | `mqtt_test.go` with fake client: one subscribe, filtering | PASS by spec 092: one `<baseTopic>/#` subscription, unknown/echo filtering, race suite |
 | PERF-06 | internal/metrics | migration fixture from v1 file, dual-read, rollup correctness | pending |
-| PERF-07/08/09 | internal/api, utils/logger.go, frontend | existing route/logger tests; bundle report before/after | PASS by spec 092: middleware wrapped once, log struct broadcast directly, cached device getters; build chunks recorded |
+| PERF-07/08/09 | internal/api, utils/logger.go, frontend | existing route/logger tests; bundle report before/after | PASS by spec 092: middleware wrapped once, log struct broadcast directly (level-policy part deferred), cached device getters; build chunks recorded |
 
 Commands: `go test ./...`, `go test -race ./internal/ws/... ./utils/storage/... ./internal/metrics/...`, `go test -bench . -run ^$` on affected packages;
 frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full desktop suite for PERF-01.
@@ -142,8 +143,8 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full de
 
 - PERF-03 was implemented as an offline `-compact`/manager action, not the Storage-settings
   button in the design above; online compaction needs a shared lifecycle lock and is deferred.
-- PERF-05 now opens one `<baseTopic>/#` subscription, but `AddTopic`/`RemoveTopic` still keep an
-  in-memory accepted-name set so bridge handlers and mocks stay bounded; deriving names from the
-  controller registry is a follow-up. A base-topic change needs a hub restart.
+- PERF-05 now opens one `<baseTopic>/#` subscription with an in-memory accepted-name map, so bridge
+  handlers and mocks stay bounded; deriving names from the controller registry is a follow-up. A
+  base-topic change needs a hub restart.
 - PERF-01 touches every WS request path; stage by event type (metrics first, then config loads, then mutations).
 - PERF-06 is the largest change; only start after PERF-00 shows query cost matters at real data sizes.

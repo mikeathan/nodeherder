@@ -1,6 +1,6 @@
 # Plan: Hub settings and performance hygiene
 
-Spec: [spec.md](spec.md) | Status: Implemented (local checks) | Author: engineering | Updated: 2026-12-06
+Spec: [spec.md](spec.md) | Status: Implemented (local checks; review follow-ups recorded) | Author: engineering | Updated: 2026-12-06
 Constitutions: parent 1.0.0; backend 1.0.0, frontend 1.0.0 (proposed)
 
 ## Context and design
@@ -113,11 +113,11 @@ same chunk sizes).
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01/FR-02, AC-01…AC-06 | `backend/models/settings`, `backend/internal/controllers`, `backend/internal/ws` | `go test ./models/settings/... ./internal/controllers/... ./internal/ws/...`; Jest settings tests | PASS: settings cache, controller integration, WS broadcast, validation keep-prior tests |
+| FR-01/FR-02, AC-01…AC-06 | `backend/models/settings`, `backend/internal/controllers`, `backend/internal/ws` | `go test ./models/settings/... ./internal/controllers/... ./internal/ws/...`; Jest settings tests | PASS: settings cache, controller integration, WS broadcast, validation keep-prior tests; invalid env/saved values now fall back |
 | FR-03, AC-07…AC-09 | `backend/internal/mqtt`, `backend/internal/hub.go` | `go test ./internal/mqtt/...`; hub start with a missing CA file | PASS: TLS env table and cleartext rejection |
 | FR-04, AC-10…AC-13 | `backend/internal/mqtt`, `backend/internal/controllers` | `go test -race ./internal/mqtt/... ./internal/controllers/...` | PASS: one wildcard, filtering, reconnect, race suite |
 | FR-05, AC-14/AC-15 | `backend/internal/api`, `backend/utils` | `go test ./internal/api/... ./utils/...` | PASS: middleware-once and structured-log tests |
-| FR-06, AC-16/AC-17 | `frontend/src/utils`, `frontend/src/domain/history`, history/presence components | `npm test -- --runInBand`; `TZ` variations; DeviceMetrics/Settings browser specs | PASS: display-zone tests; DeviceMetrics desktop + mobile |
+| FR-06, AC-16/AC-17 | `frontend/src/utils`, `frontend/src/domain/history`, history/presence components | `npm test -- --runInBand`; `TZ` variations; DeviceMetrics/Settings browser specs | PARTIAL: display-zone helpers and tests pass; calendar boundaries, panel/spatial clocks and chart date ticks remain browser-local (follow-up below) |
 | FR-07, AC-18 | `frontend/src/store/modules/hub-state`, hot composables | Jest store/composable suites | PASS: 173 suites / 1175 tests (Node 24) |
 | AC-19 | `frontend` | `npm run build`; record chunk sizes; font-weight audit | PASS: build succeeded; sizes recorded in tasks T023 |
 | SC-01 | `backend/internal/mqtt` | fake-paho subscription count after connect/reconnect | PASS: one `#` subscription per connect/reconnect |
@@ -139,6 +139,32 @@ History (add `--project=mobile` if the settings rail layout needs it).
 - MQTT TLS has no settings UI by design (NH-03); operators use environment files.
 - No exceptions requested. Approval is not claimed; review is pending.
 
+## Review follow-ups
+
+A post-implementation review found and fixed:
+
+- The display-zone setter ran inside Vuex mutations that snapshot replay applies to a candidate.
+  It now runs in a store subscriber, so replay cannot change live formatting.
+- `MQTT_BASE_TOPIC` and saved timezone/base-topic values are validated before reaching the broker
+  or `Intl.DateTimeFormat`; invalid values fall back with a warning.
+- The optimistic hub-settings commit was removed; the authoritative `appConfig` broadcast drives
+  the UI, and a rejected save no longer leaves a changed zone.
+- Automations are reloaded only when the timezone actually changes.
+- The known-topic set is a map under an `RWMutex`; the per-message scan and exclusive lock are gone.
+- The settings form uses an explicit edited flag so another tab’s update can sync, its help copy
+  matches the backend default, and its errors are linked with `aria-describedby`.
+- Default base topic/timezone and zone-label fallbacks have single owners.
+- Dead `formatSmartDate` was removed; TLS/remove-topic/base-topic tests are deterministic.
+
+Still deferred (recorded in the spec and improvement-plan statuses):
+
+- Calendar-boundary math (`range.ts` Today/Yesterday, `dailyHistoryStats` buckets, custom-range
+  parsing) still follows the browser zone while labels use the hub zone.
+- Panel and spatial clocks (`PanelMode`, `SpatialActivityHistory`), chart date ticks and some
+  status timestamps still use the browser zone.
+- Chart axis labels need a browser test proving they re-render when the display zone changes.
+- The PERF-08 configurable level policy remains out of scope under spec 075’s all-level default.
+
 ## Completion
 
 All acceptance scenarios have local evidence (see `tasks.md` T030–T033):
@@ -146,7 +172,7 @@ All acceptance scenarios have local evidence (see `tasks.md` T030–T033):
 - Backend: `go build ./...`, `go vet ./...`, `go test ./... -count=1` and the affected
   `-race` packages pass. One earlier `internal/services` run failed transiently; the
   package and full suite passed on rerun.
-- Frontend: `npm ci`, Jest (`173` suites / `1175` tests under Node 24), `npm run lint`
+- Frontend: `npm ci`, Jest (`173` suites / `1179` tests under Node 24), `npm run lint`
   (`0` errors), `vue-tsc`/`vite build`, and `npm run type-check:e2e` pass. Node 18 cannot
   run the File/ICU suites; the repository `.nvmrc` is 24.
 - Browser: Settings (desktop + mobile), DeviceMetrics (desktop + mobile) and layout

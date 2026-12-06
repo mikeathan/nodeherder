@@ -17,19 +17,21 @@
     mqttBaseTopicError,
     timezoneOptions,
   } from '@/domain/settings/policy';
-  import { displayTimeZoneLabel, getDisplayTimeZone } from '@/utils/display-time';
+  import { DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
 
   const offline = computed(() => store.getters['ws/getConnectionStatus'] !== 'connected');
-  const savedTimezone = computed(() => (store.getters['hub/timezone'] as string) || '');
+  const { timezone: savedTimezone, label: displayZone } = useHubTimezone();
   const savedBaseTopic = computed(() => store.getters['hub/mqttBaseTopic'] as string);
 
-  const browserZone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const effectiveZone = computed(() => savedTimezone.value || getDisplayTimeZone() || browserZone);
+  const effectiveZone = computed(() => savedTimezone.value || displayZone.value);
 
   const timezone = ref(effectiveZone.value);
   const baseTopic = ref(savedBaseTopic.value);
   const error = ref('');
   const saved = ref(false);
+  /** True while the user owns the draft, so an external update must not overwrite it. */
+  const edited = ref(false);
 
   const zoneOptions = computed(() => {
     const options = timezoneOptions();
@@ -43,10 +45,10 @@
   const dirty = computed(() => timezone.value !== effectiveZone.value || baseTopic.value !== savedBaseTopic.value);
   const baseTopicChanged = computed(() => baseTopic.value.trim() !== savedBaseTopic.value);
 
-  // Another tab or a reconnect replaces the draft unless this form is mid-edit.
+  // Another tab or a reconnect replaces the draft only when the user has not edited it.
   watch([savedTimezone, savedBaseTopic], ([zone, topic]) => {
-    if (error.value || dirty.value) return;
-    timezone.value = zone || browserZone;
+    if (error.value || edited.value) return;
+    timezone.value = zone || displayZone.value;
     baseTopic.value = topic;
   });
 
@@ -63,6 +65,8 @@
     const next = buildHubSettings(timezone.value, baseTopic.value);
     if (next.timezone === savedTimezone.value && next.baseTopic === savedBaseTopic.value) return;
     error.value = '';
+    // The draft is exactly what was submitted; the next appConfig broadcast may sync it.
+    edited.value = false;
     store.dispatch('hub/saveHubSettings', next);
     saved.value = true;
   }
@@ -88,20 +92,21 @@
         <UiField
           label="Hub timezone"
           for="hub-timezone"
-          help="Automation clock times and history labels use this IANA zone. The browser zone is shown until one is saved.">
+          help="Automation clock times and history labels use this IANA zone. The hub default applies until you save a different one.">
           <UiSelect
             id="hub-timezone"
             :model-value="timezone"
             :options="zoneOptions"
             label="Hub timezone"
+            aria-describedby="hub-timezone-help"
             :disabled="offline"
-            @update:model-value="timezone = String($event); saved = false" />
+            @update:model-value="timezone = String($event); edited = true; saved = false" />
         </UiField>
 
         <UiField
           label="Zigbee2MQTT base topic"
           for="mqtt-base-topic"
-          help="The prefix Zigbee2MQTT publishes under. The default is zigbee2mqtt."
+          :help="`The prefix Zigbee2MQTT publishes under. The default is ${DEFAULT_MQTT_BASE_TOPIC}.`"
           :error="baseTopicError">
           <input
             id="mqtt-base-topic"
@@ -110,10 +115,11 @@
             type="text"
             autocomplete="off"
             spellcheck="false"
-            placeholder="zigbee2mqtt"
+            :placeholder="DEFAULT_MQTT_BASE_TOPIC"
             :disabled="offline"
             :aria-invalid="!!baseTopicError || undefined"
-            @input="saved = false" />
+            :aria-describedby="baseTopicError ? 'mqtt-base-topic-err' : 'mqtt-base-topic-help'"
+            @input="edited = true; saved = false" />
         </UiField>
 
         <p v-if="baseTopicChanged" class="nh-alert is-warn" role="status">
@@ -133,9 +139,6 @@
       </form>
     </UiCard>
 
-    <p class="nh-help">
-      Display zone: <strong>{{ savedTimezone || displayTimeZoneLabel() }}</strong>. A blank saved value
-      follows each browser.
-    </p>
+    <p class="nh-help">Display zone: <strong>{{ displayZone }}</strong>.</p>
   </section>
 </template>

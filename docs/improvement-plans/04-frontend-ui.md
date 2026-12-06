@@ -1,6 +1,6 @@
 # Plan: Frontend and UI
 
-Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-06
+Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-07 helpers by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-06
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Frontend/UI (FEUI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -119,7 +119,7 @@ No backend contract change except via PERF-01. Dependency removals verified by b
 | FEUI-02 | store/modules/ws, domain/commands.ts | unit test for closed socket; e2e toggle while hub stopped | pending |
 | FEUI-03/04 | package.json, src/modules, src/components/device | `npm ci`, `npm run lint`, `npm run build`, container build | PASS (spec 081): test-only packages moved to devDependencies, unused packages removed, legacy eslintConfig deleted; `npm ci`, lint, Jest and build green |
 | FEUI-06 | components/panel, public/ | `e2e/panel.spec.ts` (wake-lock stub), manual tablet check | pending |
-| FEUI-07 | domain formatting helpers | Jest with `TZ` variations | PASS by spec 092: `display-time.ts` uses `hub.timezone`, history/console/presence formatters read it, browser fallback covered |
+| FEUI-07 | domain formatting helpers | Jest with `TZ` variations | PARTIAL by spec 092: `display-time.ts` uses `hub.timezone` for history/console/home-presence helpers with browser fallback. Follow-up: calendar boundaries (`range.ts`, `dailyHistoryStats`), panel/spatial clocks and chart date ticks still use the browser zone. |
 | FEUI-08 | e2e/layout.spec.ts | axe report clean for serious/critical | pending |
 
 Commands: `npm test -- --runInBand`, `npm run lint`, `npm run build`, `npm run type-check:e2e`,

@@ -4,10 +4,9 @@
   import type { Expose } from '@/types/device';
   import { formatExposeValue } from '@/domain/exposes';
   import { formatHistoryMoment } from '@/domain/history/format';
-  import { store } from '@/store';
-  import { displayTimeZoneLabel } from '@/utils/display-time';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   const props = defineProps<{ series: HistorySeries; expose: Expose }>();
-  const zoneLabel = computed(() => (store.getters['hub/timezone'] as string) || displayTimeZoneLabel());
+  const { label: zoneLabel } = useHubTimezone();
   const samplePage = ref(0);
   const pageCount = computed(() => Math.ceil(props.series.data.length / 100));
   const samples = computed(() => [...props.series.data].reverse().slice(samplePage.value * 100, (samplePage.value + 1) * 100));

@@ -25,6 +25,12 @@ test('blank or missing zone falls back to the browser formatter', () => {
   expect(displayTimeZoneLabel()).toMatch(/\S/);
 });
 
+test('an invalid zone falls back instead of making formatters throw', () => {
+  setDisplayTimeZone('Not/AZone');
+  expect(getDisplayTimeZone()).toBeUndefined();
+  expect(() => displayFormatter({ hour: '2-digit' }).format(new Date())).not.toThrow();
+});
+
 test('formatters are cached per zone and options', () => {
   setDisplayTimeZone('Europe/Berlin');
   const first = displayFormatter({ hour: '2-digit', minute: '2-digit' });

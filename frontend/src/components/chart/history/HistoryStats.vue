@@ -5,13 +5,13 @@
   import { numericStats } from '@/domain/history/numeric';
   import { dailyHistoryStats, statisticsDisplaySeries } from '@/domain/history/stats';
   import { formatWithUnit } from '@/utils/units';
-  import { displayFormatter, displayTimeZoneLabel } from '@/utils/display-time';
-  import { store } from '@/store';
+  import { displayFormatter } from '@/utils/display-time';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { statisticsHistoryOptions, type HistoryChartSeries } from './options';
   import { useChartAppearance } from '@/composables/history/useChartAppearance';
   const HistoryCanvas = defineAsyncComponent(() => import('./HistoryCanvas.vue'));
   const props = defineProps<{ series: HistorySeries; expose: Expose; daily?: boolean }>();
-  const zoneLabel = computed(() => (store.getters['hub/timezone'] as string) || displayTimeZoneLabel());
+  const { label: zoneLabel } = useHubTimezone();
   const appearance = useChartAppearance();
   const displayed = computed(() => statisticsDisplaySeries(props.series, props.expose));
   const unit = computed(() => displayed.value.unit);

@@ -212,14 +212,17 @@ func (h *HubController) registerEventHubEvents() {
 			return nil, errors.New("save hub settings failed. Invalid payload type")
 		}
 
+		previousTimezone := appconfig.HubTimezone()
 		cfg, err := appconfig.SaveHubSettings(req.Timezone, req.BaseTopic)
 		if err != nil {
 			return nil, err
 		}
-		// The scheduler is not a settings Task; rebase its jobs explicitly so a
-		// timezone change applies without a restart.
-		automations.SetScheduleTimezone(cfg.Hub.Timezone)
-		h.automationEngine.Initialize()
+		// The scheduler is not a settings Task; rebase its jobs only when the zone
+		// actually changed. A base-topic-only save must not reload every automation.
+		if cfg.Hub.Timezone != previousTimezone {
+			automations.SetScheduleTimezone(cfg.Hub.Timezone)
+			h.automationEngine.Initialize()
+		}
 		utils.LogInfof("Hub settings updated: timezone=%s, mqtt base topic=%s", cfg.Hub.Timezone, cfg.MQTT.BaseTopic)
 		return cfg, nil
 	})

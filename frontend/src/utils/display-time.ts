@@ -16,6 +16,18 @@ function normalizeZone(zone: string | null | undefined): string | undefined {
   return value === '' ? undefined : value;
 }
 
+/** Drop an invalid IANA name so a corrupt record cannot make every formatter throw. */
+function validZone(zone: string | null | undefined): string | undefined {
+  const value = normalizeZone(zone);
+  if (!value) return undefined;
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: value });
+    return value;
+  } catch {
+    return undefined;
+  }
+}
+
 /**
  * Set the zone used by the formatter helpers. Called when the app config loads or
  * changes; an empty value restores the viewer's browser zone.
@@ -23,7 +35,7 @@ function normalizeZone(zone: string | null | undefined): string | undefined {
  * @param zone IANA zone name from `hub.timezone`, or null/undefined to reset.
  */
 export function setDisplayTimeZone(zone?: string | null): void {
-  const next = normalizeZone(zone);
+  const next = validZone(zone);
   if (next === displayTimeZone) return;
   displayTimeZone = next;
   formatterCache.clear();

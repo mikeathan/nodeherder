@@ -1,5 +1,8 @@
 import { beforeEach, describe, expect, test } from '@jest/globals';
 import { store } from '@/store/index';
+import { appConfigMutations } from '@/store/modules/hub-state';
+import { createAppconfig } from '@/contracts/settings';
+import { getDisplayTimeZone, setDisplayTimeZone } from '@/utils/display-time';
 import { default as hubState } from '../../../../../../docs/hub_state.json';
 
 const snapshot = JSON.parse(JSON.stringify((hubState as { payload: { devices: unknown[]; config: unknown } }).payload));
@@ -59,5 +62,36 @@ describe('hub system health', () => {
     expect(store.getters['hub/systemHealth']()).not.toBeNull();
     store.commit('hub/clear');
     expect(store.getters['hub/systemHealth']()).toBeNull();
+  });
+});
+
+describe('display timezone plugin', () => {
+  beforeEach(() => {
+    store.commit('hub/clear');
+    setDisplayTimeZone(undefined);
+  });
+
+  test('a committed app config applies the hub zone', () => {
+    const config = createAppconfig();
+    config.hub.timezone = 'Europe/Berlin';
+    store.commit('hub/setAppConfig', config);
+    expect(getDisplayTimeZone()).toBe('Europe/Berlin');
+  });
+
+  test('reset and clear return formatting to the browser zone', () => {
+    const config = createAppconfig();
+    config.hub.timezone = 'Europe/Berlin';
+    store.commit('hub/setAppConfig', config);
+    store.commit('hub/resetSnapshot');
+    expect(getDisplayTimeZone()).toBeUndefined();
+  });
+
+  test('replay mutation tables do not change live formatting', () => {
+    setDisplayTimeZone('Europe/Berlin');
+    const candidate = { appConfig: createAppconfig() };
+    const config = createAppconfig();
+    config.hub.timezone = 'America/New_York';
+    appConfigMutations.setAppConfig(candidate, config);
+    expect(getDisplayTimeZone()).toBe('Europe/Berlin');
   });
 });

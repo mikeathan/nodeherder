@@ -188,9 +188,14 @@ type MQTTConfig struct {
 	BaseTopic string `json:"baseTopic"`
 }
 
+// FallbackHubTimezone is the zone used when neither settings nor the environment
+// names a valid IANA zone. Keeping one constant stops the settings and automation
+// packages from drifting apart.
+const FallbackHubTimezone = "Europe/London"
+
 // DefaultHubTimezone resolves the timezone for a record that has none. HUB_TIMEZONE
 // keeps the spec 075 behaviour for existing installs; TZ follows the container default
-// introduced by spec 083; Europe/London preserves the historical fallback.
+// introduced by spec 083; FallbackHubTimezone preserves the historical fallback.
 func DefaultHubTimezone() string {
 	for _, candidate := range []string{os.Getenv("HUB_TIMEZONE"), os.Getenv("TZ")} {
 		name := strings.TrimSpace(candidate)
@@ -202,7 +207,7 @@ func DefaultHubTimezone() string {
 		}
 		utils.LogWarnf("timezone %q is not a known IANA zone; ignoring it", name)
 	}
-	return "Europe/London"
+	return FallbackHubTimezone
 }
 
 // DefaultMQTTBaseTopic is the Zigbee2MQTT prefix when neither settings nor the
@@ -210,10 +215,14 @@ func DefaultHubTimezone() string {
 const DefaultMQTTBaseTopic = "zigbee2mqtt"
 
 // DefaultMQTTConfig seeds a new hub from MQTT_BASE_TOPIC, otherwise the Zigbee2MQTT
-// default. Saved settings always win over the environment on later starts.
+// default. Saved settings always win over the environment on later starts. An invalid
+// env value falls back to the default instead of reaching the broker subscription.
 func DefaultMQTTConfig() *MQTTConfig {
 	baseTopic := strings.TrimSpace(os.Getenv("MQTT_BASE_TOPIC"))
 	if baseTopic == "" {
+		baseTopic = DefaultMQTTBaseTopic
+	} else if err := ValidateMQTTBaseTopic(baseTopic); err != nil {
+		utils.LogWarnf("MQTT_BASE_TOPIC=%q is invalid (%v); using %s", baseTopic, err, DefaultMQTTBaseTopic)
 		baseTopic = DefaultMQTTBaseTopic
 	}
 	return &MQTTConfig{BaseTopic: baseTopic}

@@ -275,14 +275,29 @@ func NewAppConfigCache(store Repository, task []Task) (*AppConfigCache, error) {
 		config.Hub.Devices.Defaults.CommandConfirmationTimeoutMs = newDefaultConfirmationTimeout()
 	}
 	// Fields added after the first settings record was written resolve their
-	// environment/default value here; the record is rewritten on the next save.
-	if strings.TrimSpace(config.Hub.Timezone) == "" {
+	// environment/default value here; invalid legacy/manual values are replaced so
+	// the public snapshot cannot carry a zone the browser formatter rejects.
+	timezone := strings.TrimSpace(config.Hub.Timezone)
+	if timezone == "" {
 		config.Hub.Timezone = DefaultHubTimezone()
+	} else if _, err := time.LoadLocation(timezone); err != nil {
+		utils.LogWarnf("saved hub timezone %q is not a known IANA zone; using the default", timezone)
+		config.Hub.Timezone = DefaultHubTimezone()
+	} else {
+		config.Hub.Timezone = timezone
 	}
 	if config.MQTT == nil {
 		config.MQTT = DefaultMQTTConfig()
-	} else if strings.TrimSpace(config.MQTT.BaseTopic) == "" {
-		config.MQTT.BaseTopic = DefaultMQTTBaseTopic
+	} else {
+		baseTopic := strings.TrimSpace(config.MQTT.BaseTopic)
+		if baseTopic == "" {
+			config.MQTT.BaseTopic = DefaultMQTTConfig().BaseTopic
+		} else if err := ValidateMQTTBaseTopic(baseTopic); err != nil {
+			utils.LogWarnf("saved MQTT base topic %q is invalid; using the environment/default", baseTopic)
+			config.MQTT.BaseTopic = DefaultMQTTConfig().BaseTopic
+		} else {
+			config.MQTT.BaseTopic = baseTopic
+		}
 	}
 	changes := &changeNotifier{}
 	cache := &AppConfigCache{
@@ -494,10 +509,18 @@ func (s *AppConfigCache) LoadLoggerConfig() (*LoggerConfig, error) {
 func (s *AppConfigCache) HubTimezone() string {
 	s.mutex.RLock()
 	defer s.mutex.RUnlock()
-	if s.appConfig == nil || s.appConfig.Hub == nil || strings.TrimSpace(s.appConfig.Hub.Timezone) == "" {
+	if s.appConfig == nil || s.appConfig.Hub == nil {
 		return DefaultHubTimezone()
 	}
-	return strings.TrimSpace(s.appConfig.Hub.Timezone)
+	name := strings.TrimSpace(s.appConfig.Hub.Timezone)
+	if name == "" {
+		return DefaultHubTimezone()
+	}
+	if _, err := time.LoadLocation(name); err != nil {
+		utils.LogWarnf("saved hub timezone %q is not a known IANA zone; using the default", name)
+		return DefaultHubTimezone()
+	}
+	return name
 }
 
 // MQTTBaseTopic reports the saved Zigbee2MQTT prefix, falling back to the
@@ -505,10 +528,18 @@ func (s *AppConfigCache) HubTimezone() string {
 func (s *AppConfigCache) MQTTBaseTopic() string {
 	s.mutex.RLock()
 	defer s.mutex.RUnlock()
-	if s.appConfig == nil || s.appConfig.MQTT == nil || strings.TrimSpace(s.appConfig.MQTT.BaseTopic) == "" {
+	if s.appConfig == nil || s.appConfig.MQTT == nil {
 		return DefaultMQTTConfig().BaseTopic
 	}
-	return strings.TrimSpace(s.appConfig.MQTT.BaseTopic)
+	baseTopic := strings.TrimSpace(s.appConfig.MQTT.BaseTopic)
+	if baseTopic == "" {
+		return DefaultMQTTConfig().BaseTopic
+	}
+	if err := ValidateMQTTBaseTopic(baseTopic); err != nil {
+		utils.LogWarnf("saved MQTT base topic %q is invalid; using the environment/default", baseTopic)
+		return DefaultMQTTConfig().BaseTopic
+	}
+	return baseTopic
 }
 
 // SaveHubSettings persists the timezone and MQTT base topic after validating them.

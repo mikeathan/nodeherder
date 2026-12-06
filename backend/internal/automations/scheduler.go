@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"node-herder/models/settings"
 	"node-herder/utils"
 	"os"
 	"regexp"
@@ -267,8 +268,9 @@ func (s *Scheduler) Do(action func() error) error {
 	return nil
 }
 
-// DefaultHubTimezone is the zone automation clock times are read in when HUB_TIMEZONE is unset.
-const DefaultHubTimezone = "Europe/London"
+// DefaultHubTimezone is the zone automation clock times are read in when no saved or
+// environment zone is valid. It aliases the settings fallback so both owners agree.
+const DefaultHubTimezone = settings.FallbackHubTimezone
 
 var scheduleZone struct {
 	sync.Mutex

@@ -1,6 +1,6 @@
 # Spec: Hub settings and performance hygiene
 
-ID: 092 | Status: Implemented (local checks) | Owner: engineering | Updated: 2026-12-06
+ID: 092 | Status: Implemented (local checks; review follow-ups recorded) | Owner: engineering | Updated: 2026-12-06
 Constitution: 1.0.0 (proposed) | Components: backend, frontend
 
 ## Problem, scope, exclusions
@@ -24,7 +24,10 @@ This spec delivers two improvement-plan groups in one branch:
 Out of scope: live reconnect when the base topic changes (a hub restart applies it), MQTT TLS
 secrets in settings or the browser (they stay in environment variables), Sun triggers (FEAT-06),
 last-known device state (FEAT-04), full i18n, Pinia/Vitest migration (FEUI-09), and changing the
-remote log stream's default level (spec 075 kept every level by default).
+remote log stream's default level (spec 075 kept every level by default). Also deferred after
+review: moving Today/Yesterday, daily buckets and custom-range parsing to the hub zone, the panel
+and spatial clocks, chart date ticks, and the remaining browser-local status timestamps (see
+`plan.md` follow-up).
 
 ## Scenarios and acceptance
 
@@ -91,8 +94,9 @@ Independent verification: Jest `display-time`/history-format/date-utils tests, s
 DeviceMetrics/History browser specs.
 
 - AC-16: Given `hub.timezone` is set, when history moments, clock labels, axis labels, console
-  timestamps or presence times render, then they use the hub zone and the viewer's locale; the zone
-  label next to history shows the hub zone.
+  timestamps or the home presence card time render, then they use the hub zone and the viewer's
+  locale; the zone label next to history shows the hub zone. (Calendar-range boundaries, panel and
+  spatial clocks and chart date ticks are the deferred follow-up listed above.)
 - AC-17: Given `hub.timezone` is empty or absent (legacy payload), then formatting falls back to the
   browser zone and existing output is unchanged.
 - AC-18: Given device state changes, when components read `hub/devices` or `hub/deviceMap`, then they
