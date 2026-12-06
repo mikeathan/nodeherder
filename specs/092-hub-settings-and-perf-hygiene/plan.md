@@ -167,7 +167,8 @@ Still deferred (recorded in the spec and improvement-plan statuses):
 
 ## Completion
 
-All acceptance scenarios have local evidence (see `tasks.md` T030–T033):
+All implemented acceptance scenarios have local evidence (see `tasks.md` T030–T033);
+FR-06/AC-16 is partial, with the deferred time surfaces listed above:
 
 - Backend: `go build ./...`, `go vet ./...`, `go test ./... -count=1` and the affected
   `-race` packages pass. One earlier `internal/services` run failed transiently; the
