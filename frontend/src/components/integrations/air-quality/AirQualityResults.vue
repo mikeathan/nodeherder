@@ -12,9 +12,11 @@
   } from '@/domain/integrations/air-quality';
   import type { AirQualityForecast } from '@/types/integrations/air-quality';
   import { createZonedTimeFormatter, formatInstant, formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { formatQuantity } from '@/utils/units';
 
   const props = defineProps<{ forecast: AirQualityForecast }>();
+  const { timezone } = useHubTimezone();
   const current = computed(() => currentAirQualityPoint(props.forecast));
   const categoryLabel = computed(() => airQualityCategoryLabel(props.forecast.category));
   const tone = computed(() => airQualityCategoryTone(props.forecast.category));
@@ -73,8 +75,8 @@
         </div>
       </div>
       <p v-else class="aq-muted">No pollutant values were returned.</p>
-      <p class="aq-muted">Captured {{ formatLocalDateTime(forecast.captured_at) }}</p>
-      <p class="aq-muted">Last checked {{ formatLocalDateTime(forecast.last_checked_at) }}</p>
+      <p class="aq-muted">Captured {{ formatLocalDateTime(forecast.captured_at, timezone) }}</p>
+      <p class="aq-muted">Last checked {{ formatLocalDateTime(forecast.last_checked_at, timezone) }}</p>
       <p v-if="forecast.freshness === 'stale'" role="status">This air-quality data is out of date.</p>
     </section>
 

@@ -8,7 +8,9 @@
   import IntegrationSections from '../shared/IntegrationSections.vue';
   import { useConnectionDetail } from '@/composables/integrations/useConnectionDetail';
   import { formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import '../connections.css';
+  const { timezone } = useHubTimezone();
   const {
     item,
     tab,
@@ -112,7 +114,7 @@
         <summary>Recent checks</summary>
         <ol class="connection-list">
           <li v-for="run in [...item.runs].reverse()" :key="run.operation_id">
-            {{ formatLocalDateTime(run.at) }} — {{ run.message }}
+            {{ formatLocalDateTime(run.at, timezone) }} — {{ run.message }}
           </li>
         </ol>
       </details>

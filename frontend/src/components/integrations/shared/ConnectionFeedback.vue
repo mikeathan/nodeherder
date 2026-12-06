@@ -2,16 +2,18 @@
   import { focusConnectionField } from '../field-focus';
   import type { ConnectionFailure } from '@/types/integrations';
   import { formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   function hasField(path: string) {
     return Boolean(document.getElementById(path));
   }
   defineProps<{ error?: ConnectionFailure | null; busy?: boolean; compactBusy?: boolean }>();
+  const { timezone } = useHubTimezone();
 </script>
 <template>
   <div v-if="error" class="connection-notice connection-error" role="alert">
     <p>{{ error.message }}</p>
     <p v-if="error.retry_at" class="connection-muted">
-      Try again after {{ formatLocalDateTime(error.retry_at) }}.
+      Try again after {{ formatLocalDateTime(error.retry_at, timezone) }}.
     </p>
     <ul v-if="error.field_errors?.length" class="connection-list">
       <li v-for="field in error.field_errors" :key="field.path">

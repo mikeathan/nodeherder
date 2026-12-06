@@ -9,11 +9,13 @@
   import { formatQuantity } from '@/utils/units';
   import { weatherIcon } from '@/components/ui/icons';
   import { calendarDateInZone, formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiPager from '@/components/ui/UiPager.vue';
   import WeatherDayCard from './WeatherDayCard.vue';
   import WeatherStatGrid from './WeatherStatGrid.vue';
   const props = defineProps<{ forecast: WeatherForecast }>();
+  const { timezone } = useHubTimezone();
   const hourlyPanel = ref<HTMLElement>();
   const hourDetailPanel = ref<HTMLElement>();
   const selectedDate = ref<string | null>(null);
@@ -112,7 +114,7 @@
       <p v-if="!headline" class="weather-muted" role="status">
         No saved forecast. Refresh to retrieve one.
       </p>
-      <p class="weather-muted">Last refreshed {{ formatLocalDateTime(forecast.captured_at) }}</p>
+      <p class="weather-muted">Last refreshed {{ formatLocalDateTime(forecast.captured_at, timezone) }}</p>
       <p v-if="forecast.freshness === 'stale'" role="status">This forecast is out of date.</p>
     </section>
     <section
@@ -149,7 +151,7 @@
         </div>
         <h2>{{ selectedDetail.conditionLabel }}</h2>
         <WeatherStatGrid :stats="selectedDetail.stats" />
-        <p class="weather-muted">Last refreshed {{ formatLocalDateTime(forecast.captured_at) }}</p>
+        <p class="weather-muted">Last refreshed {{ formatLocalDateTime(forecast.captured_at, timezone) }}</p>
         <p v-if="forecast.freshness === 'stale'" role="status">This forecast is out of date.</p>
       </template>
       <div

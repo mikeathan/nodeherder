@@ -7,7 +7,9 @@
   import { SCHEDULE_UNITS, formatScheduleInterval, toIntervalSeconds, type ScheduleUnit } from '@/domain/schedule';
   import { credentialLabel, credentialSlots } from '@/domain/integrations/credentials';
   import { formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import type { ConnectionInstance, ProviderDefinition } from '@/types/integrations';
+  const { timezone } = useHubTimezone();
   const props = defineProps<{
     item: ConnectionInstance;
     definition: ProviderDefinition | null;
@@ -145,16 +147,16 @@
             Saving this setting does not contact the provider.
           </p>
           <p v-if="item.schedule?.next_due_at" class="connection-muted">
-            Next automatic refresh: {{ formatLocalDateTime(item.schedule.next_due_at) }}.
+            Next automatic refresh: {{ formatLocalDateTime(item.schedule.next_due_at, timezone) }}.
           </p>
           <p v-if="item.schedule?.last_attempt_at" class="connection-muted">
-            Last attempt: {{ formatLocalDateTime(item.schedule.last_attempt_at) }}.
+            Last attempt: {{ formatLocalDateTime(item.schedule.last_attempt_at, timezone) }}.
           </p>
           <p v-if="item.schedule?.last_success_at" class="connection-muted">
-            Last successful refresh: {{ formatLocalDateTime(item.schedule.last_success_at) }}.
+            Last successful refresh: {{ formatLocalDateTime(item.schedule.last_success_at, timezone) }}.
           </p>
           <p v-if="item.schedule?.last_failure_at" class="connection-muted">
-            Last refresh failure: {{ formatLocalDateTime(item.schedule.last_failure_at) }} ({{
+            Last refresh failure: {{ formatLocalDateTime(item.schedule.last_failure_at, timezone) }} ({{
               item.schedule.consecutive_failures
             }}
             consecutive).

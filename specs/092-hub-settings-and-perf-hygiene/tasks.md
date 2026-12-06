@@ -71,7 +71,8 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
   IDs: FR-09, AC-25; tests `src/__tests__/domain/history/range.test.ts` and `stats.test.ts`
   plus the non-hub `timezoneId` DeviceMetrics browser flow.
 - [x] T053 — Remaining household time surfaces: panel, spatial, banners, relative-time
-  title, observation focus and chart ticks; IDs: FR-10, AC-26; panel/home/wireless browser suites
+  title, observation focus, integration timestamps and chart ticks; IDs: FR-10, AC-26;
+  panel/home/wireless/browser suites
   and component type-check pass.
 - [x] T054 — Chart options accept the zone and depend on it; IDs: FR-10, AC-27; Jest options
   test plus a non-hub `timezoneId` DeviceMetrics flow; chart options re-render from the
