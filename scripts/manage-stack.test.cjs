@@ -124,6 +124,16 @@ test('--fix-ownership repairs managed paths and continues start', t => {
   assert.ok(has(r, 'up'));
 });
 
+test('--fix-ownership reports the manual command when the helper fails', t => {
+  const f = fixture(t);
+  f.installOwnershipTools('1000');
+  const r = f.run(['start', 'backend', '--fix-ownership'], { MOCK_PROJECT: 'nodeherder', MOCK_FAIL: 'chown' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /Ownership repair failed/);
+  assert.match(r.output, /sudo chown -R 65532:65532/);
+  assert.equal(has(r, 'up'), false);
+});
+
 test('--fix-ownership dry-run previews repairs without Docker', t => {
   const f = fixture(t);
   f.installOwnershipTools('1000');
