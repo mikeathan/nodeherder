@@ -4,6 +4,7 @@ import {
   formatHistoryCoverage,
   formatHistoryMinutes,
   formatHistoryMoment,
+  formatHistoryRange,
   formatHistoryPreciseDuration,
   formatHistorySharePercent,
   formatHistorySpan,
@@ -76,4 +77,11 @@ test('history clock follows the display zone while keeping the viewer locale', (
   setDisplayTimeZone('America/New_York');
   expect(formatHistoryClock(instant)).toMatch(/^05:00$/);
   setDisplayTimeZone(undefined);
+});
+
+test('history clock and range accept an explicit hub zone', () => {
+  const instant = Date.parse('2026-07-01T09:00:00Z');
+  expect(formatHistoryClock(instant, 'Europe/London')).toMatch(/^10:00$/);
+  expect(formatHistoryClock(instant, 'America/New_York')).toMatch(/^05:00$/);
+  expect(formatHistoryRange(instant, instant, 'Europe/London')).toContain('10:00');
 });

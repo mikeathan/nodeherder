@@ -49,14 +49,33 @@ Observed facts (verified on `main` at `96ee1137`):
   not change, and record the retained bookkeeping as debt (the broker no longer sees per-topic
   subscriptions).
 
-### Bundle A — display timezone (FEUI-07)
+### Bundle A — display timezone and calendar semantics (FEUI-07)
 
 - Add `frontend/src/utils/display-time.ts`: one cached `Intl.DateTimeFormat` factory, a display-zone
-  setter and a zone label. The hub store calls the setter from `setAppConfig`, `setHubSettings`,
-  `resetSnapshot` and `clear`.
-- `domain/history/format.ts` and `date.utils.ts` use the display formatter; callers keep their
-  signatures. Components that print a zone label read the `hub/timezone` getter and fall back to the
-  browser label when it is empty, so existing Jest expectations are unchanged.
+  setter and a zone label. A store subscriber applies the committed `hub.timezone`; mutations stay
+  pure so snapshot replay cannot change live formatting.
+- Add `frontend/src/domain/datetime/zone-calendar.ts` for the inverse problem: start of day, add
+  calendar days, hub wall time → instant and instant → `datetime-local`, including DST gaps and
+  overlaps. Use `Intl` parts and candidate-offset matching; never `setHours`/`getTimezoneOffset` for
+  zone math.
+- `historyRange(period, now, zone, customFrom?, customTo?)` and `dailyHistoryStats(series, zone)`
+  use the hub zone for Today/Yesterday, daily buckets and custom inputs. Custom inputs are labelled
+  and shown as hub wall time; a nonexistent DST time is rejected visibly.
+- `formatHistory*` gains an optional zone; chart options take the zone explicitly and the computed
+  options depend on it, so `HistoryCanvas` re-renders ticks/tooltips on a zone change.
+- Remaining household time surfaces (panel, spatial, banners, relative-time title, observation
+  focus, chart ticks) use the same display formatter; UTC-only evidence and provider zones stay
+  unchanged.
+
+### Bundle A — MCP explicit ranges
+
+- Add optional `from`/`to` strings to the MCP intent and tool schema. RFC3339 with an offset is
+  exact; values without an offset and date-only values are interpreted in the saved hub timezone
+  (date-only `to` means end of that hub day).
+- Validate the pair, order, parseability and maximum range before querying; explicit ranges override
+  `time_scope`. `today`/`yesterday` now use the hub timezone instead of UTC.
+- Inject a timezone provider from the MCP server composition root (`configCache.HubTimezone()`), so a
+  live settings change applies on the next query without restarting MCP.
 
 ### Bundle B — performance hygiene
 
@@ -117,8 +136,11 @@ same chunk sizes).
 | FR-03, AC-07…AC-09 | `backend/internal/mqtt`, `backend/internal/hub.go` | `go test ./internal/mqtt/...`; hub start with a missing CA file | PASS: TLS env table and cleartext rejection |
 | FR-04, AC-10…AC-13 | `backend/internal/mqtt`, `backend/internal/controllers` | `go test -race ./internal/mqtt/... ./internal/controllers/...` | PASS: one wildcard, filtering, reconnect, race suite |
 | FR-05, AC-14/AC-15 | `backend/internal/api`, `backend/utils` | `go test ./internal/api/... ./utils/...` | PASS: middleware-once and structured-log tests |
-| FR-06, AC-16/AC-17 | `frontend/src/utils`, `frontend/src/domain/history`, history/presence components | `npm test -- --runInBand`; `TZ` variations; DeviceMetrics/Settings browser specs | PARTIAL: display-zone helpers and tests pass; calendar boundaries, panel/spatial clocks and chart date ticks remain browser-local (follow-up below) |
-| FR-07, AC-18 | `frontend/src/store/modules/hub-state`, hot composables | Jest store/composable suites | PASS: 173 suites / 1175 tests (Node 24) |
+| FR-06, AC-16/AC-17 | `frontend/src/utils`, `frontend/src/domain/history`, history/presence components | `npm test -- --runInBand`; `TZ` variations; DeviceMetrics/Settings browser specs | PASS: history/panel/spatial/status surfaces use the hub zone with browser fallback |
+| FR-07, AC-18 | `frontend/src/store/modules/hub-state`, hot composables | Jest store/composable suites | PASS: store/composable suites |
+| FR-08, AC-20…AC-24 | `backend/internal/mcp/{intent,tools,timescope,server,resources}` | unit and tool-handler tests; MCP schema/prompt review | PASS: range parsing, paired validation, explicit precedence, hub-zone scopes |
+| FR-09, AC-25 | `frontend/src/domain/datetime`, `domain/history`, `DeviceMetrics` | Jest zone/DST tests; browser custom-range flow | PASS: zone/DST tests and the non-hub `timezoneId` range test |
+| FR-10, AC-26/AC-27 | `frontend/src/{components,composables,domain}` | Jest options tests; Playwright with non-hub `timezoneId` | PASS: options zone test; panel/home/wireless/settings history browser suites |
 | AC-19 | `frontend` | `npm run build`; record chunk sizes; font-weight audit | PASS: build succeeded; sizes recorded in tasks T023 |
 | SC-01 | `backend/internal/mqtt` | fake-paho subscription count after connect/reconnect | PASS: one `#` subscription per connect/reconnect |
 | SC-02 | both | full commands below | PASS locally; review/CI pending |
@@ -156,28 +178,28 @@ A post-implementation review found and fixed:
 - Default base topic/timezone and zone-label fallbacks have single owners.
 - Dead `formatSmartDate` was removed; TLS/remove-topic/base-topic tests are deterministic.
 
-Still deferred (recorded in the spec and improvement-plan statuses):
+Also addressed in this scope: history calendar boundaries, daily buckets, custom ranges, MCP
+explicit `from`/`to`, panel/spatial/status/chart date surfaces, and chart options that depend on the
+display zone.
 
-- Calendar-boundary math (`range.ts` Today/Yesterday, `dailyHistoryStats` buckets, custom-range
-  parsing) still follows the browser zone while labels use the hub zone.
-- Panel and spatial clocks (`PanelMode`, `SpatialActivityHistory`), chart date ticks and some
-  status timestamps still use the browser zone.
-- Chart axis labels need a browser test proving they re-render when the display zone changes.
-- The PERF-08 configurable level policy remains out of scope under spec 075’s all-level default.
+Still deferred: the PERF-08 configurable level policy remains out of scope under spec 075’s
+all-level default; router registration after the first request, event-hub cleanup on a TLS startup
+error, and lock-free logging around `ScheduleLocation` remain low-risk cleanup outside this spec.
 
 ## Completion
 
 All implemented acceptance scenarios have local evidence (see `tasks.md` T030–T033);
-FR-06/AC-16 is partial, with the deferred time surfaces listed above:
+all acceptance scenarios implemented in this branch have local evidence; the PERF-08 level policy remains deferred by design:
 
 - Backend: `go build ./...`, `go vet ./...`, `go test ./... -count=1` and the affected
-  `-race` packages pass. One earlier `internal/services` run failed transiently; the
+  `-race` packages (`mcp`, `automations`, `settings`, `mqtt`, `controllers`, `api`, `utils`) pass. One earlier `internal/services` run failed transiently; the
   package and full suite passed on rerun.
-- Frontend: `npm ci`, Jest (`174` suites / `1181` tests under Node 24), `npm run lint`
+- Frontend: `npm ci`, Jest (`175` suites / `1193` tests under Node 24), `npm run lint`
   (`0` errors), `vue-tsc`/`vite build`, and `npm run type-check:e2e` pass. Node 18 cannot
   run the File/ICU suites; the repository `.nvmrc` is 24.
-- Browser: Settings (desktop + mobile), DeviceMetrics (desktop + mobile) and layout
-  (desktop) pass.
+- Browser: Settings (6 desktop + 6 mobile), DeviceMetrics (14 + 14 including the non-hub
+  `timezoneId` range test), devices (11), panel (14), home (15), layout (5) and wireless (40)
+  desktop pass.
 - Bundle evidence (AC-19): largest chunks are the app entry 458.1 kB / 152.6 kB gzip,
   GroupDashboard 250.7 / 85.2, chart 208.3 / 71.5, SpatialPanel 80.5 / 27.1 and DevicePage
   73.7 / 25.1. Every imported font weight is referenced, so none were removed.

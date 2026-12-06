@@ -42,7 +42,8 @@ export function historyOptions(
   unit: string,
   step: boolean,
   bars: boolean,
-  linear = false
+  linear = false,
+  zone?: string
 ): HistoryChartOptions {
   return {
     responsive: true,
@@ -54,8 +55,8 @@ export function historyOptions(
     interaction: { mode: 'nearest', axis: 'x', intersect: false },
     layout: { padding: { top: 8, right: 8 } },
     datasets: { line: lineDataset(style, step, linear), bar: barDataset(style) },
-    plugins: { legend: { display: false }, tooltip: tooltip(style, unit) },
-    scales: { x: xScale(style, from, to), y: yScale(style, unit, bars) },
+    plugins: { legend: { display: false }, tooltip: tooltip(style, unit, zone) },
+    scales: { x: xScale(style, from, to, zone), y: yScale(style, unit, bars) },
   };
 }
 function chartAnimation(style: ChartAppearance): HistoryChartOptions['animation'] {
@@ -63,12 +64,19 @@ function chartAnimation(style: ChartAppearance): HistoryChartOptions['animation'
 }
 
 /** Floating ranges encode spread; mean/last markers use the same measured-value axis. */
-export function statisticsHistoryOptions(style: ChartAppearance, from: number, to: number, unit: string): HistoryChartOptions {
-  const options = historyOptions(style, from, to, unit, false, true);
+export function statisticsHistoryOptions(
+  style: ChartAppearance,
+  from: number,
+  to: number,
+  unit: string,
+  zone?: string
+): HistoryChartOptions {
+  const options = historyOptions(style, from, to, unit, false, true, false, zone);
   options.parsing = { xAxisKey: 'x', yAxisKey: 'y' };
   if (options.scales) options.scales.y = yScale(style, unit, false);
   if (options.scales?.x?.ticks) {
-    options.scales.x.ticks.callback = (value) => new Date(Number(value)).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    options.scales.x.ticks.callback = (value) =>
+      formatHistoryAxisLabel(Number(value), to - from, false, zone);
   }
   if (options.plugins?.tooltip?.callbacks) {
     // ONE formatter for every tooltip in the family; an inline copy here is what made the same
@@ -117,13 +125,13 @@ function lineDataset(style: ChartAppearance, step: boolean, linear: boolean): No
 function barDataset(style: ChartAppearance): NonNullable<Datasets['bar']> {
   return { backgroundColor: style.color, borderRadius: 4, borderSkipped: false, barPercentage: 0.65 };
 }
-function tooltip(style: ChartAppearance, unit: string): Tooltip {
+function tooltip(style: ChartAppearance, unit: string, zone?: string): Tooltip {
   return {
     ...tooltipColors(style),
     displayColors: false,
     callbacks: {
       title: (items) =>
-        items.length && items[0].parsed.x !== null ? formatHistoryMoment(items[0].parsed.x) : '',
+        items.length && items[0].parsed.x !== null ? formatHistoryMoment(items[0].parsed.x, zone) : '',
       label: (item) => tooltipValue(item.parsed.y, unit),
     },
   };
@@ -139,7 +147,7 @@ function tooltipColors(style: ChartAppearance) {
     borderWidth: 1,
   };
 }
-function xScale(style: ChartAppearance, from: number, to: number): NonNullable<Scales['x']> {
+function xScale(style: ChartAppearance, from: number, to: number, zone?: string): NonNullable<Scales['x']> {
   return {
     type: 'linear',
     min: from,
@@ -156,7 +164,7 @@ function xScale(style: ChartAppearance, from: number, to: number): NonNullable<S
       maxTicksLimit: 3,
       autoSkip: false,
       maxRotation: 0,
-      callback: (value) => formatHistoryAxisLabel(Number(value), to - from, false),
+      callback: (value) => formatHistoryAxisLabel(Number(value), to - from, false, zone),
     },
   };
 }

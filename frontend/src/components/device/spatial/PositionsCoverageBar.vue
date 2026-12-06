@@ -20,7 +20,9 @@
     totalSampleCount,
   } from '@/domain/spatial/positions-strip';
   import { useElementSize } from '@/composables/positions/useElementSize';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
 
+  const { timezone } = useHubTimezone();
   const props = defineProps<{
     segments: readonly SessionSegment[];
     selectedId: string;
@@ -123,7 +125,7 @@
   }
 
   function edgeLabel(at: number): string {
-    return clock(at, { date: showDate.value, seconds: false });
+    return clock(at, { date: showDate.value, seconds: false }, timezone.value);
   }
 
   function label(segment: SessionSegment): string {

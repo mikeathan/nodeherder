@@ -6,7 +6,7 @@
   import { formatHistoryMoment } from '@/domain/history/format';
   import { useHubTimezone } from '@/composables/useHubTimezone';
   const props = defineProps<{ series: HistorySeries; expose: Expose }>();
-  const { label: zoneLabel } = useHubTimezone();
+  const { timezone: zone, label: zoneLabel } = useHubTimezone();
   const samplePage = ref(0);
   const pageCount = computed(() => Math.ceil(props.series.data.length / 100));
   const samples = computed(() => [...props.series.data].reverse().slice(samplePage.value * 100, (samplePage.value + 1) * 100));
@@ -29,7 +29,7 @@
           </thead>
           <tbody>
             <tr v-for="(point, i) in samples" :key="i">
-              <td :title="new Date(point.timestamp).toISOString()">{{ formatHistoryMoment(point.timestamp) }}</td>
+              <td :title="new Date(point.timestamp).toISOString()">{{ formatHistoryMoment(point.timestamp, zone) }}</td>
               <td>{{ format(point.value) }}</td>
             </tr>
           </tbody>

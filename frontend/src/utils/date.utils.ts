@@ -1,4 +1,4 @@
-import { displayFormatter, getDisplayTimeZone } from './display-time';
+import { displayFormatter, getDisplayTimeZone, zonedFormatter } from './display-time';
 
 export const toUTC = (date: Date): Date => {
   // Create a new Date object to avoid modifying the original
@@ -80,23 +80,21 @@ export const getLastWeekStartEndDate = (): {
   return { from, to };
 };
 
-export const formatTimestamp = (timestamp: number): string => {
+export const formatTimestamp = (timestamp: number, zone?: string): string => {
   try {
     const date = new Date(timestamp);
     const ms = String(date.getMilliseconds()).padStart(3, '0');
-    const base = displayFormatter(
-      {
-        day: '2-digit',
-        month: '2-digit',
-        year: 'numeric',
-        hour: '2-digit',
-        minute: '2-digit',
-        second: '2-digit',
-      },
-      'en-GB'
-    ).format(date);
-    return `${base}.${ms}`;
-  } catch (error) {
+    const options: Intl.DateTimeFormatOptions = {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+      second: '2-digit',
+    };
+    const formatter = zone ? zonedFormatter(zone, options, 'en-GB') : displayFormatter(options, 'en-GB');
+    return `${formatter.format(date)}.${ms}`;
+  } catch {
     return 'Invalid Date';
   }
 };
@@ -112,8 +110,11 @@ export function formatDuration(durationMs: number): string {
   return `${minutes}m`;
 }
 
-export function formatTime(timestamp: number): string {
-  return displayFormatter({ hour: '2-digit', minute: '2-digit' }, 'en-GB').format(new Date(timestamp));
+export function formatTime(timestamp: number, zone?: string): string {
+  const options: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+  return (zone ? zonedFormatter(zone, options, 'en-GB') : displayFormatter(options, 'en-GB')).format(
+    new Date(timestamp)
+  );
 }
 
 export function parseTimestamp(value: string | number | undefined, fallback: number): number {
@@ -153,9 +154,9 @@ export function formatShortCalendarDate(date: string): string {
 }
 
 /** Format a saved instant using the display zone (hub timezone when configured). */
-export function formatLocalDateTime(instant: string): string {
-  const zone = getDisplayTimeZone();
-  return new Date(instant).toLocaleString(undefined, zone ? { timeZone: zone } : undefined);
+export function formatLocalDateTime(instant: string, zone?: string): string {
+  const target = zone ?? getDisplayTimeZone();
+  return new Date(instant).toLocaleString(undefined, target ? { timeZone: target } : undefined);
 }
 
 /** Format an instant with a caller-owned formatter for the desired timezone. */

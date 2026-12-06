@@ -59,20 +59,39 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
 - [x] T047 — Remove unused `formatSmartDate`; IDs: NH-01.
 - [x] T048 — Make TLS/remove-topic/base-topic tests deterministic; IDs: NH-05.
 - [x] T049 — Correct programme-doc statuses for PERF-08 and FEUI-07 partial coverage.
-- [ ] T050 — Deferred: hub-zone calendar boundaries, panel/spatial clocks, chart date ticks and
-  chart-axis reactivity test; record as separate specs/tasks.
+- [x] T050 — MCP explicit range: optional `from`/`to`, hub-zone parsing, pair/order/limit
+  validation, explicit-range precedence, hub-zone `today`/`yesterday`; IDs: FR-08,
+  AC-20…AC-24; tests in `internal/mcp/{intent,tools,timescope,resources}`; range offsets,
+  hub-zone scopes, date-only boundaries, pair/order/limit failures and tool validation pass.
+- [x] T051 — Zone calendar helper for start-of-day, calendar-day addition and
+  `datetime-local` conversion with DST gap/overlap handling; IDs: FR-09, AC-25;
+  tests in `src/__tests__/domain/datetime/zone-calendar.test.ts` cover London/New York/
+  Kathmandu, DST gap/overlap and skipped midnight.
+- [x] T052 — Hub-zone history ranges: Today/Yesterday, custom inputs, daily buckets;
+  IDs: FR-09, AC-25; tests `src/__tests__/domain/history/range.test.ts` and `stats.test.ts`
+  plus the non-hub `timezoneId` DeviceMetrics browser flow.
+- [x] T053 — Remaining household time surfaces: panel, spatial, banners, relative-time
+  title, observation focus and chart ticks; IDs: FR-10, AC-26; panel/home/wireless browser suites
+  and component type-check pass.
+- [x] T054 — Chart options accept the zone and depend on it; IDs: FR-10, AC-27; Jest options
+  test plus a non-hub `timezoneId` DeviceMetrics flow; chart options re-render from the
+  zone dependency.
+- [ ] T055 — Remaining low-risk cleanup (router registration after serve, TLS startup hub
+  cleanup, ScheduleLocation lock/log): separate follow-up.
 
 ## Handoff
 
 - [x] T030 — Backend: `go build ./...` PASS; `go vet ./...` PASS; `go test ./... -count=1` PASS
   (after review follow-ups); affected `-race` packages PASS (`mqtt`, `controllers`, `api`, `utils`,
-  `automations`, `settings`). One earlier `internal/services` failure was transient and passed on
-  rerun.
-- [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (174 suites / 1181 tests after the
+  `automations`, `settings`, `mcp`). One earlier `internal/services` failure was transient and
+  passed on rerun.
+- [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (175 suites / 1193 tests after the
   follow-up tests; Node 18 cannot run the ICU/File suites); `npm run lint` PASS (0 errors);
   `npm run build` PASS under Node 24; `npm run type-check:e2e` PASS.
 - [x] T032 — Browser: `Settings.spec.ts` desktop + mobile PASS (6 each), `DeviceMetrics.spec.ts`
-  desktop PASS (13) and mobile PASS (13), `layout.spec.ts` desktop PASS (5). Running desktop and
+  desktop PASS (14) and mobile PASS (14, including the non-hub `timezoneId` range test),
+  `layout.spec.ts` desktop PASS (5), `devices.spec.ts` desktop PASS (11), `panel.spec.ts`
+  desktop PASS (14), `home.spec.ts` desktop PASS (15) and `wireless.spec.ts` desktop PASS (40). Running desktop and
   mobile projects in one command can race the shared mock’s hub settings; run projects separately
   as the repository commands do.
 - [x] T033 — Docs updated (`docs/improvement-plans` README/03/04/09, `docs/setup.md`); MINOR bump

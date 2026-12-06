@@ -23,11 +23,9 @@ This spec delivers two improvement-plan groups in one branch:
 
 Out of scope: live reconnect when the base topic changes (a hub restart applies it), MQTT TLS
 secrets in settings or the browser (they stay in environment variables), Sun triggers (FEAT-06),
-last-known device state (FEAT-04), full i18n, Pinia/Vitest migration (FEUI-09), and changing the
-remote log stream's default level (spec 075 kept every level by default). Also deferred after
-review: moving Today/Yesterday, daily buckets and custom-range parsing to the hub zone, the panel
-and spatial clocks, chart date ticks, and the remaining browser-local status timestamps (see
-`plan.md` follow-up).
+last-known device state (FEAT-04), full i18n, Pinia/Vitest migration (FEUI-09), changing the
+remote log stream's default level (spec 075 kept every level by default), UTC-only evidence
+timelines, and provider-owned integration zones.
 
 ## Scenarios and acceptance
 
@@ -88,15 +86,30 @@ Independent verification: `internal/api` and `utils` tests.
   `logging.LogMessage` struct directly and no marshal/unmarshal round-trip occurs; `LOG_STREAM_LEVEL`
   filtering and the hook-free local loggers are unchanged.
 
-### US-05 — Show hub times and keep device reads cheap (priority P2)
+### US-05 — Query MCP metrics with explicit ranges and the hub timezone (priority P1)
+
+Independent verification: `internal/mcp/intent`, `internal/mcp/timescope`, `internal/mcp/tools` and
+`internal/mcp/resources` tests.
+
+- AC-20: Given an MCP query with `time_scope: today` or `yesterday`, when it is translated, then the
+  calendar boundary uses the saved hub timezone, not UTC.
+- AC-21: Given `from` and `to` as RFC3339 values with an offset, when translated, then the exact
+  instants are used and the offset is honoured.
+- AC-22: Given `from`/`to` without an offset, or a date-only value, then it is interpreted in the
+  saved hub timezone; a date-only `to` means the end of that hub day.
+- AC-23: Given only one of `from`/`to`, an unparsable value, `from >= to`, or a range beyond the
+  query service limit, then the tool returns a `validation_error` and does not query.
+- AC-24: Given both `from`/`to` and `time_scope`, then the explicit range wins; the tool description
+  and system prompt state that.
+
+### US-06 — Show hub times and keep device reads cheap (priority P2)
 
 Independent verification: Jest `display-time`/history-format/date-utils tests, store tests and the
 DeviceMetrics/History browser specs.
 
 - AC-16: Given `hub.timezone` is set, when history moments, clock labels, axis labels, console
-  timestamps or the home presence card time render, then they use the hub zone and the viewer's
-  locale; the zone label next to history shows the hub zone. (Calendar-range boundaries, panel and
-  spatial clocks and chart date ticks are the deferred follow-up listed above.)
+  timestamps, the home presence card or the remaining household time surfaces render, then they use
+  the hub zone and the viewer's locale; the zone label next to history shows the hub zone.
 - AC-17: Given `hub.timezone` is empty or absent (legacy payload), then formatting falls back to the
   browser zone and existing output is unchanged.
 - AC-18: Given device state changes, when components read `hub/devices` or `hub/deviceMap`, then they
@@ -104,6 +117,15 @@ DeviceMetrics/History browser specs.
   observable.
 - AC-19: Given the production bundle is built, then the largest route chunks are recorded and no
   unused font weight import is removed without evidence; the audit result is reported.
+- AC-25: Given a browser zone different from the hub zone, when Today/Yesterday, daily statistics,
+  or a custom range is used, then the calendar boundaries and the `datetime-local` values are
+  interpreted in the hub zone; a nonexistent DST wall time is rejected with a visible error.
+- AC-26: Given the same mismatch, when the panel clock, spatial history, connection/status banners,
+  relative-time titles, observation focus or chart date ticks render, then they use the hub zone;
+  UTC-only evidence and provider-owned zones remain explicitly unchanged.
+- AC-27: Given the display zone changes, when a history chart is open, then its axis ticks/tooltips
+  and the zone label update without a page reload; a test covers the options dependency and the
+  browser flow.
 
 ## Requirements and success
 
@@ -120,6 +142,12 @@ DeviceMetrics/History browser specs.
 - FR-06: Centralise display-zone formatting and use the hub zone in history/presence/console
   surfaces. Acceptance: AC-16, AC-17.
 - FR-07: Provide cached `devices`/`deviceMap` getters and use them in hot paths. Acceptance: AC-18.
+- FR-08: Accept explicit `from`/`to` in the MCP query tool, parse them with the hub timezone, and
+  use the hub timezone for `time_scope` calendar ranges. Acceptance: AC-20…AC-24.
+- FR-09: Make history calendar boundaries, daily buckets and custom ranges follow the hub zone, with
+  DST gap/overlap handling. Acceptance: AC-25.
+- FR-10: Apply the hub zone to the remaining household time surfaces and make chart options depend
+  on the zone. Acceptance: AC-26/AC-27.
 - NFR-01: A timezone change re-parses automation schedules within the same save (no restart);
   a base-topic change intentionally requires a restart and is labelled in the UI.
 - NFR-02: No household data, broker credentials or TLS key material enters settings JSON, logs or the

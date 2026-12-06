@@ -5,6 +5,7 @@
   import { clampHistoryRange, panHistoryRange, zoomHistoryRange, type HistoryRange } from '@/domain/history/range';
   import { formatExposeValue, exposeDisplayLabel } from '@/domain/exposes';
   import { formatHistoryMoment, formatHistoryRange } from '@/domain/history/format';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import NumericHistory from './NumericHistory.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import type { HistoryInteraction } from './interactions';
@@ -15,11 +16,12 @@
     mobileTools.value.querySelector('summary')?.focus();
   }
   const props = defineProps<{ series: HistorySeries; expose: Expose; compact?: boolean }>();
+  const { timezone: zone } = useHubTimezone();
   const bounds = computed(() => ({ from: props.series.from, to: props.series.to }));
   const range = ref<HistoryRange>({ ...bounds.value });
   const readout = ref('');
   watch(() => props.series, () => { range.value = { ...bounds.value }; readout.value = ''; });
-  const rangeLabel = computed(() => formatHistoryRange(range.value.from, range.value.to));
+  const rangeLabel = computed(() => formatHistoryRange(range.value.from, range.value.to, zone.value));
   function change(next: HistoryRange) { range.value = clampHistoryRange(next, bounds.value); readout.value = ''; }
   function scrub(at: number | null) {
     if (at === null) { readout.value = ''; return; }
@@ -29,7 +31,7 @@
     const right = points[Math.min(low, points.length - 1)], left = points[Math.max(0, low - 1)];
     const point = right && left ? (Math.abs(right.timestamp - at) < Math.abs(left.timestamp - at) ? right : left) : right;
     readout.value = point
-      ? `${formatHistoryMoment(point.timestamp)} · ${formatExposeValue(props.expose, point.value)}`
+      ? `${formatHistoryMoment(point.timestamp, zone.value)} · ${formatExposeValue(props.expose, point.value)}`
       : 'No recorded sample';
   }
   const controls = [

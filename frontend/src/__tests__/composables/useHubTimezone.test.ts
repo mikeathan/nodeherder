@@ -20,9 +20,9 @@ describe('useHubTimezone', () => {
     expect(label.value).toBe('Europe/Berlin');
   });
 
-  test('falls back to a readable label when the payload has no zone', () => {
+  test('falls back to the browser zone when the payload has no zone', () => {
     const { timezone, label } = useHubTimezone();
-    expect(timezone.value).toBe('');
-    expect(label.value).toMatch(/\S/);
+    expect(timezone.value).toMatch(/\S/);
+    expect(label.value).toBe(timezone.value);
   });
 });

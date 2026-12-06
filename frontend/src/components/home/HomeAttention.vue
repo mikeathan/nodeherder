@@ -12,7 +12,9 @@
   import { useDashboardGroups } from '@/composables/useDashboardGroups';
   import { useAutomationsLoader } from '@/composables/useAutomations';
   import { useNow } from '@/composables/useClock';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { useMediaQuery } from '@/composables/useMediaQuery';
+  import { zonedFormatter } from '@/utils/display-time';
   import type { NetworkSummary } from '@/domain/network';
   import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
   import { OVERVIEW_REASON_LABEL, type OverviewIssue } from '@/domain/overview';
@@ -28,6 +30,7 @@
   const { groups } = useDashboardGroups();
   const automations = useAutomationsLoader();
   const now = useNow();
+  const { timezone } = useHubTimezone();
   const startHere = ref<HTMLElement | null>(null);
   const reviewHighlighted = ref(false);
   let reviewTimer: ReturnType<typeof setTimeout> | null = null;
@@ -51,7 +54,9 @@
   const mcp = computed(() => store.getters['hub/mcpStatus']());
   const lastSynced = computed(() => store.getters['hub/lastSyncedAt']() as number | null);
   const snapshot = computed(() =>
-    lastSynced.value === null ? 'waiting for the first sync' : `snapshot ${new Date(lastSynced.value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+    lastSynced.value === null
+      ? 'waiting for the first sync'
+      : `snapshot ${zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit' }).format(new Date(lastSynced.value))}`
   );
 
   /** Device lens URL for one status bucket; the devices lens owns the filters. */

@@ -62,6 +62,19 @@ curl -sS http://localhost:4110/api/mcp \
 Replace target/metrics with values from your hub. Ambiguous targets return candidates;
 do not assume one was selected. Discover current schemas through `tools/list`.
 
+`time_scope` calendar scopes (`today`, `yesterday`) use the saved hub timezone. An explicit
+range can be passed instead with `from` and `to` (both required):
+
+```bash
+curl -sS http://localhost:4110/api/mcp \
+  -H 'Content-Type: application/json' \
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"query_device","arguments":{"target_name":"Living room presence sensor","metrics":["presence"],"from":"2026-07-01T09:00:00+01:00","to":"2026-07-01T11:00:00+01:00","aggregation":"last"}}}'
+```
+
+RFC3339 values keep their offset. Values without an offset, and date-only values, are read
+in the hub timezone; a date-only `to` covers that whole hub day. Explicit `from`/`to` override
+`time_scope`. Response `formatted_time` values remain UTC RFC3339.
+
 For update notifications, keep an SSE connection open:
 
 ```bash

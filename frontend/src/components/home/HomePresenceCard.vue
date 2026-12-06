@@ -6,6 +6,7 @@
   import { useDerivedPresence } from '@/composables/spatial/useDerivedPresence';
   import { useInViewport } from '@/composables/useInViewport';
   import { useSpatialPreview } from '@/composables/spatial/useSpatialPreview';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { formatTime } from '@/utils/date.utils';
   import { derivedPresenceDisplay } from '@/domain/spatial/derived';
   import {
@@ -41,7 +42,10 @@
     () => props.card.device_id,
     () => livePreview.value && visible.value && !document.hidden
   );
-  const updatedLabel = computed(() => (preview.updatedAt.value ? formatTime(preview.updatedAt.value) : ''));
+  const { timezone } = useHubTimezone();
+  const updatedLabel = computed(() =>
+    preview.updatedAt.value ? formatTime(preview.updatedAt.value, timezone.value) : ''
+  );
 </script>
 
 <template>

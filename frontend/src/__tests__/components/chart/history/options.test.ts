@@ -47,6 +47,24 @@ test('final-sample markers retain contrast and chart guides stay subtle and dash
   (chart.scales?.x?.afterBuildTicks as (scale: typeof axis) => void)(axis);
   expect(axis.ticks.map((tick) => tick.value)).toEqual([0, 50, 100]);
 });
+test('chart ticks and tooltips follow the explicit hub zone', () => {
+  const instant = Date.parse('2026-07-01T09:00:00Z');
+  const tick = (zone: string) => {
+    const options = historyOptions(style, instant, instant + 3600000, '°C', false, false, false, zone);
+    return (options.scales?.x?.ticks?.callback as (value: unknown) => string)(instant);
+  };
+  expect(tick('Europe/London')).toBe('10:00');
+  expect(tick('America/New_York')).toBe('05:00');
+
+  const title = (zone: string) => {
+    const options = historyOptions(style, instant, instant + 3600000, '°C', false, false, false, zone);
+    const callback = options.plugins?.tooltip?.callbacks?.title as (items: { parsed: { x: number } }[]) => string;
+    return callback([{ parsed: { x: instant } }]);
+  };
+  expect(title('Europe/London')).toContain('10:00');
+  expect(title('America/New_York')).toContain('05:00');
+});
+
 test('statistics parse floating ranges, fit the measured axis and name range/marker tooltips', () => {
   const options = statisticsHistoryOptions(style, 0, 86400000, '°C');
   expect(options.parsing).toEqual({ xAxisKey: 'x', yAxisKey: 'y' });

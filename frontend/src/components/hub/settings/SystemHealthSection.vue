@@ -7,6 +7,7 @@
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { store } from '@/store';
   import { formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { formatQuantity } from '@/utils/units';
   import type { SystemHealth, SystemHealthState } from '@/types/system-health';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -45,8 +46,9 @@
     return `${minutes}m`;
   }
 
+  const { timezone } = useHubTimezone();
   function moment(value: string | null): string {
-    return value ? formatLocalDateTime(value) : 'Not yet';
+    return value ? formatLocalDateTime(value, timezone.value) : 'Not yet';
   }
 
   /** The connect-time request is untracked, so this page owns its own timeout. */

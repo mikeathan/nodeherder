@@ -71,6 +71,25 @@ func TestIntentHandler_Handle(t *testing.T) {
 			}`,
 			wantStatus: "error",
 		},
+		{
+			name: "from without to",
+			input: `{
+				"target_name": "attic sensor",
+				"metrics": ["temperature"],
+				"from": "2026-01-01T00:00:00"
+			}`,
+			wantStatus: "error",
+		},
+		{
+			name: "unparsable explicit range",
+			input: `{
+				"target_name": "attic sensor",
+				"metrics": ["temperature"],
+				"from": "yesterday",
+				"to": "today"
+			}`,
+			wantStatus: "error",
+		},
 	}
 
 	for _, tt := range tests {

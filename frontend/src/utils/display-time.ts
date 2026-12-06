@@ -54,6 +54,34 @@ export function displayTimeZoneLabel(): string {
   return displayTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+function cachedFormatter(
+  zone: string | undefined,
+  options: Intl.DateTimeFormatOptions,
+  locale?: string
+): Intl.DateTimeFormat {
+  const key = `${locale ?? ''}|${zone ?? ''}|${JSON.stringify(options)}`;
+  const cached = formatterCache.get(key);
+  if (cached) return cached;
+
+  const formatter = new Intl.DateTimeFormat(locale, zone ? { ...options, timeZone: zone } : options);
+  formatterCache.set(key, formatter);
+  return formatter;
+}
+
+/**
+ * Return a cached formatter explicitly bound to `zone`.
+ *
+ * Components that need reactivity derive the zone from `useHubTimezone` and include
+ * it in their computed; this avoids relying on the module-global display zone.
+ */
+export function zonedFormatter(
+  zone: string,
+  options: Intl.DateTimeFormatOptions,
+  locale?: string
+): Intl.DateTimeFormat {
+  return cachedFormatter(zone, options, locale);
+}
+
 /**
  * Return a cached formatter in the display zone.
  *
@@ -64,12 +92,5 @@ export function displayFormatter(
   options: Intl.DateTimeFormatOptions,
   locale?: string
 ): Intl.DateTimeFormat {
-  const zone = displayTimeZone;
-  const key = `${locale ?? ''}|${zone ?? ''}|${JSON.stringify(options)}`;
-  const cached = formatterCache.get(key);
-  if (cached) return cached;
-
-  const formatter = new Intl.DateTimeFormat(locale, zone ? { ...options, timeZone: zone } : options);
-  formatterCache.set(key, formatter);
-  return formatter;
+  return cachedFormatter(displayTimeZone, options, locale);
 }

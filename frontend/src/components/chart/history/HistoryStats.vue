@@ -5,23 +5,24 @@
   import { numericStats } from '@/domain/history/numeric';
   import { dailyHistoryStats, statisticsDisplaySeries } from '@/domain/history/stats';
   import { formatWithUnit } from '@/utils/units';
-  import { displayFormatter } from '@/utils/display-time';
+  import { zonedFormatter } from '@/utils/display-time';
   import { useHubTimezone } from '@/composables/useHubTimezone';
   import { statisticsHistoryOptions, type HistoryChartSeries } from './options';
   import { useChartAppearance } from '@/composables/history/useChartAppearance';
   const HistoryCanvas = defineAsyncComponent(() => import('./HistoryCanvas.vue'));
   const props = defineProps<{ series: HistorySeries; expose: Expose; daily?: boolean }>();
-  const { label: zoneLabel } = useHubTimezone();
+  const { timezone: zone, label: zoneLabel } = useHubTimezone();
   const appearance = useChartAppearance();
   const displayed = computed(() => statisticsDisplaySeries(props.series, props.expose));
   const unit = computed(() => displayed.value.unit);
   const summary = computed(() => numericStats(displayed.value.data));
-  const buckets = computed(() => props.daily ? dailyHistoryStats(displayed.value) : []);
+  const buckets = computed(() => props.daily ? dailyHistoryStats(displayed.value, zone.value) : []);
   const basis = computed(() => displayed.value.data.filter((p) => typeof p.value === 'number').length);
   // Units own rounding, spacing and the missing-value placeholder; this must not invent a second
   // sentinel ("Unknown") beside the one every sibling renders ("—").
   const format = (value: number | null) => formatWithUnit(value, unit.value, { digits: 2 });
-  const date = (value: number) => displayFormatter({ month: 'short', day: 'numeric' }).format(new Date(value));
+  const date = (value: number) =>
+    zonedFormatter(zone.value, { month: 'short', day: 'numeric' }).format(new Date(value));
   /** Series colours come from the one appearance owner, not from a per-component token read. */
   const plotted = computed<HistoryChartSeries[]>(() => {
     const style = appearance.value;
@@ -62,7 +63,8 @@
       appearance.value,
       buckets.value[0]?.start ?? props.series.from,
       buckets.value.at(-1)?.end ?? props.series.to,
-      unit.value
+      unit.value,
+      zone.value
     )
   );
 </script>

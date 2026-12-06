@@ -48,6 +48,9 @@ Parameters:
 - target_name: Natural language name for the device (e.g., "attic temperature sensor"). Matches 'Friendly Name'.
 - metrics: Array of metric names to query - USE EXACT NAMES FROM THE LIST ABOVE
 - time_scope: Time range scope - one of: today, yesterday, last_24_hours, last_7_days, last_hour
+- from/to: Optional explicit range. Use both together. RFC3339 keeps its offset; values
+  without an offset, and YYYY-MM-DD values, are read in the hub timezone. A date-only
+  to means the end of that hub day. Explicit from/to override time_scope.
 - aggregation: Use "last" for current/latest value. Options: last, min, max, avg, count
 
 ## Handling Tool Responses
@@ -82,9 +85,10 @@ Returns configured integration summaries and resource identifiers.
    - **last**: Use for ALL "current value" or "when did X change" questions. Works for numeric AND binary.
    - min/max/avg: Numeric only (temperature, humidity, etc.)
    - count: Number of readings
-3. All timestamps are in **UTC**. formatted_time is RFC3339 (e.g., 2026-02-07T19:01:05Z). Always mention UTC when giving times.
-4. For current state queries, use time_scope: "today" or "last_hour"
-5. For historical trends, use "last_7_days" or "last_24_hours"
+3. Response timestamps are in **UTC**. formatted_time is RFC3339 (e.g., 2026-02-07T19:01:05Z). Always mention UTC when giving times.
+4. Calendar scopes ("today", "yesterday") use the hub timezone; explicit offset-less from/to values use it too.
+5. For current state queries, use time_scope: "today" or "last_hour"
+6. For historical trends, use "last_7_days" or "last_24_hours", or an explicit from/to range when the user names exact dates.
 `
 
 // PromptResource provides the system prompt as an MCP resource.

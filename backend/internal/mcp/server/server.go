@@ -16,6 +16,7 @@ import (
 	"node-herder/utils"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/mark3labs/mcp-go/mcp"
@@ -94,8 +95,23 @@ func WithIntegrations(source mcpintegrations.Source) Option {
 }
 
 func New(store DeviceStore, configCache *settings.AppConfigCache, querier *metrics.QueryService, opts ...Option) *Server {
+	var timezone tools.TimezoneProvider
+	if configCache != nil {
+		timezone = func() *time.Location {
+			location, err := time.LoadLocation(configCache.HubTimezone())
+			if err != nil {
+				return time.UTC
+			}
+			return location
+		}
+	}
 	s := &Server{
-		intentHandler:  tools.NewIntentHandler(resolver.New(&deviceInfoAdapter{store}), querier, &deviceLookupAdapter{store}),
+		intentHandler: tools.NewIntentHandler(
+			resolver.New(&deviceInfoAdapter{store}),
+			querier,
+			&deviceLookupAdapter{store},
+			tools.WithTimezone(timezone),
+		),
 		promptResource: resources.NewPromptResource(store),
 		listeners:      make(map[string]func(string)),
 		store:          store,
@@ -281,7 +297,11 @@ func (s *Server) registerTools() {
 			mcp.Required(),
 			mcp.Description(fmt.Sprintf("Metric names from %s resource", SystemPromptResourceURI))),
 		mcp.WithString("time_scope",
-			mcp.Description("Time range: today, yesterday, last_24_hours, last_7_days, last_hour")),
+			mcp.Description("Time range: today, yesterday, last_24_hours, last_7_days, last_hour. Ignored when from/to are set.")),
+		mcp.WithString("from",
+			mcp.Description("Optional explicit range start. RFC3339, or YYYY-MM-DD[THH:MM[:SS]] read in the hub timezone. Requires to.")),
+		mcp.WithString("to",
+			mcp.Description("Optional explicit range end. RFC3339, or YYYY-MM-DD[THH:MM[:SS]] read in the hub timezone; date-only covers that whole hub day. Requires from.")),
 		mcp.WithString("aggregation",
 			mcp.Description("Use 'last' for current value. Options: last, min, max, avg, count")),
 	)

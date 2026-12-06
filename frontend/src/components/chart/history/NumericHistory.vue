@@ -8,12 +8,14 @@
   import { historyDisplayUnit } from '@/domain/history/stats';
   import { exposeDisplayLabel } from '@/domain/exposes';
   import { useChartAppearance } from '@/composables/history/useChartAppearance';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { historyOptions } from './options';
   import type { HistoryRange } from '@/domain/history/range';
   import type { HistoryInteraction } from './interactions';
   const HistoryCanvas = defineAsyncComponent(() => import('./HistoryCanvas.vue'));
   const props = defineProps<{ series: HistorySeries; expose: Expose; compact?: boolean; viewRange?: HistoryRange; interaction?: HistoryInteraction }>();
   const appearance = useChartAppearance(props.expose, () => !!props.compact);
+  const { timezone: zone } = useHubTimezone();
   const energy = computed(() => isEnergyCounter(props.series));
   const buckets = computed(() => energyBuckets(props.series.data, props.series.from, props.series.to));
   const chartable = computed(
@@ -44,7 +46,8 @@
       unit.value,
       ['brightness', 'color_temp', 'battery', 'battpercentage'].includes(props.expose.name),
       energy.value || props.series.name === 'event_count',
-      ['power', 'current', 'voltage'].includes(props.expose.name)
+      ['power', 'current', 'voltage'].includes(props.expose.name),
+      zone.value
     )
   );
 </script>

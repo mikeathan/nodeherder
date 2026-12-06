@@ -9,8 +9,10 @@
   } from '@/domain/integrations/weather-alerts';
   import type { WeatherAlerts } from '@/types/integrations/weather-alerts';
   import { formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
 
   const props = defineProps<{ alerts: WeatherAlerts }>();
+  const { timezone } = useHubTimezone();
   const warnings = computed(() => props.alerts.warnings);
   const status = computed(() => activeAlertCountLabel(warnings.value.length));
   const stale = computed(() => props.alerts.freshness === 'stale');
@@ -27,8 +29,8 @@
         </div>
         <UiIcon name="warn" class="alert-badge" />
       </div>
-      <p class="alert-muted">Captured {{ formatLocalDateTime(alerts.captured_at) }}</p>
-      <p class="alert-muted">Last checked {{ formatLocalDateTime(alerts.last_checked_at) }}</p>
+      <p class="alert-muted">Captured {{ formatLocalDateTime(alerts.captured_at, timezone) }}</p>
+      <p class="alert-muted">Last checked {{ formatLocalDateTime(alerts.last_checked_at, timezone) }}</p>
       <p v-if="stale" role="status">This alert data is out of date.</p>
     </section>
 
@@ -50,11 +52,11 @@
       <dl class="alert-window">
         <div>
           <dt>From</dt>
-          <dd>{{ formatLocalDateTime(warning.valid_from) }}</dd>
+          <dd>{{ formatLocalDateTime(warning.valid_from, timezone) }}</dd>
         </div>
         <div>
           <dt>Until</dt>
-          <dd>{{ formatLocalDateTime(warning.valid_to) }}</dd>
+          <dd>{{ formatLocalDateTime(warning.valid_to, timezone) }}</dd>
         </div>
       </dl>
       <ul v-if="warning.areas.length" class="alert-areas" aria-label="Affected areas">

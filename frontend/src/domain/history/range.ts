@@ -1,3 +1,5 @@
+import { addDaysInZone, fromDateTimeLocalValue, startOfDayInZone } from '@/domain/datetime/zone-calendar';
+
 export type HistoryRange = { from: number; to: number };
 export const MAX_HISTORY_DURATION = 31 * 86400000;
 export const MIN_HISTORY_DURATION = 5 * 60000;
@@ -7,18 +9,35 @@ export const HISTORY_PRESETS = [
   { value: 'today', label: 'Today' }, { value: 'yesterday', label: 'Yesterday' }, { value: 'custom', label: 'Custom' },
 ] as const;
 
-/** Calendar Today follows the browser's local zone; rolling hours are elapsed time. */
-export function historyRange(period: string, now: number, customFrom = '', customTo = ''): HistoryRange {
-  if (period === 'custom') return { from: Date.parse(customFrom), to: Date.parse(customTo) };
+/**
+ * Resolve a history preset. Calendar presets and custom inputs use the hub zone;
+ * rolling hours are elapsed time and do not depend on it.
+ *
+ * @param period One of `HISTORY_PRESETS` values.
+ * @param now Epoch milliseconds used as the range end.
+ * @param zone Hub IANA timezone.
+ * @param customFrom `datetime-local` value, hub wall time, for the custom preset.
+ * @param customTo `datetime-local` value, hub wall time, for the custom preset.
+ */
+export function historyRange(
+  period: string,
+  now: number,
+  zone: string,
+  customFrom = '',
+  customTo = ''
+): HistoryRange {
+  if (period === 'custom') {
+    return {
+      from: fromDateTimeLocalValue(customFrom, zone) ?? Number.NaN,
+      to: fromDateTimeLocalValue(customTo, zone) ?? Number.NaN,
+    };
+  }
   if (period === 'today' || period === 'yesterday') {
-    const start = new Date(now);
-    start.setHours(0, 0, 0, 0);
+    const start = startOfDayInZone(now, zone);
     if (period === 'yesterday') {
-      const end = start.getTime();
-      start.setDate(start.getDate() - 1);
-      return { from: start.getTime(), to: end };
+      return { from: addDaysInZone(start, -1, zone), to: start };
     }
-    return { from: start.getTime(), to: now };
+    return { from: start, to: now };
   }
   return { from: now - Number(period) * 3600000, to: now };
 }

@@ -11,6 +11,8 @@
   import { computed } from 'vue';
   import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
   import { ObservationDecisions } from '@/types/observations.type';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
+  import { zonedFormatter } from '@/utils/display-time';
   import {
     DISTANCE_BAND_LABELS,
     distanceBand,
@@ -30,6 +32,7 @@
     identity: ObservationIdentityView;
     pending: boolean;
   }>();
+  const { timezone } = useHubTimezone();
 
   const emit = defineEmits<{
     (event: 'decide', key: string, decision: ObservationDecision): void;
@@ -60,7 +63,7 @@
   function time(value: string): string {
     const parsed = new Date(value);
     if (Number.isNaN(parsed.getTime())) return '—';
-    return parsed.toLocaleTimeString();
+    return zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(parsed);
   }
 
   /** Absent readings must not render as 0 dBm, which would read as a strong signal. */

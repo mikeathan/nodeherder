@@ -10,6 +10,7 @@ import (
 	"node-herder/internal/metrics/query"
 	metrics "node-herder/internal/metrics/services"
 	"node-herder/models/devices"
+	"time"
 )
 
 type DeviceLookup interface {
@@ -20,14 +21,37 @@ type IntentHandler struct {
 	resolver     *resolver.Resolver
 	querier      *metrics.QueryService
 	deviceLookup DeviceLookup
+	timezone     TimezoneProvider
 }
 
-func NewIntentHandler(resolver *resolver.Resolver, querier *metrics.QueryService, deviceLookup DeviceLookup) *IntentHandler {
-	return &IntentHandler{
+// TimezoneProvider returns the hub timezone for calendar scopes and offset-less
+// explicit ranges. Reading it per request lets a settings change apply live.
+type TimezoneProvider func() *time.Location
+
+// IntentHandlerOption configures optional handler dependencies.
+type IntentHandlerOption func(*IntentHandler)
+
+// WithTimezone supplies the hub timezone. The default is UTC so unit tests and
+// callers that do not wire settings keep the previous behaviour.
+func WithTimezone(provider TimezoneProvider) IntentHandlerOption {
+	return func(h *IntentHandler) {
+		if provider != nil {
+			h.timezone = provider
+		}
+	}
+}
+
+func NewIntentHandler(resolver *resolver.Resolver, querier *metrics.QueryService, deviceLookup DeviceLookup, opts ...IntentHandlerOption) *IntentHandler {
+	handler := &IntentHandler{
 		resolver:     resolver,
 		querier:      querier,
 		deviceLookup: deviceLookup,
+		timezone:     func() *time.Location { return time.UTC },
 	}
+	for _, opt := range opts {
+		opt(handler)
+	}
+	return handler
 }
 
 func (h *IntentHandler) Handle(ctx context.Context, args json.RawMessage) *protocol.ToolResponse {
@@ -51,8 +75,16 @@ func (h *IntentHandler) Handle(ctx context.Context, args json.RawMessage) *proto
 		return protocol.NewErrorResponse("resolution_error", err.Error())
 	}
 
-	// Translate intent to query
-	req := intent.Translate(i, deviceID, intent.DefaultTranslateOptions)
+	// Translate intent to query. Explicit from/to values are validated here so a
+	// malformed range is a validation_error rather than a storage/query failure.
+	translateOptions := intent.DefaultTranslateOptions
+	if h.timezone != nil {
+		translateOptions.Timezone = h.timezone()
+	}
+	req, err := intent.Translate(i, deviceID, translateOptions)
+	if err != nil {
+		return protocol.NewErrorResponse("validation_error", err.Error())
+	}
 
 	// Execute query
 	result, err := h.querier.Query(ctx, *req)

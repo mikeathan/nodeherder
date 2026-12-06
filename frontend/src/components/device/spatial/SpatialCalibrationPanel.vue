@@ -12,6 +12,8 @@
   import { CALIBRATION_MAX_PAIRS, solveCalibration } from '@/domain/spatial/calibration';
   import { exposeDisplayLabel } from '@/domain/exposes';
   import { useDeviceCommand } from '@/composables/useDeviceCommand';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
+  import { zonedFormatter } from '@/utils/display-time';
   import UiButton from '@/components/ui/UiButton.vue';
 
   const props = defineProps<{
@@ -23,6 +25,9 @@
     online: boolean;
   }>();
   const emit = defineEmits<{ apply: [patch: Partial<SpatialWorkspace['sensor']>] }>();
+  const { timezone } = useHubTimezone();
+  const formatTime = (at: number) =>
+    zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(new Date(at));
   const { send, isPending, canControl } = useDeviceCommand();
   const notice = ref('');
   const rows = reactive(
@@ -167,13 +172,13 @@
         </select>
         <span v-if="latestFor(row.slot)" class="nh-muted">
           Latest raw {{ Math.round(latestFor(row.slot)!.x) }}, {{ Math.round(latestFor(row.slot)!.y) }} mm at
-          {{ new Date(latestFor(row.slot)!.at).toLocaleTimeString() }}
+          {{ formatTime(latestFor(row.slot)!.at) }}
         </span>
         <span v-else-if="row.slot !== null" class="nh-muted">No position recorded yet for slot {{ row.slot }}.</span>
       </label>
       <span v-if="row.capturedAt" class="nh-muted">
         Captured {{ row.measuredX }}, {{ row.measuredY }} mm at
-        {{ new Date(row.capturedAt).toLocaleTimeString() }} ({{ capturedAge(row) }} s ago)
+        {{ formatTime(row.capturedAt) }} ({{ capturedAge(row) }} s ago)
       </span>
       <UiButton
         v-if="row.slot !== null"

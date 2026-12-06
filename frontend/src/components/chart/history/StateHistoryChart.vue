@@ -10,6 +10,7 @@
     formatHistoryPreciseDuration,
     formatHistorySharePercent,
   } from '@/domain/history/format';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import {
     clipStateSegments,
     stateHistoryBins,
@@ -33,6 +34,7 @@
     viewFrom: number;
     viewTo: number;
   }>();
+  const { timezone: zone } = useHubTimezone();
   const emit = defineEmits<{ 'plot-width': [value: number]; 'select-range': [from: number, to: number] }>();
 
   const activeLabel = computed(() => formatExposeValue(props.expose, binaryOnValue(props.expose)));
@@ -78,6 +80,7 @@
       padRight: layout.value.padRight,
       plotWidth: layout.value.plotWidth,
       fontSize: layout.value.fontSize,
+      zone: zone.value,
       measure: textWidth,
     })
   );
@@ -153,8 +156,8 @@
     cursor.segment = bounded(index, 0, visible.value.length - 1);
     const segment = visible.value[cursor.segment];
     const text = segment.active === null
-      ? `Unknown · ${formatHistoryMoment(segment.from)} – ${formatHistoryMoment(segment.to)} · No recorded data`
-      : `${segment.label} · ${formatHistoryMoment(segment.from)} – ${formatHistoryMoment(segment.to)} · ` +
+      ? `Unknown · ${formatHistoryMoment(segment.from, zone.value)} – ${formatHistoryMoment(segment.to, zone.value)} · No recorded data`
+      : `${segment.label} · ${formatHistoryMoment(segment.from, zone.value)} – ${formatHistoryMoment(segment.to, zone.value)} · ` +
         `${formatHistoryPreciseDuration(segment.to - segment.from)}`;
     const mid = segment.from + (segment.to - segment.from) / 2;
     showInspection(text, stateChartX(mid, props.viewFrom, props.viewTo, layout.value), announce);
@@ -172,7 +175,7 @@
     const label = share === null ? 'No data' : `${share} ${activeLabel.value}`;
     const atX = layout.value.padLeft + ((cursor.bin + 0.5) / bins.value.length) * layout.value.plotWidth;
     showInspection(
-      `${label} · ${formatHistoryMoment(bin.from)} – ${formatHistoryMoment(bin.to)} · ${detail}`,
+      `${label} · ${formatHistoryMoment(bin.from, zone.value)} – ${formatHistoryMoment(bin.to, zone.value)} · ${detail}`,
       atX,
       announce
     );

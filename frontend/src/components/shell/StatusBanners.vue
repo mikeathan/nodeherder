@@ -8,20 +8,25 @@
   import { usePermitJoin } from '@/composables/usePermitJoin';
   import { useHub } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { startHubConnection } from '@/composables/useHubConnection';
   import { relativeTime } from '@/domain/time';
+  import { zonedFormatter } from '@/utils/display-time';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import UiButton from '@/components/ui/UiButton.vue';
 
   const permit = usePermitJoin();
   const { connection, initialized } = useHub();
   const now = useNow();
+  const { timezone } = useHubTimezone();
   const syncedAt = computed(() => store.getters['hub/lastSyncedAt']() as number | null);
   const snapshotVisible = computed(
     () => initialized.value && (connection.value === 'reconnecting' || connection.value === 'disconnected') && syncedAt.value !== null
   );
   const snapshotTime = computed(() =>
-    syncedAt.value === null ? '' : new Date(syncedAt.value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    syncedAt.value === null
+      ? ''
+      : zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit' }).format(new Date(syncedAt.value))
   );
   const snapshotAge = computed(() =>
     syncedAt.value === null ? '' : relativeTime(new Date(syncedAt.value).toISOString(), now.value)
