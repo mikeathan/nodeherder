@@ -108,7 +108,7 @@ describe('ws inbound routing', () => {
   test('deviceUpdated merges known exposes, last_seen and availability', () => {
     const id = '0xa4c1381b6fd53fc4';
     FakeSocket.last!.receive('deviceUpdated', { id, last_seen: '2026-10-10T10:00:00Z', availability: 'offline', data: { power: 77, unknown_key: 1 } });
-    const d = store.getters['hub/findDevice'](id);
+    const d = store.getters['hub/deviceMap'][id];
     expect(d.exposes.power.data).toBe(77);
     expect(d.exposes.unknown_key).toBeUndefined();
     expect(d.last_seen).toBe('2026-10-10T10:00:00Z');
@@ -148,10 +148,10 @@ describe('ws inbound routing', () => {
 
   test('invalid JSON and envelopes cannot mutate hub state, unknown events are observable', () => {
     const socket = FakeSocket.last!;
-    const before = store.getters['hub/listAllDevices']().length;
+    const before = store.getters['hub/devices'].length;
     for (const data of ['not-json', 'null', '42', '{"type":4}']) socket.onmessage?.({ data });
     socket.receive('unknown-type', {});
-    expect(store.getters['hub/listAllDevices']()).toHaveLength(before);
+    expect(store.getters['hub/devices']).toHaveLength(before);
     expect(console.error).toHaveBeenCalledWith('Invalid hub message');
     expect(console.error).toHaveBeenCalledWith('Unhandled hub message type:', 'unknown-type');
   });

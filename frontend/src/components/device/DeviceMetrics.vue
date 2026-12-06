@@ -12,7 +12,10 @@
   import { formatHistoryRange } from '@/domain/history/format';
   import HistoryView from '@/components/chart/history/HistoryView.vue';
   import HistoryToolbar from '@/components/chart/history/HistoryToolbar.vue';
+  import { store } from '@/store';
+  import { displayTimeZoneLabel } from '@/utils/display-time';
   const props = defineProps<{ id: string }>();
+  const zoneLabel = computed(() => (store.getters['hub/timezone'] as string) || displayTimeZoneLabel());
   const route = useRoute();
   const device = computed(() => findDevice(props.id));
   const options = computed(() => historyEntityOptions(device.value));
@@ -79,14 +82,14 @@
 <template>
   <section class="device-history" aria-label="Device history">
     <HistoryToolbar :options="options" :selected="selected" :preset="hours" :mode="mode" :statistics="statistics"
-      :zone="Intl.DateTimeFormat().resolvedOptions().timeZone" :range-label="selectedRangeLabel"
+      :zone="zoneLabel" :range-label="selectedRangeLabel"
       :loading="entry?.status === 'loading'" :export-reason="exportReason" @select="selected = $event" @preset="preset"
       @mode="mode = $event" @refresh="reload" @export="download" />
     <div v-if="hours === 'custom'" class="custom-history-range">
       <label>From<input v-model="customFrom" class="nh-input" type="datetime-local" step="0.001" /></label>
       <label>To<input v-model="customTo" class="nh-input" type="datetime-local" step="0.001" /></label>
     </div>
-    <p class="history-zone">{{ Intl.DateTimeFormat().resolvedOptions().timeZone }}<template v-if="valid"> ·
+    <p class="history-zone">{{ zoneLabel }}<template v-if="valid"> ·
       {{ selectedRangeLabel }}</template></p>
     <p v-if="!valid" role="status">Choose a valid period of at most 31 days.</p>
     <p v-else-if="entry?.status === 'loading'" role="status">Loading history…</p>

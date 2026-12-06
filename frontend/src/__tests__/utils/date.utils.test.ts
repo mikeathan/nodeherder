@@ -4,8 +4,10 @@ import {
   calendarDateInZone,
   createZonedTimeFormatter,
   formatShortCalendarDate,
+  formatTime,
   formatTimestamp as formatUnixTimestamp,
 } from '../../utils/date.utils';
+import { setDisplayTimeZone } from '../../utils/display-time';
 
 it('expect formatTimestamp to return correct formatted date', () => {
   const timestamp = 1729335171422;
@@ -42,4 +44,12 @@ test('calendar formatting preserves the requested timezone and date-only values 
   expect(calendarDateInZone('2026-03-29T23:30:00Z', 'Europe/London')).toBe('2026-03-30');
   expect(createZonedTimeFormatter('Europe/London').format(new Date('2026-03-29T23:30:00Z'))).toBe('00:30');
   expect(formatShortCalendarDate('2026-03-29')).toMatch(/^Sun,? 29 Mar$/);
+});
+
+test('formatTime uses the display zone', () => {
+  setDisplayTimeZone('Europe/Berlin');
+  expect(formatTime(Date.parse('2026-07-01T09:00:00Z'))).toBe('11:00');
+  setDisplayTimeZone('America/New_York');
+  expect(formatTime(Date.parse('2026-07-01T09:00:00Z'))).toBe('05:00');
+  setDisplayTimeZone(undefined);
 });

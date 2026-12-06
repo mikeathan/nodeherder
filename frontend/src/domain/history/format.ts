@@ -4,6 +4,8 @@
  * here as one tested source of truth instead of per-component copies.
  */
 
+import { displayFormatter } from '@/utils/display-time';
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
 
@@ -28,14 +30,14 @@ export function formatHistorySpan(ms: number): string {
   return ms < MINUTE ? 'under 1 min' : formatHistoryMinutes(ms);
 }
 
-/** "Oct 24, 18:20" in the viewer's locale. */
+/** "Oct 24, 18:20" in the viewer's locale and the display (hub) timezone. */
 export function formatHistoryMoment(timestamp: number): string {
-  return new Date(timestamp).toLocaleString([], {
+  return displayFormatter({
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  });
+  }).format(new Date(timestamp));
 }
 
 /**
@@ -52,9 +54,9 @@ export function formatHistoryRange(from: number, to: number): string {
   return `${formatHistoryMoment(from)} – ${formatHistoryMoment(to)}`;
 }
 
-/** "18:20" in the viewer's locale. */
+/** "18:20" in the viewer's locale and the display (hub) timezone. */
 export function formatHistoryClock(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  return displayFormatter({ hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp));
 }
 
 /**
@@ -75,8 +77,7 @@ export function formatHistorySharePercent(percent: number | null): string | null
 
 /** Axis/moment label: dates for multi-day ranges, clock labels for short ones. */
 export function formatHistoryAxisLabel(timestamp: number, range: number, endpoint: boolean): string {
-  const date = new Date(timestamp);
   return range > 2 * 24 * HOUR || (endpoint && range >= 24 * HOUR)
-    ? date.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    ? displayFormatter({ month: 'short', day: 'numeric' }).format(new Date(timestamp))
     : formatHistoryClock(timestamp);
 }

@@ -1,7 +1,7 @@
 import type { MutationPayload } from 'vuex';
 import { store } from '@/store';
 import { appConfigMutations } from '@/store/modules/hub-state';
-import type { Device, DeviceUpdate } from '@/types/device';
+import type { Device, DeviceMap, DeviceUpdate } from '@/types/device';
 import type { HubStateSnapshot } from '@/types/hub.type';
 
 const maxConfigEdits = 256;
@@ -49,7 +49,7 @@ export function createHubSnapshotReplay(onOverflow: () => void) {
 
   function recordReport(update: DeviceUpdate) {
     if (!update || typeof update.id !== 'string' || !update.id || update.id.length > 256) return;
-    const device = store.getters['hub/findDevice'](update.id) as Device | undefined;
+    const device = (store.getters['hub/deviceMap'] as DeviceMap)[update.id];
     if (!device) reserveEarlyDevice(update.id);
     const previous = updates.get(update.id);
     const data = reportFields(update, previous, device);
@@ -83,7 +83,7 @@ export function createHubSnapshotReplay(onOverflow: () => void) {
   });
 
   function reconcileDevices(snapshot: HubStateSnapshot): Device[] {
-    if (listChanged) return store.getters['hub/listAllDevices']() as Device[];
+    if (listChanged) return store.getters['hub/devices'] as Device[];
     const devices = new Map(snapshot.devices.map((device) => [device.id, device]));
     for (const [id, device] of added) devices.set(id, device);
     for (const [id, update] of updates) {

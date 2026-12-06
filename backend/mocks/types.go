@@ -194,6 +194,10 @@ func (w *MockEventHub) OnSaveHistoryConfig(func(payload interface{}) error) {
 	fmt.Println("MockEventHub: OnSaveHistoryConfig")
 }
 
+func (w *MockEventHub) OnSaveHubSettings(action func(payload interface{}) (interface{}, error)) {
+	fmt.Println("MockEventHub: OnSaveHubSettings")
+}
+
 func (w MockEventHub) OnSaveLoggerConfig(action func(payload interface{}) error) {
 	fmt.Println("MockEventHub: OnSaveLoggerConfig")
 }
@@ -542,6 +546,10 @@ func (w *NopWsServer) OnDeleteObservationIdentity(action func(payload interface{
 }
 func (w NopWsServer) OnSaveLoggerConfig(action func(payload interface{}) error) {
 	fmt.Println("WsServer: Mocked OnSaveLoggerConfig")
+}
+
+func (w NopWsServer) OnSaveHubSettings(action func(payload interface{}) (interface{}, error)) {
+	fmt.Println("WsServer: Mocked OnSaveHubSettings")
 }
 
 func (w NopWsServer) OnSaveAssistantConfig(action func(payload interface{}) error) {

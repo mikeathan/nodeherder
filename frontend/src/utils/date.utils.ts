@@ -1,3 +1,5 @@
+import { displayFormatter, getDisplayTimeZone } from './display-time';
+
 export const toUTC = (date: Date): Date => {
   // Create a new Date object to avoid modifying the original
   const utcDate = new Date(date.getTime());
@@ -82,14 +84,17 @@ export const formatTimestamp = (timestamp: number): string => {
   try {
     const date = new Date(timestamp);
     const ms = String(date.getMilliseconds()).padStart(3, '0');
-    const base = date.toLocaleString('en-GB', {
-      day: '2-digit',
-      month: '2-digit',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-      second: '2-digit',
-    });
+    const base = displayFormatter(
+      {
+        day: '2-digit',
+        month: '2-digit',
+        year: 'numeric',
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      },
+      'en-GB'
+    ).format(date);
     return `${base}.${ms}`;
   } catch (error) {
     return 'Invalid Date';
@@ -108,10 +113,7 @@ export function formatDuration(durationMs: number): string {
 }
 
 export function formatTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  return displayFormatter({ hour: '2-digit', minute: '2-digit' }, 'en-GB').format(new Date(timestamp));
 }
 
 export function parseTimestamp(value: string | number | undefined, fallback: number): number {
@@ -129,10 +131,7 @@ export function formatSmartDate(dateInput: Date | number): string {
 
   const dateOnly = new Date(date.getFullYear(), date.getMonth(), date.getDate());
 
-  const timeStr = date.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const timeStr = displayFormatter({ hour: '2-digit', minute: '2-digit' }, 'en-GB').format(date);
 
   if (dateOnly.getTime() === today.getTime()) {
     return `Today ${timeStr}`;
@@ -143,18 +142,11 @@ export function formatSmartDate(dateInput: Date | number): string {
   }
 
   if (date.getFullYear() === now.getFullYear()) {
-    const dateStr = date.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-    });
+    const dateStr = displayFormatter({ day: '2-digit', month: 'short' }, 'en-GB').format(date);
     return `${dateStr} ${timeStr}`;
   }
 
-  const dateStr = date.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
+  const dateStr = displayFormatter({ day: '2-digit', month: 'short', year: 'numeric' }, 'en-GB').format(date);
   return `${dateStr} ${timeStr}`;
 }
 
@@ -189,9 +181,10 @@ export function formatShortCalendarDate(date: string): string {
   return shortCalendarFormatter.format(new Date(`${date}T12:00:00Z`));
 }
 
-/** Format a saved instant using the viewer's locale and timezone. */
+/** Format a saved instant using the display zone (hub timezone when configured). */
 export function formatLocalDateTime(instant: string): string {
-  return new Date(instant).toLocaleString();
+  const zone = getDisplayTimeZone();
+  return new Date(instant).toLocaleString(undefined, zone ? { timeZone: zone } : undefined);
 }
 
 /** Format an instant with a caller-owned formatter for the desired timezone. */

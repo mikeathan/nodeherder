@@ -8,6 +8,7 @@ import {
   formatHistorySharePercent,
   formatHistorySpan,
 } from '@/domain/history/format';
+import { setDisplayTimeZone } from '@/utils/display-time';
 
 test('minute formatting rounds, never shows zero and splits at the hour', () => {
   expect(formatHistoryMinutes(0)).toBe('1 min');
@@ -66,4 +67,13 @@ test('moments and clock labels stay locale-driven while the axis picks clock or 
   const multiDay = formatHistoryAxisLabel(stamp, 3 * 24 * 3_600_000, false);
   expect(multiDay).toContain('24');
   expect(multiDay).not.toContain(clock);
+});
+
+test('history clock follows the display zone while keeping the viewer locale', () => {
+  const instant = Date.parse('2026-07-01T09:00:00Z');
+  setDisplayTimeZone('Europe/Berlin');
+  expect(formatHistoryClock(instant)).toMatch(/^11:00$/);
+  setDisplayTimeZone('America/New_York');
+  expect(formatHistoryClock(instant)).toMatch(/^05:00$/);
+  setDisplayTimeZone(undefined);
 });

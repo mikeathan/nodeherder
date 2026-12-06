@@ -519,19 +519,29 @@ Optional hardening settings (all default to the previous behaviour):
 | `MCP_ACCESS`, `MCP_ALLOWED_CIDRS` | backend/.env | MCP/context access policy (`local` default) |
 | `LOCAL_SIGNIN_CIDRS` | backend/.env | Only these ranges are offered local sign-in |
 | `LOCAL_SIGNIN_PIN` | backend/.env | Local sign-in requires this PIN (5 wrong tries per minute per client) |
-| `HUB_TIMEZONE` | backend/.env | IANA zone for automation clock times (default Europe/London) |
+| `HUB_TIMEZONE` | backend/.env | Seed IANA zone when `hub.timezone` is unset; saved settings win (fallback: `TZ`, then Europe/London) |
+| `MQTT_BASE_TOPIC` | backend/.env | Seed Zigbee2MQTT prefix when `mqtt.baseTopic` is unset (default `zigbee2mqtt`); saved settings win |
+| `MQTT_TLS_CA_FILE`, `MQTT_TLS_CERT_FILE`, `MQTT_TLS_KEY_FILE`, `MQTT_TLS_SERVER_NAME` | backend/.env | Optional MQTT TLS root CA, client certificate/key and server name. Configured-but-invalid files stop startup; secrets stay out of settings and the browser |
 | `LOG_STREAM_LEVEL` | backend/.env | Lowest level streamed to the browser console (default: all) |
 | `MQTT_BIND_ADDRESS`, `Z2M_BIND_ADDRESS` | root .env | Host address for ports 1883/8089 (default `0.0.0.0`) |
 | `NODEHERDER_DEV_ALLOWED_HOSTS` | shell | Extra Vite dev-server host names (localhost, `*.local` and IPs always work) |
 | `NODEHERDER_IMAGE_REGISTRY` | shell | Registry for `--image-tag` when `--registry` is omitted (e.g. `ghcr.io/<owner>`) |
+
+Settings → Hub & MQTT edits the saved `hub.timezone` and `mqtt.baseTopic`. The timezone applies
+to new and rebased automation schedules immediately; a base-topic change is applied by the next hub
+restart (the UI says so). If `MQTT_TLS_*` is set, the broker URL must use `ssl://`, `tls://` or
+`wss://`; a cleartext URL with TLS configured is rejected at startup rather than downgraded.
 
 `JWT_SECRET_KEY` shorter than 32 bytes logs a startup warning. Logouts are remembered in
 `DATA_DIR/revoked-sessions.json` (token hashes and expiry only) so they survive restarts.
 Keep secrets out of git, browser variables, and shared logs. Do not assume every
 environment filename is ignored: inspect the diff before committing.
 
-### Upgrade notes (specs 083/084, 088–090)
+### Upgrade notes (specs 083/084, 088–090, 092)
 
+- Spec 092 adds saved `hub.timezone` and `mqtt.baseTopic`. Existing records resolve
+  `HUB_TIMEZONE`/`TZ` and `MQTT_BASE_TOPIC` on first start and are rewritten on the next
+  save. Changing the base topic needs a hub restart.
 - The backend image now runs as non-root UID 65532. On Linux, run
   `sudo chown -R 65532:65532 backend/data backend/logs` once before the first start;
   `manage-stack.sh` refuses to start with the exact command when ownership differs.

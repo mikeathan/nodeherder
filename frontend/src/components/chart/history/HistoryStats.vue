@@ -5,10 +5,13 @@
   import { numericStats } from '@/domain/history/numeric';
   import { dailyHistoryStats, statisticsDisplaySeries } from '@/domain/history/stats';
   import { formatWithUnit } from '@/utils/units';
+  import { displayFormatter, displayTimeZoneLabel } from '@/utils/display-time';
+  import { store } from '@/store';
   import { statisticsHistoryOptions, type HistoryChartSeries } from './options';
   import { useChartAppearance } from '@/composables/history/useChartAppearance';
   const HistoryCanvas = defineAsyncComponent(() => import('./HistoryCanvas.vue'));
   const props = defineProps<{ series: HistorySeries; expose: Expose; daily?: boolean }>();
+  const zoneLabel = computed(() => (store.getters['hub/timezone'] as string) || displayTimeZoneLabel());
   const appearance = useChartAppearance();
   const displayed = computed(() => statisticsDisplaySeries(props.series, props.expose));
   const unit = computed(() => displayed.value.unit);
@@ -18,7 +21,7 @@
   // Units own rounding, spacing and the missing-value placeholder; this must not invent a second
   // sentinel ("Unknown") beside the one every sibling renders ("—").
   const format = (value: number | null) => formatWithUnit(value, unit.value, { digits: 2 });
-  const date = (value: number) => new Date(value).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const date = (value: number) => displayFormatter({ month: 'short', day: 'numeric' }).format(new Date(value));
   /** Series colours come from the one appearance owner, not from a per-component token read. */
   const plotted = computed<HistoryChartSeries[]>(() => {
     const style = appearance.value;
@@ -81,7 +84,7 @@
       <HistoryCanvas class="statistics-canvas" :type="'bar'" :height="300" :options="options" :series="plotted" />
       <div class="statistics-table">
         <table>
-          <caption>Daily sample statistics · {{ Intl.DateTimeFormat().resolvedOptions().timeZone }}</caption>
+          <caption>Daily sample statistics · {{ zoneLabel }}</caption>
           <thead><tr><th>Day</th><th>Minimum</th><th>Average</th><th>Maximum</th><th>Last</th><th>Samples</th></tr></thead>
           <tbody><tr v-for="bucket in buckets" :key="bucket.start">
             <th>{{ date(bucket.start) }}<small v-if="bucket.start === series.to"> · end-boundary sample</small><small v-else-if="bucket.partial"> · partial day</small></th>

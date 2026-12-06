@@ -798,6 +798,62 @@ func TestSaveConfigMessage(t *testing.T) {
 	}
 }
 
+func TestSaveHubSettingsBroadcastsAppConfig(t *testing.T) {
+	wsHub := ws.NewWsHub()
+	wsHub.Start()
+	wsHub.OnSaveHubSettings(func(p interface{}) (interface{}, error) {
+		fields, ok := p.(map[string]interface{})
+		if !ok {
+			t.Fatalf("payload type = %T", p)
+		}
+		if fields["timezone"] != "Europe/Berlin" || fields["baseTopic"] != "home/zigbee" {
+			t.Fatalf("payload = %+v", fields)
+		}
+		config := createAppconfig()
+		config.Hub.Timezone = "Europe/Berlin"
+		config.MQTT = &settings.MQTTConfig{BaseTopic: "home/zigbee"}
+		return config, nil
+	})
+
+	h := api.NewWsHandler(wsHub)
+	s, wsConn := NewTestWsServer(t, h)
+	defer s.Close()
+	defer wsConn.Close()
+
+	wsData := &ws.EventMessage{
+		Type:    ws.SaveHubSettings,
+		Payload: map[string]string{"timezone": "Europe/Berlin", "baseTopic": "home/zigbee"},
+	}
+	msg, err := wsData.MarshalJSON()
+	if err != nil {
+		t.Fatal(err)
+	}
+	SendMessage(t, wsConn, msg)
+
+	_, raw, err := wsConn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event ws.EventMessage
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != ws.AppConfig {
+		t.Fatalf("event type = %q, want %q", event.Type, ws.AppConfig)
+	}
+	rawPayload, err := json.Marshal(event.Payload)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var config settings.AppConfig
+	if err := json.Unmarshal(rawPayload, &config); err != nil {
+		t.Fatal(err)
+	}
+	if config.Hub.Timezone != "Europe/Berlin" || config.MQTT == nil || config.MQTT.BaseTopic != "home/zigbee" {
+		t.Fatalf("app config = %+v", config)
+	}
+}
+
 func TestSaveAssistantConfigMessage(t *testing.T) {
 
 	inputAppConfig := createAppconfig()

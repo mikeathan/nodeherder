@@ -163,7 +163,16 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 
 	utils.RegisterRemoteLoggerHook(eventHub)
 
-	mqtt := mqtt.NewMqttClient(mqtt.WithDefaultMqttConfig())
+	tlsConfig, err := mqtt.TLSConfigFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("MQTT TLS configuration: %w", err)
+	}
+	automations.SetScheduleTimezone(store.AppConfig().HubTimezone())
+	mqtt := mqtt.NewMqttClient(
+		mqtt.WithDefaultMqttConfig(),
+		mqtt.WithBaseTopic(store.AppConfig().MQTTBaseTopic()),
+		mqtt.WithTLSConfig(tlsConfig),
+	)
 
 	public := publicDevices{source: store}
 	querier := metrics.NewQueryService(public)

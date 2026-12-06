@@ -16,13 +16,13 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | --- | --- | --- | --- |
 | 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075) |
 | 02 | [Backend correctness](02-backend-correctness.md) | BEC | Concrete bugs: caches, MQTT, shutdown, timezone, status codes (implemented: spec 075) |
-| 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088) |
-| 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA |
+| 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088; PERF-05/07/08/09 spec 092) |
+| 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA (implemented: FEUI-07 spec 092) |
 | 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch (implemented: spec 083–084; DEP-06/07 specs 089–090) |
 | 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases (implemented: CI-01/02, spec 078) |
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
 | 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene |
-| 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort |
+| 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092) |
 | 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077) |
 
 ## Suggested order
@@ -31,9 +31,11 @@ lightweight path. Nothing here records approval, ratification or an exception.
    dependency-cache/per-shard-build part of E2E-08 (spec 077), CI-01 and CI-02 (spec 078).
 2. **Done (specs 080–081):** E2E-03…E2E-05, CI-03, CI-04 (range scan; maintainer still owns
    rotation), CI-08 and FEUI-04.
-3. **Done (specs 088–090):** PERF-03, DEP-06, DEP-07. **Next (structural):** PERF-02,
-   PERF-04…PERF-09, DEP-08/DEP-09, E2E-06…E2E-11, DOC-02…DOC-09, CI-07 release notes.
-4. **Features:** FEAT-01 (health) first; it unlocks DEP-02, CI-06 and E2E diagnostics.
+3. **Done (specs 088–090):** PERF-03, DEP-06, DEP-07.
+4. **Done (spec 092):** FEAT-02, FEUI-07, PERF-05, PERF-07, PERF-08 and PERF-09.
+   **Next (structural):** PERF-02, PERF-04, PERF-06, DEP-08/DEP-09, E2E-06…E2E-11,
+   DOC-02…DOC-09, CI-07 release notes.
+5. **Features:** FEAT-01 (health) and FEAT-02 (hub settings) are done; FEAT-03…FEAT-11 remain.
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.
 

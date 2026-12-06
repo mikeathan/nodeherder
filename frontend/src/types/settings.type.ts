@@ -4,6 +4,7 @@ import { KeyValuePair, TimeInterval, ValueOf } from './types.type';
 export type AppConfig = {
   hub: HubConfigType;
   bridge: BridgeSettingsType;
+  mqtt: MQTTConfigType;
 };
 
 export type DeviceConfigMap = KeyValuePair<DeviceConfig>;
@@ -16,6 +17,19 @@ export type HubConfigType = {
   mcp: MCPSettingsType;
   assistant: AssistantSettingsType;
   dashboardGroups: DashboardGroups;
+  /** IANA zone used for schedules and display; empty keeps the browser zone. */
+  timezone?: string;
+};
+
+/** Persisted MQTT topology; the base topic takes effect after a hub restart. */
+export type MQTTConfigType = {
+  baseTopic: string;
+};
+
+/** Shared `saveHubSettings` request payload. */
+export type HubSettingsType = {
+  timezone: string;
+  baseTopic: string;
 };
 
 export type HistorySettingsPropsType = keyof HistorySettingsType;

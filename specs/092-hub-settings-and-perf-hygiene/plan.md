@@ -1,0 +1,160 @@
+# Plan: Hub settings and performance hygiene
+
+Spec: [spec.md](spec.md) | Status: Implemented (local checks) | Author: engineering | Updated: 2026-12-06
+Constitutions: parent 1.0.0; backend 1.0.0, frontend 1.0.0 (proposed)
+
+## Context and design
+
+Observed facts (verified on `main` at `96ee1137`):
+
+- `HubConfig` has no timezone; `automations.ScheduleLocation` reads `HUB_TIMEZONE` on every call
+  (`backend/internal/automations/scheduler.go:270-302`).
+- `internal/mqtt/mqtt.go:42` hard-codes `zigbee2mqtt/`; `AddTopic`/`RemoveTopic` subscribe and
+  unsubscribe one topic at a time; `subscribeTopics` iterates a mutable slice.
+- `internal/api/routes.go:146-229` wraps global middleware per request and protected middleware per
+  matched route; `CORS` already builds its origin map once (`internal/api/middleware.go:46-48`).
+- `utils/logger.go:196-206` marshals `logging.LogMessage` to a map before broadcasting.
+- Frontend history/date helpers use the browser zone; `listAllDevices` and `findDevice` are
+  closure-returning Vuex getters.
+
+### Bundle A — hub settings
+
+1. **Settings model.** Add `HubConfig.Timezone string` and a top-level `AppConfig.MQTT *MQTTConfig`
+   (`BaseTopic string`). `NewAppConfig` uses one constructor; `NewAppConfigCache` backfills missing
+   values. Default resolution: `HUB_TIMEZONE` → `TZ` → `Europe/London`; base topic
+   `MQTT_BASE_TOPIC` → `zigbee2mqtt`.
+2. **Validation and persistence.** `AppConfigCache.SaveHubSettings(timezone, baseTopic)` validates
+   with `time.LoadLocation` and a base-topic validator, saves a cloned candidate, then publishes the
+   new values. `publicSnapshotLocked` copies the MQTT section.
+3. **WS contract.** Add `saveHubSettings` to `ws.EventHub`; the controller parses the payload, saves,
+   calls `automations.SetScheduleTimezone` and `automationEngine.Initialize()` to rebase schedules,
+   and returns the app config for the existing `appConfig` broadcast.
+4. **MQTT composition.** The hub composition root reads the saved base topic and passes it via
+   `mqtt.WithBaseTopic`; `mqtt.TLSConfigFromEnv` builds a fail-closed `*tls.Config` from
+   `MQTT_TLS_*` files and `WithTLSConfig` applies it. A missing/invalid configured file stops
+   startup; no variables leaves TLS untouched.
+5. **Frontend settings.** Add a "Hub & MQTT" settings section (timezone datalist + base-topic input),
+   types/contracts defaults, a `hub/saveHubSettings` action and a `hub/timezone` getter. The base
+   topic shows a restart notice.
+
+### Bundle A — single wildcard subscription (PERF-05)
+
+- `MqttService` keeps `baseTopic` (normalised, no trailing slash) and a known-topic set.
+  `AddTopic`/`RemoveTopic` mutate that set only. `OnConnect` calls `subscribeWildcard`, which
+  subscribes `<baseTopic>/#` QoS 1.
+- `messagePubHandler`: strip the base prefix; record `bridge/state`; drop `/set`, `/get`, unknown
+  `bridge/*`, and non-bridge names absent from the known-topic set. Known device/bridge messages
+  reach the existing handler unchanged.
+- Keep `AddTopic`/`RemoveTopic` in the interface so bridge registration/rename handlers and mocks do
+  not change, and record the retained bookkeeping as debt (the broker no longer sees per-topic
+  subscriptions).
+
+### Bundle A — display timezone (FEUI-07)
+
+- Add `frontend/src/utils/display-time.ts`: one cached `Intl.DateTimeFormat` factory, a display-zone
+  setter and a zone label. The hub store calls the setter from `setAppConfig`, `setHubSettings`,
+  `resetSnapshot` and `clear`.
+- `domain/history/format.ts` and `date.utils.ts` use the display formatter; callers keep their
+  signatures. Components that print a zone label read the `hub/timezone` getter and fall back to the
+  browser label when it is empty, so existing Jest expectations are unchanged.
+
+### Bundle B — performance hygiene
+
+- **PERF-07:** build the router's middleware chains once on the first request (`sync.Once`):
+  protected middleware wraps non-public static/param routes, global middleware wraps the dispatcher.
+  `CORS` is already constructed once; no change is needed there.
+- **PERF-08:** `RemoteHook.Fire` broadcasts `logging.LogMessage` directly. Keep `LOG_STREAM_LEVEL`
+  and the default all-level stream (spec 075's override); only the round-trip is removed.
+- **PERF-09:** add `hub/devices` (cached array) and `hub/deviceMap` (cached object) getters, move the
+  production call sites and their tests, and record the `vite build` chunk sizes. All imported font
+  weights are referenced, so none are removed; the audit is reported.
+
+Alternatives considered: live MQTT reconnect on base-topic save (rejected for this branch: it needs a
+second lifecycle path and the restart notice is already an operational action); keeping per-topic
+subscriptions (rejected because it leaves the reconnect race surface); removing
+`AddTopic`/`RemoveTopic` (deferred to keep bridge handlers and mocks bounded); adding
+`rollup-plugin-visualizer` (rejected: a new dependency for a one-off review; `vite build` reports the
+same chunk sizes).
+
+## Constitution Check
+
+| Rule | Design/verification evidence | Before implementation | Before merge |
+| --- | --- | --- | --- |
+| NH-01 | Spec 092 records outcomes, then plan/tasks before code | PASS | pending |
+| NH-02 | Settings do not touch device state; wildcard filtering drops only unknown/echo topics; no command semantics change | PASS (design) | pending |
+| NH-03 | TLS key material stays in env; settings JSON and WS carry only timezone/base topic; no new public route; unknown traffic dropped before domain creation | PASS (design) | pending |
+| NH-04 | New settings fields and WS event document producers/consumers; MQTT subscription contract documented; no ADR needed (additive settings, no persistence-format break) | PASS (design) | pending |
+| NH-05 | Each AC maps to a Go/Jest/Playwright check below; regression tests in companion files; existing suites remain merge checks | PASS (design) | pending |
+| NH-06 | Defaults are deterministic and documented; a failed save keeps prior values; no data deletion; restart requirement for base topic is explicit | PASS (design) | pending |
+| BE-01 | Settings validation in the model/cache; controller adapts WS; MQTT transport stays in its package | PASS (design) | pending |
+| BE-02 | No `DeviceLifetimeService` changes; inbound filtering happens before `Ingest` | N/A | N/A |
+| BE-03 | Wildcard subscription removes per-topic reconnect iteration; known-topic set guarded by the existing mutex; `sync.Once` router build is read-only after first request | PASS (design) | pending |
+| BE-04 | Settings remain additive JSON; old records load with defaults | PASS (design) | pending |
+| BE-05 | New WS request validates and returns bounded errors; no route exposure change | PASS (design) | pending |
+| FE-01 | New section uses the existing settings registry; display zone is a formatting preference set by the store | PASS (design) | pending |
+| FE-02 | Type/contract additions match Go JSON; mock server need not change because it proxies app config | PASS (design) | pending |
+| FE-03 | Save errors surface through `operationFailed`; no device command changes | PASS (design) | pending |
+| FE-04 | Timezone/base-topic controls have labels and help; restart warning is visible text, not colour-only; mobile layout uses the existing settings rail | PASS (design) | pending |
+| FE-05 | No TLS secret enters `VITE_*` or the bundle | PASS (design) | pending |
+
+## Contracts, data, rollout
+
+- App config adds `hub.timezone` and `mqtt.baseTopic`: additive JSON, MINOR release. Older hubs
+  ignore unknown fields; older browsers see defaults.
+- New WS request `saveHubSettings`; response is the existing `appConfig` broadcast. A correlated
+  requester receives `operationFailed` on validation/storage failure.
+- MQTT: one subscription `<baseTopic>/#`; publish topics unchanged. Existing broker ACLs that allow
+  `zigbee2mqtt/#` continue to work; a custom base topic needs the corresponding ACL.
+- Environment: `MQTT_TLS_*` is optional; configured-but-invalid fails startup. `MQTT_BASE_TOPIC`
+  seeds a new settings record; saved settings win afterwards.
+- Rollback: older code ignores the new settings fields and keeps `zigbee2mqtt/`; no data migration.
+
+## Traceability and verification
+
+| Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
+| --- | --- | --- | --- |
+| FR-01/FR-02, AC-01…AC-06 | `backend/models/settings`, `backend/internal/controllers`, `backend/internal/ws` | `go test ./models/settings/... ./internal/controllers/... ./internal/ws/...`; Jest settings tests | PASS: settings cache, controller integration, WS broadcast, validation keep-prior tests |
+| FR-03, AC-07…AC-09 | `backend/internal/mqtt`, `backend/internal/hub.go` | `go test ./internal/mqtt/...`; hub start with a missing CA file | PASS: TLS env table and cleartext rejection |
+| FR-04, AC-10…AC-13 | `backend/internal/mqtt`, `backend/internal/controllers` | `go test -race ./internal/mqtt/... ./internal/controllers/...` | PASS: one wildcard, filtering, reconnect, race suite |
+| FR-05, AC-14/AC-15 | `backend/internal/api`, `backend/utils` | `go test ./internal/api/... ./utils/...` | PASS: middleware-once and structured-log tests |
+| FR-06, AC-16/AC-17 | `frontend/src/utils`, `frontend/src/domain/history`, history/presence components | `npm test -- --runInBand`; `TZ` variations; DeviceMetrics/Settings browser specs | PASS: display-zone tests; DeviceMetrics desktop + mobile |
+| FR-07, AC-18 | `frontend/src/store/modules/hub-state`, hot composables | Jest store/composable suites | PASS: 173 suites / 1175 tests (Node 24) |
+| AC-19 | `frontend` | `npm run build`; record chunk sizes; font-weight audit | PASS: build succeeded; sizes recorded in tasks T023 |
+| SC-01 | `backend/internal/mqtt` | fake-paho subscription count after connect/reconnect | PASS: one `#` subscription per connect/reconnect |
+| SC-02 | both | full commands below | PASS locally; review/CI pending |
+
+Commands: backend `go test ./...`, `go build ./...`, `go vet ./...`, and
+`go test -race ./internal/mqtt/... ./internal/controllers/... ./internal/api/... ./utils/...`;
+frontend `npm ci`, `npm test -- --runInBand`, `npm run lint`, `npm run build`,
+`npm run type-check:e2e`, and `npm run test:e2e -- --project=desktop` for Settings/DeviceMetrics/
+History (add `--project=mobile` if the settings rail layout needs it).
+
+## Debt, risks, exceptions
+
+- The known-topic set remains in `MqttService`; broker subscriptions are gone, but the bookkeeping
+  is not. Follow-up: derive known device names from the controller registry and delete
+  `AddTopic`/`RemoveTopic`.
+- A base-topic change needs a restart; live reconnect is deferred. The UI states it.
+- The remote stream keeps every level by default (spec 075 override); PERF-08 does not change it.
+- MQTT TLS has no settings UI by design (NH-03); operators use environment files.
+- No exceptions requested. Approval is not claimed; review is pending.
+
+## Completion
+
+All acceptance scenarios have local evidence (see `tasks.md` T030–T033):
+
+- Backend: `go build ./...`, `go vet ./...`, `go test ./... -count=1` and the affected
+  `-race` packages pass. One earlier `internal/services` run failed transiently; the
+  package and full suite passed on rerun.
+- Frontend: `npm ci`, Jest (`173` suites / `1175` tests under Node 24), `npm run lint`
+  (`0` errors), `vue-tsc`/`vite build`, and `npm run type-check:e2e` pass. Node 18 cannot
+  run the File/ICU suites; the repository `.nvmrc` is 24.
+- Browser: Settings (desktop + mobile), DeviceMetrics (desktop + mobile) and layout
+  (desktop) pass.
+- Bundle evidence (AC-19): largest chunks are the app entry 458.1 kB / 152.6 kB gzip,
+  GroupDashboard 250.7 / 85.2, chart 208.3 / 71.5, SpatialPanel 80.5 / 27.1 and DevicePage
+  73.7 / 25.1. Every imported font weight is referenced, so none were removed.
+
+Unresolved before merge: reviewer approval and CI execution are not claimed here. The
+base-topic restart requirement and the retained in-memory known-topic set are recorded
+debt in *Debt, risks, exceptions* above.

@@ -2,10 +2,13 @@ import {
   LOGGER_DEFAULT,
   RETENTION_DEFAULT,
   RETENTION_FIELDS,
+  buildHubSettings,
   canPersistRetention,
   isLoggerLevel,
   isSameRetention,
   isValidRetentionInterval,
+  isValidTimezone,
+  mqttBaseTopicError,
   parseRetentionInterval,
   retentionValues,
   withAssistantUrl,
@@ -85,4 +88,19 @@ test('assistant URL validation blocks bad addresses and accepts clearing', () =>
   expect(withAssistantUrl(undefined, 'not a url')).toBeNull();
   expect(withAssistantUrl(undefined, '  https://home.local/chat  ')).toEqual({ url: 'https://home.local/chat' });
   expect(withAssistantUrl({ url: 'https://a.local' }, '')).toEqual({ url: '' });
+});
+
+test('hub settings validate timezone and base topic before saving', () => {
+  expect(mqttBaseTopicError('zigbee2mqtt')).toBeNull();
+  expect(mqttBaseTopicError('home/zigbee')).toBeNull();
+  for (const topic of ['', '#', 'home/+', '/home', 'home/', 'home//zigbee', 'home zigbee']) {
+    expect(mqttBaseTopicError(topic)).not.toBeNull();
+  }
+  expect(isValidTimezone('Europe/Berlin')).toBe(true);
+  expect(isValidTimezone('Not/AZone')).toBe(false);
+  expect(isValidTimezone('')).toBe(false);
+  expect(buildHubSettings(' Europe/Berlin ', ' home/zigbee ')).toEqual({
+    timezone: 'Europe/Berlin',
+    baseTopic: 'home/zigbee',
+  });
 });

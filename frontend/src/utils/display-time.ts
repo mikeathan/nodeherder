@@ -1,0 +1,63 @@
+/**
+ * Display-time formatting shared by history, console and presence surfaces.
+ *
+ * The hub's `hub.timezone` is a household preference, not browser state: every
+ * viewer should see the same clock time for the same instant. Formatters are cached
+ * per locale/zone/options because constructing `Intl.DateTimeFormat` is expensive
+ * and history charts build many labels.
+ */
+
+let displayTimeZone: string | undefined;
+const formatterCache = new Map<string, Intl.DateTimeFormat>();
+
+/** Normalise an untrusted saved value; blank or non-string means "browser zone". */
+function normalizeZone(zone: string | null | undefined): string | undefined {
+  const value = typeof zone === 'string' ? zone.trim() : '';
+  return value === '' ? undefined : value;
+}
+
+/**
+ * Set the zone used by the formatter helpers. Called when the app config loads or
+ * changes; an empty value restores the viewer's browser zone.
+ *
+ * @param zone IANA zone name from `hub.timezone`, or null/undefined to reset.
+ */
+export function setDisplayTimeZone(zone?: string | null): void {
+  const next = normalizeZone(zone);
+  if (next === displayTimeZone) return;
+  displayTimeZone = next;
+  formatterCache.clear();
+}
+
+/** The active IANA zone, or undefined when formatting follows the browser. */
+export function getDisplayTimeZone(): string | undefined {
+  return displayTimeZone;
+}
+
+/**
+ * Label for a "times shown in …" caption. Falls back to the browser zone so the
+ * caption never renders empty for a legacy config.
+ */
+export function displayTimeZoneLabel(): string {
+  return displayTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
+/**
+ * Return a cached formatter in the display zone.
+ *
+ * @param options `Intl.DateTimeFormatOptions` for the surface being rendered.
+ * @param locale Optional locale; omitted keeps the viewer's locale.
+ */
+export function displayFormatter(
+  options: Intl.DateTimeFormatOptions,
+  locale?: string
+): Intl.DateTimeFormat {
+  const zone = displayTimeZone;
+  const key = `${locale ?? ''}|${zone ?? ''}|${JSON.stringify(options)}`;
+  const cached = formatterCache.get(key);
+  if (cached) return cached;
+
+  const formatter = new Intl.DateTimeFormat(locale, zone ? { ...options, timeZone: zone } : options);
+  formatterCache.set(key, formatter);
+  return formatter;
+}

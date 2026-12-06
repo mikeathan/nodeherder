@@ -272,27 +272,46 @@ const DefaultHubTimezone = "Europe/London"
 
 var scheduleZone struct {
 	sync.Mutex
-	name string
-	loc  *time.Location
+	name     string
+	loc      *time.Location
+	override string
+}
+
+// SetScheduleTimezone applies the saved hub timezone without a restart. An empty
+// value clears the override and returns to the environment/default resolution used
+// before the settings field existed. The scheduler re-parses schedules separately.
+func SetScheduleTimezone(name string) {
+	scheduleZone.Lock()
+	defer scheduleZone.Unlock()
+	scheduleZone.override = strings.TrimSpace(name)
+	// Drop the cached location so the next read resolves the new name.
+	scheduleZone.loc = nil
 }
 
 // ScheduleLocation returns the zone automation clock times (schedules and time ranges) are
-// interpreted in: HUB_TIMEZONE (an IANA name such as "Europe/Berlin") or DefaultHubTimezone.
-// An unknown name is reported once and falls back to the default, then to UTC, so a typo
-// never stops schedules (spec 075 AC-23).
+// interpreted in: the saved hub timezone, then HUB_TIMEZONE, then TZ, then
+// DefaultHubTimezone. An unknown name is reported once and falls back to the default, then
+// to UTC, so a typo never stops schedules (spec 075 AC-23).
 func ScheduleLocation() *time.Location {
-	name := strings.TrimSpace(os.Getenv("HUB_TIMEZONE"))
+	scheduleZone.Lock()
+	defer scheduleZone.Unlock()
+
+	name := strings.TrimSpace(scheduleZone.override)
+	if name == "" {
+		name = strings.TrimSpace(os.Getenv("HUB_TIMEZONE"))
+	}
+	if name == "" {
+		name = strings.TrimSpace(os.Getenv("TZ"))
+	}
 	if name == "" {
 		name = DefaultHubTimezone
 	}
-	scheduleZone.Lock()
-	defer scheduleZone.Unlock()
 	if scheduleZone.loc != nil && scheduleZone.name == name {
 		return scheduleZone.loc
 	}
 	loc, err := time.LoadLocation(name)
 	if err != nil {
-		utils.LogWarnf("HUB_TIMEZONE=%q is not a known time zone; using %s", name, DefaultHubTimezone)
+		utils.LogWarnf("hub timezone %q is not a known time zone; using %s", name, DefaultHubTimezone)
 		if loc, err = time.LoadLocation(DefaultHubTimezone); err != nil {
 			loc = time.UTC
 		}

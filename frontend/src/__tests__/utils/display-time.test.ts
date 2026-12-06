@@ -1,0 +1,33 @@
+import {
+  displayFormatter,
+  displayTimeZoneLabel,
+  getDisplayTimeZone,
+  setDisplayTimeZone,
+} from '@/utils/display-time';
+
+afterEach(() => setDisplayTimeZone(undefined));
+
+test('display zone switches formatter output and label', () => {
+  const instant = new Date('2026-07-01T09:00:00Z');
+  setDisplayTimeZone('Europe/Berlin');
+  expect(getDisplayTimeZone()).toBe('Europe/Berlin');
+  expect(displayTimeZoneLabel()).toBe('Europe/Berlin');
+  expect(displayFormatter({ hour: '2-digit', minute: '2-digit' }, 'en-GB').format(instant)).toBe('11:00');
+
+  setDisplayTimeZone('America/New_York');
+  expect(displayFormatter({ hour: '2-digit', minute: '2-digit' }, 'en-GB').format(instant)).toBe('05:00');
+});
+
+test('blank or missing zone falls back to the browser formatter', () => {
+  setDisplayTimeZone('Europe/Berlin');
+  setDisplayTimeZone('');
+  expect(getDisplayTimeZone()).toBeUndefined();
+  expect(displayTimeZoneLabel()).toMatch(/\S/);
+});
+
+test('formatters are cached per zone and options', () => {
+  setDisplayTimeZone('Europe/Berlin');
+  const first = displayFormatter({ hour: '2-digit', minute: '2-digit' });
+  const second = displayFormatter({ hour: '2-digit', minute: '2-digit' });
+  expect(second).toBe(first);
+});

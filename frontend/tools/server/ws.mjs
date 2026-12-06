@@ -224,6 +224,11 @@ export function registerWebsocket(app, server) {
           appConfig.hub.history = obj.payload;
           sendOperationSuccess(ws, obj);
           break;
+        case 'saveHubSettings':
+          appConfig.hub.timezone = obj.payload.timezone;
+          appConfig.mqtt = { baseTopic: obj.payload.baseTopic };
+          sendReply(ws, obj, 'appConfig', appConfig);
+          break;
         case 'saveAssistantConfig':
           appConfig.hub.assistant = obj.payload;
           sendOperationSuccess(ws, obj);

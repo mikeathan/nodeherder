@@ -1018,3 +1018,66 @@ func TestSpatialZonesReturnsOwnedCopy(t *testing.T) {
 		t.Fatalf("unknown device returned %+v", got)
 	}
 }
+
+func TestSaveHubSettingsValidatesAndPersists(t *testing.T) {
+	cache, err := settings.NewAppConfigCache(&mocks.NopSettingsrepo{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := cache.SaveHubSettings("Europe/Berlin", "home/zigbee")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Hub.Timezone != "Europe/Berlin" || snapshot.MQTT == nil || snapshot.MQTT.BaseTopic != "home/zigbee" {
+		t.Fatalf("snapshot = %+v", snapshot)
+	}
+	if got := cache.HubTimezone(); got != "Europe/Berlin" {
+		t.Fatalf("HubTimezone() = %q", got)
+	}
+	if got := cache.MQTTBaseTopic(); got != "home/zigbee" {
+		t.Fatalf("MQTTBaseTopic() = %q", got)
+	}
+
+	if _, err := cache.SaveHubSettings("Not/AZone", "home/zigbee"); err == nil {
+		t.Fatal("invalid timezone was accepted")
+	}
+	if _, err := cache.SaveHubSettings("Europe/Berlin", "home/#"); err == nil {
+		t.Fatal("wildcard base topic was accepted")
+	}
+	// A rejected save keeps the previous values active.
+	if got := cache.HubTimezone(); got != "Europe/Berlin" {
+		t.Fatalf("HubTimezone() after failure = %q", got)
+	}
+	if got := cache.MQTTBaseTopic(); got != "home/zigbee" {
+		t.Fatalf("MQTTBaseTopic() after failure = %q", got)
+	}
+}
+
+func TestHubSettingsBackfillFromEnvironment(t *testing.T) {
+	t.Setenv("HUB_TIMEZONE", "")
+	t.Setenv("TZ", "America/New_York")
+	t.Setenv("MQTT_BASE_TOPIC", "env/zigbee")
+	cache, err := settings.NewAppConfigCache(&mocks.NopSettingsrepo{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.HubTimezone(); got != "America/New_York" {
+		t.Fatalf("HubTimezone() = %q", got)
+	}
+	if got := cache.MQTTBaseTopic(); got != "env/zigbee" {
+		t.Fatalf("MQTTBaseTopic() = %q", got)
+	}
+}
+
+func TestValidateMQTTBaseTopic(t *testing.T) {
+	for _, topic := range []string{"zigbee2mqtt", "home/zigbee", "a_b-c"} {
+		if err := settings.ValidateMQTTBaseTopic(topic); err != nil {
+			t.Fatalf("valid topic %q rejected: %v", topic, err)
+		}
+	}
+	for _, topic := range []string{"", " ", "#", "zigbee/+", "/zigbee", "zigbee/", "zigbee//mqtt", "zig bee", "zig\tbee"} {
+		if err := settings.ValidateMQTTBaseTopic(topic); err == nil {
+			t.Fatalf("invalid topic %q accepted", topic)
+		}
+	}
+}

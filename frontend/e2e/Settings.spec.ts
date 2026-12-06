@@ -10,6 +10,7 @@ test('settings rail groups sections and keeps the open one in the URL', async ({
   await expect(rail.getByText('Hub', { exact: true })).toBeVisible();
   const hubGroup = rail.getByRole('list', { name: 'Hub' });
   await expect(hubGroup.getByRole('link')).toHaveText([
+    /Hub & MQTT/,
     /Device defaults/,
     /System health/,
     /Storage & retention/,
@@ -31,6 +32,7 @@ test('settings rail groups sections and keeps the open one in the URL', async ({
 test('each section is reachable by URL and exposes exactly one section heading', async ({ page }) => {
   const sections: [string, string][] = [
     ['appearance', 'Appearance'],
+    ['general', 'Hub & MQTT'],
     ['device-defaults', 'Device defaults'],
     ['system', 'System health'],
     ['storage', 'Storage & retention'],
@@ -45,6 +47,20 @@ test('each section is reachable by URL and exposes exactly one section heading',
     await expect(page.getByRole('heading', { level: 2, name: heading, exact: true })).toHaveCount(1);
     await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: heading })).toHaveAttribute('aria-current', 'page');
   }
+});
+
+test('hub timezone and base topic save with inline validation', async ({ page }) => {
+  await signIn(page, '/settings?section=general');
+  await expect(page.getByRole('heading', { level: 2, name: 'Hub & MQTT' })).toBeVisible();
+
+  const topic = page.getByLabel('Zigbee2MQTT base topic');
+  await topic.fill('home/#');
+  await expect(page.getByRole('button', { name: 'Save hub settings' })).toBeDisabled();
+
+  await topic.fill('home/zigbee');
+  await page.getByLabel('Hub timezone').selectOption('Europe/Berlin');
+  await page.getByRole('button', { name: 'Save hub settings' }).click();
+  await expect(page.getByText(/Hub settings sent/)).toBeVisible();
 });
 
 test('retired and unknown section ids resolve instead of failing', async ({ page }) => {

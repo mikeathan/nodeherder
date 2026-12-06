@@ -99,14 +99,14 @@ test('initial snapshot preserves a live report received before its device is hyd
   const field = Object.keys(device.exposes)[0];
   jest.mocked(fetchHubState).mockReturnValueOnce(snapshot.promise);
   await startHubConnection();
-  expect(store.getters['hub/findDevice'](device.id)).toBeUndefined();
+  expect(store.getters['hub/deviceMap'][device.id]).toBeUndefined();
   store.commit('hub/updateDevice', { id: device.id, data: { [field]: 123, unknown_field: 456 }, last_seen: 'new', availability: 'online' });
   store.commit('hub/updateDevice', { id: 'not-in-snapshot', data: { unknown: 1 } });
   snapshot.resolve(JSON.parse(JSON.stringify(payload)) as typeof payload);
   await settle();
-  expect(store.getters['hub/findDevice'](device.id).exposes[field].data).toBe(123);
-  expect(store.getters['hub/findDevice'](device.id).exposes.unknown_field).toBeUndefined();
-  expect(store.getters['hub/findDevice']('not-in-snapshot')).toBeUndefined();
+  expect(store.getters['hub/deviceMap'][device.id].exposes[field].data).toBe(123);
+  expect(store.getters['hub/deviceMap'][device.id].exposes.unknown_field).toBeUndefined();
+  expect(store.getters['hub/deviceMap']['not-in-snapshot']).toBeUndefined();
 });
 
 test('excess early reports abort snapshot hydration instead of growing without bound', async () => {
@@ -223,8 +223,8 @@ test('reconnect refreshes missed state and preserves reports arriving during the
   store.commit('hub/setBridgeSettings', bridge);
   store.commit('hub/setMCPStatus', { running: true, connectedClients: 1 });
   snapshot.resolve(staleSnapshot); await settle();
-  expect(store.getters['hub/findDevice'](device.id).exposes[field].data).toBe(123);
-  expect(store.getters['hub/findDevice'](device.id).last_seen).toBe('new');
+  expect(store.getters['hub/deviceMap'][device.id].exposes[field].data).toBe(123);
+  expect(store.getters['hub/deviceMap'][device.id].last_seen).toBe('new');
   expect(store.getters['hub/bridge']()).toEqual(bridge);
   expect(store.getters['hub/mcpStatus']()).toEqual({ running: true, connectedClients: 1 });
   expect(store.getters['hub/loadStatus']).toBe('ready');
@@ -242,7 +242,7 @@ test('a later reconnect invalidates an older pending snapshot', async () => {
   expect(oldSignal?.aborted).toBe(true);
   second.resolve(payload); await settle();
   first.resolve({ ...payload, devices: [] }); await settle();
-  expect(store.getters['hub/listAllDevices']()).toHaveLength(payload.devices.length);
+  expect(store.getters['hub/devices']).toHaveLength(payload.devices.length);
   jest.mocked(onBeforeUnmount).mock.calls[0][0]();
 });
 
@@ -274,7 +274,7 @@ test('logout invalidates a pending snapshot before shell unmount', async () => {
   expect(signal?.aborted).toBe(true);
   snapshot.resolve(payload); await settle();
   expect(store.getters['hub/isInitialized']()).toBe(false);
-  expect(store.getters['hub/listAllDevices']()).toEqual([]);
+  expect(store.getters['hub/devices']).toEqual([]);
   jest.mocked(onBeforeUnmount).mock.calls[0][0]();
 });
 
@@ -326,7 +326,7 @@ test('config replay overflow fails safely and can be retried', async () => {
   expect(store.getters['hub/loadStatus']).toBe('failed');
   expect(store.getters['hub/isInitialized']()).toBe(true);
   snapshot.resolve({ ...payload, devices: [] }); await settle();
-  expect(store.getters['hub/listAllDevices']()).toHaveLength(payload.devices.length);
+  expect(store.getters['hub/devices']).toHaveLength(payload.devices.length);
   await startHubConnection(); await settle();
   expect(store.getters['hub/loadStatus']).toBe('ready');
 });
@@ -340,8 +340,8 @@ test('a live registry replacement wins over the pending HTTP device list', async
   store.commit('hub/setDevices', [retained]);
   snapshot.resolve(payload);
   await settle();
-  expect(store.getters['hub/listAllDevices']()).toHaveLength(1);
-  expect(store.getters['hub/findDevice'](retained.id).friendly_name).toBe('Live registry');
+  expect(store.getters['hub/devices']).toHaveLength(1);
+  expect(store.getters['hub/deviceMap'][retained.id].friendly_name).toBe('Live registry');
 });
 
 test('device additions and subsequent reports are reconciled without modifying the HTTP snapshot', async () => {
@@ -356,6 +356,6 @@ test('device additions and subsequent reports are reconciled without modifying t
   const server = { ...payload, devices: [] };
   snapshot.resolve(server);
   await settle();
-  expect(store.getters['hub/findDevice'](added.id).exposes[field].data).toBe(987);
+  expect(store.getters['hub/deviceMap'][added.id].exposes[field].data).toBe(987);
   expect(server.devices).toEqual([]);
 });

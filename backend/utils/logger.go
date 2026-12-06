@@ -1,7 +1,6 @@
 package utils
 
 import (
-	"encoding/json"
 	"io"
 	"node-herder/models/logging"
 	"os"
@@ -187,28 +186,13 @@ func (h *RemoteHook) Fire(entry *logrus.Entry) error {
 		return nil
 	}
 
-	logMessage := logging.LogMessage{
+	// Broadcast the structured message directly. The transport encodes it once;
+	// a marshal/unmarshal round-trip here bought nothing and ran for every line.
+	return emitter.Broadcast("logger", logging.LogMessage{
 		Level:     entry.Level.String(),
 		Message:   entry.Message,
 		Timestamp: entry.Time.UnixMilli(),
-	}
-
-	bytes, err := json.Marshal(logMessage)
-	if err != nil {
-		return err
-	}
-	payload := make(map[string]interface{})
-	err = json.Unmarshal(bytes, &payload)
-	if err != nil {
-		return err
-	}
-
-	err = emitter.Broadcast("logger", payload)
-	if err != nil {
-		return err
-	}
-
-	return nil
+	})
 }
 
 // RegisterRemoteLoggerHook streams log entries to connected clients through emitter. The

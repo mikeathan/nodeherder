@@ -4,7 +4,10 @@
   import type { Expose } from '@/types/device';
   import { formatExposeValue } from '@/domain/exposes';
   import { formatHistoryMoment } from '@/domain/history/format';
+  import { store } from '@/store';
+  import { displayTimeZoneLabel } from '@/utils/display-time';
   const props = defineProps<{ series: HistorySeries; expose: Expose }>();
+  const zoneLabel = computed(() => (store.getters['hub/timezone'] as string) || displayTimeZoneLabel());
   const samplePage = ref(0);
   const pageCount = computed(() => Math.ceil(props.series.data.length / 100));
   const samples = computed(() => [...props.series.data].reverse().slice(samplePage.value * 100, (samplePage.value + 1) * 100));
@@ -16,7 +19,7 @@
         <summary>Inspect recorded samples</summary>
         <p>
           Page {{ samplePage + 1 }} of {{ pageCount }} · {{ series.data.length }} recorded samples ·
-          {{ Intl.DateTimeFormat().resolvedOptions().timeZone }}
+          {{ zoneLabel }}
         </p>
         <table>
           <thead>

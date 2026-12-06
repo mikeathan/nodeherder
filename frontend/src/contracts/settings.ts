@@ -66,10 +66,14 @@ export function createAppconfig(): AppConfig {
         level: 'info',
       },
       dashboardGroups: {},
+      timezone: '',
     },
     bridge: {
       permitJoin: false,
       maxTimeAllowed: { value: 0, unit: 'days' },
+    },
+    mqtt: {
+      baseTopic: 'zigbee2mqtt',
     },
   };
 }

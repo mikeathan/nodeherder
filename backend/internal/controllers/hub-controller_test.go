@@ -2583,7 +2583,7 @@ func TestBridgeSubscribeDoesNotStallOrderedDelivery(t *testing.T) {
 		t.Fatal(err)
 	}
 	h.Paho.Deliver("zigbee2mqtt/bridge/devices", bridgeList)
-	h.AwaitSubscriptions(t, 1) // only the new topic is subscribed
+	h.AwaitKnownTopics(t, bridgeList, 2) // the wildcard handler now accepts the new name
 	h.Seed(t, map[string]map[string]any{"Hall light": {"state": "ON"}})
 }
 
@@ -3075,4 +3075,32 @@ func presenceEntity(name string, dataType bridge.ExposeDataType, unit string) *d
 	entity.AccessMode = bridge.ReadAccessMode
 	entity.Category = bridge.MeasurementCategory
 	return entity
+}
+
+// The settings save is one path: persist both values, apply the timezone to the
+// scheduler immediately, and leave the previous values active on validation failure.
+func TestSaveHubSettingsPersistsAndAppliesTimezone(t *testing.T) {
+	h := hubharness.New(t, []*devices.Device{newReplayLight()})
+	t.Cleanup(func() { automations.SetScheduleTimezone("") })
+
+	result, err := h.EventHub.SaveHubSettings(map[string]any{
+		"timezone":  "America/New_York",
+		"baseTopic": "home/zigbee",
+	})
+	require.NoError(t, err)
+	config, ok := result.(*settings.AppConfig)
+	require.True(t, ok)
+	require.Equal(t, "America/New_York", config.Hub.Timezone)
+	require.Equal(t, "home/zigbee", config.MQTT.BaseTopic)
+	require.Equal(t, "America/New_York", h.Store.AppConfig().HubTimezone())
+	require.Equal(t, "home/zigbee", h.Store.AppConfig().MQTTBaseTopic())
+	require.Equal(t, "America/New_York", automations.ScheduleLocation().String())
+
+	_, err = h.EventHub.SaveHubSettings(map[string]any{
+		"timezone":  "Not/AZone",
+		"baseTopic": "home/zigbee",
+	})
+	require.Error(t, err)
+	require.Equal(t, "America/New_York", h.Store.AppConfig().HubTimezone())
+	require.Equal(t, "home/zigbee", h.Store.AppConfig().MQTTBaseTopic())
 }

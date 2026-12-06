@@ -16,7 +16,7 @@ const entries = shallowRef<ActivityEntry[]>([]);
 let snapshot: ValueSnapshot = new Map();
 let unsubscribe: (() => void) | null = null;
 
-const allDevices = () => store.getters['hub/listAllDevices']() as Device[];
+const allDevices = () => store.getters['hub/devices'] as Device[];
 
 function start() {
   if (unsubscribe) return;

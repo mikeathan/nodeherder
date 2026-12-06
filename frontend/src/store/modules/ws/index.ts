@@ -43,6 +43,7 @@ const replyTypes: Readonly<Record<string, readonly string[]>> = {
   deleteObservationIdentity: operationAck,
   saveDeviceConfigDefaults: operationAck,
   saveHistoryConfig: operationAck,
+  saveHubSettings: ['appConfig', 'operationFailed'],
   saveLoggerConfig: operationAck,
   saveAssistantConfig: operationAck,
   saveDashboardGroup: operationAck,

@@ -2,7 +2,7 @@ import type { Module, MutationTree } from 'vuex';
 import type { RootState } from '../../state';
 import type { HubStateModuleState } from './state';
 import type { HubLoadStatus, HubStateSnapshot } from '@/types/hub.type';
-import type { Device, Devices, DeviceMap, DeviceUpdate, Expose } from '../../../types/device';
+import type { Device, Devices, DeviceMap, DeviceUpdate } from '../../../types/device';
 import type {
   AppConfig,
   BridgeSettingsType,
@@ -10,6 +10,7 @@ import type {
   DashboardGroups,
   DeviceConfig,
   HistorySettingsType,
+  HubSettingsType,
   AssistantSettingsType,
   LoggerSettingsType,
   MCPStatusType,
@@ -19,6 +20,7 @@ import type { SpatialFrame } from '@/types/spatial';
 import { createAppconfig } from '@/contracts/settings';
 import { parseSystemHealth } from '@/contracts/system-health';
 import { parseSpatialFrame } from '@/domain/spatial/frames';
+import { setDisplayTimeZone } from '@/utils/display-time';
 import type { SystemHealth } from '@/types/system-health';
 
 // Shared by live Vuex commits and recovery replay; config changes have one implementation.
@@ -30,6 +32,12 @@ export const appConfigMutations: MutationTree<Pick<HubStateModuleState, 'appConf
   },
   setAppConfig(state, config: AppConfig) {
     state.appConfig = config;
+    setDisplayTimeZone(config.hub?.timezone);
+  },
+  setHubSettings(state, settings: HubSettingsType) {
+    state.appConfig.hub.timezone = settings.timezone;
+    state.appConfig.mqtt = { baseTopic: settings.baseTopic };
+    setDisplayTimeZone(settings.timezone);
   },
   setDeviceDefaults(state, defaults: DeviceConfig) {
     state.appConfig.hub.devices.defaults = defaults;
@@ -91,19 +99,20 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     lastSyncedAt: (state) => (): number | null => state.lastSyncedAt,
 
     // Device getters
-    listAllDevices: (state) => (): Devices => {
+    /**
+     * All devices as a Vuex-cached array. State mutations replace `deviceMap` entries
+     * or the map itself, so Vuex re-evaluates this only when the inventory changes.
+     */
+    devices: (state): Devices => {
       return Object.values(state.deviceMap) as Devices;
     },
+    /** The device index by friendly name; read directly instead of a lookup closure. */
+    deviceMap: (state): DeviceMap => state.deviceMap,
     /** Latest validated spatial frame for one device, or undefined before the first frame. */
     spatialFrame:
       (state) =>
       (id: string): SpatialFrame | undefined => {
         return state.spatialFrames[id];
-      },
-    findDevice:
-      (state) =>
-      (id: string): Device => {
-        return state.deviceMap[id];
       },
     deviceExists:
       (state) =>
@@ -125,6 +134,10 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     },
     assistant: (state) => (): AssistantSettingsType => state.appConfig.hub.assistant,
     logger: (state) => (): LoggerSettingsType => state.appConfig.hub.logger,
+    /** IANA display zone; empty means the view falls back to the browser zone. */
+    timezone: (state): string => state.appConfig.hub?.timezone ?? '',
+    /** Zigbee2MQTT topic prefix shown in settings. */
+    mqttBaseTopic: (state): string => state.appConfig.mqtt?.baseTopic ?? 'zigbee2mqtt',
     bridge: (state) => (): BridgeSettingsType => state.appConfig.bridge,
     dashboardGroups: (state) => (): DashboardGroups => state.appConfig.hub.dashboardGroups,
     mcpStatus: (state) => (): MCPStatusType | null => state.mcpStatus,
@@ -232,6 +245,7 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       state.deviceMap = {};
       state.spatialFrames = {};
       state.appConfig = createAppconfig();
+      setDisplayTimeZone(undefined);
       state.initialized = false;
       state.loadStatus = 'idle';
       state.lastSyncedAt = null;
@@ -240,6 +254,7 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       state.deviceMap = {};
       state.spatialFrames = {};
       state.appConfig = createAppconfig();
+      setDisplayTimeZone(undefined);
       state.initialized = false;
       state.loadStatus = 'idle';
       state.lastSyncedAt = null;
@@ -372,6 +387,17 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       );
     },
 
+    saveHubSettings({ commit, dispatch }, settings: HubSettingsType) {
+      commit('setHubSettings', settings);
+      dispatch(
+        'ws/emit',
+        {
+          event: 'saveHubSettings',
+          message: settings,
+        },
+        { root: true }
+      );
+    },
     saveHistorySettings({ commit, dispatch }, historySettings: HistorySettingsType) {
       commit('setHistorySettings', historySettings);
       dispatch(

@@ -1,6 +1,6 @@
 # Plan: New features
 
-Status: Draft (programme plan; no implementation authorised) | Updated: 2026-12-03
+Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-06
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Features (FEAT)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -17,7 +17,7 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | Rank | ID | Feature | Value | Effort | Depends / overlaps |
 | --- | --- | --- | --- | --- | --- |
 | 1 | FEAT-01 | System health & status page | High | M | DEP-02, BEC-04, FEUI-10 |
-| 2 | FEAT-02 | Hub settings: timezone, Zigbee2MQTT base topic, MQTT TLS | High | M | BEC-06, PERF-05 |
+| 2 | FEAT-02 | Hub settings: timezone, Zigbee2MQTT base topic, MQTT TLS (implemented: spec 092) | High | M | BEC-06, PERF-05 |
 | 3 | FEAT-03 | Users & roles (viewer/admin), per-user assistant history | High | L | SEC-03 |
 | 4 | FEAT-04 | Last-known device state persisted across restarts | High | M | BEC-11, PERF-02 |
 | 5 | FEAT-05 | Backup & restore in the UI, scheduled local backups | High | M | DEP-07 |
