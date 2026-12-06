@@ -172,7 +172,7 @@ All acceptance scenarios have local evidence (see `tasks.md` T030–T033):
 - Backend: `go build ./...`, `go vet ./...`, `go test ./... -count=1` and the affected
   `-race` packages pass. One earlier `internal/services` run failed transiently; the
   package and full suite passed on rerun.
-- Frontend: `npm ci`, Jest (`173` suites / `1179` tests under Node 24), `npm run lint`
+- Frontend: `npm ci`, Jest (`174` suites / `1181` tests under Node 24), `npm run lint`
   (`0` errors), `vue-tsc`/`vite build`, and `npm run type-check:e2e` pass. Node 18 cannot
   run the File/ICU suites; the repository `.nvmrc` is 24.
 - Browser: Settings (desktop + mobile), DeviceMetrics (desktop + mobile) and layout

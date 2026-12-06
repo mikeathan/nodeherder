@@ -68,7 +68,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
   (after review follow-ups); affected `-race` packages PASS (`mqtt`, `controllers`, `api`, `utils`,
   `automations`, `settings`). One earlier `internal/services` failure was transient and passed on
   rerun.
-- [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (173 suites / 1179 tests after the
+- [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (174 suites / 1181 tests after the
   follow-up tests; Node 18 cannot run the ICU/File suites); `npm run lint` PASS (0 errors);
   `npm run build` PASS under Node 24; `npm run type-check:e2e` PASS.
 - [x] T032 — Browser: `Settings.spec.ts` desktop + mobile PASS (6 each), `DeviceMetrics.spec.ts`
