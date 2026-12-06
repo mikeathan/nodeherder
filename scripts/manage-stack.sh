@@ -200,7 +200,9 @@ repair_managed_ownership() {
   if $DRY_RUN; then
     printf '  docker run --rm -v %q -v %q alpine:3.24 sh -c %q\n' "$data:/data" "$logs:/logs" 'chown -R 65532:65532 /data /logs'
   else
-    run docker run --rm -v "$data:/data" -v "$logs:/logs" alpine:3.24 sh -c 'chown -R 65532:65532 /data /logs'
+    if ! run docker run --rm -v "$data:/data" -v "$logs:/logs" alpine:3.24 sh -c 'chown -R 65532:65532 /data /logs'; then
+      die "Ownership repair failed. Run once: sudo chown -R 65532:65532 \"$data\" \"$logs\""
+    fi
   fi
   if [[ -n "${INTEGRATION_KEYRING_FILE:-}" || -n "${DEVICE_PROVIDER_KEYRING_FILE:-}" ]]; then
     printf 'External keyring file override set; leaving it untouched. Fix its ownership manually if needed.\n' >&2
@@ -221,7 +223,9 @@ repair_managed_ownership() {
   for volume in integration-secrets device-provider-secrets; do
     name="${project}_${volume}"
     if docker volume inspect "$name" >/dev/null 2>&1; then
-      run docker run --rm -v "$name:/secrets" alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && mkdir -p /secrets/managed && chmod 700 /secrets/managed'
+      if ! run docker run --rm -v "$name:/secrets" alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && mkdir -p /secrets/managed && chmod 700 /secrets/managed'; then
+        die "Could not repair volume $name. Run once: docker run --rm -v $name:/secrets alpine:3.24 sh -c 'chown -R 65532:65532 /secrets && mkdir -p /secrets/managed && chmod 700 /secrets/managed'"
+      fi
     fi
   done
 }

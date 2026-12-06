@@ -1127,9 +1127,20 @@ func requireNumericValues(t *testing.T, responses *[]metricsquery.MetricsQueryRe
 	return values
 }
 
+func metricSampleCount(result *metrics.DeviceMetricsResult) int {
+	if result == nil {
+		return 0
+	}
+	for _, expose := range result.Exposes {
+		if expose.GetType() == "numeric" {
+			return len(metrics.ToNumericExposeResults(expose).Data)
+		}
+	}
+	return 0
+}
+
 func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 
-	wg := &sync.WaitGroup{}
 	mqtt := &mocks.MockMqttClient{}
 	ws := &mocks.NopWsServer{}
 
@@ -1157,12 +1168,19 @@ func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 	controllers.RegisterHubController(ws, store, mqtt)
 
 	mqtt.Publish("bridge/devices", deviceBridgeList)
-	time.Sleep(100 * time.Millisecond) // give it time to configure bridgeInfo
 	//  SETUP END
 
-	cfg, err := appCfg.GetDeviceConfig("x01111111")
-	if err != nil {
-		t.Fatalf("device not found. err %v ", err)
+	var cfg *settings.DeviceConfig
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		cfg, err = appCfg.GetDeviceConfig("x01111111")
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for dial device configuration: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	// enable metrics for dial device
@@ -1183,27 +1201,33 @@ func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 	time.Sleep(50 * time.Millisecond)
 
 	numTriggers := 5
+	from := time.Now().Add(-time.Minute)
 
-	wg.Add(numTriggers)
 	for i := 0; i < numTriggers; i++ {
 
 		action_time := float64(10 + (i * 2))
 		payload = map[string]any{"action": "dial_rotate_left_slow", "action_direction": "left", "action_time": action_time, "action_type": "step"}
 		//payload = map[string]any{"action_time": action_time}
 		mqtt.Publish(dialDevice.FriendlyName, payload)
-
 		time.Sleep(100 * time.Millisecond)
-
-		wg.Done()
 	}
 
-	wg.Wait()
-
-	from := time.Now().Add(-time.Minute)
-	to := time.Now()
-	dialMetrics, err := store.ViewMetrics(dialDevice, from, to)
-	if err != nil {
-		t.Fatalf("ViewMetrics failed. err %v ", err)
+	// The mock/template pipeline enqueues updates on a device lane. Poll for the
+	// persisted samples instead of assuming the final enqueue completed by the last sleep.
+	var dialMetrics *metrics.DeviceMetricsResult
+	sampleDeadline := time.Now().Add(5 * time.Second)
+	for {
+		dialMetrics, err = store.ViewMetrics(dialDevice, from, time.Now())
+		if err != nil {
+			t.Fatalf("ViewMetrics failed. err %v ", err)
+		}
+		if metricSampleCount(dialMetrics) >= numTriggers {
+			break
+		}
+		if time.Now().After(sampleDeadline) {
+			t.Fatalf("timed out waiting for %d dial samples; last result = %+v", numTriggers, dialMetrics)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	for idx, gotExpose := range dialMetrics.Exposes {
@@ -1246,7 +1270,7 @@ func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 	}
 
 	// assert second expose results
-	_, err = store.ViewMetrics(lightDevice, from, to)
+	_, err = store.ViewMetrics(lightDevice, from, time.Now())
 	if err == nil {
 		t.Fatalf("found light device metrics. It should not be stored")
 	}

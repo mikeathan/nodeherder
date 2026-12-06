@@ -69,7 +69,7 @@ Run manager tests, shellcheck, actionlint, Compose model; no household device.
 
 Implemented on `fix/manage-stack-ownership`.
 
-- `node --test scripts/manage-stack.test.cjs` — 65 passed, including bind/volume repair
+- `node --test scripts/manage-stack.test.cjs` — 66 passed, including bind/volume repair
   commands, dry-run preview with no Docker, and flag/action validation.
 - `NODEHERDER_COMPOSE_TESTS=1 node --test scripts/manage-stack.compose.test.cjs` — 21
   passed.
