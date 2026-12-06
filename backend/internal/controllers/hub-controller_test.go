@@ -1168,12 +1168,19 @@ func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 	controllers.RegisterHubController(ws, store, mqtt)
 
 	mqtt.Publish("bridge/devices", deviceBridgeList)
-	time.Sleep(100 * time.Millisecond) // give it time to configure bridgeInfo
 	//  SETUP END
 
-	cfg, err := appCfg.GetDeviceConfig("x01111111")
-	if err != nil {
-		t.Fatalf("device not found. err %v ", err)
+	var cfg *settings.DeviceConfig
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		cfg, err = appCfg.GetDeviceConfig("x01111111")
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("timed out waiting for dial device configuration: %v", err)
+		}
+		time.Sleep(10 * time.Millisecond)
 	}
 
 	// enable metrics for dial device
@@ -1208,7 +1215,7 @@ func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 	// The mock/template pipeline enqueues updates on a device lane. Poll for the
 	// persisted samples instead of assuming the final enqueue completed by the last sleep.
 	var dialMetrics *metrics.DeviceMetricsResult
-	deadline := time.Now().Add(5 * time.Second)
+	sampleDeadline := time.Now().Add(5 * time.Second)
 	for {
 		dialMetrics, err = store.ViewMetrics(dialDevice, from, time.Now())
 		if err != nil {
@@ -1217,7 +1224,7 @@ func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 		if metricSampleCount(dialMetrics) >= numTriggers {
 			break
 		}
-		if time.Now().After(deadline) {
+		if time.Now().After(sampleDeadline) {
 			t.Fatalf("timed out waiting for %d dial samples; last result = %+v", numTriggers, dialMetrics)
 		}
 		time.Sleep(10 * time.Millisecond)
