@@ -1,5 +1,9 @@
 # Spec: Published multi-arch images and pull-to-deploy
 
+> Superseded in part by [spec 091](../091-image-publish-speed/spec.md): published image
+> tags are `X.Y.Z` (no `v` prefix); the git tag remains `vX.Y.Z`. Publishing now runs in
+> parallel jobs after a tag-only job, and builders run on the build platform.
+
 ID: 090 | Status: Implemented | Owner: engineering | Updated: 2026-12-06
 Constitution: 1.0.0 (proposed) | Components: deployment, CI
 

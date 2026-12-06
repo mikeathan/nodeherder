@@ -17,12 +17,18 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 | Frontend E2E (desktop/mobile, shard 1/4) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
 | Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; non-root user and healthcheck metadata; OCI version label; `/healthz`/`/readyz` behaviour without a broker; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
 | Real Stack Smoke | One `compose.yml` project starts Mosquitto, backend and frontend from the built images with dummy config; backend health/readiness, nginx proxy, auth-mode route, broker listener and publish/subscribe round-trip; offline backup → wipe → restore → health/auth probe; no Z2M or household device |
+| Publish (main pushes only) | Multi-arch GHCR push failures for either component; releases the tagged version and `latest` after every verification job succeeds |
 
 Container jobs build/load images on disposable runners and never push them. The
-main-push `Tag Build` job, after every verification job succeeds, publishes
+main-push `tag` job only creates and pushes the git tag. A separate `publish` matrix
+job then builds backend and frontend in parallel and pushes
 `ghcr.io/<owner>/nodeherder-{backend,frontend}` for `linux/amd64` and `linux/arm64`
-with SBOM and provenance attestations. It uses the short-lived `GITHUB_TOKEN`
-(`packages: write`), not a stored registry secret. Smoke containers use `--network none`,
+with SBOM and provenance attestations. Both jobs use the short-lived `GITHUB_TOKEN`
+(`contents: write` for the tag, `packages: write` for the images), not a stored registry
+secret. Image tags are the unprefixed release version (`2.2.0`) while the git tag is
+`v2.2.0`. Builder stages run on `$BUILDPLATFORM`, so arm64 compiles natively on the
+amd64 runner; QEMU is installed only for the frontend job, whose nginx stage runs
+`apk upgrade` with target binaries. Smoke containers use `--network none`,
 except the backend readiness probe and the disposable Real Stack Smoke project, which
 publish loopback ports and use dummy broker/config.
 backend help exits before application initialization. nginx targets the Compose
@@ -32,8 +38,8 @@ Go/Node use repository toolchain files. The backend Dockerfile builder is pinned
 the `go.mod` version and checked by the workflow; frontend builder tags remain declared
 in the Dockerfile.
 Dependency and component-specific image caches reduce repeat cost. Jobs have explicit
-timeouts; verification gets read-only repository permission. Only the existing
-main-push tagging job can write, after all checks succeed.
+timeouts; verification gets read-only repository permission. Only the main-push `tag`
+and `publish` jobs can write, after all checks succeed.
 
 ## E2E elapsed time and isolation
 
@@ -220,7 +226,9 @@ In GitHub branch protection/rulesets, require **Run Tests**, the retained aggreg
 status. It fails if any verification job fails, is cancelled, or is skipped; the
 tag job depends on it. Workflow configuration alone does not enforce merge blocking.
 Maintainers must configure required checks; this change does not alter GitHub settings.
-Do not require `Tag Build` for PRs—it runs only on main pushes.
+Do not require `Tag Build` for PRs—it runs only on main pushes. If a publish entry
+fails after the tag exists, re-run the failed jobs; that retries `publish` without
+running the tag script again.
 
 ## Local reproduction and current gaps
 

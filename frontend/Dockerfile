@@ -1,5 +1,6 @@
-# Build Vue app
-FROM node:24.23.0-alpine AS builder
+# Build the static bundle natively; the result is architecture-independent. Without
+# this, Buildx runs npm under QEMU for arm64, which dominated the release duration.
+FROM --platform=$BUILDPLATFORM node:24.23.0-alpine AS builder
 WORKDIR /frontend
 
 ARG MODE=production
@@ -25,10 +26,8 @@ WORKDIR /usr/share/nginx/html
 # image carries the current OpenSSL, libxml2 and BusyBox fixes that Trivy gates on.
 RUN apk upgrade --no-cache
 
-# Clean default nginx config
-RUN rm /etc/nginx/conf.d/default.conf
-
-# Copy your config 
+# Copy the server config over the image default; COPY replaces the file, so no
+# target-stage `rm` (and the arm64 emulation it needs) is required.
 COPY config/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Copy built app
