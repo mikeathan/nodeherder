@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"node-herder/utils/storage"
 	"sync"
 
 	"github.com/google/uuid"
@@ -63,6 +64,7 @@ type enrollmentStore interface {
 	List() ([]Enrollment, error)
 	Save(Enrollment) error
 	Delete(string) error
+	Snapshot() (storage.Snapshot, error)
 	Close() error
 }
 
@@ -478,6 +480,11 @@ func (m *Manager) restart(worker *managedInstance) {
 
 // Close cancels and joins all workers before closing the store. If ctx expires,
 // a later call can finish the join and close; it never silently abandons workers.
+// Snapshot opens a consistent read view of provider enrollment data for backup.
+func (m *Manager) Snapshot() (storage.Snapshot, error) {
+	return m.store.Snapshot()
+}
+
 func (m *Manager) Close(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("shutdown context is required")

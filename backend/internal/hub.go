@@ -6,6 +6,7 @@ import (
 	"node-herder/internal/api"
 	"node-herder/internal/auth"
 	"node-herder/internal/automations"
+	"node-herder/internal/backup"
 	"node-herder/internal/controllers"
 	"node-herder/internal/deviceproviders"
 	"node-herder/internal/deviceproviders/esphome"
@@ -95,6 +96,9 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 		storageUsage = systemhealth.NewStorageUsageProvider(utils.GetDataDir(), utils.GetLogsDir(), func() int { return 0 }, 0)
 	}
 	router.GET("/api/system/storage", api.NewSystemStorageHandler(storageUsage))
+	if configuration.backup != nil {
+		router.GET("/api/system/backup", api.NewSystemBackupHandler(configuration.backup))
+	}
 	health := configuration.systemHealth
 	if health == nil {
 		health = systemhealth.NewCollector(systemhealth.Sources{}, "", time.Now())
@@ -180,9 +184,11 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 		controllers.WithAutomationHandlers(automationHandlers),
 	}
 	controllerOpts = append(controllerOpts, controllers.WithMCPServer(mcpServer))
+	var spatialRepo *spatialhistory.Store
 	if repo, err := spatialhistory.NewStore(); err != nil {
 		utils.LogErrorf("spatial history: open store: %v", err)
 	} else {
+		spatialRepo = repo
 		recorder := spatialhistory.NewRecorder(repo, store.AppConfig().GetDeviceConfigCache().IsMetricsEnabled, utils.NewRealClock())
 		recorder.Start()
 		controllerOpts = append(controllerOpts, controllers.WithSpatialRecorder(recorder))
@@ -210,14 +216,16 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 	// falls back to the first-packet pre-filter, which is the same state as a first-day install.
 	// Refusing to start would turn a decomposition problem into an outage.
 	var summaryRecorder *observations.SummarisingRecorder
-	if summaryStore, err := summaries.Open(); err != nil {
+	var summaryStore *summaries.Store
+	if opened, err := summaries.Open(); err != nil {
 		utils.LogErrorf("observation summaries: open store, classification disabled: %v", err)
 	} else {
-		summaryRecorder = observations.NewSummarisingRecorder(summaryStore, utils.NewRealClock())
+		summaryStore = opened
+		summaryRecorder = observations.NewSummarisingRecorder(opened, utils.NewRealClock())
 		summaryRecorder.Start()
-		observationDeps.History = summaryStore
+		observationDeps.History = opened
 		observationDeps.Recorder = summaryRecorder
-		options = append(options, WithObservationHistory(summaryStore))
+		options = append(options, WithObservationHistory(opened))
 	}
 	// Observation runs only while an integration wants it. The gate is wired before construction
 	// because the service reads it from the first advertisement, and a hub with no integration
@@ -315,6 +323,23 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 	})
 	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage))
 
+	// Every repository that owns household state contributes one snapshot source. Device and
+	// bridge state is memory-only, so it is deliberately absent and rebuilt from MQTT.
+	backupSources := store.BackupSources()
+	if spatialRepo != nil {
+		backupSources = append(backupSources, backup.Source{Name: "spatial.db", Snapshotter: spatialRepo})
+	}
+	if summaryStore != nil {
+		backupSources = append(backupSources, backup.Source{Name: "observation-summaries.db", Snapshotter: summaryStore})
+	}
+	if configuration.connections != nil {
+		backupSources = append(backupSources, backup.Source{Name: "integrations.db", Snapshotter: configuration.connections})
+	}
+	if providerManager != nil {
+		backupSources = append(backupSources, backup.Source{Name: "device-providers/integrations.db", Snapshotter: providerManager})
+	}
+	options = append(options, WithBackup(backup.NewService(configuration.version, "configs", backupSources...)))
+
 	server, err := registerApi(port, eventHub, hub, store, mcpServer, ctx, options...)
 	if err != nil && providerManager != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -361,6 +386,7 @@ type optionsConfig struct {
 	summaryHistory api.ObservationHistorySource
 	systemHealth   *systemhealth.Collector
 	storageUsage   *systemhealth.StorageUsageProvider
+	backup         *backup.Service
 	version        string
 }
 
@@ -372,6 +398,11 @@ func WithSystemHealth(collector *systemhealth.Collector) Option {
 // WithStorageUsage injects the cached filesystem report shared by both routes.
 func WithStorageUsage(provider *systemhealth.StorageUsageProvider) Option {
 	return func(c *optionsConfig) { c.storageUsage = provider }
+}
+
+// WithBackup injects the archive service used by the protected backup route.
+func WithBackup(service *backup.Service) Option {
+	return func(c *optionsConfig) { c.backup = service }
 }
 
 // WithVersion sets the backend version reported by system health.

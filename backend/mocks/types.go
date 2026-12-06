@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"node-herder/internal/automations"
+	"node-herder/internal/backup"
 	mcpserver "node-herder/internal/mcp/server"
 	metrics "node-herder/internal/metrics/domain"
 	mqttservice "node-herder/internal/mqtt"
@@ -705,6 +707,11 @@ func (s *NopMetricsRepo) DeleteBefore(cutoff time.Time) error {
 	return nil
 }
 
+// Snapshot returns an empty backup view; tests that exercise backup use the file repository.
+func (s *NopMetricsRepo) Snapshot() (storage.Snapshot, error) {
+	return storage.Snapshot{Size: 0, WriteTo: func(w io.Writer) (int64, error) { return 0, nil }, Close: func() error { return nil }}, nil
+}
+
 func (s *NopMetricsRepo) Store(id string, data map[string]any) error {
 	fmt.Println("Mocked Store")
 	s.invokeStoreHandler()(id, data)
@@ -763,6 +770,10 @@ func (s *NopSettingsrepo) DeleteDeviceConfig(id string) error {
 func (s *NopSettingsrepo) Close() error {
 	fmt.Println("Mocked settingsRepo Close")
 	return nil
+}
+
+func (s *NopSettingsrepo) Snapshot() (storage.Snapshot, error) {
+	return storage.Snapshot{Size: 0, WriteTo: func(w io.Writer) (int64, error) { return 0, nil }, Close: func() error { return nil }}, nil
 }
 
 func (s *NopSettingsrepo) LoadBridgeConfig() (*settings.BridgeConfig, error) {
@@ -894,6 +905,11 @@ func (s *NopAppStore) SaveLoggerConfig(loggerConfig *settings.LoggerConfig) erro
 
 func (s *NopAppStore) AppConfig() *settings.AppConfigCache {
 	fmt.Println("Mocked store AppConfig")
+	return nil
+}
+
+// BackupSources returns no sources; archive tests use the backup package directly.
+func (s *NopAppStore) BackupSources() []backup.Source {
 	return nil
 }
 
@@ -1467,4 +1483,8 @@ func (m *MockAssistantRepo) DeleteConversation(id string) error {
 
 func (m *MockAssistantRepo) Close() error {
 	return nil
+}
+
+func (m *MockAssistantRepo) Snapshot() (storage.Snapshot, error) {
+	return storage.Snapshot{Size: 0, WriteTo: func(w io.Writer) (int64, error) { return 0, nil }, Close: func() error { return nil }}, nil
 }

@@ -16,11 +16,15 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 | Frontend Tests, Lint and Build | Locked install failures, mock fixture route regressions, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/TypeScript compilation, production bundle failures, and a Jest coverage report |
 | Frontend E2E (desktop/mobile, shard 1/4) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
 | Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; non-root user and healthcheck metadata; OCI version label; `/healthz`/`/readyz` behaviour without a broker; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
-| Real Stack Smoke | One `compose.yml` project starts Mosquitto, backend and frontend from the built images with dummy config; backend health/readiness, nginx proxy, auth-mode route, broker listener and publish/subscribe round-trip; no Z2M or household device |
+| Real Stack Smoke | One `compose.yml` project starts Mosquitto, backend and frontend from the built images with dummy config; backend health/readiness, nginx proxy, auth-mode route, broker listener and publish/subscribe round-trip; offline backup → wipe → restore → health/auth probe; no Z2M or household device |
 
-Images are built/loaded on disposable runners, never published. Container smoke
-containers use `--network none`, except the backend readiness probe and the disposable
-Real Stack Smoke project, which publish loopback ports and use dummy broker/config.
+Container jobs build/load images on disposable runners and never push them. The
+main-push `Tag Build` job, after every verification job succeeds, publishes
+`ghcr.io/<owner>/nodeherder-{backend,frontend}` for `linux/amd64` and `linux/arm64`
+with SBOM and provenance attestations. It uses the short-lived `GITHUB_TOKEN`
+(`packages: write`), not a stored registry secret. Smoke containers use `--network none`,
+except the backend readiness probe and the disposable Real Stack Smoke project, which
+publish loopback ports and use dummy broker/config.
 backend help exits before application initialization. nginx targets the Compose
 `backend` service; the offline config test maps that name to a local address for syntax checking.
 No production credentials, broker, Zigbee coordinator, or household devices are used.
@@ -270,9 +274,10 @@ support. Coverage is reported
 without thresholds, and secret scanning covers the change range rather than full history.
 Lint coverage for existing Go findings is incremental by design; the golangci-lint new-code
 baseline must not be read as a clean bill for untouched files. The real-stack smoke job
-(CI-06) covers backend readiness, nginx proxying and the auth-mode route; release
-publishing (CI-07) still waits on multi-arch images. SDD acceptance and constitutional
-review remain manual. See the
+(CI-06) covers backend readiness, nginx proxying, the auth-mode route and an offline
+backup/restore drill; release publishing (CI-07) still needs GitHub Release notes.
+Published images prove the two architecture builds, but no arm64 runtime smoke runs in
+CI. SDD acceptance and constitutional review remain manual. See the
 [verification spec](../specs/002-ci-verification/spec.md) for scope/results.
 
 References: [GitHub required checks](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches),

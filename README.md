@@ -29,6 +29,7 @@ to compatible clients.
 - [Explore sensor history](docs/history.md) with zoom, daily sample statistics and CSV export; configure retention and quiet noisy readings with category defaults.
 - Inspect hub logs and manage bridge joining and device settings.
 - Query metrics through HTTP or MCP; connect an external assistant service with conversation history.
+- Back up and restore household data, and compact databases after lowering retention.
 
 Metrics recording and MCP are disabled in the default configuration; enable them in
 settings. Assistant chat needs an external service URL.

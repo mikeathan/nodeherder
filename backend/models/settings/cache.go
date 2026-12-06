@@ -6,6 +6,7 @@ import (
 	"node-herder/models/bridge"
 	"node-herder/models/devices"
 	"node-herder/utils"
+	"node-herder/utils/storage"
 	"sync"
 	"time"
 )
@@ -299,6 +300,15 @@ func (s *AppConfigCache) RegisterDeviceConfigUpdateListener(listener DeviceConfi
 
 func (s *AppConfigCache) GetDeviceConfigCache() *DeviceConfigCache {
 	return s.deviceCache
+}
+
+// Snapshot opens a consistent read view of the settings database for backup. The cache
+// wrapper forwards to the file repository that owns the handle.
+func (s *AppConfigCache) Snapshot() (storage.Snapshot, error) {
+	if s.store == nil {
+		return storage.Snapshot{}, fmt.Errorf("settings storage is unavailable")
+	}
+	return s.store.Snapshot()
 }
 
 // LoadAppConfig returns an owned public snapshot, excluding private Home placement references.

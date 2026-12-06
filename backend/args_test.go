@@ -25,3 +25,19 @@ func TestParseArgsHealthcheck(t *testing.T) {
 		t.Fatalf("args = %+v", args)
 	}
 }
+
+func TestParseArgsMaintenanceModes(t *testing.T) {
+	backup := parseArgs(flag.NewFlagSet("nodeherder", flag.ContinueOnError), []string{"-backup", "/tmp/archive.tar.gz", "-include-keys"})
+	if backup.backupPath != "/tmp/archive.tar.gz" || !backup.includeKeys ||
+		backup.compact || backup.restorePath != "" {
+		t.Fatalf("backup args = %+v", backup)
+	}
+	restore := parseArgs(flag.NewFlagSet("nodeherder", flag.ContinueOnError), []string{"-restore", "/tmp/archive.tar.gz"})
+	if restore.restorePath != "/tmp/archive.tar.gz" || restore.backupPath != "" {
+		t.Fatalf("restore args = %+v", restore)
+	}
+	compact := parseArgs(flag.NewFlagSet("nodeherder", flag.ContinueOnError), []string{"-compact"})
+	if !compact.compact {
+		t.Fatalf("compact args = %+v", compact)
+	}
+}

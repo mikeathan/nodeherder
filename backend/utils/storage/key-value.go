@@ -2,15 +2,37 @@ package storage
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
 	"node-herder/utils"
 	"path/filepath"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
+// Snapshot is one consistent read view of a database.
+//
+// Size is the exact number of bytes WriteTo produces, so a streaming archive can size its
+// entry before writing. WriteTo may be called at most once and must complete before Close.
+// Close is idempotent. A snapshot holds a read transaction open: keeping it past the write
+// call prevents page reuse, so callers must close it promptly.
+type Snapshot struct {
+	Size    int64
+	WriteTo func(io.Writer) (int64, error)
+	Close   func() error
+}
+
+// Snapshotter opens a consistent copy of its database.
+type Snapshotter interface {
+	Snapshot() (Snapshot, error)
+}
+
 type KeyValueDatabase interface {
+	Snapshotter
+
 	Close() error
 
 	Set(key, value []byte) error
@@ -30,6 +52,13 @@ type KeyValueDatabase interface {
 	GetAll(callback func(key, value []byte) error) error
 
 	Prune(callback func(key []byte) (bool, error)) error
+
+	// DeleteBefore removes keys lexicographically below cutoff in bounded chunks and returns
+	// how many were removed. Every bucket is assumed to use one ordered key layout: each
+	// transaction deletes at most chunkSize keys, stops at the first key >= cutoff, and the
+	// next transaction restarts at the oldest remaining key. A key exactly at a cutoff
+	// timestamp sorts after a cutoff prefix and is retained.
+	DeleteBefore(cutoff []byte, chunkSize int) (int, error)
 }
 
 type BoltKeyValueDatabase struct {
@@ -258,6 +287,103 @@ func (b *BoltKeyValueDatabase) Prune(callback func(key []byte) (bool, error)) er
 			return nil
 		})
 	})
+}
+
+// errChunkFull ends one delete transaction without failing it once the chunk budget is met.
+var errChunkFull = errors.New("prune chunk full")
+
+// DeleteBefore removes keys sorted before cutoff in write transactions of at most chunkSize
+// deletions. Buckets are key-ordered, so a transaction stops at the first retained key
+// instead of scanning that bucket's live tail. It returns the total deleted count.
+func (b *BoltKeyValueDatabase) DeleteBefore(cutoff []byte, chunkSize int) (int, error) {
+	if len(cutoff) == 0 {
+		return 0, errors.New("prune cutoff is required")
+	}
+	if chunkSize <= 0 {
+		return 0, fmt.Errorf("prune chunk size %d must be positive", chunkSize)
+	}
+
+	deleted := 0
+	for {
+		removed, err := b.deleteChunk(cutoff, chunkSize)
+		deleted += removed
+		if err != nil {
+			return deleted, err
+		}
+		// A short sweep proves no bucket holds another key below the cutoff.
+		if removed < chunkSize {
+			return deleted, nil
+		}
+	}
+}
+
+// deleteChunk owns one write transaction. It stops as soon as the chunk budget is spent;
+// the sentinel is swallowed inside the Update callback so bbolt commits, not rolls back,
+// the batches already deleted.
+func (b *BoltKeyValueDatabase) deleteChunk(cutoff []byte, chunkSize int) (int, error) {
+	removed := 0
+	err := b.db.Update(func(tx *bolt.Tx) error {
+		root := tx.Bucket([]byte(b.rootBucket))
+		if root == nil {
+			return berrors.ErrBucketNotFound
+		}
+		err := root.ForEach(func(name, value []byte) error {
+			if value != nil {
+				return nil
+			}
+			bucket := root.Bucket(name)
+			cursor := bucket.Cursor()
+			for key, entry := cursor.First(); key != nil; key, entry = cursor.Next() {
+				if removed == chunkSize {
+					return errChunkFull
+				}
+				if entry == nil {
+					continue
+				}
+				if bytes.Compare(key, cutoff) >= 0 {
+					return nil
+				}
+				if err := cursor.Delete(); err != nil {
+					return fmt.Errorf("prune bucket %q: %w", name, err)
+				}
+				removed++
+			}
+			if removed == chunkSize {
+				return errChunkFull
+			}
+			return nil
+		})
+		if errors.Is(err, errChunkFull) {
+			return nil
+		}
+		return err
+	})
+	return removed, err
+}
+
+// Snapshot opens a read transaction and returns its exact streamed size. The transaction
+// stays open until Snapshot.Close, so files are not compacted or renamed while it is used.
+func (b *BoltKeyValueDatabase) Snapshot() (Snapshot, error) {
+	tx, err := b.db.Begin(false)
+	if err != nil {
+		return Snapshot{}, err
+	}
+	size := tx.Size()
+	closed := false
+	closeSnapshot := func() error {
+		if closed {
+			return nil
+		}
+		closed = true
+		return tx.Rollback()
+	}
+	return Snapshot{
+		Size: size,
+		WriteTo: func(w io.Writer) (int64, error) {
+			return tx.WriteTo(w)
+		},
+		Close: closeSnapshot,
+	}, nil
 }
 
 func (b *BoltKeyValueDatabase) openChildBucket(tx *bolt.Tx, bucketName string) (*bolt.Bucket, error) {

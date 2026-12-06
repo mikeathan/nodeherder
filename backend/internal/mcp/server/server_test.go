@@ -3,6 +3,7 @@ package server_test
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	mcpintegrations "node-herder/internal/mcp/integrations"
 	"node-herder/internal/mcp/resolver"
 	"node-herder/internal/mcp/server"
@@ -11,6 +12,7 @@ import (
 	model "node-herder/models/integrations"
 	"node-herder/models/settings"
 	"node-herder/store"
+	"node-herder/utils/storage"
 	"strings"
 	"testing"
 )
@@ -72,6 +74,10 @@ func (m *mockSettingsRepo) DeleteDeviceConfig(id string) error {
 }
 func (m *mockSettingsRepo) Close() error {
 	return nil
+}
+
+func (m *mockSettingsRepo) Snapshot() (storage.Snapshot, error) {
+	return storage.Snapshot{Size: 0, WriteTo: func(w io.Writer) (int64, error) { return 0, nil }, Close: func() error { return nil }}, nil
 }
 
 // mockMetricsRepo implements metrics.Repository for minimal testing

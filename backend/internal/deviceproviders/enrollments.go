@@ -7,6 +7,7 @@ import (
 	"io"
 	"net"
 	"node-herder/repository"
+	"node-herder/utils/storage"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -79,6 +80,11 @@ func OpenEnrollments(dataDirectory string, keyring repository.IntegrationKeyring
 func (r *EnrollmentRepository) Close() error {
 	r.closeOnce.Do(func() { r.closeErr = r.storage.Close() })
 	return r.closeErr
+}
+
+// Snapshot opens a consistent read view of provider enrollment data for backup.
+func (r *EnrollmentRepository) Snapshot() (storage.Snapshot, error) {
+	return r.storage.Snapshot()
 }
 
 // List returns a snapshot of all enrollments including credentials for internal

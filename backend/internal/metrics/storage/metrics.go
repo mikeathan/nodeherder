@@ -15,6 +15,10 @@ import (
 const metricsBaseFilename = "metrics.db"
 const metricsBucketName = "metrics"
 
+// pruneBatchSize bounds one write transaction's deletions. Keys are timestamp-ordered, so
+// a larger value trades writer-lock time for transaction overhead on SD-card storage.
+const pruneBatchSize = 10_000
+
 type MetricsRepo struct {
 	keyGenerator domain.TimestampedKeyGenerator
 	kvdb         storage.KeyValueDatabase
@@ -100,17 +104,8 @@ func (s *MetricsRepo) Prune(expireAt time.Duration) error {
 	s.maintenanceLock.Unlock()
 
 	currentTime := started
-	callback := func(key []byte) (bool, error) {
-
-		timestamp, err := s.keyGenerator.GetTimestampFromkey(key)
-		if err != nil {
-			return false, err
-		}
-
-		return currentTime.Sub(timestamp) > expireAt, nil
-	}
-
-	err := s.kvdb.Prune(callback)
+	cutoff := currentTime.Add(-expireAt)
+	deleted, err := s.kvdb.DeleteBefore(s.keyGenerator.CreateKeyPrefixFromTimestamp(cutoff), pruneBatchSize)
 
 	s.maintenanceLock.Lock()
 	s.maintenance.LastFinishedAt = s.clock.Now()
@@ -121,7 +116,11 @@ func (s *MetricsRepo) Prune(expireAt time.Duration) error {
 		s.maintenance.LastError = ""
 	}
 	s.maintenanceLock.Unlock()
-	return err
+	if err != nil {
+		return err
+	}
+	utils.LogInfof("Metrics prune removed %d readings older than %s", deleted, cutoff.Format(time.RFC3339))
+	return nil
 }
 
 // Maintenance reports the last prune outcome for health collection. The returned
@@ -135,20 +134,20 @@ func (s *MetricsRepo) Maintenance() domain.MaintenanceStatus {
 // DeleteBefore removes readings older than cutoff and drops the tail cache, which may still
 // hold entries from the deleted window. It never touches device or configuration state.
 func (s *MetricsRepo) DeleteBefore(cutoff time.Time) error {
-	callback := func(key []byte) (bool, error) {
-		timestamp, err := s.keyGenerator.GetTimestampFromkey(key)
-		if err != nil {
-			return false, err
-		}
-		return timestamp.Before(cutoff), nil
-	}
-	if err := s.kvdb.Prune(callback); err != nil {
+	deleted, err := s.kvdb.DeleteBefore(s.keyGenerator.CreateKeyPrefixFromTimestamp(cutoff), pruneBatchSize)
+	if err != nil {
 		return err
 	}
 	s.tailCacheLock.Lock()
 	s.tailCache = make(map[string][]domain.CachedEntry)
 	s.tailCacheLock.Unlock()
+	utils.LogInfof("Metrics purge removed %d readings older than %s", deleted, cutoff.Format(time.RFC3339))
 	return nil
+}
+
+// Snapshot opens a consistent read view of the metrics database for backup.
+func (s *MetricsRepo) Snapshot() (storage.Snapshot, error) {
+	return s.kvdb.Snapshot()
 }
 
 func (s *MetricsRepo) QueryDevice(deviceID string,

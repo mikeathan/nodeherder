@@ -5,6 +5,13 @@ linters:
   enable:
     - bodyclose
     - gosec
+  exclusions:
+    rules:
+      # Tests use temporary fixture paths and deliberately loose modes; the production
+      # rules still apply to the code under test.
+      - path: _test\.go
+        linters:
+          - gosec
 
 issues:
   max-issues-per-linter: 0

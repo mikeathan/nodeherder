@@ -16,9 +16,9 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | --- | --- | --- | --- |
 | 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075) |
 | 02 | [Backend correctness](02-backend-correctness.md) | BEC | Concrete bugs: caches, MQTT, shutdown, timezone, status codes (implemented: spec 075) |
-| 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01, spec 076) |
+| 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088) |
 | 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA |
-| 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch |
+| 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch (implemented: spec 083–084; DEP-06/07 specs 089–090) |
 | 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases (implemented: CI-01/02, spec 078) |
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
 | 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene |
@@ -31,8 +31,8 @@ lightweight path. Nothing here records approval, ratification or an exception.
    dependency-cache/per-shard-build part of E2E-08 (spec 077), CI-01 and CI-02 (spec 078).
 2. **Done (specs 080–081):** E2E-03…E2E-05, CI-03, CI-04 (range scan; maintainer still owns
    rotation), CI-08 and FEUI-04.
-3. **Next (structural):** PERF-02…PERF-09, DEP-01…DEP-07, E2E-06…E2E-10, TST-06/09/11/12,
-   DOC-02…DOC-09, CI-06/CI-07 after DEP-02/DEP-06.
+3. **Done (specs 088–090):** PERF-03, DEP-06, DEP-07. **Next (structural):** PERF-02,
+   PERF-04…PERF-09, DEP-08/DEP-09, E2E-06…E2E-11, DOC-02…DOC-09, CI-07 release notes.
 4. **Features:** FEAT-01 (health) first; it unlocks DEP-02, CI-06 and E2E diagnostics.
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.

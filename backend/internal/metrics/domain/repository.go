@@ -2,6 +2,7 @@ package domain
 
 import (
 	"node-herder/models/devices"
+	"node-herder/utils/storage"
 	"time"
 )
 
@@ -27,6 +28,9 @@ type Repository interface {
 	// DeleteBefore removes stored readings strictly before cutoff. The explicit cutoff keeps
 	// a caller from clearing recent data through a relative window by accident.
 	DeleteBefore(cutoff time.Time) error
+
+	// Snapshot opens a consistent read view of the stored readings for backup.
+	Snapshot() (storage.Snapshot, error)
 
 	Close() error
 }
