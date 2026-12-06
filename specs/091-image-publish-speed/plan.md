@@ -30,7 +30,8 @@ Only `apk upgrade` (8.5s) actually needs target-architecture binaries.
    context, build args and `gha` cache scope. Publishing starts as soon as the tag exists,
    in parallel with the other component.
 5. Docs: describe the tag-only job and parallel publish job; state that image tags are
-   `<X.Y.Z>` while the git tag is `v<X.Y.Z>`; correct spec 090's tag spelling.
+   `<X.Y.Z>` while the git tag is `v<X.Y.Z>`; mark spec 090's tag spelling as superseded
+   and align the manager tests with the documented tag form.
 
 Expected warm time: backend ≈ 2–3 min (cross-compile ~30–60s plus export/cache) and
 frontend ≈ 2–3 min (native npm ~80s plus arm64 `apk upgrade` ~10s plus export/cache),
@@ -54,7 +55,7 @@ run concurrently → ~3–4 minutes wall clock. Cold caches add one native depen
 | AC-01/02/06 | `.github/workflows/ci.yml` | review job graph, permissions, timeout; actionlint | PASS (local): actionlint clean |
 | AC-03 | `backend/Dockerfile`, `frontend/Dockerfile` | local `GOOS=linux GOARCH=arm64 go build`; Dockerfile review | PASS (local): 5.6s cross-compile; Docker build unrun (daemon unavailable) |
 | AC-04/05 | `.github/workflows/ci.yml` | review matrix, QEMU condition, platforms/attestations | PASS (local review); UNRUN: first GH Actions publish |
-| AC-07 | `docs/setup.md`, `docs/ci.md`, spec 090 | grep for `v2.2.0` image examples | PASS |
+| AC-07 | `docs/setup.md`, `docs/ci.md`, spec 090, `scripts/manage-stack.test.cjs` | check image examples use `X.Y.Z`; supersession note; manager tests | PASS |
 | AC-08 | workflow runs | measure next main-push publish | UNRUN: needs a merge |
 | AC-09 | all | `go build ./...`, `go test ./...`, `node --test scripts/manage-stack.test.cjs`, actionlint | PASS |
 
@@ -62,6 +63,8 @@ run concurrently → ~3–4 minutes wall clock. Cold caches add one native depen
 
 - The first publish after this change rebuilds cache keys once (builder platform change);
   expect one slower run.
+- The backend runtime stage must stay `RUN`-free; adding one would reintroduce QEMU (and
+  fail loudly because the backend publish entry does not install it).
 - Frontend arm64 still runs `apk upgrade` under QEMU (~10s measured). Removing it would
   save seconds but regress the CVE fix that Trivy gates on.
 - If one matrix entry fails after the other pushes, `latest` may momentarily reference the

@@ -40,9 +40,10 @@ smoke, dropping multi-arch publishing, registry mirrors, and release notes (CI-0
 - AC-06: The publish job has a bounded timeout; a hung registry/build fails instead of
   extending the workflow indefinitely.
 - AC-07: Image tags are the unprefixed release version (`2.2.0`), matching the existing
-  v2.2.0 artifacts and local image tags; docs and spec 090 no longer advertise `v2.2.0`.
-- AC-08: A cold publish stays under the timeout and a warm publish completes in a few
-  minutes; measured evidence is recorded in the plan.
+  v2.2.0 artifacts and local image tags; docs use `X.Y.Z` and spec 090 records the
+  supersession.
+- AC-08: A cold publish stays under the timeout; the baseline is recorded in the plan and
+  the next main push records the warm time (`UNRUN` until then).
 - AC-09: `go build`, backend tests, manager tests, `actionlint` and the existing image
   verification jobs remain green.
 
@@ -62,8 +63,9 @@ smoke, dropping multi-arch publishing, registry mirrors, and release notes (CI-0
 
 ## Entities and external interfaces
 
-- `Publish backend image` and `Publish frontend image` matrix jobs (names include the
-  component), each `needs: tag`, `permissions: contents: read, packages: write`.
+- `Publish backend image` and `Publish frontend image` status names come from one `publish`
+  job with backend/frontend matrix entries; each entry `needs: tag` and has
+  `permissions: contents: read, packages: write`.
 - Builder stages: `golang:1.26.11` and `node:24.23.0-alpine` on `$BUILDPLATFORM`.
 - Published tags: `ghcr.io/<owner>/nodeherder-{backend,frontend}:<X.Y.Z>` and `:latest`;
   the git tag remains `vX.Y.Z`.

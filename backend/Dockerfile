@@ -2,10 +2,6 @@
 # Buildx runs `go build` under QEMU for arm64, which costs minutes per release.
 FROM --platform=$BUILDPLATFORM golang:1.26.11 AS builder
 
-ARG APP_VERSION=dev
-ARG TARGETOS=linux
-ARG TARGETARCH
-
 WORKDIR /backend
 
 # Copy go modules first
@@ -15,6 +11,12 @@ RUN go mod download
 
 # Copy the rest
 COPY . .
+
+# Declared here so the module and source layers stay valid across version/platform
+# changes; only the compile layer is rebuilt.
+ARG APP_VERSION=dev
+ARG TARGETOS=linux
+ARG TARGETARCH
 
 RUN CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH:-$(go env GOARCH)} go build -trimpath -buildvcs=false \
     -ldflags "-s -w -X main.version=${APP_VERSION}" -o nodeherder .
