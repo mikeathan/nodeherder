@@ -54,17 +54,18 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 	if err := verifyStopped(options.DataDir); err != nil {
 		return result, err
 	}
+	// #nosec G304 -- archivePath is the operator-supplied archive.
 	file, err := os.Open(archivePath)
 	if err != nil {
 		return result, fmt.Errorf("open archive: %w", err)
 	}
-	defer file.Close()
+	defer func() { _ = file.Close() }()
 
 	gzipReader, err := gzip.NewReader(file)
 	if err != nil {
 		return result, fmt.Errorf("read gzip stream: %w", err)
 	}
-	defer gzipReader.Close()
+	defer func() { _ = gzipReader.Close() }()
 	reader := tar.NewReader(gzipReader)
 
 	// Validate the manifest before creating staging directories or touching any target.
@@ -75,6 +76,7 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 	if manifest.ArchiveVersion != ArchiveVersion {
 		return result, fmt.Errorf("unsupported archive version %d (this build restores %d)", manifest.ArchiveVersion, ArchiveVersion)
 	}
+	// #nosec G301 -- bind-mounted directories must stay traversable by the non-root backend.
 	if err := os.MkdirAll(options.DataDir, 0o755); err != nil {
 		return result, fmt.Errorf("create data directory: %w", err)
 	}
@@ -93,6 +95,7 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 		return result, fmt.Errorf("create data staging directory: %w", err)
 	}
 	staging["data"] = dataStage
+	// #nosec G301 -- configuration stays readable by the non-root backend.
 	if err := os.MkdirAll(options.ConfigRoot, 0o755); err != nil {
 		return result, fmt.Errorf("create configuration directory: %w", err)
 	}
@@ -277,6 +280,7 @@ func extractEntries(reader *tar.Reader, staging map[string]string, keyDirs map[s
 
 		switch header.Typeflag {
 		case tar.TypeDir:
+			// #nosec G301 -- staged configuration must remain traversable by the backend.
 			if err := os.MkdirAll(destination, 0o755); err != nil {
 				return hasData, hasKeys, fmt.Errorf("create directory for %s: %w", name, err)
 			}
@@ -285,9 +289,11 @@ func extractEntries(reader *tar.Reader, staging map[string]string, keyDirs map[s
 				return hasData, hasKeys, fmt.Errorf("archive exceeds the %d byte restore limit", int64(maxRestoreBytes))
 			}
 			total += header.Size
+			// #nosec G301 -- staged configuration must remain traversable by the backend.
 			if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
 				return hasData, hasKeys, fmt.Errorf("create directory for %s: %w", name, err)
 			}
+			// #nosec G115 -- the tar mode is masked to permission bits before conversion.
 			mode := os.FileMode(header.Mode).Perm() & 0o777
 			if mode == 0 {
 				mode = 0o644
@@ -295,6 +301,7 @@ func extractEntries(reader *tar.Reader, staging map[string]string, keyDirs map[s
 			if strings.HasPrefix(prefix, "keys/") {
 				mode = 0o600
 			}
+			// #nosec G304 -- destination is a validated staging path under the target root.
 			out, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 			if err != nil {
 				return hasData, hasKeys, fmt.Errorf("create %s: %w", name, err)
@@ -389,6 +396,7 @@ func swapContents(target, staging, oldDir string) error {
 	if err != nil {
 		return err
 	}
+	// #nosec G301 -- rollback directories live inside the data/config mount.
 	if err := os.MkdirAll(oldDir, 0o755); err != nil {
 		return err
 	}
@@ -440,11 +448,12 @@ func mapValues(values map[string]string) []string {
 
 // syncDirectory persists renames and directory entries on the target filesystem.
 func syncDirectory(path string) error {
+	// #nosec G304 -- path is a configured data/config/key directory.
 	handle, err := os.Open(path)
 	if err != nil {
 		return err
 	}
-	defer handle.Close()
+	defer func() { _ = handle.Close() }()
 	return handle.Sync()
 }
 
@@ -463,10 +472,12 @@ func chownTree(root string, uid, gid int, key bool) error {
 			if item.IsDir() {
 				mode = 0o700
 			}
+			// #nosec G122 -- restore is offline and walks only the tree it just extracted.
 			if err := os.Chmod(current, mode); err != nil {
 				return err
 			}
 		}
+		// #nosec G122 -- restore is offline and walks only the tree it just extracted.
 		return os.Chown(current, uid, gid)
 	})
 }

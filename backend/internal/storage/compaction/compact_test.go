@@ -53,7 +53,7 @@ func TestDatabaseReclaimsFreedPages(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer reopened.Close()
+	defer func() { _ = reopened.Close() }()
 	count := 0
 	if err := reopened.ViewInRange("device", []byte(""), []byte{0xff}, func(_, _ []byte) error {
 		count++
@@ -72,7 +72,7 @@ func TestDatabaseRefusesLockedFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	_, err = compaction.Database(path)
 	if err == nil {

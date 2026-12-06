@@ -29,13 +29,22 @@ func createSourceDB(t *testing.T) (string, storage.Snapshotter) {
 	return path, db
 }
 
+func mustReadFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
 func readArchive(t *testing.T, raw []byte) (Manifest, map[string][]byte) {
 	t.Helper()
 	gz, err := gzip.NewReader(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	reader := tar.NewReader(gz)
 	var manifest Manifest
 	entries := map[string][]byte{}
@@ -118,12 +127,12 @@ func TestOfflineArchiveRoundTrip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer restored.Close()
+	defer func() { _ = restored.Close() }()
 	value, err := restored.Get([]byte("device_settings"))
 	if err != nil || string(value) != `{"ok":true}` {
 		t.Fatalf("restored settings = %q, %v", value, err)
 	}
-	if got, _ := os.ReadFile(filepath.Join(configRoot, "automations", "a.json")); string(got) != `{"id":"a"}` {
+	if got := mustReadFile(t, filepath.Join(configRoot, "automations", "a.json")); got != `{"id":"a"}` {
 		t.Fatalf("restored config = %q", got)
 	}
 }
@@ -178,7 +187,7 @@ func TestServiceWritesManifestSnapshotsAndConfig(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	value, err := db.Get([]byte("key"))
 	if err != nil || string(value) != "value" {
 		t.Fatalf("snapshot value = %q, %v", value, err)
@@ -377,7 +386,7 @@ func TestOfflineRefusesRunningDatabase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if _, err := Offline("test", dataDir, t.TempDir(), nil); err == nil || !strings.Contains(err.Error(), "stop the backend") {
 		t.Fatalf("Offline error = %v", err)
 	}
@@ -440,10 +449,10 @@ func TestRestoreSwapsContentsAndKeepsRollback(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got, _ := os.ReadFile(filepath.Join(dataDir, "settings.json")); string(got) != "new-settings" {
+	if got := mustReadFile(t, filepath.Join(dataDir, "settings.json")); got != "new-settings" {
 		t.Fatalf("restored data = %q", got)
 	}
-	if got, _ := os.ReadFile(filepath.Join(configRoot, "automations", "a.json")); string(got) != `{"id":"a"}` {
+	if got := mustReadFile(t, filepath.Join(configRoot, "automations", "a.json")); got != `{"id":"a"}` {
 		t.Fatalf("restored config = %q", got)
 	}
 	if _, err := os.Stat(filepath.Join(dataDir, "old-settings.json")); !os.IsNotExist(err) {
@@ -452,7 +461,7 @@ func TestRestoreSwapsContentsAndKeepsRollback(t *testing.T) {
 	if result.DataRollback == "" || result.ConfigRollback == "" {
 		t.Fatalf("rollback paths = %+v", result)
 	}
-	if got, _ := os.ReadFile(filepath.Join(result.DataRollback, "old-settings.json")); string(got) != "old" {
+	if got := mustReadFile(t, filepath.Join(result.DataRollback, "old-settings.json")); got != "old" {
 		t.Fatalf("rollback data = %q", got)
 	}
 	for _, dir := range []string{dataDir, configRoot} {
@@ -493,7 +502,7 @@ func TestRestoreRejectsInvalidArchivesWithoutMutation(t *testing.T) {
 			if _, err := Restore(archive, RestoreOptions{DataDir: dataDir, ConfigRoot: configRoot}); err == nil || !strings.Contains(err.Error(), tc.match) {
 				t.Fatalf("Restore error = %v, want %q", err, tc.match)
 			}
-			if got, _ := os.ReadFile(marker); string(got) != "keep" {
+			if got := mustReadFile(t, marker); got != "keep" {
 				t.Fatalf("marker changed to %q", got)
 			}
 		})
@@ -559,7 +568,7 @@ func TestRestoreManagedKeys(t *testing.T) {
 	if info.Mode().Perm() != 0o600 {
 		t.Fatalf("key mode = %o, want 600", info.Mode().Perm())
 	}
-	if got, _ := os.ReadFile(restored); string(got) != `{"active_key_id":"a","keys":{}}` {
+	if got := mustReadFile(t, restored); got != `{"active_key_id":"a","keys":{}}` {
 		t.Fatalf("key content = %q", got)
 	}
 }
@@ -585,7 +594,7 @@ func TestRestoreTruncatedArchiveLeavesContents(t *testing.T) {
 	if _, err := Restore(truncated, RestoreOptions{DataDir: dataDir, ConfigRoot: configRoot}); err == nil {
 		t.Fatal("truncated archive was accepted")
 	}
-	if got, _ := os.ReadFile(marker); string(got) != "keep" {
+	if got := mustReadFile(t, marker); got != "keep" {
 		t.Fatalf("marker changed to %q", got)
 	}
 }

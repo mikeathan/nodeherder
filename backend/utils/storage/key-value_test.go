@@ -20,7 +20,7 @@ func TestBoltKeyValueDatabase_GetOwnsBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	want := bytes.Repeat([]byte("value"), 16384)
 	if err := db.Set([]byte("key"), want); err != nil {
 		t.Fatal(err)
@@ -97,7 +97,7 @@ func TestBoltKeyValueDatabase_PruneWithConcurrentWrites(t *testing.T) {
 			t.Fatal("prune and write did not finish")
 		}
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	count := 0
 	if err := db.ViewInRange("device", []byte("0000"), []byte("9999"), func(_, _ []byte) error { count++; return nil }); err != nil {
 		t.Fatal(err)
@@ -112,7 +112,7 @@ func TestBoltKeyValueDatabase_DeleteBeforeStopsAtCutoff(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	data := map[string]any{}
 	for _, key := range []string{"a", "b", "c", "d", "e"} {
 		data[key] = key
@@ -146,7 +146,7 @@ func TestBoltKeyValueDatabase_DeleteBeforeChunkingAndBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	keys := []string{"a", "b", "c", "cutoff", "cutoff_1", "z"}
 	data := map[string]any{}
 	for _, key := range keys {
@@ -183,7 +183,7 @@ func TestBoltKeyValueDatabase_DeleteBeforeRejectsInvalidArguments(t *testing.T) 
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if _, err := db.DeleteBefore(nil, 1); err == nil {
 		t.Fatal("empty cutoff was accepted")
 	}
@@ -198,7 +198,7 @@ func TestBoltKeyValueDatabase_SnapshotSizeAndStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if err := db.SetBatch("device", map[string]any{"a": "one", "b": "two"}, func(k string, _ any) ([]byte, []byte, error) {
 		return []byte(k), []byte(k + "-value"), nil
 	}); err != nil {
@@ -235,7 +235,7 @@ func TestBoltKeyValueDatabase_SnapshotSizeAndStream(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer copyDB.Close()
+	defer func() { _ = copyDB.Close() }()
 	value, err := copyDB.Get([]byte("a"))
 	if err != nil {
 		t.Fatal(err)
@@ -260,7 +260,7 @@ func TestBoltKeyValueDatabase_PruneFailureRollsBack(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 	if err := db.SetBatch("device", map[string]any{"a": 1, "b": 2}, func(k string, _ any) ([]byte, []byte, error) {
 		return []byte(k), []byte("value"), nil
 	}); err != nil {
@@ -296,7 +296,7 @@ func TestBoltKeyValueDatabase_DeleteKey(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create DB: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	key := []byte("test-key")
 	value := []byte("test-value")
@@ -345,7 +345,7 @@ func TestBoltKeyValueDatabase_GetAll(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create DB: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	data := map[string]string{
 		"key1": "val1",
@@ -391,7 +391,7 @@ func TestBoltKeyValueDatabase_Prune(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Failed to create DB: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	err = db.SetBatch("sub1", map[string]any{"k1": "v1", "k2": "v2"}, func(k string, v any) ([]byte, []byte, error) {
 		return []byte(k), []byte(v.(string)), nil

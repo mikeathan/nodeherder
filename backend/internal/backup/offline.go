@@ -9,6 +9,7 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 // verifyStopped proves no process holds a writable handle on any database below dir.
@@ -41,7 +42,7 @@ func verifyStopped(dir string) error {
 		}
 		db, err := bolt.Open(path, 0600, &bolt.Options{ReadOnly: true, Timeout: time.Second})
 		if err != nil {
-			if errors.Is(err, bolt.ErrTimeout) {
+			if errors.Is(err, berrors.ErrTimeout) {
 				return fmt.Errorf("database %s is in use; stop the backend before backup or restore: %w", path, err)
 			}
 			return fmt.Errorf("database %s cannot be read as bbolt; repair or remove it before backup or restore: %w", path, err)

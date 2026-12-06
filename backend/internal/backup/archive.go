@@ -265,6 +265,7 @@ func openSource(source Source, archiveName string) (entry, error) {
 // fileEntry opens the file now and keeps the handle until the archive closes, so a
 // concurrent atomic replacement cannot change the bytes between sizing and streaming.
 func fileEntry(archiveName, readPath string) (entry, error) {
+	// #nosec G304 -- readPath is a walked file under the configured data/config/key root.
 	handle, err := os.Open(readPath)
 	if err != nil {
 		return entry{}, err

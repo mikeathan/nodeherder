@@ -69,7 +69,7 @@ func runBackup(path, version string, includeKeys bool) int {
 	defer archive.Close()
 
 	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := os.MkdirAll(dir, 0o750); err != nil {
 		utils.LogErrorf("create backup directory: %v", err)
 		return 1
 	}
@@ -118,11 +118,12 @@ func runBackup(path, version string, includeKeys bool) int {
 
 // syncDirectory persists a rename or file creation on the destination filesystem.
 func syncDirectory(dir string) error {
+	// #nosec G304 -- dir is the backup destination supplied by the operator.
 	handle, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	defer handle.Close()
+	defer func() { _ = handle.Close() }()
 	return handle.Sync()
 }
 

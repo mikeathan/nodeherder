@@ -1388,7 +1388,7 @@ func TestDeleteBeforeKeepsCutoffAndNewerReadings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer kvdb.Close()
+	defer func() { _ = kvdb.Close() }()
 	var keys []string
 	if err := kvdb.ViewInRange("device", []byte(""), []byte{0xff}, func(key, _ []byte) error {
 		keys = append(keys, string(key))
@@ -1438,7 +1438,7 @@ func TestPruneRemovesOnlyExpiredReadings(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer kvdb.Close()
+	defer func() { _ = kvdb.Close() }()
 	count := 0
 	if err := kvdb.ViewInRange("device", []byte(""), []byte{0xff}, func(_, _ []byte) error {
 		count++

@@ -139,7 +139,7 @@ func Database(path string) (Result, error) {
 	if stat, ok := info.Sys().(*syscall.Stat_t); ok {
 		// Preserve ownership so a root-run compaction does not leave the database owned by
 		// root, which the non-root backend could no longer open.
-		if err := os.Chown(temp, int(stat.Uid), int(stat.Gid)); err != nil && uint32(os.Geteuid()) != stat.Uid {
+		if err := os.Chown(temp, int(stat.Uid), int(stat.Gid)); err != nil && os.Geteuid() != int(stat.Uid) {
 			_ = os.Remove(temp)
 			return Result{}, fmt.Errorf("preserve ownership for %s: %w", path, err)
 		}
@@ -171,6 +171,7 @@ func requireFreeSpace(dir string, needed int64) error {
 	if err := syscall.Statfs(dir, &stat); err != nil {
 		return nil
 	}
+	// #nosec G115 -- block counts on supported local filesystems fit int64.
 	free := int64(stat.Bavail) * int64(stat.Bsize)
 	if free < needed {
 		return fmt.Errorf("not enough free space in %s for compaction: need %d bytes, have %d", dir, needed, free)
@@ -179,11 +180,12 @@ func requireFreeSpace(dir string, needed int64) error {
 }
 
 func syncDirectory(dir string) error {
+	// #nosec G304 -- dir is the configured data directory.
 	handle, err := os.Open(dir)
 	if err != nil {
 		return err
 	}
-	defer handle.Close()
+	defer func() { _ = handle.Close() }()
 	return handle.Sync()
 }
 

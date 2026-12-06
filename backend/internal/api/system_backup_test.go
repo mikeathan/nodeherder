@@ -49,7 +49,7 @@ func TestSystemBackupStreamsArchive(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer gz.Close()
+	defer func() { _ = gz.Close() }()
 	reader := tar.NewReader(gz)
 	first, err := reader.Next()
 	if err != nil {

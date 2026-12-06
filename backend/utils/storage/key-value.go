@@ -10,6 +10,7 @@ import (
 	"time"
 
 	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 // Snapshot is one consistent read view of a database.
@@ -324,7 +325,7 @@ func (b *BoltKeyValueDatabase) deleteChunk(cutoff []byte, chunkSize int) (int, e
 	err := b.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(b.rootBucket))
 		if root == nil {
-			return bolt.ErrBucketNotFound
+			return berrors.ErrBucketNotFound
 		}
 		err := root.ForEach(func(name, value []byte) error {
 			if value != nil {
