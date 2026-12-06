@@ -497,17 +497,17 @@ for (const [args, extra] of [
 test('image mode starts published images without building', t => {
   const f = fixture(t);
   const envLog = path.join(f.root, 'env');
-  const r = f.run(['start', 'backend', '--image-tag', 'v2.2.0', '--registry', 'ghcr.io/acme'], { MOCK_ENV_LOG: envLog });
+  const r = f.run(['start', 'backend', '--image-tag', '2.2.0', '--registry', 'ghcr.io/acme'], { MOCK_ENV_LOG: envLog });
   assert.equal(r.status, 0, r.output);
   assert.ok(operation(r, 'up').includes('--no-build'));
   const pull = operation(r, 'pull');
   assert.ok(pull.includes('backend') && pull.includes('mqtt') && pull.includes('zigbee2mqtt'));
   const values = fs.readFileSync(envLog, 'utf8').trim().split('\n')[0].split('|');
-  assert.deepEqual(values, ['ghcr.io/acme/nodeherder-backend:v2.2.0', 'ghcr.io/acme/nodeherder-frontend:v2.2.0', 'v2.2.0']);
+  assert.deepEqual(values, ['ghcr.io/acme/nodeherder-backend:2.2.0', 'ghcr.io/acme/nodeherder-frontend:2.2.0', '2.2.0']);
 });
 
 test('image mode pull fetches buildable application services', t => {
-  const r = fixture(t).run(['pull', '--image-tag', 'v2.2.0', '--registry', 'ghcr.io/acme']);
+  const r = fixture(t).run(['pull', '--image-tag', '2.2.0', '--registry', 'ghcr.io/acme']);
   assert.equal(r.status, 0, r.output);
   const pull = operation(r, 'pull');
   assert.ok(!pull.includes('--ignore-buildable'));
@@ -516,10 +516,10 @@ test('image mode pull fetches buildable application services', t => {
 
 test('image mode rejects unsupported actions and invalid values before Docker', t => {
   for (const args of [
-    ['rebuild', '--image-tag', 'v2.2.0', '--registry', 'ghcr.io/acme'],
+    ['rebuild', '--image-tag', '2.2.0', '--registry', 'ghcr.io/acme'],
     ['start', '--image-tag', 'bad tag', '--registry', 'ghcr.io/acme'],
-    ['start', '--image-tag', 'v2.2.0', '--registry', 'bad registry'],
-    ['start', '--image-tag', 'v2.2.0'],
+    ['start', '--image-tag', '2.2.0', '--registry', 'bad registry'],
+    ['start', '--image-tag', '2.2.0'],
     ['start', '--registry', 'ghcr.io/acme'],
   ]) {
     const r = fixture(t).run(args, { NODEHERDER_IMAGE_REGISTRY: '' });

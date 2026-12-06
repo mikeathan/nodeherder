@@ -1,17 +1,20 @@
-# Build Vue app
-FROM node:24.23.0-alpine AS builder
+# Build the static bundle natively; the result is architecture-independent. Without
+# this, Buildx runs npm under QEMU for arm64, which dominated the release duration.
+FROM --platform=$BUILDPLATFORM node:24.23.0-alpine AS builder
 WORKDIR /frontend
 
 ARG MODE=production
 # APP_VERSION is passed in from manage-stack.sh via --build-arg.
 # It must be declared as ARG and then re-exported as ENV so that
 # vite.config.js can read it via process.env.APP_VERSION at build time.
-ARG APP_VERSION
-ENV APP_VERSION=${APP_VERSION}
-
 COPY package*.json ./
 RUN npm ci
 COPY . .
+
+# Set the version after installing dependencies so a version change does not
+# invalidate the npm cache layer shared by CI and local builds.
+ARG APP_VERSION
+ENV APP_VERSION=${APP_VERSION}
 
 RUN npm run build -- --mode ${MODE}
 
@@ -25,10 +28,8 @@ WORKDIR /usr/share/nginx/html
 # image carries the current OpenSSL, libxml2 and BusyBox fixes that Trivy gates on.
 RUN apk upgrade --no-cache
 
-# Clean default nginx config
-RUN rm /etc/nginx/conf.d/default.conf
-
-# Copy your config 
+# Copy the server config over the image default; COPY replaces the file, so no
+# target-stage `rm` (and the arm64 emulation it needs) is required.
 COPY config/nginx.conf /etc/nginx/conf.d/default.conf
 
 # Copy built app

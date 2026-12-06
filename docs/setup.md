@@ -316,14 +316,20 @@ archive as a complete recovery point.
 
 ### Deploy a published image
 
-Merges to `main` publish `ghcr.io/<owner>/nodeherder-{backend,frontend}:vX.Y.Z` for
-`linux/amd64` and `linux/arm64` with SBOM and provenance attestations. A host with no Go or
-Node toolchain can deploy the release:
+Merges to `main` publish `ghcr.io/<owner>/nodeherder-{backend,frontend}:X.Y.Z` for
+`linux/amd64` and `linux/arm64` with SBOM and provenance attestations. The image tag drops
+the `v` from the git release tag (`v2.2.0` → image `2.2.0`), matching local image tags. A
+host with no Go or Node toolchain can deploy the release:
 
 ```bash
-./scripts/manage-stack.sh start all --image-tag v2.2.0 --registry ghcr.io/<owner>
-./scripts/manage-stack.sh pull all --image-tag v2.2.0 --registry ghcr.io/<owner>
+./scripts/manage-stack.sh start all --image-tag 2.2.0 --registry ghcr.io/<owner>
+./scripts/manage-stack.sh pull all --image-tag 2.2.0 --registry ghcr.io/<owner>
 ```
+
+The release workflow publishes backend and frontend in parallel from native builder
+stages, so a merge no longer pays the arm64 emulation cost; only the frontend nginx stage
+needs QEMU. If the GHCR package is private, run `docker login ghcr.io` on the host (or
+make the package public) before pulling.
 
 `--registry` may be replaced by `NODEHERDER_IMAGE_REGISTRY`. `--image-tag` is valid for
 `start` and `pull` only; those actions set both image names and pass `--no-build`, so a local
@@ -554,8 +560,9 @@ environment filename is ignored: inspect the diff before committing.
 - `backup`/`restore` are new manager actions; see
   [Backup, restore and compaction](#backup-restore-and-compaction). Take one before
   changing data directories or key custody.
-- Releases now publish multi-arch images. `start`/`pull --image-tag` deploy them without a
-  local build; omit the flag to keep the existing local-build workflow.
+- Releases now publish multi-arch images with unprefixed tags (`v2.2.0` → `2.2.0`).
+  `start`/`pull --image-tag` deploy them without a local build; omit the flag to keep the
+  existing local-build workflow.
 
 ## Troubleshooting
 
