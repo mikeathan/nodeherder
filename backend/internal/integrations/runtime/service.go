@@ -19,6 +19,7 @@ import (
 	model "node-herder/models/integrations"
 	"node-herder/repository"
 	"node-herder/utils"
+	"node-herder/utils/storage"
 )
 
 // DefinitionFiles is the fixed-directory host YAML boundary, independent of runtime storage.
@@ -162,6 +163,15 @@ func (s *Service) ready() error {
 }
 
 // Close cancels and joins work before closing the database; a deadline leaves active writers intact.
+// Snapshot opens a consistent read view of integration storage for backup. A degraded
+// service has no repository and reports that rather than returning an empty archive.
+func (s *Service) Snapshot() (storage.Snapshot, error) {
+	if s.repo == nil {
+		return storage.Snapshot{}, errors.New("integration storage is unavailable")
+	}
+	return s.repo.Snapshot()
+}
+
 func (s *Service) Close(ctx context.Context) error {
 	if s.repo == nil {
 		return nil

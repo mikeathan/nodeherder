@@ -2,6 +2,7 @@
 set -Eeuo pipefail
 
 ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+INVOCATION_DIR="$PWD"
 ACTION=help
 STACK=all
 DRY_RUN=false
@@ -12,6 +13,12 @@ FOLLOW=false
 TAIL=100
 TAIL_SET=false
 COLOR=true
+BACKUP_TO="$ROOT_DIR/backups"
+BACKUP_TO_SET=false
+RESTORE_FROM=""
+INCLUDE_KEYS=false
+IMAGE_TAG=""
+REGISTRY="${NODEHERDER_IMAGE_REGISTRY:-}"
 STEP=initializing
 START_TIME=$SECONDS
 
@@ -27,6 +34,9 @@ usage() {
     '  pull       Refresh external service images without restarting' \
     '  build      Build application images without restarting' \
     '  rebuild    Pull/build first, then replace changed containers' \
+    '  backup     Stop the backend, write an archive and restart it' \
+    '  restore    Stop the backend, replace data/config from an archive and restart it' \
+    '  compact    Stop the backend, compact its databases and restart it' \
     '  status     Show selected containers, including stopped ones' \
     '  logs       Show selected logs (last 100 lines per service)' \
     '  validate   Validate Compose configuration without a daemon' \
@@ -35,6 +45,11 @@ usage() {
     '  --no-cache   Disable build cache (build/rebuild only)' \
     '  --connections Use a pre-provisioned read-only host keyring instead of managed Docker keys' \
     '  --fix-ownership Repair managed data/log and keyring ownership (start/rebuild only)' \
+    '  --to DIR     Backup destination (backup only; default backups/)' \
+    '  --from FILE  Archive to restore (restore only)' \
+    '  --include-keys Include managed keyring volumes in a backup' \
+    '  --image-tag TAG Use a published application image tag (start/pull only)' \
+    '  --registry HOST[/PATH] Published image registry (with --image-tag)' \
     '  --follow     Follow logs until interrupted (logs only)' \
     '  --tail N     Log lines per service, or all (logs only)' \
     '  --no-color   Disable color (also honors NO_COLOR)' \
@@ -45,6 +60,7 @@ usage() {
     'Backend 4110 is internal; use the frontend proxy for /api, /mcp and /ws.' \
     'TRUSTED_PROXY_CIDRS defaults to the edge subnet NODEHERDER_EDGE_SUBNET.' \
     'start/rebuild check backend/data and backend/logs ownership on Linux (container UID 65532).' \
+    'backup/restore/compact stop the backend; they require an existing stack.' \
     'Ubuntu/Linux: Bash, dirname, sed, stat, Docker Engine + Compose v2; host Node optional.' \
     'APP_VERSION overrides build version; COMPOSE_PROJECT_NAME overrides project.' \
     'Setup and lifecycle details: docs/setup.md'
@@ -76,6 +92,19 @@ while (($#)); do
     --fix-ownership) FIX_OWNERSHIP=true ;;
     --follow) FOLLOW=true ;;
     --no-color) COLOR=false ;;
+    --include-keys) INCLUDE_KEYS=true ;;
+    --to)
+      (($# >= 2)) || die "--to needs a directory."
+      BACKUP_TO=$2; BACKUP_TO_SET=true; shift ;;
+    --from)
+      (($# >= 2)) || die "--from needs an archive path."
+      RESTORE_FROM=$2; shift ;;
+    --image-tag)
+      (($# >= 2)) || die "--image-tag needs a tag."
+      IMAGE_TAG=$2; shift ;;
+    --registry)
+      (($# >= 2)) || die "--registry needs a host or host/path."
+      REGISTRY=$2; shift ;;
     --tail)
       (($# >= 2)) || die "--tail needs a nonnegative number or all."
       TAIL=$2; TAIL_SET=true; shift ;;
@@ -87,7 +116,7 @@ done
 
 case "$ACTION" in
   help) usage; exit 0 ;;
-  start|stop|down|restart|pull|build|rebuild|status|logs|validate) ;;
+  start|stop|down|restart|pull|build|rebuild|backup|restore|compact|status|logs|validate) ;;
   *) die "Unknown action: $ACTION. Use --help." ;;
 esac
 case "$STACK" in all|backend|frontend) ;; *) die "Unknown stack: $STACK." ;; esac
@@ -100,6 +129,27 @@ if $NO_CACHE && [[ "$ACTION" != build && "$ACTION" != rebuild ]]; then
 fi
 if { $FOLLOW || $TAIL_SET; } && [[ "$ACTION" != logs ]]; then
   die "--follow and --tail apply only to logs."
+fi
+if $BACKUP_TO_SET && [[ "$ACTION" != backup ]]; then
+  die "--to applies only to backup."
+fi
+if [[ -n "$RESTORE_FROM" && "$ACTION" != restore ]]; then
+  die "--from applies only to restore."
+fi
+if [[ "$ACTION" == restore && -z "$RESTORE_FROM" ]]; then
+  die "restore needs --from FILE."
+fi
+if $INCLUDE_KEYS && [[ "$ACTION" != backup ]]; then
+  die "--include-keys applies only to backup."
+fi
+if [[ -n "$IMAGE_TAG" && "$ACTION" != start && "$ACTION" != pull ]]; then
+  die "--image-tag applies only to start/pull."
+fi
+if [[ -n "$REGISTRY" && -z "$IMAGE_TAG" ]]; then
+  die "--registry needs --image-tag."
+fi
+if [[ "$ACTION" == backup || "$ACTION" == restore || "$ACTION" == compact ]] && [[ "$STACK" == frontend ]]; then
+  die "$ACTION needs backend or all."
 fi
 [[ "$TAIL" == all || "$TAIL" =~ ^[0-9]+$ ]] || die "Invalid --tail: $TAIL."
 
@@ -120,6 +170,8 @@ run() {
 
 # Resolve Compose paths/environment from the repository, never the caller's cwd.
 cd -- "$ROOT_DIR"
+if $BACKUP_TO_SET && [[ "$BACKUP_TO" != /* ]]; then BACKUP_TO="$INVOCATION_DIR/$BACKUP_TO"; fi
+if [[ -n "$RESTORE_FROM" && "$RESTORE_FROM" != /* ]]; then RESTORE_FROM="$INVOCATION_DIR/$RESTORE_FROM"; fi
 COMPOSE=(docker compose --project-directory "$ROOT_DIR")
 if ! $COLOR || [[ ! -t 1 || -n "${NO_COLOR:-}" ]]; then COMPOSE+=(--ansi never); fi
 PROFILE_ARGS=()
@@ -145,7 +197,7 @@ if [[ "$STACK" == frontend ]]; then UP_SERVICES=(backend mqtt frontend); fi
 
 # Node is optional on deployment hosts. Keep the existing git-aware helper when available.
 VERSION=
-if [[ "$ACTION" == start || "$ACTION" == build || "$ACTION" == rebuild ]]; then
+if [[ "$ACTION" == start || "$ACTION" == build || "$ACTION" == rebuild || "$ACTION" == backup ]]; then
   VERSION=${APP_VERSION:-}
   if [[ -z "$VERSION" ]]; then
     if command -v node >/dev/null 2>&1; then
@@ -157,9 +209,22 @@ if [[ "$ACTION" == start || "$ACTION" == build || "$ACTION" == rebuild ]]; then
   fi
   [[ "$VERSION" =~ ^[[:alnum:]][[:alnum:].+_-]*$ ]] || die "APP_VERSION must be a single version string."
   # Build metadata ('+') is valid in APP_VERSION but not in a Docker tag.
-  IMAGE_TAG="${VERSION//+/_}"
+  LOCAL_IMAGE_TAG="${VERSION//+/_}"
   export APP_VERSION="$VERSION"
+  export NODEHERDER_IMAGE_TAG="$LOCAL_IMAGE_TAG"
+fi
+
+# Published-image mode: Compose selects explicit registry names, so nothing is built.
+IMAGE_MODE=false
+if [[ -n "$IMAGE_TAG" ]]; then
+  IMAGE_MODE=true
+  [[ "$IMAGE_TAG" =~ ^[A-Za-z0-9_][A-Za-z0-9._-]*$ ]] || die "Invalid --image-tag: $IMAGE_TAG."
+  [[ -n "$REGISTRY" ]] || die "--image-tag needs --registry or NODEHERDER_IMAGE_REGISTRY."
+  [[ "$REGISTRY" =~ ^[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._-]+)*$ ]] || die "Invalid --registry: $REGISTRY."
+  REGISTRY="${REGISTRY%/}"
   export NODEHERDER_IMAGE_TAG="$IMAGE_TAG"
+  export NODEHERDER_BACKEND_IMAGE="$REGISTRY/nodeherder-backend:$IMAGE_TAG"
+  export NODEHERDER_FRONTEND_IMAGE="$REGISTRY/nodeherder-frontend:$IMAGE_TAG"
 fi
 
 heading "NodeHerder | $ACTION | $STACK"
@@ -283,12 +348,112 @@ Or rerun with --fix-ownership."
   printf 'Backend data/log ownership matches the container user.\n'
 }
 
+# Maintenance actions stop only the backend; MQTT, Zigbee2MQTT and the UI keep running.
+# They require an existing stack: the backend image/container must already be created.
+backend_is_running() {
+  [[ -n "$("${COMPOSE[@]}" ps -q backend 2>/dev/null || true)" ]]
+}
+
+restart_backend_hint() {
+  printf 'Start it when ready: %s start backend\n' "$0" >&2
+}
+
+run_backup() {
+  heading "Backup ${VERSION:-unknown}"
+  local archive_name running=false
+  archive_name="nodeherder-${VERSION:-unknown}-$(date -u +%Y%m%dT%H%M%SZ).tar.gz"
+  if $DRY_RUN; then
+    running=true
+    printf '  mkdir -p %q\n' "$BACKUP_TO"
+  else
+    mkdir -p "$BACKUP_TO"
+    if backend_is_running; then running=true; fi
+  fi
+
+  STEP="stopping backend for backup"
+  run "${COMPOSE[@]}" stop backend
+  local args=(run --rm --no-deps --user 0:0 --volume "$BACKUP_TO:/backup" \
+    --entrypoint /backend/nodeherder backend -backup "/backup/$archive_name")
+  if $INCLUDE_KEYS; then args+=(-include-keys); fi
+  STEP="writing backup archive"
+  if ! run "${COMPOSE[@]}" "${args[@]}"; then
+    if $running && ! $DRY_RUN; then run "${COMPOSE[@]}" start backend || true; fi
+    die "Backup failed. The backend was restarted if it had been running."
+  fi
+  STEP="setting archive ownership"
+  if ! run docker run --rm --volume "$BACKUP_TO:/backup" alpine:3.24 \
+    chown "$(id -u):$(id -g)" "/backup/$archive_name"; then
+    printf 'Warning: could not change archive ownership; adjust it manually before copying.\n' >&2
+  fi
+  if $running; then
+    STEP="restarting backend after backup"
+    run "${COMPOSE[@]}" start backend
+  fi
+  printf 'Archive: %s\n' "$BACKUP_TO/$archive_name"
+}
+
+run_restore() {
+  heading "Restore $(basename "$RESTORE_FROM")"
+  if ! $DRY_RUN && [[ ! -f "$RESTORE_FROM" ]]; then
+    die "Archive not found: $RESTORE_FROM"
+  fi
+  local running=false dir base
+  if ! $DRY_RUN && backend_is_running; then running=true; fi
+
+  STEP="stopping backend for restore"
+  run "${COMPOSE[@]}" stop backend
+  dir=$(dirname "$RESTORE_FROM")
+  base=$(basename "$RESTORE_FROM")
+  STEP="validating and restoring archive"
+  if ! run "${COMPOSE[@]}" run --rm --no-deps --user 0:0 \
+    --volume "$dir:/backup:ro" --entrypoint /backend/nodeherder backend \
+    -restore "/backup/$base"; then
+    printf 'Restore failed; the backend is stopped.\n' >&2
+    restart_backend_hint
+    exit 2
+  fi
+  if $running; then
+    STEP="restarting backend after restore"
+    run "${COMPOSE[@]}" start backend
+  else
+    printf 'Backend was not running; start it when ready.\n'
+  fi
+}
+
+run_compact() {
+  heading "Compact databases"
+  local running=false
+  if ! $DRY_RUN && backend_is_running; then running=true; fi
+
+  STEP="stopping backend for compaction"
+  run "${COMPOSE[@]}" stop backend
+  STEP="compacting databases"
+  if ! run "${COMPOSE[@]}" run --rm --no-deps --entrypoint /backend/nodeherder backend -compact; then
+    printf 'Compaction failed; the backend is stopped. If it is an ownership error, run "rebuild --fix-ownership" once and retry.\n' >&2
+    restart_backend_hint
+    exit 2
+  fi
+  if $running; then
+    STEP="restarting backend after compaction"
+    run "${COMPOSE[@]}" start backend
+  else
+    printf 'Backend was not running; start it when ready.\n'
+  fi
+}
+
 STEP="$ACTION services"
 case "$ACTION" in
   start)
+    if $IMAGE_MODE; then
+      STEP="pulling published images"
+      heading "Pull published images"
+      run "${COMPOSE[@]}" pull "${UP_SERVICES[@]}"
+    fi
     prepare_backend_storage "${UP_SERVICES[@]}"
     STEP="$ACTION services"
-    run "${COMPOSE[@]}" up -d "${UP_SERVICES[@]}" ;;
+    START_ARGS=(-d)
+    if $IMAGE_MODE; then START_ARGS+=(--no-build); fi
+    run "${COMPOSE[@]}" up "${START_ARGS[@]}" "${UP_SERVICES[@]}" ;;
   stop) run "${COMPOSE[@]}" stop "${SERVICES[@]}" ;;
   down)
     if [[ "$STACK" == all ]]; then
@@ -299,7 +464,13 @@ case "$ACTION" in
       run "${COMPOSE[@]}" rm --force "${SERVICES[@]}"
     fi ;;
   restart) run "${COMPOSE[@]}" restart "${SERVICES[@]}" ;;
-  pull) run "${COMPOSE[@]}" pull --ignore-buildable "${SERVICES[@]}" ;;
+  pull)
+    if $IMAGE_MODE; then
+      # Application images are published to the registry; do not skip buildable services.
+      run "${COMPOSE[@]}" pull "${SERVICES[@]}"
+    else
+      run "${COMPOSE[@]}" pull --ignore-buildable "${SERVICES[@]}"
+    fi ;;
   build) build_images ;;
   rebuild)
     STEP="pulling external service images"
@@ -310,6 +481,12 @@ case "$ACTION" in
     STEP="replacing changed containers"
     heading "Apply built images"
     run "${COMPOSE[@]}" up -d --no-build "${UP_SERVICES[@]}" ;;
+  backup)
+    run_backup ;;
+  restore)
+    run_restore ;;
+  compact)
+    run_compact ;;
   status) run "${COMPOSE[@]}" ps --all "${SERVICES[@]}" ;;
   logs)
     LOG_ARGS=(logs --tail "$TAIL")

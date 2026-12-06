@@ -1361,6 +1361,96 @@ func TestHistoryTailBoundsAndScanCancellation(t *testing.T) {
 	}
 }
 
+func TestDeleteBeforeKeepsCutoffAndNewerReadings(t *testing.T) {
+	filename := utils_test.Tempfile()
+	t.Cleanup(func() { _ = os.Remove(filename) })
+	clock := mocks.NewMockClock(nil)
+	repo, err := utils_test.CreateMetricsRepoWithClock(filename, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	cutoff := base.Add(time.Hour)
+	for _, at := range []time.Time{base, base.Add(30 * time.Minute), cutoff, cutoff.Add(30 * time.Minute)} {
+		clock.SetMockTime(at)
+		if err := repo.Store("device", map[string]any{"temperature": 1.0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.DeleteBefore(cutoff); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kvdb.Close()
+	var keys []string
+	if err := kvdb.ViewInRange("device", []byte(""), []byte{0xff}, func(key, _ []byte) error {
+		keys = append(keys, string(key))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(keys) != 2 {
+		t.Fatalf("retained %d readings, want the cutoff and newer reading: %v", len(keys), keys)
+	}
+	generator := domain.NewTimestampedKeyGenerator(clock)
+	for _, key := range keys {
+		at, err := generator.GetTimestampFromkey([]byte(key))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if at.Before(cutoff) {
+			t.Fatalf("retained reading %s older than cutoff %s", at, cutoff)
+		}
+	}
+}
+
+func TestPruneRemovesOnlyExpiredReadings(t *testing.T) {
+	filename := utils_test.Tempfile()
+	t.Cleanup(func() { _ = os.Remove(filename) })
+	clock := mocks.NewMockClock(nil)
+	repo, err := utils_test.CreateMetricsRepoWithClock(filename, clock)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Date(2026, 12, 6, 12, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{now.Add(-48 * time.Hour), now.Add(-25 * time.Hour), now.Add(-1 * time.Hour)} {
+		clock.SetMockTime(at)
+		if err := repo.Store("device", map[string]any{"temperature": 1.0}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	clock.SetMockTime(now)
+	if err := repo.Prune(24 * time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer kvdb.Close()
+	count := 0
+	if err := kvdb.ViewInRange("device", []byte(""), []byte{0xff}, func(_, _ []byte) error {
+		count++
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("prune retained %d readings, want 1", count)
+	}
+}
+
 func TestMaintenanceRecordsPruneOutcome(t *testing.T) {
 	filename := utils_test.Tempfile()
 	t.Cleanup(func() { _ = os.Remove(filename) })

@@ -94,6 +94,9 @@ func OpenAt(path string) (*Store, error) {
 // Close releases the database file.
 func (s *Store) Close() error { return s.kv.Close() }
 
+// Snapshot opens a consistent read view of the observation summary database for backup.
+func (s *Store) Snapshot() (storage.Snapshot, error) { return s.kv.Snapshot() }
+
 // The store satisfies the recorder's needs; the assertion keeps the two from drifting apart.
 var _ Repository = (*Store)(nil)
 

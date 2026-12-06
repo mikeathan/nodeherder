@@ -2,6 +2,7 @@ package store
 
 import (
 	"fmt"
+	"node-herder/internal/backup"
 	metrics "node-herder/internal/metrics/domain"
 	"node-herder/models/assistant"
 	"node-herder/models/devices"
@@ -9,6 +10,7 @@ import (
 	"node-herder/models/settings"
 	"node-herder/repository"
 	"node-herder/utils"
+	"path/filepath"
 	"sort"
 	"sync"
 	"time"
@@ -45,6 +47,8 @@ type AppStore interface {
 	LoadAssistantHistory(conversationID string) (*assistant.Conversation, error)
 	ListAssistantConversations() ([]assistant.ConversationSummary, error)
 	DeleteAssistantConversation(conversationID string) error
+	// BackupSources lists the databases and files owned by this store for an archive.
+	BackupSources() []backup.Source
 }
 
 type appStore struct {
@@ -305,6 +309,24 @@ func (s *appStore) AllDevices() ([]*devices.Device, error) {
 	return devs, err
 }
 
-func (a *appStore) ResolveFriendlyName(friendlyName string) string {
-	return a.deviceIdMapper.ResolveFriendlyName(friendlyName)
+func (s *appStore) ResolveFriendlyName(friendlyName string) string {
+	return s.deviceIdMapper.ResolveFriendlyName(friendlyName)
+}
+
+// BackupSources names the persisted state owned by the store. Device and bridge state is
+// memory-only and is rebuilt from MQTT, so it is intentionally absent.
+func (s *appStore) BackupSources() []backup.Source {
+	sources := make([]backup.Source, 0, 4)
+	if s.config != nil {
+		sources = append(sources, backup.Source{Name: "settings.db", Snapshotter: s.config})
+	}
+	if s.metrics != nil {
+		sources = append(sources, backup.Source{Name: "metrics.db", Snapshotter: s.metrics})
+	}
+	if s.assistantRepo != nil {
+		sources = append(sources, backup.Source{Name: "assistant.db", Snapshotter: s.assistantRepo})
+	}
+	revokedSessions := filepath.Join(utils.GetDataDir(), "revoked-sessions.json")
+	sources = append(sources, backup.Source{Name: "revoked-sessions.json", File: revokedSessions, Optional: true})
+	return sources
 }

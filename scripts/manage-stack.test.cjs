@@ -17,7 +17,7 @@ function fixture(t) {
   fs.writeFileSync(path.join(root, 'scripts/manage-stack.sh'), source);
   fs.writeFileSync(path.join(root, 'frontend/scripts/get-version.cjs'), versionSource);
   // Only explicitly supplied tools are visible: never fall through to real Docker/Node/Git.
-  for (const tool of ['dirname', 'sed', 'tr', 'mkdir', 'grep']) {
+  for (const tool of ['dirname', 'basename', 'sed', 'tr', 'mkdir', 'grep', 'date', 'id']) {
     const found = spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
     assert.equal(found.status, 0);
     fs.symlinkSync(found.stdout.trim(), path.join(root, 'bin', tool));
@@ -27,8 +27,15 @@ function fixture(t) {
   }
   fs.writeFileSync(path.join(root, 'frontend/package.json'), '{"version":"1.2.3"}\n');
   fs.writeFileSync(path.join(root, 'bin/docker'), `#!/bin/bash
+if [[ -n "\${MOCK_ENV_LOG:-}" ]]; then
+  printf '%s|%s|%s\\n' "\${NODEHERDER_BACKEND_IMAGE:-}" "\${NODEHERDER_FRONTEND_IMAGE:-}" "\${NODEHERDER_IMAGE_TAG:-}" >> "$MOCK_ENV_LOG"
+fi
 printf '%s\\t' "$@" >> "$MOCK_LOG"
 printf '\\n' >> "$MOCK_LOG"
+if [[ " $* " == *" ps -q backend "* ]]; then
+  if [[ "\${MOCK_BACKEND_RUNNING:-}" == "1" ]]; then printf 'backend-container-id\\n'; fi
+  exit 0
+fi
 if [[ -n "\${MOCK_FAIL:-}" && " $* " == *" $MOCK_FAIL "* ]]; then exit 17; fi
 if [[ " $* " == *" chown -R 65532:65532 /data /logs "* ]]; then : > "$MOCK_OWNED"; fi
 if [[ " $* " == *" config "* && " $* " != *" --quiet "* && -n "\${MOCK_PROJECT:-}" ]]; then printf 'name: %s\n' "$MOCK_PROJECT"; fi
@@ -416,4 +423,123 @@ test('Connections key mount is explicit and never affects frontend-only commands
   const bad = f.run(['start', 'frontend', '--connections']);
   assert.notEqual(bad.status, 0);
   assert.equal(bad.calls.length, 0);
+});
+
+test('backup stops the backend, writes an archive and restarts it', t => {
+  const f = fixture(t);
+  const dest = path.join(f.root, 'backups');
+  const r = f.run(['backup', 'backend', '--to', dest], { MOCK_BACKEND_RUNNING: '1' });
+  assert.equal(r.status, 0, r.output);
+  const stop = operation(r, 'stop'), run = operation(r, 'run'), start = operation(r, 'start');
+  assert.ok(stop && run && start);
+  assert.ok(r.calls.indexOf(stop) < r.calls.indexOf(run));
+  assert.ok(r.calls.indexOf(run) < r.calls.indexOf(start));
+  assert.ok(run.includes('-backup'));
+  assert.equal(run[run.indexOf('--user') + 1], '0:0');
+  assert.ok(run.some(arg => String(arg) === `${dest}:/backup`));
+  assert.ok(r.calls.some(call => call.includes('chown')));
+  assert.match(r.output, /Archive: .*nodeherder-1\.2\.3-\d{8}T\d{6}Z\.tar\.gz/);
+});
+
+test('backup --include-keys forwards the flag and restarts on failure', t => {
+  const f = fixture(t);
+  const dest = path.join(f.root, 'backups');
+  const ok = f.run(['backup', '--to', dest, '--include-keys'], { MOCK_BACKEND_RUNNING: '1' });
+  assert.equal(ok.status, 0, ok.output);
+  assert.ok(operation(ok, 'run').includes('-include-keys'));
+
+  const failed = f.run(['backup', '--to', dest], { MOCK_BACKEND_RUNNING: '1', MOCK_FAIL: '-backup' });
+  assert.notEqual(failed.status, 0);
+  assert.ok(has(failed, 'start'));
+});
+
+test('restore validates the archive and stops/restarts the backend', t => {
+  const f = fixture(t);
+  const archive = path.join(f.root, 'archive.tar.gz');
+  fs.writeFileSync(archive, 'placeholder');
+  const r = f.run(['restore', '--from', archive], { MOCK_BACKEND_RUNNING: '1' });
+  assert.equal(r.status, 0, r.output);
+  const run = operation(r, 'run');
+  assert.ok(run.includes('-restore'));
+  assert.ok(run.some(arg => String(arg).includes(`${path.dirname(archive)}:/backup:ro`)));
+  assert.ok(has(r, 'stop') && has(r, 'start'));
+
+  const missing = f.run(['restore', '--from', path.join(f.root, 'missing.tar.gz')]);
+  assert.notEqual(missing.status, 0);
+  assert.equal(has(missing, 'stop'), false);
+  assert.match(missing.output, /Archive not found/);
+});
+
+test('compact stops the backend, runs the one-shot and restarts it', t => {
+  const r = fixture(t).run(['compact'], { MOCK_BACKEND_RUNNING: '1' });
+  assert.equal(r.status, 0, r.output);
+  const run = operation(r, 'run');
+  assert.ok(run.includes('-compact'));
+  assert.equal(run.includes('--user'), false);
+  assert.ok(has(r, 'stop') && has(r, 'start'));
+});
+
+for (const [args, extra] of [
+  [['backup', '--dry-run'], {}],
+  [['restore', '--from', 'placeholder.tar.gz', '--dry-run'], {}],
+  [['compact', '--dry-run'], {}],
+]) {
+  test(`${args[0]} dry-run never invokes Docker`, t => {
+    const f = fixture(t);
+    fs.unlinkSync(path.join(f.root, 'bin/docker'));
+    const r = f.run(args, extra);
+    assert.equal(r.status, 0, r.output);
+    assert.equal(r.calls.length, 0);
+    assert.match(r.output, /Preview complete/);
+  });
+}
+
+test('image mode starts published images without building', t => {
+  const f = fixture(t);
+  const envLog = path.join(f.root, 'env');
+  const r = f.run(['start', 'backend', '--image-tag', 'v2.2.0', '--registry', 'ghcr.io/acme'], { MOCK_ENV_LOG: envLog });
+  assert.equal(r.status, 0, r.output);
+  assert.ok(operation(r, 'up').includes('--no-build'));
+  const pull = operation(r, 'pull');
+  assert.ok(pull.includes('backend') && pull.includes('mqtt') && pull.includes('zigbee2mqtt'));
+  const values = fs.readFileSync(envLog, 'utf8').trim().split('\n')[0].split('|');
+  assert.deepEqual(values, ['ghcr.io/acme/nodeherder-backend:v2.2.0', 'ghcr.io/acme/nodeherder-frontend:v2.2.0', 'v2.2.0']);
+});
+
+test('image mode pull fetches buildable application services', t => {
+  const r = fixture(t).run(['pull', '--image-tag', 'v2.2.0', '--registry', 'ghcr.io/acme']);
+  assert.equal(r.status, 0, r.output);
+  const pull = operation(r, 'pull');
+  assert.ok(!pull.includes('--ignore-buildable'));
+  assert.ok(pull.includes('backend') && pull.includes('mqtt') && pull.includes('zigbee2mqtt'));
+});
+
+test('image mode rejects unsupported actions and invalid values before Docker', t => {
+  for (const args of [
+    ['rebuild', '--image-tag', 'v2.2.0', '--registry', 'ghcr.io/acme'],
+    ['start', '--image-tag', 'bad tag', '--registry', 'ghcr.io/acme'],
+    ['start', '--image-tag', 'v2.2.0', '--registry', 'bad registry'],
+    ['start', '--image-tag', 'v2.2.0'],
+    ['start', '--registry', 'ghcr.io/acme'],
+  ]) {
+    const r = fixture(t).run(args, { NODEHERDER_IMAGE_REGISTRY: '' });
+    assert.notEqual(r.status, 0, `${args.join(' ')} was accepted`);
+    assert.equal(r.calls.length, 0);
+  }
+});
+
+test('maintenance actions reject frontend scope and misplaced flags', t => {
+  const archive = path.join(fixture(t).root, 'archive.tar.gz');
+  for (const args of [
+    ['backup', 'frontend'],
+    ['compact', 'frontend'],
+    ['restore', 'frontend', '--from', archive],
+    ['start', '--to', '/tmp/x'],
+    ['backup', '--from', archive],
+    ['restore', '--from', archive, '--include-keys'],
+  ]) {
+    const r = fixture(t).run(args);
+    assert.notEqual(r.status, 0, `${args.join(' ')} was accepted`);
+    assert.equal(r.calls.length, 0);
+  }
 });

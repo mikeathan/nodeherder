@@ -34,6 +34,14 @@ func main() {
 	utils.SetLogLevel(args.logLevel)
 	buildVersion := resolveVersion()
 	utils.LogInfof("NodeHerder %s starting", buildVersion)
+	switch maintenanceMode(args) {
+	case "compact":
+		os.Exit(runCompact())
+	case "backup":
+		os.Exit(runBackup(args.backupPath, buildVersion, args.includeKeys))
+	case "restore":
+		os.Exit(runRestore(args.restorePath))
+	}
 	if err := run(args.port, buildVersion); err != nil {
 		utils.LogErrorf("startup or shutdown failed: %v", err)
 		os.Exit(1)

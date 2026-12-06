@@ -46,6 +46,11 @@ func (s *FileSettingsRepo) Close() error {
 	return nil
 }
 
+// Snapshot opens a consistent read view of the settings database for backup.
+func (s *FileSettingsRepo) Snapshot() (storage.Snapshot, error) {
+	return s.persistantStorage.Snapshot()
+}
+
 func (s *FileSettingsRepo) SaveAppConfig(value *settings.AppConfig) error {
 
 	buf, err := json.Marshal(value)

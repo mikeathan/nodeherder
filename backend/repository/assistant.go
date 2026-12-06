@@ -90,3 +90,8 @@ func (r *AssistantRepo) DeleteConversation(id string) error {
 func (r *AssistantRepo) Close() error {
 	return r.kvdb.Close()
 }
+
+// Snapshot opens a consistent read view of the assistant database for backup.
+func (r *AssistantRepo) Snapshot() (storage.Snapshot, error) {
+	return r.kvdb.Snapshot()
+}

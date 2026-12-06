@@ -58,4 +58,5 @@ gaps are concentrated where the findings are.
 
 Each TST row's *Actual result* is recorded in the linked fix's spec; this plan only tracks
 completion. Done: TST-01…05/07/08 with spec 075, TST-09 with spec 076, TST-12 with spec 081.
-Remaining: TST-06 (needs CI-06/DEP-07), TST-10 (roles were descoped), TST-11 (needs PERF-02/03/06).
+Done additionally: TST-06 drill with spec 089 (CI run unverified); TST-11 prune/batch fixtures with spec 088 (migration fixtures still need PERF-06).
+Remaining: TST-10 (roles were descoped); PERF-02 batch durability and PERF-06 migration fixtures.

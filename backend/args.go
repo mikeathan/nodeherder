@@ -10,6 +10,10 @@ type cmdArgs struct {
 	port        int
 	logLevel    string
 	healthcheck bool
+	compact     bool
+	backupPath  string
+	restorePath string
+	includeKeys bool
 }
 
 func readArgs() *cmdArgs {
@@ -24,6 +28,10 @@ func parseArgs(flags *flag.FlagSet, arguments []string) *cmdArgs {
 	_ = flags.String("buildType", "", "deprecated and ignored")
 	logLevel := flags.String("logLevel", "info", "logging level")
 	healthcheck := flags.Bool("healthcheck", false, "probe the local readiness endpoint and exit")
+	compact := flags.Bool("compact", false, "compact the databases offline and exit; stop the backend first")
+	backupPath := flags.String("backup", "", "write an offline archive to this path and exit; stop the backend first")
+	restorePath := flags.String("restore", "", "restore this archive offline and exit; stop the backend first")
+	includeKeys := flags.Bool("include-keys", false, "include managed keyring volumes in an offline backup")
 
 	_ = flags.Parse(arguments)
 	if *port <= 0 || *port > 65535 {
@@ -31,5 +39,13 @@ func parseArgs(flags *flag.FlagSet, arguments []string) *cmdArgs {
 		os.Exit(2)
 	}
 
-	return &cmdArgs{port: *port, logLevel: *logLevel, healthcheck: *healthcheck}
+	return &cmdArgs{
+		port:        *port,
+		logLevel:    *logLevel,
+		healthcheck: *healthcheck,
+		compact:     *compact,
+		backupPath:  *backupPath,
+		restorePath: *restorePath,
+		includeKeys: *includeKeys,
+	}
 }

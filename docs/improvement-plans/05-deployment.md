@@ -1,6 +1,6 @@
 # Plan: Deployment
 
-Status: Draft (programme plan; no implementation authorised) | Updated: 2026-12-03
+Status: Draft; DEP-01…05 implemented by specs 083–084; DEP-06 by [spec 090](../../specs/090-published-images/spec.md); DEP-07 by [spec 089](../../specs/089-backup-and-restore/spec.md) | Updated: 2026-12-06
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Deployment (DEP)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -77,13 +77,14 @@ long cache only for hashed `/assets/`; `map $http_upgrade $connection_upgrade`; 
 
 **DEP-06.** Buildx multi-arch (`linux/amd64,linux/arm64`) images pushed to `ghcr.io/<owner>/nodeherder-{backend,frontend}`
 on `v*` tags, with SBOM + provenance attestations. `manage-stack.sh pull|start --image-tag vX.Y.Z`
-uses published images; `rebuild` keeps local builds. arm64 smoke test in CI via QEMU (DEP-02 healthcheck).
+uses published images; `rebuild` keeps local builds. arm64 is built by Buildx; a QEMU runtime smoke was deferred (spec 090).
 
-**DEP-07.** `manage-stack.sh backup [--to DIR]`: stop-free consistent copies using a backend admin
-endpoint `POST /api/admin/backup` that streams a tar of bbolt snapshots (`tx.WriteTo`) + configs, or
-offline copy when the backend is stopped. `restore` validates archive version, stops backend, replaces
-files atomically, restarts. Excludes keyring secrets unless `--include-keys` (NH-03). Rotation of old
-archives. Restore drill documented and tested (TST-06).
+**DEP-07.** Implemented as `GET /api/system/backup` (session-authenticated, per-DB bbolt
+`tx.WriteTo` snapshots + configs) and offline `nodeherder -backup`/`-restore`, driven by
+`manage-stack.sh backup --to DIR` / `restore --from FILE` while the backend is stopped.
+Restore validates the archive and version before swapping contents, keeps rollback
+directories, and restores managed keyrings only with `--include-keys` (NH-03). Archive
+rotation and a browser restore action remain open. Restore drill is in the CI smoke job.
 
 **DEP-08.** Templated systemd units (`User=nodeherder`, `WorkingDirectory=/opt/nodeherder`,
 `EnvironmentFile=`, `ProtectSystem=strict`, `ReadWritePaths=`), nginx example matching `/ws`. Makefile:
@@ -115,10 +116,10 @@ fix paths, `npm ci`, or replace with documented `scripts/dev.mjs`/`manage-stack.
 
 | IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| DEP-01 | backend/Dockerfile | container job: `docker run --user` check, `-version` output | pending |
-| DEP-02 | internal/api, main.go, compose | `routes_test.go` health/readiness; smoke stack waits on healthy | pending |
-| DEP-03/04 | compose files, manage-stack.sh, nginx.conf | `scripts/manage-stack.test.cjs`, `manage-stack.compose.test.cjs` updated; `--dry-run` output reviewed | pending |
-| DEP-05 | frontend/config/nginx.conf | `nginx -t`; curl header/route assertions in smoke stack | pending |
-| DEP-06 | .github/workflows | tag dry-run on a fork or `workflow_dispatch`; arm64 QEMU smoke | pending |
-| DEP-07 | backend admin route, manage-stack.sh | backup → wipe → restore drill in CI smoke (TST-06) | pending |
+| DEP-01 | backend/Dockerfile | container job: `docker run --user` check, `-version` output | PASS by spec 083 |
+| DEP-02 | internal/api, main.go, compose | `routes_test.go` health/readiness; smoke stack waits on healthy | PASS by spec 083 |
+| DEP-03/04 | compose files, manage-stack.sh, nginx.conf | `scripts/manage-stack.test.cjs`, `manage-stack.compose.test.cjs` updated; `--dry-run` output reviewed | PASS by specs 083–084 |
+| DEP-05 | frontend/config/nginx.conf | `nginx -t`; curl header/route assertions in smoke stack | PASS by spec 083 |
+| DEP-06 | .github/workflows | tag dry-run on a fork or `workflow_dispatch`; arm64 QEMU smoke | PASS by spec 090 for multi-arch publish/pull mode; UNRUN: first main-push publish, arm64 runtime smoke |
+| DEP-07 | internal/backup, internal/api/system_backup.go, manage-stack.sh | backup → wipe → restore drill in CI smoke (TST-06) | PASS by spec 089 locally; UNRUN: the new CI drill |
 | DEP-08/09 | docs/service, docs/nginx, makefile, docs | review; `systemd-analyze verify` on templates | pending |

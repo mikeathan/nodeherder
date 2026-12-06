@@ -1,6 +1,6 @@
 # Plan: Performance and optimisation
 
-Status: Draft; PERF-01 implemented by [spec 076](../../specs/076-correlated-ws-replies/spec.md) | Updated: 2026-12-04
+Status: Draft; PERF-01 implemented by [spec 076](../../specs/076-correlated-ws-replies/spec.md); PERF-03 by [spec 088](../../specs/088-metrics-prune-and-compaction/spec.md) | Updated: 2026-12-06
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Performance (PERF)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -129,7 +129,7 @@ composable-level `computed`; load only used font weights; review route chunks wi
 | --- | --- | --- | --- |
 | PERF-00 | internal/metrics/storage, internal/api, internal/ws | `go test -bench` baselines recorded in each spec | pending |
 | PERF-01 | internal/ws, frontend/src/store/modules/ws, tools/server/ws.mjs | `eventhub_test.go`: two sessions, reply only to requester; `src/__tests__/store/modules/ws/index.test.ts`; full desktop/mobile e2e | PASS by spec 076: targeted replies, correlated failures, bounded pending registry, full suites |
-| PERF-02/03 | utils/storage, internal/metrics/storage, store/tasks.go | `key-value_test.go`: batch durability on Close, prune early exit, chunk commits; `metrics_test.go` | pending |
+| PERF-02/03 | utils/storage, internal/metrics/storage, store/tasks.go | `key-value_test.go`: batch durability on Close, prune early exit, chunk commits; `metrics_test.go` | PERF-03 PASS by spec 088 (bounded batches, early exit, compaction); PERF-02 batch durability pending |
 | PERF-04 | internal/api, store | `routes_test.go` invalidation per device/config; benchmark | pending |
 | PERF-05 | internal/mqtt | `mqtt_test.go` with fake client: one subscribe, filtering | pending |
 | PERF-06 | internal/metrics | migration fixture from v1 file, dual-read, rollup correctness | pending |
@@ -140,5 +140,7 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full de
 
 ## Debt, risks, exceptions
 
+- PERF-03 was implemented as an offline `-compact`/manager action, not the Storage-settings
+  button in the design above; online compaction needs a shared lifecycle lock and is deferred.
 - PERF-01 touches every WS request path; stage by event type (metrics first, then config loads, then mutations).
 - PERF-06 is the largest change; only start after PERF-00 shows query cost matters at real data sizes.

@@ -15,6 +15,8 @@ import (
 	"sync"
 	"time"
 
+	"node-herder/utils/storage"
+
 	"github.com/google/uuid"
 	bolt "go.etcd.io/bbolt"
 )
@@ -198,6 +200,30 @@ func (r *IntegrationRepository) readMetadata(tx *bolt.Tx) error {
 func (r *IntegrationRepository) Close() error {
 	r.closeOnce.Do(func() { r.closeErr = r.db.Close() })
 	return r.closeErr
+}
+
+// Snapshot opens a consistent read view of the encrypted integration database. The
+// snapshot is ciphertext; the separate keyring is not included here.
+func (r *IntegrationRepository) Snapshot() (storage.Snapshot, error) {
+	tx, err := r.db.Begin(false)
+	if err != nil {
+		return storage.Snapshot{}, err
+	}
+	size := tx.Size()
+	closed := false
+	return storage.Snapshot{
+		Size: size,
+		WriteTo: func(w io.Writer) (int64, error) {
+			return tx.WriteTo(w)
+		},
+		Close: func() error {
+			if closed {
+				return nil
+			}
+			closed = true
+			return tx.Rollback()
+		},
+	}, nil
 }
 
 // IntegrationTx exposes record transactions; callers never handle ciphertext or raw bbolt buckets.

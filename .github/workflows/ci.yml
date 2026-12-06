@@ -559,6 +559,31 @@ jobs:
             wait "$sub"
             test "$(cat /tmp/ci-smoke)" = ok
           '
+          echo "backup and restore drill"
+          backup_dir="$RUNNER_TEMP/nodeherder-backup"
+          mkdir -p "$backup_dir"
+          "${compose[@]}" stop backend
+          "${compose[@]}" run --rm --no-deps --user 0:0 -v "$backup_dir:/backup" \
+            --entrypoint /backend/nodeherder backend -backup /backup/drill.tar.gz
+          test -s "$backup_dir/drill.tar.gz"
+          sudo rm -rf backend/data/* backend/configs/*
+          "${compose[@]}" run --rm --no-deps --user 0:0 -v "$backup_dir:/backup:ro" \
+            --entrypoint /backend/nodeherder backend -restore /backup/drill.tar.gz
+          "${compose[@]}" start backend
+          healthy=false
+          for _ in $(seq 1 60); do
+            status=$(docker inspect --format '{{.State.Health.Status}}' nodeherder-backend 2>/dev/null || true)
+            if [ "$status" = healthy ]; then healthy=true; break; fi
+            sleep 2
+          done
+          if [ "$healthy" != true ]; then
+            "${compose[@]}" logs backend
+            echo "::error::backend did not become healthy after restore"
+            exit 1
+          fi
+          test -s backend/data/settings.db
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/api/auth/mode)" = "200"
+          echo "restore drill passed"
           echo "smoke checks passed"
 
   # Preserve the existing status name; skipped/failed checks must not produce green.
@@ -584,11 +609,12 @@ jobs:
   tag:
     name: Tag Build
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 30
     needs: test
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     permissions:
       contents: write
+      packages: write
     steps:
       - name: Checkout code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -605,3 +631,59 @@ jobs:
           git config --global user.name "github-actions[bot]"
           git config --global user.email "github-actions[bot]@users.noreply.github.com"
           ./scripts/tag_build.sh --auto-increment-patch
+
+      - name: Resolve the release tag
+        id: release
+        run: |
+          version=$(git tag --points-at HEAD | sed 's/^v//' | head -n 1)
+          test -n "$version"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "owner=${GITHUB_REPOSITORY_OWNER,,}" >> "$GITHUB_OUTPUT"
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@c7c53464625b32c7a7e944ae62b3e17d2b600130 # v3
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+
+      - name: Publish backend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          tags: |
+            ghcr.io/${{ steps.release.outputs.owner }}/nodeherder-backend:${{ steps.release.outputs.version }}
+            ghcr.io/${{ steps.release.outputs.owner }}/nodeherder-backend:latest
+          build-args: |
+            APP_VERSION=${{ steps.release.outputs.version }}
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,mode=max,scope=backend
+
+      - name: Publish frontend image
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          platforms: linux/amd64,linux/arm64
+          push: true
+          provenance: true
+          sbom: true
+          tags: |
+            ghcr.io/${{ steps.release.outputs.owner }}/nodeherder-frontend:${{ steps.release.outputs.version }}
+            ghcr.io/${{ steps.release.outputs.owner }}/nodeherder-frontend:latest
+          build-args: |
+            APP_VERSION=${{ steps.release.outputs.version }}
+            MODE=production
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,mode=max,scope=frontend

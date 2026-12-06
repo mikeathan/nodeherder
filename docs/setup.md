@@ -205,7 +205,7 @@ After configuring the host and environment files:
 ./scripts/manage-stack.sh logs backend --tail 50 --follow
 ```
 
-The script targets Ubuntu/Linux using Bash and standard `dirname`/`sed`; it has no
+The script targets Ubuntu/Linux using Bash and standard `dirname`/`basename`/`sed`/`stat`/`id`/`date`; it has no
 macOS/Homebrew dependency. Docker/Compose must be accessible to the calling user.
 Host Node/Git are optional for deployment; Node from `.nvmrc` is needed for script tests.
 
@@ -215,9 +215,12 @@ Host Node/Git are optional for deployment; Node from `.nvmrc` is needed for scri
 | `stop` | Stop services, retain containers |
 | `down` | Stop/remove selected containers, retain persistent data |
 | `restart` | Restart existing containers; no rebuild/configuration update |
-| `pull` | Refresh external images; no restart |
+| `pull` | Refresh images; with `--image-tag` also pulls published application images |
 | `build` | Build application images; no restart |
 | `rebuild` | Pull/build first, then replace changed containers |
+| `backup` | Stop the backend, write an archive, restart it |
+| `restore` | Stop the backend, replace data/config from an archive, restart it |
+| `compact` | Stop the backend, compact its databases, restart it |
 | `status` | Show running and stopped containers |
 | `logs` | Last 100 lines per service; optional `--tail N\|all`/`--follow` |
 | `validate` | Quiet configuration check; no Docker daemon needed |
@@ -267,6 +270,65 @@ initial v0.15.0 configuration, rebuild/recreate the backend with the updated ima
 files; a restart alone keeps the old mounts. Preserve the Compose project name and back up the
 key separately from data. See [integration setup and recovery](connections.md) before moving a DB,
 changing key custody or removing Docker volumes.
+
+### Backup, restore and compaction
+
+Archives contain `backend/data` (settings, assistant conversations, metrics, spatial and
+observation history, encrypted integration/provider state, revoked sessions) and
+`backend/configs` (automations and integration files). Last-known device and bridge state is
+memory-only and is rebuilt from MQTT after a restore. Each database snapshot is internally
+consistent, but the seven databases are not one household-wide transaction.
+
+```bash
+# Authenticated, stop-free download of the same layout (409 while another runs)
+curl -f -b cookies.txt -o backup.tar.gz http://<host>/api/system/backup
+
+# Host manager: stops only the backend, archives, then restarts it
+./scripts/manage-stack.sh backup --to backups
+./scripts/manage-stack.sh backup --to backups --include-keys
+
+# Restore stops the backend, validates the whole archive, swaps contents and restarts
+./scripts/manage-stack.sh restore --from backups/nodeherder-2.2.0-20261206T120000Z.tar.gz
+
+# Reclaim space freed by retention; requires free space for the largest database
+./scripts/manage-stack.sh compact
+```
+
+Keyring volumes are excluded by default. `--include-keys` archives the managed
+`integration-secrets` and `device-provider-secrets` volumes so encrypted integration/provider
+rows remain readable after restore. External `INTEGRATION_KEYRING_FILE`/
+`DEVICE_PROVIDER_KEYRING_FILE` paths are operator-owned and are never archived or rewritten;
+keep them in your own secret backup. Without the matching key, restored encrypted rows report
+an unavailable state rather than being silently recreated with a new key. Restoring an
+archive that contains managed keys therefore requires the managed key directories; a host
+that has switched to an external keyring file cannot both keep that override and accept the
+archive's keys (restore refuses rather than writing a key the hub will not read).
+
+Restore keeps the previous contents in `backend/data/.restore-old-<timestamp>` and
+`backend/configs/.restore-old-<timestamp>` (and inside managed key volumes). Once the hub has
+started and been verified, remove those directories; they contain household data and, with
+`--include-keys`, private keys. Archives are mode `0600`; move them to encrypted storage. The
+host `backup`, `restore` and `compact` commands stop the backend (the HTTP endpoint does not);
+the manager owns that ordering and the one-shot commands refuse to touch a locked database.
+A database that failed to open when the hub started is not in the archive; the hub logs the
+failure and the remaining state is still backed up, so repair storage before relying on that
+archive as a complete recovery point.
+
+### Deploy a published image
+
+Merges to `main` publish `ghcr.io/<owner>/nodeherder-{backend,frontend}:vX.Y.Z` for
+`linux/amd64` and `linux/arm64` with SBOM and provenance attestations. A host with no Go or
+Node toolchain can deploy the release:
+
+```bash
+./scripts/manage-stack.sh start all --image-tag v2.2.0 --registry ghcr.io/<owner>
+./scripts/manage-stack.sh pull all --image-tag v2.2.0 --registry ghcr.io/<owner>
+```
+
+`--registry` may be replaced by `NODEHERDER_IMAGE_REGISTRY`. `--image-tag` is valid for
+`start` and `pull` only; those actions set both image names and pass `--no-build`, so a local
+build cannot silently replace the release. `rebuild` remains the local-source path. Roll back
+by running `pull`/`start` with the previous tag; data formats are compatible.
 
 Mocked CLI tests run without Docker/devices: `node --test scripts/manage-stack.test.cjs`.
 Real configuration checks use temporary dummy env files and an unreachable daemon:
@@ -455,13 +517,14 @@ Optional hardening settings (all default to the previous behaviour):
 | `LOG_STREAM_LEVEL` | backend/.env | Lowest level streamed to the browser console (default: all) |
 | `MQTT_BIND_ADDRESS`, `Z2M_BIND_ADDRESS` | root .env | Host address for ports 1883/8089 (default `0.0.0.0`) |
 | `NODEHERDER_DEV_ALLOWED_HOSTS` | shell | Extra Vite dev-server host names (localhost, `*.local` and IPs always work) |
+| `NODEHERDER_IMAGE_REGISTRY` | shell | Registry for `--image-tag` when `--registry` is omitted (e.g. `ghcr.io/<owner>`) |
 
 `JWT_SECRET_KEY` shorter than 32 bytes logs a startup warning. Logouts are remembered in
 `DATA_DIR/revoked-sessions.json` (token hashes and expiry only) so they survive restarts.
 Keep secrets out of git, browser variables, and shared logs. Do not assume every
 environment filename is ignored: inspect the diff before committing.
 
-### Upgrade notes (spec 083/084)
+### Upgrade notes (specs 083/084, 088–090)
 
 - The backend image now runs as non-root UID 65532. On Linux, run
   `sudo chown -R 65532:65532 backend/data backend/logs` once before the first start;
@@ -472,7 +535,7 @@ environment filename is ignored: inspect the diff before committing.
   in the root `.env` to keep the previous value.
 - Mosquitto, Zigbee2MQTT, nginx and the Go builder are pinned to exact tags. Roll back by
   restoring the previous Dockerfile/Compose files and image tags; no data format changed.
-- Local image tags now include the build version (`nodeherder-*:2.1.0`). `start` builds a
+- Local image tags now include the build version (`nodeherder-*:2.2.0`). `start` builds a
   missing versioned image, but an existing checkout still needs `rebuild` after changing
   tags/releases; use the image label or `rebuild` when the sidebar version looks stale.
 - For an upgrade from a root-owned deployment, `./scripts/manage-stack.sh rebuild all
@@ -485,6 +548,14 @@ environment filename is ignored: inspect the diff before committing.
   container health/exec. The old `.generated/compose.proxy-allowlist.yml` is obsolete;
   remove any stale `TRUSTED_PROXY_CIDRS` value that names the previous gateway unless you
   intentionally override the new edge-subnet default.
+- Retention pruning now commits in bounded batches; readings and query results are
+  unchanged. `compact` is new and offline; it reclaims the space that deleted history
+  leaves inside bbolt files.
+- `backup`/`restore` are new manager actions; see
+  [Backup, restore and compaction](#backup-restore-and-compaction). Take one before
+  changing data directories or key custody.
+- Releases now publish multi-arch images. `start`/`pull --image-tag` deploy them without a
+  local build; omit the flag to keep the existing local-build workflow.
 
 ## Troubleshooting
 
@@ -508,7 +579,13 @@ environment filename is ignored: inspect the diff before committing.
   the browser because the old SPA shell may still be cached.
 
   ```bash
-  docker image inspect nodeherder-frontend:2.1.0 --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
+  docker image inspect nodeherder-frontend:2.2.0 --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
   ./scripts/manage-stack.sh rebuild all
   ```
+- Restore failed or the hub looks wrong after it: the backend is left stopped. The previous
+  contents are in `.restore-old-<timestamp>` directories inside `backend/data`, `backend/configs`
+  and any managed key volume; move them back while the backend is stopped, then start it.
+- Compact fails with a locked database: the backend was not stopped or another process holds
+  `backend/data`; stop the backend and retry. A permission error on the temporary file means
+  the data directory is not owned by UID 65532; see `--fix-ownership`.
 - Port conflict: the real backend and frontend mock both use 4110; run one at a time.

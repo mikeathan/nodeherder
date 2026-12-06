@@ -44,3 +44,21 @@ selected bounds/timezone. Pan/zoom/reset remain under **Chart tools** below the 
 keyboard shortcuts also work directly on it. Statistics shows its plot before the detailed summary
 and table. Wider screens use labelled Entity/Period selectors in one toolbar, followed by a subtle
 History/Statistics switch and refresh/export actions.
+
+## Retention, storage and backup
+
+History retention deletes readings strictly older than the saved window in bounded batches, so a
+large cleanup does not hold the storage writer open for the whole pass. Query boundaries, gaps and
+exports are unchanged. Keys that sort before the cutoff but cannot be parsed as readings are
+treated as expired and removed; they were never queryable.
+
+bbolt never shrinks a file by itself. After lowering retention or purging history, run
+`scripts/manage-stack.sh compact` (backend stopped by the manager) to rewrite each database with
+only its live pages. The command needs free space for the largest database and leaves the original
+in place until the new file is synced and renamed.
+
+The host `backup`/`restore` actions and `GET /api/system/backup` include history databases,
+settings, assistant conversations, encrypted integration/provider state and automations. History is
+preserved across a restore; last-known device state is not stored and returns with MQTT traffic.
+Managed keyrings are excluded unless `--include-keys` is given, and external keyring files are never
+included. See [Backup, restore and compaction](setup.md#backup-restore-and-compaction).

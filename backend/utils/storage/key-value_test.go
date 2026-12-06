@@ -107,6 +107,154 @@ func TestBoltKeyValueDatabase_PruneWithConcurrentWrites(t *testing.T) {
 	}
 }
 
+func TestBoltKeyValueDatabase_DeleteBeforeStopsAtCutoff(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "cutoff.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	data := map[string]any{}
+	for _, key := range []string{"a", "b", "c", "d", "e"} {
+		data[key] = key
+	}
+	if err := db.SetBatch("device", data, func(k string, _ any) ([]byte, []byte, error) {
+		return []byte(k), []byte("value"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := db.DeleteBefore([]byte("d"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 3 {
+		t.Fatalf("deleted %d keys, want 3", deleted)
+	}
+	var retained []string
+	if err := db.ViewInRange("device", []byte(""), []byte("z"), func(key, _ []byte) error {
+		retained = append(retained, string(key))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(retained, ",") != "d,e" {
+		t.Fatalf("retained %v, want [d e]", retained)
+	}
+}
+
+func TestBoltKeyValueDatabase_DeleteBeforeChunkingAndBoundary(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "boundary.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	keys := []string{"a", "b", "c", "cutoff", "cutoff_1", "z"}
+	data := map[string]any{}
+	for _, key := range keys {
+		data[key] = "value"
+	}
+	if err := db.SetBatch("device", data, func(k string, _ any) ([]byte, []byte, error) {
+		return []byte(k), []byte("value"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	// "cutoff" itself is below the prefix "cutoff_" and is removed; "cutoff_1" shares the
+	// prefix and must be retained, mirroring a reading exactly at the cutoff timestamp.
+	deleted, err := db.DeleteBefore([]byte("cutoff_"), 2)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 4 {
+		t.Fatalf("deleted %d keys, want 4", deleted)
+	}
+	var retained []string
+	if err := db.ViewInRange("device", []byte(""), []byte("z"), func(key, _ []byte) error {
+		retained = append(retained, string(key))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if strings.Join(retained, ",") != "cutoff_1,z" {
+		t.Fatalf("retained %v, want [cutoff_1 z]", retained)
+	}
+}
+
+func TestBoltKeyValueDatabase_DeleteBeforeRejectsInvalidArguments(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "args.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if _, err := db.DeleteBefore(nil, 1); err == nil {
+		t.Fatal("empty cutoff was accepted")
+	}
+	if _, err := db.DeleteBefore([]byte("z"), 0); err == nil {
+		t.Fatal("zero chunk size was accepted")
+	}
+}
+
+func TestBoltKeyValueDatabase_SnapshotSizeAndStream(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "snapshot.db")
+	db, err := NewBoltKeyValueDatabase(path, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	if err := db.SetBatch("device", map[string]any{"a": "one", "b": "two"}, func(k string, _ any) ([]byte, []byte, error) {
+		return []byte(k), []byte(k + "-value"), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := db.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Size <= 0 {
+		t.Fatalf("snapshot size = %d", snapshot.Size)
+	}
+	var buffer bytes.Buffer
+	written, err := snapshot.WriteTo(&buffer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if written != snapshot.Size || int64(buffer.Len()) != snapshot.Size {
+		t.Fatalf("wrote %d bytes for size %d (buffer %d)", written, snapshot.Size, buffer.Len())
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatalf("second close: %v", err)
+	}
+
+	// The stream is a complete bbolt file and can be reopened independently.
+	copied := filepath.Join(t.TempDir(), "copied.db")
+	if err := os.WriteFile(copied, buffer.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	copyDB, err := NewBoltKeyValueDatabase(copied, "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer copyDB.Close()
+	value, err := copyDB.Get([]byte("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if value != nil {
+		t.Fatalf("root bucket unexpectedly contains %q", value)
+	}
+	var copiedValue string
+	if err := copyDB.ViewInRange("device", []byte("a"), []byte("a"), func(_, data []byte) error {
+		copiedValue = string(data)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if copiedValue != "a-value" {
+		t.Fatalf("copied value = %q", copiedValue)
+	}
+}
+
 func TestBoltKeyValueDatabase_PruneFailureRollsBack(t *testing.T) {
 	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "rollback.db"), "root")
 	if err != nil {

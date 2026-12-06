@@ -115,6 +115,7 @@ The backend provides REST API endpoints for:
 - Automation rules
 - Metrics collection and retrieval
 - Device status and control
+- System health, storage usage, and the authenticated backup archive (`GET /api/system/backup`)
 
 ### WebSocket
 
@@ -207,6 +208,10 @@ The backend uses BoltDB, an embedded key-value database, for storing:
 - Assistant chat history (`assistant.db`)
 
 Database files are stored in the directory specified by `DATA_DIR` (default: `data`).
+Back up and restore all of `DATA_DIR` and `configs` with
+`scripts/manage-stack.sh backup --to DIR` and `restore --from FILE`; `compact` rewrites
+the databases after retention frees pages. Archives exclude the managed keyring volumes
+unless `backup --include-keys` is used. See [Backup, restore and compaction](../docs/setup.md#backup-restore-and-compaction).
 
 ESPHome enrollment credentials are encrypted in `DATA_DIR/device-providers/integrations.db`
 using a separate device-provider keyring. Back up the database and its matching keyring
