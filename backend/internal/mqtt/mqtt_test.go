@@ -216,6 +216,29 @@ func TestBaseTopicOptionChangesSubscriptionAndMapping(t *testing.T) {
 	}
 }
 
+func TestInvalidBaseTopicOptionFallsBack(t *testing.T) {
+	var paho *mocks.FakePahoClient
+	client := mqtt.NewMqttClient(
+		mqtt.WithBaseTopic("zigbee/#"),
+		mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
+			paho = mocks.NewFakePahoClient(options)
+			return paho
+		}),
+	)
+	if err := client.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { paho.Disconnect(250) })
+	select {
+	case <-paho.Subscriptions():
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the wildcard subscription")
+	}
+	if !slices.Contains(paho.Subscribed(), "zigbee2mqtt/#") {
+		t.Fatalf("subscriptions %v lack the fallback wildcard", paho.Subscribed())
+	}
+}
+
 func TestTLSConfigFromEnv(t *testing.T) {
 	t.Setenv("MQTT_TLS_CA_FILE", "")
 	t.Setenv("MQTT_TLS_CERT_FILE", "")

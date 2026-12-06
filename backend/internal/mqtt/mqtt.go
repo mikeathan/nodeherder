@@ -145,6 +145,10 @@ func normalizeBaseTopic(baseTopic string) string {
 	if baseTopic == "" {
 		return settings.DefaultMQTTBaseTopic
 	}
+	if err := settings.ValidateMQTTBaseTopic(baseTopic); err != nil {
+		utils.LogWarnf("invalid MQTT base topic %q (%v); using %s", baseTopic, err, settings.DefaultMQTTBaseTopic)
+		return settings.DefaultMQTTBaseTopic
+	}
 	return baseTopic
 }
 
