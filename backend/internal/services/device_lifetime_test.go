@@ -10,6 +10,7 @@ import (
 	"node-herder/mocks"
 	"node-herder/models/bridge"
 	"node-herder/models/devices"
+	"node-herder/models/logging"
 	"node-herder/models/settings"
 	utils_test "node-herder/testing"
 	"node-herder/utils"
@@ -1157,15 +1158,37 @@ func TestRoutineDispatchDoesNotSpamDebugLogs(t *testing.T) {
 		utils.RemoveRemoteLoggerHook()
 		utils.SetLogLevel("info")
 	})
-	var messages []string
+	var (
+		mu         sync.Mutex
+		messages   []string
+		unexpected []string
+	)
+	snapshot := func() (captured, wrong []string) {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]string(nil), messages...), append([]string(nil), unexpected...)
+	}
+	// The hook broadcasts the structured entry directly (spec 092, PERF-07). This callback
+	// runs on the availability goroutine, so it records under the lock instead of touching
+	// *testing.T or a bare slice.
 	utils.RegisterRemoteLoggerHook(mocks.NewMockRemoteLoggerEmitter(func(_ string, payload interface{}) error {
-		message := payload.(map[string]interface{})["message"].(string)
-		messages = append(messages, message)
+		entry, ok := payload.(logging.LogMessage)
+		mu.Lock()
+		defer mu.Unlock()
+		if !ok {
+			unexpected = append(unexpected, fmt.Sprintf("%T", payload))
+			return nil
+		}
+		messages = append(messages, entry.Message)
 		return nil
 	}))
 	utils.EnableRemoteLoggerHook(true)
 	for _, enabled := range []bool{true, false} {
-		messages = nil
+		mu.Lock()
+		messages, unexpected = nil, nil
+		mu.Unlock()
+		// Exercise the hook so the payload contract is checked even when no routine log fires.
+		utils.LogDebugf("remote logger probe")
 		trigger := &unmatchedPresenceTrigger{BaseTrigger: automations.BaseTrigger{Name: "presence"}}
 		automation := automations.NewDevice("investigation-sensor")
 		automation.Triggers = automations.TriggerList{trigger}
@@ -1179,8 +1202,12 @@ func TestRoutineDispatchDoesNotSpamDebugLogs(t *testing.T) {
 		if !enabled {
 			needle = "automation disabled, skipping"
 		}
+		captured, wrong := snapshot()
+		if len(wrong) != 0 {
+			t.Fatalf("remote logger payload types = %v, want logging.LogMessage", wrong)
+		}
 		count := 0
-		for _, message := range messages {
+		for _, message := range captured {
 			if strings.Contains(message, needle) || strings.Contains(message, "dispatching changed exposes") {
 				count++
 			}
