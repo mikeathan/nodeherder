@@ -4,8 +4,15 @@
  * here as one tested source of truth instead of per-component copies.
  */
 
+import { displayFormatter, zonedFormatter } from '@/utils/display-time';
+
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
+
+/** Use an explicit hub zone when given, otherwise the display-zone default. */
+function historyFormatter(zone: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  return zone ? zonedFormatter(zone, options) : displayFormatter(options);
+}
 
 /** "4 min", "1 h 5 min", "2 h" — rounded to whole minutes and never "0 min". */
 export function formatHistoryMinutes(ms: number): string {
@@ -28,14 +35,14 @@ export function formatHistorySpan(ms: number): string {
   return ms < MINUTE ? 'under 1 min' : formatHistoryMinutes(ms);
 }
 
-/** "Oct 24, 18:20" in the viewer's locale. */
-export function formatHistoryMoment(timestamp: number): string {
-  return new Date(timestamp).toLocaleString([], {
+/** "Oct 24, 18:20" in the viewer's locale and the display (hub) timezone. */
+export function formatHistoryMoment(timestamp: number, zone?: string): string {
+  return historyFormatter(zone, {
     month: 'short',
     day: 'numeric',
     hour: '2-digit',
     minute: '2-digit',
-  });
+  }).format(new Date(timestamp));
 }
 
 /**
@@ -48,13 +55,13 @@ export function formatHistoryMoment(timestamp: number): string {
  * @param from Range start, epoch milliseconds.
  * @param to Range end, epoch milliseconds.
  */
-export function formatHistoryRange(from: number, to: number): string {
-  return `${formatHistoryMoment(from)} – ${formatHistoryMoment(to)}`;
+export function formatHistoryRange(from: number, to: number, zone?: string): string {
+  return `${formatHistoryMoment(from, zone)} – ${formatHistoryMoment(to, zone)}`;
 }
 
-/** "18:20" in the viewer's locale. */
-export function formatHistoryClock(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+/** "18:20" in the viewer's locale and the display (hub) timezone. */
+export function formatHistoryClock(timestamp: number, zone?: string): string {
+  return historyFormatter(zone, { hour: '2-digit', minute: '2-digit' }).format(new Date(timestamp));
 }
 
 /**
@@ -74,9 +81,13 @@ export function formatHistorySharePercent(percent: number | null): string | null
 }
 
 /** Axis/moment label: dates for multi-day ranges, clock labels for short ones. */
-export function formatHistoryAxisLabel(timestamp: number, range: number, endpoint: boolean): string {
-  const date = new Date(timestamp);
+export function formatHistoryAxisLabel(
+  timestamp: number,
+  range: number,
+  endpoint: boolean,
+  zone?: string
+): string {
   return range > 2 * 24 * HOUR || (endpoint && range >= 24 * HOUR)
-    ? date.toLocaleDateString([], { month: 'short', day: 'numeric' })
-    : formatHistoryClock(timestamp);
+    ? historyFormatter(zone, { month: 'short', day: 'numeric' }).format(new Date(timestamp))
+    : formatHistoryClock(timestamp, zone);
 }

@@ -20,6 +20,7 @@ const mockAppconfig: AppConfig = {
       url: 'http://localhost:4001',
     },
     dashboardGroups: {},
+    timezone: 'Europe/London',
     devices: {
       defaults: {
         id: 'defaults',
@@ -56,6 +57,9 @@ const mockAppconfig: AppConfig = {
   bridge: {
     permitJoin: false,
     maxTimeAllowed: { value: 254, unit: 'seconds' },
+  },
+  mqtt: {
+    baseTopic: 'zigbee2mqtt',
   },
 };
 

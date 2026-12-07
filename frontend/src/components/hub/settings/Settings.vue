@@ -35,6 +35,11 @@
         const logs = (store.getters['console/messages']() as unknown[]).length;
         return `${unread} unread · ${logs} logs`;
       }
+      case 'general': {
+        const zone = store.getters['hub/timezone'] as string;
+        const baseTopic = store.getters['hub/mqttBaseTopic'] as string;
+        return `${zone || 'Browser zone'} · ${baseTopic}`;
+      }
       case 'device-defaults': {
         const defaults = store.getters['hub/deviceDefaults']();
         return defaults ? `${defaults.metricsEnabled ? 'history on' : 'history off'}` : 'Not loaded';

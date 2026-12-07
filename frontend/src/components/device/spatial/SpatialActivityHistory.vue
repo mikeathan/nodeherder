@@ -9,9 +9,16 @@
   import { useDerivedPresence } from '@/composables/spatial/useDerivedPresence';
   import { useHistoryQuery } from '@/composables/useHistoryQuery';
   import { buildZoneActivity, zoneActivityRequest, zoneHistoryEntities } from '@/domain/spatial/activity';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
+  import { zonedFormatter } from '@/utils/display-time';
   import UiButton from '@/components/ui/UiButton.vue';
 
   const props = defineProps<{ device: Device; workspace: SpatialWorkspace }>();
+  const { timezone } = useHubTimezone();
+  const formatMoment = (value: string | number) =>
+    zonedFormatter(timezone.value, { month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }).format(
+      new Date(value)
+    );
   const derived = useDerivedPresence(() => props.device);
   const zones = computed(() => props.workspace.zones);
   const range = ref<'1h' | '24h' | '7d'>('24h');
@@ -77,7 +84,7 @@
           Occupied {{ zone.sharePct === null ? 'unknown' : `${Math.round(zone.sharePct)}%` }} of known time ·
           {{ zone.transitions }} transition{{ zone.transitions === 1 ? '' : 's' }} ·
           peak count {{ zone.peakCount ?? 'unknown' }} ·
-          last occupied {{ zone.lastOccupiedAt ? new Date(zone.lastOccupiedAt).toLocaleString() : 'never in range' }}
+          last occupied {{ zone.lastOccupiedAt ? formatMoment(zone.lastOccupiedAt) : 'never in range' }}
         </p>
         <ol class="nh-activity-timeline" aria-label="Occupancy timeline">
           <li

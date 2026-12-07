@@ -10,6 +10,7 @@ import (
 	"node-herder/mocks"
 	"node-herder/models/bridge"
 	"node-herder/models/devices"
+	"node-herder/models/logging"
 	"node-herder/models/settings"
 	"node-herder/repository"
 	"node-herder/store"
@@ -137,10 +138,10 @@ func TestDeviceCallbackFailuresAreReportedWithoutRetry(t *testing.T) {
 	var messages []string
 	reportPrefix := "device " + device.Id + " output failed"
 	utils.RegisterRemoteLoggerHook(mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
-		payload := data.(map[string]interface{})
-		if msg, _ := payload["message"].(string); payload["level"] == "error" && strings.HasPrefix(msg, reportPrefix) {
+		payload := data.(logging.LogMessage)
+		if payload.Level == "error" && strings.HasPrefix(payload.Message, reportPrefix) {
 			mu.Lock()
-			messages = append(messages, payload["message"].(string))
+			messages = append(messages, payload.Message)
 			mu.Unlock()
 		}
 		return nil

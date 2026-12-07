@@ -11,6 +11,7 @@
   import { downloadTextFile } from '@/services/logs';
   import type { LogMessageType } from '@/types/console.type';
   import { formatTimestamp } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { getConsoleLevelSeverity } from '@/contracts/console';
   import Tag from 'primevue/tag';
   import Select from 'primevue/select';
@@ -18,6 +19,7 @@
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
 
+  const { timezone } = useHubTimezone();
   const levels = ['trace', 'debug', 'info', 'warn', 'error', 'fatal'];
   const levelOptions = [{ value: 'all', label: 'All levels' }, ...levels.map((level) => ({ value: level, label: level }))];
   const level = ref('all');
@@ -106,7 +108,7 @@
           :class="message.level.toLowerCase()">
           <div class="log-meta">
             <Tag :severity="getConsoleLevelSeverity(message.level)" :value="message.level" class="text-xs uppercase font-bold" style="min-width: 60px" />
-            <span class="nh-log-time">{{ formatTimestamp(message.timestamp) }}</span>
+            <span class="nh-log-time">{{ formatTimestamp(message.timestamp, timezone) }}</span>
           </div>
           <span class="log-message">{{ message.message }}</span>
         </div>

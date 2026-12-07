@@ -1,10 +1,12 @@
 package mqtt
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"node-herder/models/settings"
 	"node-herder/utils"
 	"os"
-	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -39,8 +41,6 @@ type Status struct {
 	ConnectAttemptedAt time.Time
 }
 
-const baseTopic string = "zigbee2mqtt/"
-
 var bridgeTopics = []string{
 	"bridge/state",
 	"bridge/devices",
@@ -57,7 +57,12 @@ type MqttConfig struct {
 	Password   string
 	ClientType string
 	ClientId   string
-	newClient  ClientFactory
+	// BaseTopic is the Zigbee2MQTT prefix without a trailing slash. Empty uses the
+	// settings default so existing tests and callers keep the historical value.
+	BaseTopic string
+	// TLSConfig is applied when the broker URL uses ssl://, tls:// or wss://.
+	TLSConfig *tls.Config
+	newClient ClientFactory
 }
 
 // ClientFactory builds the underlying paho client from the prepared options.
@@ -69,6 +74,82 @@ func WithClientFactory(factory ClientFactory) func(c *MqttConfig) {
 	return func(c *MqttConfig) {
 		c.newClient = factory
 	}
+}
+
+// WithBaseTopic sets the Zigbee2MQTT topic prefix. The value is normalised by
+// NewMqttClient; an empty value keeps the default.
+func WithBaseTopic(baseTopic string) func(c *MqttConfig) {
+	return func(c *MqttConfig) {
+		c.BaseTopic = baseTopic
+	}
+}
+
+// WithTLSConfig applies a TLS configuration loaded from the MQTT_TLS_* environment
+// files. A nil config leaves the connection as configured by the broker URL.
+func WithTLSConfig(config *tls.Config) func(c *MqttConfig) {
+	return func(c *MqttConfig) {
+		c.TLSConfig = config
+	}
+}
+
+// TLSConfigFromEnv builds a client TLS configuration from MQTT_TLS_CA_FILE,
+// MQTT_TLS_CERT_FILE, MQTT_TLS_KEY_FILE and MQTT_TLS_SERVER_NAME. It returns
+// (nil, nil) when none are set. A configured but unreadable/unparsable file, or a
+// half-specified client certificate pair, returns an error so startup fails closed
+// instead of silently using system roots or cleartext.
+func TLSConfigFromEnv() (*tls.Config, error) {
+	caFile := strings.TrimSpace(os.Getenv("MQTT_TLS_CA_FILE"))
+	certFile := strings.TrimSpace(os.Getenv("MQTT_TLS_CERT_FILE"))
+	keyFile := strings.TrimSpace(os.Getenv("MQTT_TLS_KEY_FILE"))
+	serverName := strings.TrimSpace(os.Getenv("MQTT_TLS_SERVER_NAME"))
+	if caFile == "" && certFile == "" && keyFile == "" && serverName == "" {
+		return nil, nil
+	}
+
+	config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName}
+	if caFile != "" {
+		pem, err := os.ReadFile(caFile) //nolint:gosec // operator-provided MQTT_TLS_CA_FILE, not user input
+		if err != nil {
+			return nil, fmt.Errorf("MQTT_TLS_CA_FILE: %w", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("MQTT_TLS_CA_FILE: no certificates found in %s", caFile)
+		}
+		config.RootCAs = pool
+	}
+	if (certFile == "") != (keyFile == "") {
+		return nil, fmt.Errorf("MQTT_TLS_CERT_FILE and MQTT_TLS_KEY_FILE must be set together")
+	}
+	if certFile != "" {
+		pair, err := tls.LoadX509KeyPair(certFile, keyFile)
+		if err != nil {
+			return nil, fmt.Errorf("MQTT TLS client certificate: %w", err)
+		}
+		config.Certificates = []tls.Certificate{pair}
+	}
+	return config, nil
+}
+
+// brokerUsesTLS reports whether the broker URL selects a TLS transport. A TLS
+// config with a cleartext URL is a configuration error, not a silent downgrade.
+func brokerUsesTLS(broker string) bool {
+	lower := strings.ToLower(broker)
+	return strings.HasPrefix(lower, "ssl://") || strings.HasPrefix(lower, "tls://") || strings.HasPrefix(lower, "wss://")
+}
+
+// normalizeBaseTopic removes surrounding slashes so topic composition has one
+// canonical prefix, and falls back to the Zigbee2MQTT default when empty.
+func normalizeBaseTopic(baseTopic string) string {
+	baseTopic = strings.Trim(strings.TrimSpace(baseTopic), "/")
+	if baseTopic == "" {
+		return settings.DefaultMQTTBaseTopic
+	}
+	if err := settings.ValidateMQTTBaseTopic(baseTopic); err != nil {
+		utils.LogWarnf("invalid MQTT base topic %q (%v); using %s", baseTopic, err, settings.DefaultMQTTBaseTopic)
+		return settings.DefaultMQTTBaseTopic
+	}
+	return baseTopic
 }
 
 // publishWaitTimeout bounds how long a background check waits for a publish to be written.
@@ -86,7 +167,7 @@ func (m *MqttService) onConnectedHandler() func(client mqttlib.Client) {
 		m.connections++
 		m.status.LastConnectedAt = now
 		m.statusMu.Unlock()
-		m.subscribeTopics()
+		m.subscribeWildcard()
 	}
 }
 
@@ -99,18 +180,29 @@ func (m *MqttService) connectionLostHandler() func(client mqttlib.Client, err er
 
 func (m *MqttService) messagePubHandler() func(client mqttlib.Client, msg mqttlib.Message) {
 	return func(client mqttlib.Client, msg mqttlib.Message) {
-		//fmt.Printf("mqtt Message => Topic: %s, Payload; %s\n", msg.Topic(), msg.Payload())
+		topic := msg.Topic()
+		if !strings.HasPrefix(topic, m.baseTopic+"/") {
+			return
+		}
+		m.recordInbound(topic, msg.Payload())
 
-		m.recordInbound(msg.Topic(), msg.Payload())
+		name := m.sanitizeTopic(topic)
 		// Bridge state describes the link, not a device; it is recorded above and
 		// must not reach the controller, which would log it as an unknown topic.
-		if msg.Topic() == fullTopic("bridge/state") {
+		if name == "bridge/state" {
+			return
+		}
+		// The wildcard subscription also receives our own command echoes and
+		// Zigbee2MQTT bookkeeping (availability, health) that no handler owns.
+		// Dropping them here keeps unknown topics out of device creation.
+		if strings.HasSuffix(name, "/set") || strings.HasSuffix(name, "/get") {
+			return
+		}
+		if !m.isKnownTopic(name) {
 			return
 		}
 
-		var name = sanitizeTopic(msg.Topic())
-		var payload = msg.Payload()
-		m.messageHandler(name, payload)
+		m.messageHandler(name, msg.Payload())
 	}
 }
 
@@ -159,8 +251,10 @@ func NewMqttClient(opts ...func(*MqttConfig)) MqttClient {
 		clientId:       config.ClientId,
 		newClient:      config.newClient,
 		messageHandler: func(s string, b []byte) {},
-		topics:         slices.Clone(bridgeTopics), // RemoveTopic edits in place
-		mu:             sync.Mutex{},
+		baseTopic:      normalizeBaseTopic(config.BaseTopic),
+		tlsConfig:      config.TLSConfig,
+		topics:         newKnownTopicSet(),
+		mu:             sync.RWMutex{},
 	}
 
 	if config.ClientType != "" {
@@ -178,8 +272,10 @@ type MqttService struct {
 	clientId       string
 	newClient      ClientFactory
 	messageHandler func(string, []byte)
-	topics         []string
-	mu             sync.Mutex
+	baseTopic      string
+	tlsConfig      *tls.Config
+	topics         map[string]struct{}
+	mu             sync.RWMutex
 
 	statusMu    sync.RWMutex
 	status      Status
@@ -187,13 +283,38 @@ type MqttService struct {
 }
 
 // fullTopic and sanitizeTopic are the single mapping between hub topic names and
-// broker topics; subscribe, unsubscribe, publish and receive must agree on it.
-func fullTopic(topic string) string {
-	return baseTopic + topic
+// broker topics; subscribe, publish and receive must agree on it.
+func (m *MqttService) fullTopic(topic string) string {
+	return m.baseTopic + "/" + strings.TrimPrefix(topic, "/")
 }
 
-func sanitizeTopic(topic string) string {
-	return strings.TrimPrefix(topic, baseTopic)
+func (m *MqttService) sanitizeTopic(topic string) string {
+	return strings.TrimPrefix(topic, m.baseTopic+"/")
+}
+
+// newKnownTopicSet starts with the bridge topics every connection accepts.
+func newKnownTopicSet() map[string]struct{} {
+	topics := make(map[string]struct{}, len(bridgeTopics))
+	for _, topic := range bridgeTopics {
+		topics[topic] = struct{}{}
+	}
+	return topics
+}
+
+// isKnownTopic reports whether a message belongs to a bridge topic or a registered
+// device. The wildcard subscription sees every broker topic, so unknown topics must
+// be dropped before the controller can create a device from them.
+func (m *MqttService) isKnownTopic(topic string) bool {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	_, known := m.topics[topic]
+	return known
+}
+
+// KnowsTopic reports whether the wildcard handler currently accepts topic. It is a
+// read-only diagnostic for composition tests and never subscribes to the broker.
+func (m *MqttService) KnowsTopic(topic string) bool {
+	return m.isKnownTopic(topic)
 }
 
 // OnMessageHandler sets the handler for inbound messages. It runs on paho's
@@ -205,7 +326,7 @@ func (m *MqttService) OnMessageHandler(handler func(string, []byte)) {
 // Publish sends payload to the topic without waiting. Delivery stays QoS 0 with no retry
 // (NH-02); a failed write is logged in the background, bounded by publishWaitTimeout.
 func (m *MqttService) Publish(friendlyName string, payload interface{}) {
-	topic := fullTopic(friendlyName)
+	topic := m.fullTopic(friendlyName)
 
 	utils.LogDebugf("Publish: %s", topic)
 	token := m.client.Publish(topic, 0, false, payload)
@@ -222,11 +343,18 @@ func (m *MqttService) Connect() error {
 	m.status.ConnectAttemptedAt = attempted
 	m.statusMu.Unlock()
 
+	if m.tlsConfig != nil && !brokerUsesTLS(m.broker) {
+		return fmt.Errorf("MQTT TLS is configured but the broker URL does not use ssl://, tls:// or wss://")
+	}
+
 	options := mqttlib.NewClientOptions()
 	options.AddBroker(m.broker)
 	options.SetClientID(m.clientId)
 	options.Username = m.username
 	options.Password = m.password
+	if m.tlsConfig != nil {
+		options.SetTLSConfig(m.tlsConfig)
+	}
 	// Deliver messages in arrival order on paho's router goroutine. The handler must
 	// not block (it would stall delivery and subscription acks): it only enqueues
 	// onto the hub's ordered ingress lane.
@@ -298,9 +426,9 @@ func (m *MqttService) recordInbound(topic string, payload []byte) {
 	defer m.statusMu.Unlock()
 	m.status.LastMessageAt = now
 	switch topic {
-	case fullTopic("bridge/devices"):
+	case m.baseTopic + "/bridge/devices":
 		m.status.LastDevicesAt = now
-	case fullTopic("bridge/state"):
+	case m.baseTopic + "/bridge/state":
 		m.status.BridgeStateAt = now
 		m.status.BridgeState = classifyBridgeState(payload)
 	}
@@ -329,72 +457,53 @@ func (m *MqttService) Status() Status {
 	return status
 }
 
-func (m *MqttService) subscribeTopics() {
-	m.mu.Lock()
-	topics := slices.Clone(m.topics)
-	m.mu.Unlock()
-
-	for _, topic := range topics {
-		utils.LogInfof("Subscribe topic: %s", topic)
-		err := m.subscribe(topic)
-		if err != nil {
-			utils.LogErrorf("%s failed: %s", topic, err.Error())
-		}
+// subscribeWildcard opens the single subscription used for every bridge and device
+// topic. AddTopic keeps only the known-name filter; the broker no longer sees one
+// subscription per device, which removes the reconnect iteration and its race.
+func (m *MqttService) subscribeWildcard() {
+	topic := m.baseTopic + "/#"
+	utils.LogInfof("Subscribe topic: %s", topic)
+	if err := m.subscribe(topic); err != nil {
+		utils.LogErrorf("%s failed: %s", topic, err.Error())
 	}
 }
 
 func (m *MqttService) subscribe(topic string) error {
-
-	token := m.client.Subscribe(fullTopic(topic), 1, nil)
-
+	token := m.client.Subscribe(topic, 1, nil)
 	if token.Wait() && token.Error() != nil {
 		return token.Error()
 	}
 	return nil
 }
 
-// RemoveTopic unsubscribes topic and stops resubscribing it on reconnect. The lock is not held
-// while waiting for the broker, so message handling and OnConnect are never blocked by it.
+// RemoveTopic drops topic from the accepted-name set. The wildcard subscription stays
+// open; the message handler filters removed topics out.
 func (m *MqttService) RemoveTopic(topic string) error {
 	m.mu.Lock()
-	known := slices.Contains(m.topics, topic)
+	_, known := m.topics[topic]
+	if known {
+		delete(m.topics, topic)
+	}
 	m.mu.Unlock()
 	if !known {
 		return fmt.Errorf("topic %s not found", topic)
 	}
-
-	if token := m.client.Unsubscribe(fullTopic(topic)); token.Wait() && token.Error() != nil {
-		return token.Error()
-	}
-
-	m.mu.Lock()
-	m.topics = slices.DeleteFunc(m.topics, func(t string) bool { return t == topic })
-	m.mu.Unlock()
 	utils.LogInfof("Remove topic: %s", topic)
 	return nil
 }
 
-// AddTopic records topic so every (re)connect subscribes it, and subscribes now when the
-// connection is open. While disconnected the topic is only recorded: OnConnect subscribes it.
+// AddTopic records a bridge or device name accepted by the wildcard handler. It is
+// deliberately not a broker subscription: one wildcard covers every topic.
 func (m *MqttService) AddTopic(topic string) error {
 	m.mu.Lock()
-	if slices.Contains(m.topics, topic) {
+	if _, known := m.topics[topic]; known {
 		m.mu.Unlock()
 		return nil
 	}
-	// Recorded before subscribing, so a connect racing with this call cannot miss it.
-	m.topics = append(m.topics, topic)
+	m.topics[topic] = struct{}{}
 	m.mu.Unlock()
 
 	utils.LogInfof("Add topic: %s", topic)
-	if !m.client.IsConnectionOpen() {
-		return nil
-	}
-	// A failed subscribe stays recorded, so the next (re)connect retries it.
-	if err := m.subscribe(topic); err != nil {
-		utils.LogErrorf("%s failed: %s", topic, err.Error())
-		return fmt.Errorf("%s failed: %s", topic, err.Error())
-	}
 	return nil
 }
 

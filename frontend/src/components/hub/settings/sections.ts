@@ -21,7 +21,16 @@ export const SETTINGS_GROUP_LABELS: Readonly<Record<SettingsGroup, string>> = {
   hub: 'Hub',
 };
 
-export type SettingsSectionId = 'appearance' | 'cleanup' | 'device-defaults' | 'system' | 'storage' | 'logger' | 'mcp' | 'assistant';
+export type SettingsSectionId =
+  | 'appearance'
+  | 'cleanup'
+  | 'general'
+  | 'device-defaults'
+  | 'system'
+  | 'storage'
+  | 'logger'
+  | 'mcp'
+  | 'assistant';
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -46,6 +55,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: SETTINGS_GROUPS.browser,
     icon: 'delete',
     content: defineAsyncComponent(() => import('@/components/hub/settings/CleanupSection.vue')),
+  },
+  {
+    id: 'general',
+    title: 'Hub & MQTT',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'zigbee',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/GeneralSettings.vue')),
   },
   {
     id: 'device-defaults',

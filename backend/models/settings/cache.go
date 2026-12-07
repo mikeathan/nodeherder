@@ -7,6 +7,7 @@ import (
 	"node-herder/models/devices"
 	"node-herder/utils"
 	"node-herder/utils/storage"
+	"strings"
 	"sync"
 	"time"
 )
@@ -273,6 +274,31 @@ func NewAppConfigCache(store Repository, task []Task) (*AppConfigCache, error) {
 	if config.Hub.Devices.Defaults.CommandConfirmationTimeoutMs == nil {
 		config.Hub.Devices.Defaults.CommandConfirmationTimeoutMs = newDefaultConfirmationTimeout()
 	}
+	// Fields added after the first settings record was written resolve their
+	// environment/default value here; invalid legacy/manual values are replaced so
+	// the public snapshot cannot carry a zone the browser formatter rejects.
+	timezone := strings.TrimSpace(config.Hub.Timezone)
+	if timezone == "" {
+		config.Hub.Timezone = DefaultHubTimezone()
+	} else if _, err := time.LoadLocation(timezone); err != nil {
+		utils.LogWarnf("saved hub timezone %q is not a known IANA zone; using the default", timezone)
+		config.Hub.Timezone = DefaultHubTimezone()
+	} else {
+		config.Hub.Timezone = timezone
+	}
+	if config.MQTT == nil {
+		config.MQTT = DefaultMQTTConfig()
+	} else {
+		baseTopic := strings.TrimSpace(config.MQTT.BaseTopic)
+		if baseTopic == "" {
+			config.MQTT.BaseTopic = DefaultMQTTConfig().BaseTopic
+		} else if err := ValidateMQTTBaseTopic(baseTopic); err != nil {
+			utils.LogWarnf("saved MQTT base topic %q is invalid; using the environment/default", baseTopic)
+			config.MQTT.BaseTopic = DefaultMQTTConfig().BaseTopic
+		} else {
+			config.MQTT.BaseTopic = baseTopic
+		}
+	}
 	changes := &changeNotifier{}
 	cache := &AppConfigCache{
 		store:                 &notifyingRepository{Repository: store, notifier: changes},
@@ -417,6 +443,16 @@ func cloneBridgeConfig(config *BridgeConfig) *BridgeConfig {
 	return &copy
 }
 
+// cloneMQTTConfig returns an owned copy so a settings snapshot cannot be changed
+// by a later save through the shared pointer.
+func cloneMQTTConfig(config *MQTTConfig) *MQTTConfig {
+	if config == nil {
+		return nil
+	}
+	copy := *config
+	return &copy
+}
+
 func (s *AppConfigCache) SaveBridgePermitJoin(enabled bool) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -466,6 +502,77 @@ func (s *AppConfigCache) LoadLoggerConfig() (*LoggerConfig, error) {
 	s.mutex.RLock()
 	defer s.mutex.RUnlock()
 	return s.appConfig.Hub.Logger, nil
+}
+
+// HubTimezone reports the saved IANA zone, falling back to the environment/default
+// for a record that predates the field. The returned value is safe to retain.
+func (s *AppConfigCache) HubTimezone() string {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	if s.appConfig == nil || s.appConfig.Hub == nil {
+		return DefaultHubTimezone()
+	}
+	name := strings.TrimSpace(s.appConfig.Hub.Timezone)
+	if name == "" {
+		return DefaultHubTimezone()
+	}
+	if _, err := time.LoadLocation(name); err != nil {
+		utils.LogWarnf("saved hub timezone %q is not a known IANA zone; using the default", name)
+		return DefaultHubTimezone()
+	}
+	return name
+}
+
+// MQTTBaseTopic reports the saved Zigbee2MQTT prefix, falling back to the
+// environment/default for a record that predates the field.
+func (s *AppConfigCache) MQTTBaseTopic() string {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	if s.appConfig == nil || s.appConfig.MQTT == nil {
+		return DefaultMQTTConfig().BaseTopic
+	}
+	baseTopic := strings.TrimSpace(s.appConfig.MQTT.BaseTopic)
+	if baseTopic == "" {
+		return DefaultMQTTConfig().BaseTopic
+	}
+	if err := ValidateMQTTBaseTopic(baseTopic); err != nil {
+		utils.LogWarnf("saved MQTT base topic %q is invalid; using the environment/default", baseTopic)
+		return DefaultMQTTConfig().BaseTopic
+	}
+	return baseTopic
+}
+
+// SaveHubSettings persists the timezone and MQTT base topic after validating them.
+// A rejected value leaves the active configuration untouched. The base topic takes
+// effect after a hub restart; the timezone is applied live by the controller.
+func (s *AppConfigCache) SaveHubSettings(timezone, baseTopic string) (*AppConfig, error) {
+	timezone = strings.TrimSpace(timezone)
+	baseTopic = strings.TrimSpace(baseTopic)
+	if timezone == "" {
+		return nil, fmt.Errorf("timezone is required")
+	}
+	if _, err := time.LoadLocation(timezone); err != nil {
+		return nil, fmt.Errorf("unknown timezone %q", timezone)
+	}
+	if err := ValidateMQTTBaseTopic(baseTopic); err != nil {
+		return nil, err
+	}
+
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	candidate := *s.appConfig
+	candidate.Hub = cloneHubConfig(s.appConfig.Hub)
+	candidate.Hub.Timezone = timezone
+	candidate.MQTT = &MQTTConfig{BaseTopic: baseTopic}
+	if err := s.store.SaveAppConfig(&candidate); err != nil {
+		utils.LogErrorf("save hub settings: %v", err)
+		return nil, fmt.Errorf("hub settings could not be saved")
+	}
+	s.appConfig.Hub.Timezone = timezone
+	s.appConfig.MQTT = candidate.MQTT
+
+	return s.publicSnapshotLocked(), nil
 }
 
 // HistoryRetention returns the configured metrics retention, falling back to the default.

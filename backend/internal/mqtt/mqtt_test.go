@@ -1,10 +1,16 @@
 package mqtt_test
 
 import (
+	"crypto/tls"
+	"encoding/pem"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"node-herder/internal/mqtt"
 	"node-herder/mocks"
+	"os"
+	"path/filepath"
 	"slices"
 	"sync"
 	"testing"
@@ -82,35 +88,55 @@ func newFakeMqttService(t *testing.T) (mqtt.MqttClient, *mocks.FakePahoClient) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { paho.Disconnect(250) })
-	// OnConnect subscribes the seven bridge topics on its own goroutine.
-	for i := 0; i < 7; i++ {
-		select {
-		case <-paho.Subscriptions():
-		case <-time.After(5 * time.Second):
-			t.Fatalf("timed out waiting for bridge subscription %d", i+1)
-		}
+	// OnConnect opens one wildcard subscription on its own goroutine.
+	select {
+	case <-paho.Subscriptions():
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the wildcard subscription")
 	}
 	return client, paho
 }
 
-func TestRemoveTopicUnsubscribesTheSubscribedTopic(t *testing.T) {
+func TestRemoveTopicStopsAcceptingTheTopic(t *testing.T) {
 	client, paho := newFakeMqttService(t)
 	if err := client.AddTopic("fixture"); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Contains(paho.Subscribed(), "zigbee2mqtt/fixture") {
-		t.Fatalf("subscriptions %v lack zigbee2mqtt/fixture", paho.Subscribed())
+	received := make(chan string, 2)
+	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
+	paho.Deliver("zigbee2mqtt/fixture", []byte(`{}`))
+	select {
+	case got := <-received:
+		if got != "fixture" {
+			t.Fatalf("handler topic = %q, want fixture", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("known topic did not reach the handler")
 	}
+
 	if err := client.RemoveTopic("fixture"); err != nil {
 		t.Fatal(err)
 	}
-	if slices.Contains(paho.Subscribed(), "zigbee2mqtt/fixture") {
-		t.Fatalf("zigbee2mqtt/fixture still subscribed after RemoveTopic: %v", paho.Subscribed())
+	if err := client.AddTopic("marker"); err != nil {
+		t.Fatal(err)
+	}
+	// The ordered router delivers the removed topic (if it leaked) before the marker,
+	// so the marker is a deterministic barrier instead of a sleep.
+	paho.Deliver("zigbee2mqtt/fixture", []byte(`{}`))
+	paho.Deliver("zigbee2mqtt/marker", []byte(`{}`))
+	if got := <-received; got != "marker" {
+		t.Fatalf("removed topic still reached the handler as %q", got)
+	}
+	if !slices.Contains(paho.Subscribed(), "zigbee2mqtt/#") {
+		t.Fatalf("wildcard subscription was lost: %v", paho.Subscribed())
 	}
 }
 
 func TestInboundTopicStripsOnlyTheBasePrefix(t *testing.T) {
 	client, paho := newFakeMqttService(t)
+	if err := client.AddTopic("garage/zigbee2mqtt/sensor"); err != nil {
+		t.Fatal(err)
+	}
 	received := make(chan string, 1)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
 
@@ -125,18 +151,161 @@ func TestInboundTopicStripsOnlyTheBasePrefix(t *testing.T) {
 	}
 }
 
+func TestWildcardDropsEchoesAndUnknownTopics(t *testing.T) {
+	client, paho := newFakeMqttService(t)
+	for _, topic := range []string{"known", "marker"} {
+		if err := client.AddTopic(topic); err != nil {
+			t.Fatal(err)
+		}
+	}
+	received := make(chan string, 8)
+	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
+
+	paho.Deliver("zigbee2mqtt/unknown", []byte(`{}`))
+	paho.Deliver("zigbee2mqtt/known/set", []byte(`{}`))
+	paho.Deliver("zigbee2mqtt/known/get", []byte(`{}`))
+	paho.Deliver("zigbee2mqtt/known/availability", []byte(`{}`))
+	paho.Deliver("zigbee2mqtt/known", []byte(`{}`))
+	paho.Deliver("zigbee2mqtt/marker", []byte(`{}`))
+
+	if got := <-received; got != "known" {
+		t.Fatalf("first accepted topic = %q, want known", got)
+	}
+	if got := <-received; got != "marker" {
+		t.Fatalf("second accepted topic = %q, want marker", got)
+	}
+}
+
+func TestBaseTopicOptionChangesSubscriptionAndMapping(t *testing.T) {
+	var paho *mocks.FakePahoClient
+	client := mqtt.NewMqttClient(
+		mqtt.WithBaseTopic("home/zigbee"),
+		mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
+			paho = mocks.NewFakePahoClient(options)
+			return paho
+		}),
+	)
+	if err := client.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { paho.Disconnect(250) })
+	select {
+	case <-paho.Subscriptions():
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the wildcard subscription")
+	}
+	if !slices.Contains(paho.Subscribed(), "home/zigbee/#") {
+		t.Fatalf("subscriptions %v lack home/zigbee/#", paho.Subscribed())
+	}
+	for _, topic := range []string{"lamp", "marker"} {
+		if err := client.AddTopic(topic); err != nil {
+			t.Fatal(err)
+		}
+	}
+	received := make(chan string, 2)
+	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
+	paho.Deliver("home/zigbee/lamp", []byte(`{}`))
+	// The wrong-base topic would arrive before the marker if it were accepted.
+	paho.Deliver("zigbee2mqtt/lamp", []byte(`{}`))
+	paho.Deliver("home/zigbee/marker", []byte(`{}`))
+	if got := <-received; got != "lamp" {
+		t.Fatalf("first handler topic = %q, want lamp", got)
+	}
+	if got := <-received; got != "marker" {
+		t.Fatalf("wrong-base topic reached the handler as %q", got)
+	}
+}
+
+func TestInvalidBaseTopicOptionFallsBack(t *testing.T) {
+	var paho *mocks.FakePahoClient
+	client := mqtt.NewMqttClient(
+		mqtt.WithBaseTopic("zigbee/#"),
+		mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
+			paho = mocks.NewFakePahoClient(options)
+			return paho
+		}),
+	)
+	if err := client.Connect(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { paho.Disconnect(250) })
+	select {
+	case <-paho.Subscriptions():
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for the wildcard subscription")
+	}
+	if !slices.Contains(paho.Subscribed(), "zigbee2mqtt/#") {
+		t.Fatalf("subscriptions %v lack the fallback wildcard", paho.Subscribed())
+	}
+}
+
+func TestTLSConfigFromEnv(t *testing.T) {
+	t.Setenv("MQTT_TLS_CA_FILE", "")
+	t.Setenv("MQTT_TLS_CERT_FILE", "")
+	t.Setenv("MQTT_TLS_KEY_FILE", "")
+	t.Setenv("MQTT_TLS_SERVER_NAME", "")
+	if config, err := mqtt.TLSConfigFromEnv(); err != nil || config != nil {
+		t.Fatalf("empty environment = (%v, %v), want (nil, nil)", config, err)
+	}
+
+	t.Setenv("MQTT_TLS_CA_FILE", filepath.Join(t.TempDir(), "missing.pem"))
+	if _, err := mqtt.TLSConfigFromEnv(); err == nil {
+		t.Fatal("missing CA file did not fail")
+	}
+
+	t.Setenv("MQTT_TLS_CA_FILE", "")
+	t.Setenv("MQTT_TLS_CERT_FILE", "client.pem")
+	if _, err := mqtt.TLSConfigFromEnv(); err == nil {
+		t.Fatal("cert without key did not fail")
+	}
+
+	t.Setenv("MQTT_TLS_CERT_FILE", "")
+	t.Setenv("MQTT_TLS_KEY_FILE", "")
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	t.Cleanup(srv.Close)
+	caPath := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("MQTT_TLS_CA_FILE", caPath)
+	t.Setenv("MQTT_TLS_SERVER_NAME", "broker.example")
+	config, err := mqtt.TLSConfigFromEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if config == nil || config.RootCAs == nil || config.ServerName != "broker.example" {
+		t.Fatalf("TLS config = %+v", config)
+	}
+}
+
+func TestConnectRejectsTLSWithCleartextBroker(t *testing.T) {
+	t.Setenv("MQTT_BROKER", "tcp://localhost:1883")
+	client := mqtt.NewMqttClient(
+		mqtt.WithDefaultMqttConfig(),
+		mqtt.WithTLSConfig(&tls.Config{MinVersion: tls.VersionTLS12}),
+	)
+	if err := client.Connect(); err == nil {
+		t.Fatal("TLS config with a cleartext broker did not fail")
+	}
+}
+
 func TestRemoveTopicLeavesOtherClientsBridgeTopics(t *testing.T) {
 	client, _ := newFakeMqttService(t)
 	if err := client.RemoveTopic("bridge/devices"); err != nil {
 		t.Fatal(err)
 	}
-	_, other := newFakeMqttService(t)
-	if !slices.Contains(other.Subscribed(), "zigbee2mqtt/bridge/devices") {
-		t.Fatalf("a new client's bridge subscriptions %v lack zigbee2mqtt/bridge/devices", other.Subscribed())
+	other, _ := newFakeMqttService(t)
+	known, ok := other.(interface{ KnowsTopic(string) bool })
+	if !ok {
+		t.Fatal("client does not expose KnowsTopic")
+	}
+	if !known.KnowsTopic("bridge/devices") {
+		t.Fatal("a new client does not accept bridge/devices")
 	}
 }
 
-// Spec 075 AC-22: topic additions racing a reconnect neither race nor get lost.
+// A topic added while another goroutine reconnects is recorded under the mutex and
+// remains accepted; the wildcard subscription is independent of the topic set.
 func TestAddTopicDuringReconnectIsRaceFreeAndKept(t *testing.T) {
 	client, paho := newFakeMqttService(t)
 	go func() {
@@ -153,56 +322,59 @@ func TestAddTopicDuringReconnectIsRaceFreeAndKept(t *testing.T) {
 			}
 		}(i)
 	}
-	// A reconnect runs OnConnect again, which resubscribes every recorded topic.
+	// A reconnect runs OnConnect again, which reopens the single wildcard subscription.
 	paho.Connect()
 	wg.Wait()
 	paho.Connect()
-	deadline := time.Now().Add(5 * time.Second)
-	for {
-		subscribed := paho.Subscribed()
-		missing := 0
-		for i := 0; i < 40; i++ {
-			if !slices.Contains(subscribed, fmt.Sprintf("zigbee2mqtt/device-%d", i)) {
-				missing++
-			}
+	known, ok := client.(interface{ KnowsTopic(string) bool })
+	if !ok {
+		t.Fatal("client does not expose KnowsTopic")
+	}
+	for i := 0; i < 40; i++ {
+		if !known.KnowsTopic(fmt.Sprintf("device-%d", i)) {
+			t.Fatalf("device-%d was not kept", i)
 		}
-		if missing == 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%d topics never subscribed", missing)
-		}
-		time.Sleep(10 * time.Millisecond)
+	}
+	if !slices.Contains(paho.Subscribed(), "zigbee2mqtt/#") {
+		t.Fatalf("wildcard subscription lost after reconnect: %v", paho.Subscribed())
 	}
 }
 
-// Spec 075 AC-22: a topic added while disconnected is subscribed by the next connect.
-func TestAddTopicWhileDisconnectedSubscribesOnConnect(t *testing.T) {
+// A topic added while disconnected is accepted after the next connect; the broker
+// still sees only the wildcard subscription.
+func TestAddTopicWhileDisconnectedIsAcceptedOnConnect(t *testing.T) {
 	client, paho := newFakeMqttService(t)
 	paho.Disconnect(250)
 	if err := client.AddTopic("late-device"); err != nil {
 		t.Fatalf("AddTopic while disconnected = %v, want nil", err)
 	}
 	if slices.Contains(paho.Subscribed(), "zigbee2mqtt/late-device") {
-		t.Fatal("subscribed without a connection")
+		t.Fatal("per-device subscription was created")
 	}
 	paho.Connect()
 	timeout := time.After(5 * time.Second)
 	for {
 		select {
 		case topic := <-paho.Subscriptions():
-			if topic == "late-device" {
+			if topic == "#" {
+				known, ok := client.(interface{ KnowsTopic(string) bool })
+				if !ok {
+					t.Fatal("client does not expose KnowsTopic")
+				}
+				if !known.KnowsTopic("late-device") {
+					t.Fatal("late-device was not accepted after reconnect")
+				}
 				return
 			}
 		case <-timeout:
-			t.Fatal("late-device was not subscribed after reconnect")
+			t.Fatal("wildcard was not subscribed after reconnect")
 		}
 	}
 }
 
-// Spec 075 AC-22: every (re)connect resubscribes bridge/devices, whose retained message carries
-// the device list, and publishes nothing (paho rejects a nil payload).
-func TestConnectResubscribesBridgeDevicesOnEveryConnect(t *testing.T) {
+// Every (re)connect reopens the single wildcard subscription, which delivers the
+// retained bridge/devices message, and publishes nothing (paho rejects a nil payload).
+func TestConnectResubscribesWildcardOnEveryConnect(t *testing.T) {
 	published := make(chan string, 8)
 	var paho *mocks.FakePahoClient
 	client := mqtt.NewMqttClient(mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
@@ -218,19 +390,13 @@ func TestConnectResubscribesBridgeDevicesOnEveryConnect(t *testing.T) {
 		if attempt > 1 {
 			paho.Connect() // reconnect
 		}
-		// Wait for all seven bridge subscriptions so this connect's OnConnect has finished.
-		timeout := time.After(5 * time.Second)
-		var topics []string
-		for len(topics) < 7 {
-			select {
-			case topic := <-paho.Subscriptions():
-				topics = append(topics, topic)
-			case <-timeout:
-				t.Fatalf("connect %d subscribed only %v", attempt, topics)
+		select {
+		case topic := <-paho.Subscriptions():
+			if topic != "#" {
+				t.Fatalf("connect %d subscribed %q, want #", attempt, topic)
 			}
-		}
-		if !slices.Contains(topics, "bridge/devices") {
-			t.Fatalf("connect %d did not resubscribe bridge/devices: %v", attempt, topics)
+		case <-time.After(5 * time.Second):
+			t.Fatalf("connect %d did not subscribe", attempt)
 		}
 	}
 	select {
@@ -298,6 +464,9 @@ func waitForTopic(t *testing.T, received <-chan string, want string) {
 
 func TestStatusTracksBridgeStateAndConnectionLoss(t *testing.T) {
 	client, paho := newFakeMqttService(t)
+	if err := client.AddTopic("marker"); err != nil {
+		t.Fatal(err)
+	}
 	received := make(chan string, 16)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
 

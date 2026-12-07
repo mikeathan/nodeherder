@@ -162,7 +162,10 @@ func TestTranslate(t *testing.T) {
 		Aggregation: "latest_value",
 	}
 
-	req := intent.Translate(in, "dev123", intent.DefaultTranslateOptions)
+	req, err := intent.Translate(in, "dev123", intent.DefaultTranslateOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(req.DeviceIds) != 1 || req.DeviceIds[0] != "dev123" {
 		t.Errorf("unexpected DeviceIds: %v", req.DeviceIds)
@@ -367,7 +370,10 @@ func TestTranslate_AggregationMapping(t *testing.T) {
 				Metrics:     []string{"m"},
 				Aggregation: tt.aggregation,
 			}
-			req := intent.Translate(in, "dev1", intent.DefaultTranslateOptions)
+			req, err := intent.Translate(in, "dev1", intent.DefaultTranslateOptions)
+			if err != nil {
+				t.Fatal(err)
+			}
 			if string(req.Aggregation) != tt.want {
 				t.Errorf("Translate() aggregation = %v, want %v", req.Aggregation, tt.want)
 			}
@@ -386,7 +392,10 @@ func TestTranslate_WithFilters(t *testing.T) {
 		},
 	}
 
-	req := intent.Translate(in, "dev1", intent.DefaultTranslateOptions)
+	req, err := intent.Translate(in, "dev1", intent.DefaultTranslateOptions)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	if len(req.Filters) != 3 {
 		t.Fatalf("expected 3 filters, got %d", len(req.Filters))
@@ -414,10 +423,34 @@ func TestTranslate_CustomTimezone(t *testing.T) {
 		TimeScope:  "today",
 	}
 
-	req := intent.Translate(in, "dev1", opts)
+	req, err := intent.Translate(in, "dev1", opts)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	// The time range should reflect the EST timezone
 	if req.Time.From.Location().String() != "EST" {
 		t.Errorf("Time.From should be in EST timezone, got %v", req.Time.From.Location())
+	}
+}
+
+func TestRequireTimeRangePair(t *testing.T) {
+	for _, tt := range []struct {
+		name    string
+		from    string
+		to      string
+		wantErr bool
+	}{
+		{name: "neither", wantErr: false},
+		{name: "both", from: "2026-01-01", to: "2026-01-02", wantErr: false},
+		{name: "from only", from: "2026-01-01", wantErr: true},
+		{name: "to only", to: "2026-01-02", wantErr: true},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			err := intent.RequireTimeRangePair(&intent.Intent{From: tt.from, To: tt.to}, nil)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("RequireTimeRangePair() error = %v, wantErr %v", err, tt.wantErr)
+			}
+		})
 	}
 }

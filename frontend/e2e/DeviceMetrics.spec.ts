@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, resetMockState } from './support/fixtures';
 import { readFile } from 'node:fs/promises';
 import { ui } from './support/ui';
 
@@ -748,4 +748,38 @@ test('phone metrics prioritise a large plot with options and chart tools on dema
   await expect(history.getByLabel('From', { exact: true })).toBeVisible();
   await options.click();
   await expect(sheet.getByRole('button', { name: 'Export CSV', exact: true })).toBeDisabled();
+});
+
+test.describe('hub timezone', () => {
+  test.use({ timezoneId: 'America/New_York' });
+
+  test('history labels and custom ranges use the hub zone, not the browser zone', async ({ page }) => {
+    let lastRequest: { time?: { from?: string; to?: string } } | undefined;
+    await page.route('**/api/metrics/query', async (route) => {
+      lastRequest = route.request().postDataJSON();
+      await route.fallback();
+    });
+
+    try {
+      await signIn(page, '/settings?section=general');
+      await page.getByLabel('Hub timezone').selectOption('Europe/London');
+      await page.getByRole('button', { name: 'Save hub settings' }).click();
+      await expect(page.getByText(/Hub settings saved/)).toBeVisible();
+      expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe('America/New_York');
+
+      await page.goto(`/devicepage/${fixtureId}?tab=history`);
+      const history = page.getByRole('region', { name: 'Device history' });
+      await expect(history.locator('.history-zone')).toContainText('Europe/London');
+
+      await ui.history.choose(page, 'Period', 'Custom');
+      await history.getByLabel('From', { exact: true }).fill('2026-10-17T10:00');
+      await history.getByLabel('To', { exact: true }).fill('2026-10-17T14:00');
+      // Europe/London is BST (+01:00) on 2026-10-17; New York would have sent 14:00Z.
+      await expect.poll(() => lastRequest?.time?.from).toBe('2026-10-17T09:00:00.000Z');
+      await expect.poll(() => lastRequest?.time?.to).toBe('2026-10-17T13:00:00.000Z');
+    } finally {
+      // The mock hub is shared with later specs, so restore the fixture settings.
+      await resetMockState(page);
+    }
+  });
 });

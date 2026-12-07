@@ -1,4 +1,5 @@
 import type { SpatialPoint, SpatialSession } from '@/services/spatial-history.service';
+import { displayFormatter, zonedFormatter } from '@/utils/display-time';
 
 /**
  * Silence after which a recorded sample is treated as a new movement episode rather than a
@@ -348,19 +349,29 @@ export function playedDistanceMm(points: readonly SpatialPoint[], at: number): n
   return Math.round(total);
 }
 
-/** Local-time label for a sample; `date` adds the day, `seconds` adds seconds. */
+/**
+ * Hub-time label for a sample.
+ *
+ * @param at Epoch milliseconds.
+ * @param options `date` adds the day, `seconds` adds seconds.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
 export function clock(
   at: number,
-  options: { date?: boolean; seconds?: boolean } = {}
+  options: { date?: boolean; seconds?: boolean } = {},
+  zone?: string
 ): string {
   if (!at) return '—';
   const { date = false, seconds = true } = options;
-  return new Date(at).toLocaleString(undefined, {
+  const formatOptions: Intl.DateTimeFormatOptions = {
     ...(date ? { month: '2-digit', day: '2-digit' } : {}),
     hour: '2-digit',
     minute: '2-digit',
     ...(seconds ? { second: '2-digit' } : {}),
-  });
+  };
+  return zone
+    ? zonedFormatter(zone, formatOptions).format(new Date(at))
+    : displayFormatter(formatOptions).format(new Date(at));
 }
 
 /** Compact duration: seconds below a minute, then minutes, then hours and minutes. */

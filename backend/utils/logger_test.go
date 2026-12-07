@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 func setup() {
@@ -124,6 +125,31 @@ func TestRemoteLoggerEmitter(t *testing.T) {
 		testIndex++
 	}
 
+}
+
+func TestRemoteHookBroadcastsStructuredMessage(t *testing.T) {
+	hook := &utils.RemoteHook{}
+	var delivered logging.LogMessage
+	hook.Configure(mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
+		message, ok := data.(logging.LogMessage)
+		if !ok {
+			t.Fatalf("emitter payload type = %T, want logging.LogMessage", data)
+		}
+		delivered = message
+		return nil
+	}))
+	hook.Enabled(true)
+
+	entry := logrus.NewEntry(logrus.New())
+	entry.Level = logrus.WarnLevel
+	entry.Message = "structured line"
+	entry.Time = time.UnixMilli(1234)
+	if err := hook.Fire(entry); err != nil {
+		t.Fatal(err)
+	}
+	if delivered.Level != "warning" || delivered.Message != "structured line" || delivered.Timestamp != 1234 {
+		t.Fatalf("delivered = %+v", delivered)
+	}
 }
 
 func TestRemoteHookConcurrentToggleAndDelivery(t *testing.T) {

@@ -36,6 +36,7 @@ type EventHub struct {
 	mu               sync.Mutex
 	setValue         func(p interface{}) error
 	saveAutomation   func(p interface{}) error
+	saveHubSettings  func(p interface{}) (interface{}, error)
 	deleteAutomation func(p interface{}) (interface{}, error)
 	broadcast        func(eventName string, data interface{})
 	broadcastErr     error
@@ -52,6 +53,21 @@ func (h *EventHub) OnSaveAutomation(action func(p interface{}) error) {
 func (h *EventHub) SaveAutomation(p interface{}) error {
 	h.mu.Lock()
 	action := h.saveAutomation
+	h.mu.Unlock()
+	return action(p)
+}
+
+func (h *EventHub) OnSaveHubSettings(action func(p interface{}) (interface{}, error)) {
+	h.mu.Lock()
+	h.saveHubSettings = action
+	h.mu.Unlock()
+	h.EventHub.OnSaveHubSettings(action)
+}
+
+// SaveHubSettings invokes the registered UI hub-settings handler.
+func (h *EventHub) SaveHubSettings(p interface{}) (interface{}, error) {
+	h.mu.Lock()
+	action := h.saveHubSettings
 	h.mu.Unlock()
 	return action(p)
 }
@@ -168,6 +184,7 @@ type Harness struct {
 	EventHub *EventHub
 	Paho     *mocks.FakePahoClient
 	Store    *Store
+	client   mqtt.MqttClient
 }
 
 // New starts a hub that has been told about devs by a bridge/devices message.
@@ -215,15 +232,44 @@ func newFromBridge(tb testing.TB, bridgeList []byte, deviceCount int, transport 
 	hub.WithAutomationStorage(mocks.NewMockAutomationStorage[automations.Automation](automationList))
 	tb.Cleanup(func() { paho.Disconnect(250) })
 
-	h := &Harness{Hub: hub, EventHub: eventHub, Paho: paho, Store: appStore}
+	h := &Harness{Hub: hub, EventHub: eventHub, Paho: paho, Store: appStore, client: client}
 
-	// OnConnect subscribes the seven bridge topics on its own goroutine; let it finish
-	// before bridge/devices adds device topics.
-	h.AwaitSubscriptions(tb, 7)
+	// OnConnect opens the single wildcard subscription on its own goroutine; let it
+	// finish before bridge/devices adds the device names to the accepted set.
+	h.AwaitSubscriptions(tb, 1)
 
 	paho.Deliver("zigbee2mqtt/bridge/devices", bridgeList)
-	h.AwaitSubscriptions(tb, deviceCount)
+	h.AwaitKnownTopics(tb, bridgeList, deviceCount)
 	return h
+}
+
+// AwaitKnownTopics waits until bridge/devices has registered every device name in
+// the wildcard handler's accepted set. The wildcard subscription produces no
+// per-device acknowledgement, so the known-topic set is the readiness signal.
+func (h *Harness) AwaitKnownTopics(tb testing.TB, bridgeList []byte, deviceCount int) {
+	tb.Helper()
+	known, ok := h.client.(interface{ KnowsTopic(string) bool })
+	if !ok {
+		tb.Fatal("mqtt client does not expose KnowsTopic")
+	}
+	var infos []struct {
+		FriendlyName string `json:"friendly_name"`
+	}
+	if err := json.Unmarshal(bridgeList, &infos); err != nil {
+		tb.Fatal(err)
+	}
+	if len(infos) < deviceCount {
+		infos = infos[:deviceCount]
+	}
+	deadline := time.Now().Add(Timeout)
+	for _, info := range infos {
+		for !known.KnowsTopic(info.FriendlyName) {
+			if time.Now().After(deadline) {
+				tb.Fatalf("timed out waiting for %q to enter the accepted topic set", info.FriendlyName)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
 }
 
 // AwaitSubscriptions waits for n topic subscriptions to be made.

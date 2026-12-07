@@ -1,7 +1,11 @@
 <script setup lang="ts">
   /* Conversation list with app-token rows; delete stays visible on touch and on focus. */
   import type { ConversationSummary } from '@/types/assistant.type';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
+  import { zonedFormatter } from '@/utils/display-time';
   import UiButton from '@/components/ui/UiButton.vue';
+
+  const { timezone } = useHubTimezone();
 
   defineProps<{
     conversations: ConversationSummary[];
@@ -15,7 +19,7 @@
 
   function formatDate(isoString?: string): string {
     if (!isoString) return '';
-    return new Date(isoString).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    return zonedFormatter(timezone.value, { month: 'short', day: 'numeric' }).format(new Date(isoString));
   }
 </script>
 

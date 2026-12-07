@@ -82,6 +82,14 @@ test('axis instants align to clock steps and to local days', () => {
   expect(dayTicks.every((tick) => new Date(tick).getHours() === 0)).toBe(true);
 });
 
+test('day ticks follow the explicit hub zone across DST', () => {
+  const from = Date.parse('2026-03-28T12:00:00Z');
+  const to = Date.parse('2026-04-01T12:00:00Z');
+  const ticks = alignedAxisInstants(from, to, 86_400_000, 'Europe/London');
+  expect(ticks).toContain(Date.parse('2026-03-29T00:00:00Z'));
+  expect(ticks).toContain(Date.parse('2026-03-29T23:00:00Z'));
+});
+
 test('axis ticks use clock labels for short ranges and dates for multi-day ranges', () => {
   const now = new Date(2026, 9, 22, 15, 34, 12).getTime();
   const layout = stateChartLayout(900, 40);

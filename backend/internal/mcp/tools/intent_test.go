@@ -71,6 +71,25 @@ func TestIntentHandler_Handle(t *testing.T) {
 			}`,
 			wantStatus: "error",
 		},
+		{
+			name: "from without to",
+			input: `{
+				"target_name": "attic sensor",
+				"metrics": ["temperature"],
+				"from": "2026-01-01T00:00:00"
+			}`,
+			wantStatus: "error",
+		},
+		{
+			name: "unparsable explicit range",
+			input: `{
+				"target_name": "attic sensor",
+				"metrics": ["temperature"],
+				"from": "yesterday",
+				"to": "today"
+			}`,
+			wantStatus: "error",
+		},
 	}
 
 	for _, tt := range tests {
@@ -292,4 +311,20 @@ func contains(s, substr string) bool {
 		}
 	}
 	return false
+}
+
+func TestIntentHandler_InvalidRangePrecedesResolution(t *testing.T) {
+	store := &mockDeviceStore{devices: []resolver.DeviceInfo{{ID: "dev-001", Name: "Attic temperature sensor"}}}
+	handler := tools.NewIntentHandler(resolver.New(store), nil, nil)
+
+	resp := handler.Handle(context.Background(), json.RawMessage(`{
+		"target_name": "a device that does not exist",
+		"metrics": ["temperature"],
+		"from": "yesterday",
+		"to": "today"
+	}`))
+
+	if resp.Status != "error" || resp.Error == nil || resp.Error.Code != "validation_error" {
+		t.Fatalf("response = %+v, want validation_error before resolution", resp)
+	}
 }

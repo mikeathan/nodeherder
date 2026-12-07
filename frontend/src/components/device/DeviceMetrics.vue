@@ -12,7 +12,10 @@
   import { formatHistoryRange } from '@/domain/history/format';
   import HistoryView from '@/components/chart/history/HistoryView.vue';
   import HistoryToolbar from '@/components/chart/history/HistoryToolbar.vue';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
+  import { fromDateTimeLocalValue, toDateTimeLocalValue } from '@/domain/datetime/zone-calendar';
   const props = defineProps<{ id: string }>();
+  const { timezone, label: zoneLabel } = useHubTimezone();
   const route = useRoute();
   const device = computed(() => findDevice(props.id));
   const options = computed(() => historyEntityOptions(device.value));
@@ -23,7 +26,7 @@
   const end = ref(Date.now());
   const customFrom = ref('');
   const customTo = ref('');
-  const localInput = (at: number) => new Date(at - new Date(at).getTimezoneOffset() * 60000).toISOString().slice(0, 23);
+  const localInput = (at: number) => toDateTimeLocalValue(at, timezone.value);
   let restoredDevice = '';
   let restoredURL: unknown;
   watch([() => props.id, () => route.query.expose, names], ([id, url, values]) => {
@@ -38,10 +41,20 @@
     restoredDevice = id;
     restoredURL = url;
   }, { immediate: true });
-  const range = computed(() => historyRange(hours.value, end.value, customFrom.value, customTo.value));
+  const range = computed(() =>
+    historyRange(hours.value, end.value, timezone.value, customFrom.value, customTo.value)
+  );
   const valid = computed(() => validHistoryRange(range.value));
+  const customFromInstant = computed(() => fromDateTimeLocalValue(customFrom.value, timezone.value));
+  const customToInstant = computed(() => fromDateTimeLocalValue(customTo.value, timezone.value));
+  const customRangeInvalid = computed(
+    () =>
+      hours.value === 'custom' &&
+      (customFrom.value !== '' || customTo.value !== '') &&
+      (customFromInstant.value === undefined || customToInstant.value === undefined)
+  );
   const selectedRangeLabel = computed(() =>
-    valid.value ? formatHistoryRange(range.value.from, range.value.to) : ''
+    valid.value ? formatHistoryRange(range.value.from, range.value.to, timezone.value) : ''
   );
   watch([selected, hours, customFrom, customTo], () => {
     if (!selected.value || !valid.value) return;
@@ -67,7 +80,7 @@
   function download() {
     if (!series.value || exportReason.value) return;
     const exported = mode.value === 'statistics' && expose.value ? statisticsDisplaySeries(series.value, expose.value) : series.value;
-    const blob = new Blob([historyCSV(exported, mode.value)], { type: 'text/csv;charset=utf-8' });
+    const blob = new Blob([historyCSV(exported, mode.value, timezone.value)], { type: 'text/csv;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -79,16 +92,22 @@
 <template>
   <section class="device-history" aria-label="Device history">
     <HistoryToolbar :options="options" :selected="selected" :preset="hours" :mode="mode" :statistics="statistics"
-      :zone="Intl.DateTimeFormat().resolvedOptions().timeZone" :range-label="selectedRangeLabel"
+      :zone="zoneLabel" :range-label="selectedRangeLabel"
       :loading="entry?.status === 'loading'" :export-reason="exportReason" @select="selected = $event" @preset="preset"
       @mode="mode = $event" @refresh="reload" @export="download" />
     <div v-if="hours === 'custom'" class="custom-history-range">
-      <label>From<input v-model="customFrom" class="nh-input" type="datetime-local" step="0.001" /></label>
-      <label>To<input v-model="customTo" class="nh-input" type="datetime-local" step="0.001" /></label>
+      <label>From<input v-model="customFrom" class="nh-input" type="datetime-local" step="0.001"
+        aria-describedby="history-zone" :aria-invalid="customRangeInvalid || undefined" /></label>
+      <label>To<input v-model="customTo" class="nh-input" type="datetime-local" step="0.001"
+        aria-describedby="history-zone" :aria-invalid="customRangeInvalid || undefined" /></label>
     </div>
-    <p class="history-zone">{{ Intl.DateTimeFormat().resolvedOptions().timeZone }}<template v-if="valid"> ·
+    <p id="history-zone" class="history-zone">{{ zoneLabel }}<template v-if="valid"> ·
       {{ selectedRangeLabel }}</template></p>
-    <p v-if="!valid" role="status">Choose a valid period of at most 31 days.</p>
+    <p v-if="!valid" role="status">
+      {{ customRangeInvalid
+        ? 'That hub-local time does not exist or the range is invalid.'
+        : 'Choose a valid period of at most 31 days.' }}
+    </p>
     <p v-else-if="entry?.status === 'loading'" role="status">Loading history…</p>
     <p v-else-if="entry?.status === 'error'" role="alert">{{ entry.error }}</p>
     <template v-else-if="series && expose">

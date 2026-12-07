@@ -4,10 +4,12 @@
   import { fuelPriceValue } from '@/domain/integrations/fuel';
   import type { FuelPrices } from '@/types/integrations/fuel';
   import { formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { formatQuantity } from '@/utils/units';
 
   const PAGE_SIZE = 10;
   const props = defineProps<{ fuel: FuelPrices }>();
+  const { timezone } = useHubTimezone();
   const stations = computed(() => props.fuel.stations);
   const page = ref(1);
   const pageCount = computed(() => Math.max(1, Math.ceil(stations.value.length / PAGE_SIZE)));
@@ -47,8 +49,8 @@
         <span>{{ stations.length === 1 ? 'station' : 'stations' }}</span>
       </div>
       <p class="fuel-muted">Prices are rounded to the nearest penny per litre.</p>
-      <p class="fuel-muted">Captured {{ formatLocalDateTime(fuel.captured_at) }}</p>
-      <p class="fuel-muted">Last checked {{ formatLocalDateTime(fuel.last_checked_at) }}</p>
+      <p class="fuel-muted">Captured {{ formatLocalDateTime(fuel.captured_at, timezone) }}</p>
+      <p class="fuel-muted">Last checked {{ formatLocalDateTime(fuel.last_checked_at, timezone) }}</p>
       <p v-if="stale" role="status">This fuel-price data is out of date.</p>
     </section>
 
@@ -78,7 +80,7 @@
         <div v-for="price in station.prices" :key="price.grade">
           <span>{{ price.label }}</span>
           <strong>{{ fuelPriceValue(price) }}</strong>
-          <small v-if="price.updated_at">Updated {{ formatLocalDateTime(price.updated_at) }}</small>
+          <small v-if="price.updated_at">Updated {{ formatLocalDateTime(price.updated_at, timezone) }}</small>
         </div>
       </div>
       <p v-else class="fuel-muted">No price was returned for this station.</p>

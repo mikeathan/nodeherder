@@ -2,7 +2,7 @@ import type { Module, MutationTree } from 'vuex';
 import type { RootState } from '../../state';
 import type { HubStateModuleState } from './state';
 import type { HubLoadStatus, HubStateSnapshot } from '@/types/hub.type';
-import type { Device, Devices, DeviceMap, DeviceUpdate, Expose } from '../../../types/device';
+import type { Device, Devices, DeviceMap, DeviceUpdate } from '../../../types/device';
 import type {
   AppConfig,
   BridgeSettingsType,
@@ -10,13 +10,14 @@ import type {
   DashboardGroups,
   DeviceConfig,
   HistorySettingsType,
+  HubSettingsType,
   AssistantSettingsType,
   LoggerSettingsType,
   MCPStatusType,
 } from '../../../types/settings.type';
 import type { KeyValuePair } from '@/types/types.type';
 import type { SpatialFrame } from '@/types/spatial';
-import { createAppconfig } from '@/contracts/settings';
+import { createAppconfig, DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
 import { parseSystemHealth } from '@/contracts/system-health';
 import { parseSpatialFrame } from '@/domain/spatial/frames';
 import type { SystemHealth } from '@/types/system-health';
@@ -91,19 +92,20 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     lastSyncedAt: (state) => (): number | null => state.lastSyncedAt,
 
     // Device getters
-    listAllDevices: (state) => (): Devices => {
+    /**
+     * All devices as a Vuex-cached array. State mutations replace `deviceMap` entries
+     * or the map itself, so Vuex re-evaluates this only when the inventory changes.
+     */
+    devices: (state): Devices => {
       return Object.values(state.deviceMap) as Devices;
     },
+    /** The device index by friendly name; read directly instead of a lookup closure. */
+    deviceMap: (state): DeviceMap => state.deviceMap,
     /** Latest validated spatial frame for one device, or undefined before the first frame. */
     spatialFrame:
       (state) =>
       (id: string): SpatialFrame | undefined => {
         return state.spatialFrames[id];
-      },
-    findDevice:
-      (state) =>
-      (id: string): Device => {
-        return state.deviceMap[id];
       },
     deviceExists:
       (state) =>
@@ -125,6 +127,10 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     },
     assistant: (state) => (): AssistantSettingsType => state.appConfig.hub.assistant,
     logger: (state) => (): LoggerSettingsType => state.appConfig.hub.logger,
+    /** IANA display zone; empty means the view falls back to the browser zone. */
+    timezone: (state): string => state.appConfig.hub?.timezone ?? '',
+    /** Zigbee2MQTT topic prefix shown in settings. */
+    mqttBaseTopic: (state): string => state.appConfig.mqtt?.baseTopic ?? DEFAULT_MQTT_BASE_TOPIC,
     bridge: (state) => (): BridgeSettingsType => state.appConfig.bridge,
     dashboardGroups: (state) => (): DashboardGroups => state.appConfig.hub.dashboardGroups,
     mcpStatus: (state) => (): MCPStatusType | null => state.mcpStatus,
@@ -372,6 +378,18 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       );
     },
 
+    saveHubSettings({ dispatch }, settings: HubSettingsType) {
+      // The backend broadcasts the authoritative appConfig on success; committing
+      // here would leave a rejected value visible and re-format history early.
+      dispatch(
+        'ws/emit',
+        {
+          event: 'saveHubSettings',
+          message: settings,
+        },
+        { root: true }
+      );
+    },
     saveHistorySettings({ commit, dispatch }, historySettings: HistorySettingsType) {
       commit('setHistorySettings', historySettings);
       dispatch(

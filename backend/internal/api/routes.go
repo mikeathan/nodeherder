@@ -63,6 +63,13 @@ type Router struct {
 	paramRoutes          []paramRoute
 	protectedMiddlewares []func(http.Handler) http.Handler
 	globalMiddlewares    []func(http.Handler) http.Handler
+	// serveOnce builds the middleware chains after every route is registered, so
+	// requests do not re-wrap handlers on each call.
+	serveOnce sync.Once
+	handler   http.Handler
+	// built lets a route registered after the first request (tests do this) still
+	// receive the protected chain without rebuilding every other route.
+	built atomic.Bool
 }
 
 func NewRouter() *Router {
@@ -119,6 +126,9 @@ func (r *Router) addRoute(method, path string, handler http.Handler, public bool
 	// Bound bodies once per route; protected middleware remains outside this
 	// wrapper so unauthorized clients are rejected before reading their payload.
 	rt := route{method: method, handler: LimitRequestBody(handler), public: public}
+	if r.built.Load() && !public {
+		rt.handler = wrapHandler(rt.handler, r.protectedMiddlewares)
+	}
 	r.knownPaths[path] = true
 
 	if !strings.Contains(path, ParametirsedSuffix) {
@@ -144,16 +154,45 @@ func (r *Router) AddAuthentication(provider auth.AuthProvider) {
 }
 
 func (r *Router) ServeHTTP(w http.ResponseWriter, req *http.Request) {
+	r.serveOnce.Do(r.buildHandler)
+	r.handler.ServeHTTP(w, req)
+}
+
+// buildHandler applies protected middleware to every non-public route and wraps the
+// dispatcher with the global chain exactly once. Registration is therefore linear in
+// route count, and the request path is a single handler call.
+func (r *Router) buildHandler() {
+	for key, rt := range r.static {
+		if !rt.public {
+			rt.handler = wrapHandler(rt.handler, r.protectedMiddlewares)
+			r.static[key] = rt
+		}
+	}
+	for index := range r.paramRoutes {
+		if !r.paramRoutes[index].public {
+			r.paramRoutes[index].handler = wrapHandler(r.paramRoutes[index].handler, r.protectedMiddlewares)
+		}
+	}
+	r.handler = wrapHandler(http.HandlerFunc(r.dispatch), r.globalMiddlewares)
+	r.built.Store(true)
+}
+
+// wrapHandler applies middleware in registration order, matching the per-request
+// behaviour it replaces (the last registered middleware is outermost).
+func wrapHandler(handler http.Handler, middlewares []func(http.Handler) http.Handler) http.Handler {
+	for _, middleware := range middlewares {
+		handler = middleware(handler)
+	}
+	return handler
+}
+
+func (r *Router) dispatch(w http.ResponseWriter, req *http.Request) {
 	handler, params := r.match(req.Method, req.URL.Path)
 
 	if len(params) > 0 {
 		// add params to context
 		ctx := context.WithValue(req.Context(), paramsKey, params)
 		req = req.WithContext(ctx)
-	}
-
-	for _, mw := range r.globalMiddlewares {
-		handler = mw(handler)
 	}
 
 	handler.ServeHTTP(w, req)
@@ -164,7 +203,7 @@ var noopHandler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) 
 func (r *Router) match(method, path string) (http.Handler, map[string]string) {
 	// Fast path: static route lookup
 	if rt, ok := r.static[routeKey(method, path)]; ok {
-		return r.applyProtected(rt), nil
+		return rt.handler, nil
 	}
 
 	// Static OPTIONS fallback: just return noop so CORS can work
@@ -211,21 +250,11 @@ func (r *Router) matchParam(method, path string) (http.Handler, map[string]strin
 		}
 
 		if matched {
-			return r.applyProtected(pr.route), params
+			return pr.handler, params
 		}
 	}
 
 	return nil, nil
-}
-
-func (r *Router) applyProtected(rt route) http.Handler {
-	handler := rt.handler
-	if !rt.public {
-		for _, mw := range r.protectedMiddlewares {
-			handler = mw(handler)
-		}
-	}
-	return handler
 }
 
 // Web socket

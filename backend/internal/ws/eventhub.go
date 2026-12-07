@@ -49,6 +49,7 @@ const (
 	BridgePermitJoin           = "bridgePermitJoin"
 	SaveLoggerConfig           = "saveLoggerConfig"
 	SaveHistoryConfig          = "saveHistoryConfig"
+	SaveHubSettings            = "saveHubSettings"
 	SaveAssistantConfig        = "saveAssistantConfig"
 	SaveDeviceConfigOverride   = "saveDeviceConfigOverride"
 	DeleteDeviceConfigOverride = "deleteDeviceConfigOverride"
@@ -130,6 +131,9 @@ type EventHub interface {
 	OnDeleteObservationIdentity(func(payload interface{}) error)
 	OnSaveDeviceConfigDefaults(func(payload interface{}) error)
 	OnSaveHistoryConfig(func(payload interface{}) error)
+	// OnSaveHubSettings persists the timezone and MQTT base topic and returns the
+	// updated public app config for the shared broadcast.
+	OnSaveHubSettings(func(payload interface{}) (interface{}, error))
 	OnSaveLoggerConfig(func(payload interface{}) error)
 	OnSaveAssistantConfig(func(payload interface{}) error)
 	OnSaveDashboardGroup(action func(payload interface{}) error)
@@ -169,6 +173,7 @@ type eventHubImpl struct {
 	onDeleteObservationIdentity  func(interface{}) error
 	onSaveDeviceConfigDefaults   func(interface{}) error
 	onSaveHistoryConfig          func(interface{}) error
+	onSaveHubSettings            func(interface{}) (interface{}, error)
 	onSaveLoggerConfig           func(interface{}) error
 	onSaveAssistantConfig        func(interface{}) error
 	onSaveDashboardGroup         func(interface{}) error
@@ -208,6 +213,7 @@ func NewWsHub() EventHub {
 		onDeleteObservationIdentity:  func(payload interface{}) error { return nil },
 		onSaveDeviceConfigDefaults:   func(payload interface{}) error { return nil },
 		onSaveHistoryConfig:          func(payload interface{}) error { return nil },
+		onSaveHubSettings:            func(payload interface{}) (interface{}, error) { return nil, nil },
 		onSaveLoggerConfig:           func(payload interface{}) error { return nil },
 		onSaveAssistantConfig:        func(payload interface{}) error { return nil },
 		onSaveDashboardGroup:         func(payload interface{}) error { return nil },
@@ -292,6 +298,11 @@ func (h *eventHubImpl) OnSaveDeviceConfigDefaults(action func(payload interface{
 
 func (h *eventHubImpl) OnSaveHistoryConfig(action func(payload interface{}) error) {
 	h.onSaveHistoryConfig = action
+}
+
+// OnSaveHubSettings registers the shared timezone/MQTT save handler.
+func (h *eventHubImpl) OnSaveHubSettings(action func(payload interface{}) (interface{}, error)) {
+	h.onSaveHubSettings = action
 }
 
 func (h *eventHubImpl) OnLoadMetrics(action func(p interface{}) (interface{}, error)) {
@@ -464,6 +475,11 @@ func (c *eventHubImpl) handleHubEvents(request wsRequest, message []byte) {
 
 	case SaveHistoryConfig:
 		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveHistoryConfig)))
+
+	case SaveHubSettings:
+		// Shared hub settings converge every tab, so the updated app config is
+		// broadcast even when the request is correlated.
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onSaveHubSettings), AppConfig))
 
 	case SaveAutomation:
 		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveAutomation)))

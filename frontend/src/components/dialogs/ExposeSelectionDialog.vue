@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { ref, watchEffect, computed } from 'vue';
 import { store } from '../../store/index';
-import { Device } from '@/types/device';
+import { Device, DeviceMap } from '@/types/device';
 import Selection from '@/components/input/Selection.vue';
 
 const props = defineProps<{
@@ -21,7 +21,7 @@ function select() {
 const selectedExpose = ref<string | null>(null);
 const showDialog = ref<boolean>(props.show);
 const exposeList = computed(() => {
-  const device = store.getters['hub/findDevice'](props.id) as Device;
+  const device = (store.getters['hub/deviceMap'] as DeviceMap)[props.id];
   if (device == undefined) {
     console.log('exposeList empty', props.id);
     return Array<string>();

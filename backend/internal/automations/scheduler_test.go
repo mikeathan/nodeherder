@@ -305,6 +305,20 @@ func waitTimeout(wg *sync.WaitGroup, timeout time.Duration) bool {
 	}
 }
 
+func TestSetScheduleTimezoneOverridesEnvironment(t *testing.T) {
+	t.Cleanup(func() { automations.SetScheduleTimezone("") })
+	t.Setenv("HUB_TIMEZONE", "Europe/London")
+	automations.SetScheduleTimezone("America/New_York")
+	clock := mocks.NewMockClock(func() time.Time { return time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC) })
+	got, err := automations.ConvertStringToTimeUTC(clock, "08:30")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := time.Date(2026, 7, 1, 12, 30, 0, 0, time.UTC); !got.Equal(want) {
+		t.Fatalf("got %s, want %s", got, want)
+	}
+}
+
 func TestConvertStringToTimeUTCUsesHubTimezone(t *testing.T) {
 	// 1 July: London is UTC+1, Berlin UTC+2, New York UTC-4.
 	clock := mocks.NewMockClock(func() time.Time { return time.Date(2026, 7, 1, 9, 0, 0, 0, time.UTC) })

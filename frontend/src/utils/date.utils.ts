@@ -1,3 +1,5 @@
+import { displayFormatter, getDisplayTimeZone, zonedFormatter } from './display-time';
+
 export const toUTC = (date: Date): Date => {
   // Create a new Date object to avoid modifying the original
   const utcDate = new Date(date.getTime());
@@ -78,20 +80,27 @@ export const getLastWeekStartEndDate = (): {
   return { from, to };
 };
 
-export const formatTimestamp = (timestamp: number): string => {
+/**
+ * Full timestamp with milliseconds for log rows.
+ *
+ * @param timestamp Epoch milliseconds.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
+export const formatTimestamp = (timestamp: number, zone?: string): string => {
   try {
     const date = new Date(timestamp);
     const ms = String(date.getMilliseconds()).padStart(3, '0');
-    const base = date.toLocaleString('en-GB', {
+    const options: Intl.DateTimeFormatOptions = {
       day: '2-digit',
       month: '2-digit',
       year: 'numeric',
       hour: '2-digit',
       minute: '2-digit',
       second: '2-digit',
-    });
-    return `${base}.${ms}`;
-  } catch (error) {
+    };
+    const formatter = zone ? zonedFormatter(zone, options, 'en-GB') : displayFormatter(options, 'en-GB');
+    return `${formatter.format(date)}.${ms}`;
+  } catch {
     return 'Invalid Date';
   }
 };
@@ -107,55 +116,22 @@ export function formatDuration(durationMs: number): string {
   return `${minutes}m`;
 }
 
-export function formatTime(timestamp: number): string {
-  return new Date(timestamp).toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+/**
+ * Clock time for a moment.
+ *
+ * @param timestamp Epoch milliseconds.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
+export function formatTime(timestamp: number, zone?: string): string {
+  const options: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
+  return (zone ? zonedFormatter(zone, options, 'en-GB') : displayFormatter(options, 'en-GB')).format(
+    new Date(timestamp)
+  );
 }
 
 export function parseTimestamp(value: string | number | undefined, fallback: number): number {
   if (!value) return fallback;
   return typeof value === 'string' ? new Date(value).getTime() : value;
-}
-
-// formatting: Today / Yesterday / same-year / cross-year.
-export function formatSmartDate(dateInput: Date | number): string {
-  const date = typeof dateInput === 'number' ? new Date(dateInput) : dateInput;
-  const now = new Date();
-  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
-  const yesterday = new Date(today);
-  yesterday.setDate(yesterday.getDate() - 1);
-
-  const dateOnly = new Date(date.getFullYear(), date.getMonth(), date.getDate());
-
-  const timeStr = date.toLocaleTimeString('en-GB', {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-
-  if (dateOnly.getTime() === today.getTime()) {
-    return `Today ${timeStr}`;
-  }
-
-  if (dateOnly.getTime() === yesterday.getTime()) {
-    return `Yesterday ${timeStr}`;
-  }
-
-  if (date.getFullYear() === now.getFullYear()) {
-    const dateStr = date.toLocaleDateString('en-GB', {
-      day: '2-digit',
-      month: 'short',
-    });
-    return `${dateStr} ${timeStr}`;
-  }
-
-  const dateStr = date.toLocaleDateString('en-GB', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-  });
-  return `${dateStr} ${timeStr}`;
 }
 
 let calendarFormatter: { timezone: string; value: Intl.DateTimeFormat } | undefined;
@@ -189,9 +165,21 @@ export function formatShortCalendarDate(date: string): string {
   return shortCalendarFormatter.format(new Date(`${date}T12:00:00Z`));
 }
 
-/** Format a saved instant using the viewer's locale and timezone. */
-export function formatLocalDateTime(instant: string): string {
-  return new Date(instant).toLocaleString();
+/**
+ * Format a saved instant using the display zone.
+ *
+ * Runs on the household 24-hour clock: `hour12: false` would render midnight as 24:00 in
+ * some locales, so the cycle is fixed to h23.
+ *
+ * @param instant ISO timestamp from the hub.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
+export function formatLocalDateTime(instant: string, zone?: string): string {
+  const target = zone ?? getDisplayTimeZone();
+  return new Date(instant).toLocaleString(undefined, {
+    ...(target ? { timeZone: target } : {}),
+    hourCycle: 'h23',
+  });
 }
 
 /** Format an instant with a caller-owned formatter for the desired timezone. */

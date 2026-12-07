@@ -48,6 +48,33 @@ func (b unreadRequestBody) Read([]byte) (int, error) {
 }
 func (unreadRequestBody) Close() error { return nil }
 
+func TestRouterComposesMiddlewareOnce(t *testing.T) {
+	router := api.NewRouter()
+	wraps := 0
+	router.UseGlobal(func(next http.Handler) http.Handler {
+		wraps++
+		return next
+	})
+	router.UseProtected(func(next http.Handler) http.Handler {
+		wraps++
+		return next
+	})
+	router.GET("/ok", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.WriteHeader(http.StatusNoContent)
+	}))
+
+	for i := 0; i < 2; i++ {
+		response := httptest.NewRecorder()
+		router.ServeHTTP(response, httptest.NewRequest(http.MethodGet, "/ok", nil))
+		if response.Code != http.StatusNoContent {
+			t.Fatalf("request %d status = %d", i+1, response.Code)
+		}
+	}
+	if wraps != 2 {
+		t.Fatalf("middleware wrapped %d times, want one global and one protected wrap", wraps)
+	}
+}
+
 func TestRouterAuthenticatesBeforeReadingBoundedBody(t *testing.T) {
 	router := api.NewRouter()
 	router.UseProtected(func(http.Handler) http.Handler {

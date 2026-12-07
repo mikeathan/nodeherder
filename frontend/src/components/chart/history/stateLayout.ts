@@ -20,6 +20,7 @@ export type StateChartLayout = {
 };
 
 import { formatHistoryAxisLabel } from '@/domain/history/format';
+import { addDaysInZone, startOfDayInZone } from '@/domain/datetime/zone-calendar';
 
 export type StateAxisTick = {
   timestamp: number;
@@ -36,6 +37,8 @@ export type StateAxisInput = {
   padRight: number;
   plotWidth: number;
   fontSize: number;
+  /** Hub zone for multi-day labels; omitted keeps the display-zone default. */
+  zone?: string;
   /** Injected so this module stays DOM-free; the component measures with a canvas. */
   measure: (text: string, fontSize: number) => number;
 };
@@ -120,8 +123,12 @@ export function stateFocusIsUseful(
   return (cluster / span) * plotWidth < FOCUS_CLUSTER_MAX_PIXELS;
 }
 
-/** Fixed-width steps keep labels on clock/hour/day boundaries instead of raw offsets. */
-export function alignedAxisInstants(from: number, to: number, step: number): number[] {
+/**
+ * Fixed-width steps keep labels on clock/hour/day boundaries instead of raw offsets.
+ *
+ * @param zone Optional IANA zone for multi-day alignment; omitted uses the browser.
+ */
+export function alignedAxisInstants(from: number, to: number, step: number, zone?: string): number[] {
   if (step <= 0 || to <= from) return [];
   if (step < 86_400_000) {
     const ticks: number[] = [];
@@ -129,13 +136,23 @@ export function alignedAxisInstants(from: number, to: number, step: number): num
     return ticks;
   }
   const days = Math.round(step / 86_400_000);
-  const ticks: number[] = [];
-  const cursor = new Date(from);
-  cursor.setHours(0, 0, 0, 0);
-  cursor.setDate(cursor.getDate() + days);
-  while (cursor.getTime() < to) {
-    if (cursor.getTime() > from) ticks.push(cursor.getTime());
+  if (!zone) {
+    const ticks: number[] = [];
+    const cursor = new Date(from);
+    cursor.setHours(0, 0, 0, 0);
     cursor.setDate(cursor.getDate() + days);
+    while (cursor.getTime() < to) {
+      if (cursor.getTime() > from) ticks.push(cursor.getTime());
+      cursor.setDate(cursor.getDate() + days);
+    }
+    return ticks;
+  }
+
+  const ticks: number[] = [];
+  let cursor = addDaysInZone(startOfDayInZone(from, zone), days, zone);
+  while (cursor < to) {
+    if (cursor > from) ticks.push(cursor);
+    cursor = addDaysInZone(cursor, days, zone);
   }
   return ticks;
 }
@@ -145,7 +162,7 @@ export function alignedAxisInstants(from: number, to: number, step: number): num
  * labelled, so the visible range stays readable even on a very narrow phone plot.
  */
 export function stateChartTicks(input: StateAxisInput): StateAxisTick[] {
-  const { from, to, width, padLeft, padRight, plotWidth, fontSize, measure } = input;
+  const { from, to, width, padLeft, padRight, plotWidth, fontSize, zone, measure } = input;
   if (to <= from) return [];
   const range = to - from;
   const maxLabels = Math.min(8, Math.max(2, Math.floor(plotWidth / 70)));
@@ -153,12 +170,12 @@ export function stateChartTicks(input: StateAxisInput): StateAxisTick[] {
     timestamps.map((timestamp, index) => ({
       timestamp,
       x: padLeft + ((timestamp - from) / range) * plotWidth,
-      label: formatHistoryAxisLabel(timestamp, range, index === 0 || index === timestamps.length - 1),
+      label: formatHistoryAxisLabel(timestamp, range, index === 0 || index === timestamps.length - 1, zone),
       anchor: index === 0 ? 'start' as const : index === timestamps.length - 1 ? 'end' as const : 'middle' as const,
     }));
 
   for (const step of AXIS_STEPS) {
-    const values = [from, ...alignedAxisInstants(from, to, step), to];
+    const values = [from, ...alignedAxisInstants(from, to, step, zone), to];
     if (values.length > maxLabels) continue;
     const candidate = build(values);
     let previousRight = Number.NEGATIVE_INFINITY;

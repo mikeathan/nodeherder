@@ -11,7 +11,9 @@
   import { useHomeGrid } from '@/composables/home/useHomeGrid';
   import { useHub } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { summarizeNetwork } from '@/domain/network';
+  import { zonedFormatter } from '@/utils/display-time';
   import { overviewIssues } from '@/domain/overview';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import UiPageHeader from '@/components/ui/UiPageHeader.vue';
@@ -44,6 +46,7 @@
   const { areaDialogOpen, areaToRename, addDialog, addDestination, cardToMove } = editor;
   const { initialized, devices, isDeviceDisabled } = useHub();
   const now = useNow();
+  const { timezone } = useHubTimezone();
   const issues = computed(() =>
     overviewIssues(devices.value, (device) => isDeviceDisabled(device.id), now.value)
   );
@@ -52,7 +55,7 @@
   const snapshot = computed(() =>
     lastSynced.value === null
       ? 'waiting for the first sync'
-      : `snapshot ${new Date(lastSynced.value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
+      : `snapshot ${zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit' }).format(new Date(lastSynced.value))}`
   );
 
   /** Reads the Home view from the URL; unknown values fall back to Rooms. */

@@ -5,13 +5,14 @@
  */
 import { computed } from 'vue';
 import { store } from '@/store';
-import { Device } from '@/types/device';
+import { Device, DeviceMap } from '@/types/device';
 import { DeviceConfig } from '@/types/settings.type';
 import { ConnectionStatusType } from '@/types/connection.type';
 import { compareByName, deviceStatus, DeviceStatus, isOnline } from '@/domain/devices';
 
+/** Read one device from the cached index; no per-call array/lookup allocation. */
 export function findDevice(id: string): Device | undefined {
-  return store.getters['hub/findDevice'](id) as Device | undefined;
+  return (store.getters['hub/deviceMap'] as DeviceMap)[id];
 }
 
 export function isDeviceDisabled(id: string): boolean {
@@ -23,7 +24,7 @@ export function statusOf(device: Device): DeviceStatus {
 }
 
 export function useHub() {
-  const devices = computed(() => [...(store.getters['hub/listAllDevices']() as Device[])].sort(compareByName));
+  const devices = computed(() => [...(store.getters['hub/devices'] as Device[])].sort(compareByName));
   const connection = computed(() => store.getters['ws/getConnectionStatus'] as ConnectionStatusType);
   const isConnected = computed(() => connection.value === 'connected');
   const initialized = computed(() => store.getters['hub/isInitialized']() as boolean);

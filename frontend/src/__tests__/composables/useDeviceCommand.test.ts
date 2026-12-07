@@ -49,7 +49,7 @@ describe('brightness confirmation investigation (AC-42)', () => {
     expect(store.getters['alerts/messages']()).toEqual(expect.arrayContaining([
       expect.objectContaining({ message: expect.stringContaining('did not confirm the change') }),
     ]));
-    expect(store.getters['hub/findDevice'](light.id).exposes.brightness.data).toBe(100);
+    expect(store.getters['hub/deviceMap'][light.id].exposes.brightness.data).toBe(100);
 
     expect(command.send(light, 'brightness', 220)).toBe(true);
     echo(220);

@@ -12,6 +12,7 @@ type Rule func(intent *Intent, ctx *DeviceContext) error
 var ValidationRules = []Rule{
 	RequireTargetName,
 	RequireMetrics,
+	RequireTimeRangePair,
 	RejectCountEventsForNumeric,
 	RejectRangeWithLatestValue,
 }
@@ -48,6 +49,17 @@ func RequireTargetName(intent *Intent, ctx *DeviceContext) error {
 func RequireMetrics(intent *Intent, ctx *DeviceContext) error {
 	if len(intent.Metrics) == 0 {
 		return fmt.Errorf("at least one metric is required")
+	}
+	return nil
+}
+
+// RequireTimeRangePair prevents an ambiguous half-open explicit range. The values
+// themselves are parsed in Translate because that is where the hub timezone is known.
+func RequireTimeRangePair(intent *Intent, ctx *DeviceContext) error {
+	hasFrom := strings.TrimSpace(intent.From) != ""
+	hasTo := strings.TrimSpace(intent.To) != ""
+	if hasFrom != hasTo {
+		return fmt.Errorf("from and to must be provided together")
 	}
 	return nil
 }

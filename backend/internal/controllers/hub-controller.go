@@ -195,6 +195,38 @@ func (h *HubController) registerEventHubEvents() {
 		return err
 	})
 
+	h.eventHub.OnSaveHubSettings(func(p interface{}) (interface{}, error) {
+		req := &settings.HubSettings{}
+		// The WS envelope may deliver the payload as a JSON string or a decoded map;
+		// accept both so the save path does not depend on how the frame was encoded.
+		var encoded []byte
+		if text, ok := p.(string); ok {
+			encoded = []byte(text)
+		} else {
+			var err error
+			if encoded, err = json.Marshal(p); err != nil {
+				return nil, errors.New("save hub settings failed. Invalid payload type")
+			}
+		}
+		if err := json.Unmarshal(encoded, req); err != nil {
+			return nil, errors.New("save hub settings failed. Invalid payload type")
+		}
+
+		previousTimezone := appconfig.HubTimezone()
+		cfg, err := appconfig.SaveHubSettings(req.Timezone, req.BaseTopic)
+		if err != nil {
+			return nil, err
+		}
+		// The scheduler is not a settings Task; rebase its jobs only when the zone
+		// actually changed. A base-topic-only save must not reload every automation.
+		if cfg.Hub.Timezone != previousTimezone {
+			automations.SetScheduleTimezone(cfg.Hub.Timezone)
+			h.automationEngine.Initialize()
+		}
+		utils.LogInfof("Hub settings updated: timezone=%s, mqtt base topic=%s", cfg.Hub.Timezone, cfg.MQTT.BaseTopic)
+		return cfg, nil
+	})
+
 	h.eventHub.OnSaveDeviceConfigOverride(func(p interface{}) error {
 		req := &settings.DeviceConfig{}
 		bytes, _ := json.Marshal(p)

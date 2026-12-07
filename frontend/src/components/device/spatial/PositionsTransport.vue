@@ -17,9 +17,11 @@
     transportStatusLabel,
   } from '@/domain/spatial/positions-labels';
   import { positionedSpan } from '@/domain/spatial/positions-strip';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiRange from '@/components/ui/UiRange.vue';
 
+  const { timezone } = useHubTimezone();
   const props = defineProps<{
     /** Confirmed recording whose points are rendered. */
     session: SpatialSession;
@@ -153,7 +155,7 @@
           @click="nextEpisode && emit('next', nextEpisode.at)">
           Next movement
         </UiButton>
-        <span class="nh-transport-clock">{{ clock(time) }}</span>
+        <span class="nh-transport-clock">{{ clock(time, {}, timezone) }}</span>
       </div>
       <div class="nh-transport-metrics">
         <label class="nh-transport-speed">Speed
@@ -207,9 +209,9 @@
         @preview="emit('seek', $event)"
         @commit="emit('seek', $event)" />
       <div class="nh-transport-labels" aria-hidden="true">
-        <span>{{ clock(session.from, { seconds: false }) }}</span>
-        <span>{{ clock(session.from + (session.to - session.from) / 2, { seconds: false }) }}</span>
-        <span>{{ clock(session.to, { seconds: false }) }}</span>
+        <span>{{ clock(session.from, { seconds: false }, timezone) }}</span>
+        <span>{{ clock(session.from + (session.to - session.from) / 2, { seconds: false }, timezone) }}</span>
+        <span>{{ clock(session.to, { seconds: false }, timezone) }}</span>
       </div>
     </div>
   </div>

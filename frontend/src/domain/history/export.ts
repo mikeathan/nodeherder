@@ -11,12 +11,20 @@ const cell = (value: unknown) => {
   const safe = typeof value === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
-export function historyCSV(series: HistorySeries, mode: HistoryMode): string {
+/**
+ * Render a history export as CSV.
+ *
+ * @param series Validated history series to export.
+ * @param mode `history` writes raw samples; `statistics` writes hub-day buckets.
+ * @param zone IANA zone for the statistics buckets; defaults to UTC for callers
+ *   that have no hub zone.
+ */
+export function historyCSV(series: HistorySeries, mode: HistoryMode, zone = 'UTC'): string {
   const error = historyExportUnavailable(series);
   if (error) throw new Error(error);
   const rows: unknown[][] = mode === 'statistics'
     ? [['bucket_start', 'bucket_end', 'min', 'average', 'max', 'last', 'samples', 'unit'],
-      ...dailyHistoryStats(series).map((b) => [new Date(b.start).toISOString(), new Date(b.end).toISOString(),
+      ...dailyHistoryStats(series, zone).map((b) => [new Date(b.start).toISOString(), new Date(b.end).toISOString(),
         b.min, b.avg, b.max, b.last, b.count, series.unit])]
     : [['timestamp', 'value', 'unit'], ...series.data.map((p) => [new Date(p.timestamp).toISOString(), p.value, series.unit])];
   return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';

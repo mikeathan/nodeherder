@@ -6,6 +6,7 @@
   import { integrationTypeIcon } from '@/domain/integrations/catalog';
   import { formatScheduleInterval } from '@/domain/schedule';
   import { formatLocalDateTime } from '@/utils/date.utils';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import IntegrationStatus from '../shared/IntegrationStatus.vue';
@@ -19,6 +20,7 @@
     first: boolean;
     last: boolean;
   }>();
+  const { timezone } = useHubTimezone();
   defineEmits<{
     open: [event: MouseEvent];
     refresh: [];
@@ -31,7 +33,9 @@
     const value = props.item.schedule;
     if (!value?.enabled) return 'Manual refresh';
     const interval = `Auto ${formatScheduleInterval(value.interval_seconds)}`;
-    return value.next_due_at ? `${interval} · next ${formatLocalDateTime(value.next_due_at)}` : interval;
+    return value.next_due_at
+      ? `${interval} · next ${formatLocalDateTime(value.next_due_at, timezone.value)}`
+      : interval;
   });
   /**
    * Whether this integration updates continuously, so there is nothing to refresh on demand.

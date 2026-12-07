@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"node-herder/internal/auth"
+	"node-herder/models/logging"
 	observationsmodel "node-herder/models/observations"
 	"node-herder/utils"
 	"runtime"
@@ -29,13 +30,17 @@ type countingLogEmitter struct {
 
 func (e *countingLogEmitter) Broadcast(_ string, data interface{}) error {
 	e.calls.Add(1)
-	if payload, ok := data.(map[string]interface{}); ok {
-		msg, _ := payload["message"].(string)
-		// Case-insensitive: the pre-fix callback logged "Session error" with a capital S.
-		if strings.Contains(strings.ToLower(msg), "session error") {
-			previous, _ := e.messages.Load().([]string)
-			e.messages.Store(append(append([]string(nil), previous...), msg))
-		}
+	var msg string
+	switch payload := data.(type) {
+	case logging.LogMessage:
+		msg = payload.Message
+	case map[string]interface{}:
+		msg, _ = payload["message"].(string)
+	}
+	// Case-insensitive: the pre-fix callback logged "Session error" with a capital S.
+	if strings.Contains(strings.ToLower(msg), "session error") {
+		previous, _ := e.messages.Load().([]string)
+		e.messages.Store(append(append([]string(nil), previous...), msg))
 	}
 	return nil
 }

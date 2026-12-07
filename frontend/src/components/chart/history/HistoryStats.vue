@@ -5,20 +5,24 @@
   import { numericStats } from '@/domain/history/numeric';
   import { dailyHistoryStats, statisticsDisplaySeries } from '@/domain/history/stats';
   import { formatWithUnit } from '@/utils/units';
+  import { zonedFormatter } from '@/utils/display-time';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { statisticsHistoryOptions, type HistoryChartSeries } from './options';
   import { useChartAppearance } from '@/composables/history/useChartAppearance';
   const HistoryCanvas = defineAsyncComponent(() => import('./HistoryCanvas.vue'));
   const props = defineProps<{ series: HistorySeries; expose: Expose; daily?: boolean }>();
+  const { timezone: zone, label: zoneLabel } = useHubTimezone();
   const appearance = useChartAppearance();
   const displayed = computed(() => statisticsDisplaySeries(props.series, props.expose));
   const unit = computed(() => displayed.value.unit);
   const summary = computed(() => numericStats(displayed.value.data));
-  const buckets = computed(() => props.daily ? dailyHistoryStats(displayed.value) : []);
+  const buckets = computed(() => props.daily ? dailyHistoryStats(displayed.value, zone.value) : []);
   const basis = computed(() => displayed.value.data.filter((p) => typeof p.value === 'number').length);
   // Units own rounding, spacing and the missing-value placeholder; this must not invent a second
   // sentinel ("Unknown") beside the one every sibling renders ("—").
   const format = (value: number | null) => formatWithUnit(value, unit.value, { digits: 2 });
-  const date = (value: number) => new Date(value).toLocaleDateString([], { month: 'short', day: 'numeric' });
+  const date = (value: number) =>
+    zonedFormatter(zone.value, { month: 'short', day: 'numeric' }).format(new Date(value));
   /** Series colours come from the one appearance owner, not from a per-component token read. */
   const plotted = computed<HistoryChartSeries[]>(() => {
     const style = appearance.value;
@@ -59,7 +63,8 @@
       appearance.value,
       buckets.value[0]?.start ?? props.series.from,
       buckets.value.at(-1)?.end ?? props.series.to,
-      unit.value
+      unit.value,
+      zone.value
     )
   );
 </script>
@@ -81,7 +86,7 @@
       <HistoryCanvas class="statistics-canvas" :type="'bar'" :height="300" :options="options" :series="plotted" />
       <div class="statistics-table">
         <table>
-          <caption>Daily sample statistics · {{ Intl.DateTimeFormat().resolvedOptions().timeZone }}</caption>
+          <caption>Daily sample statistics · {{ zoneLabel }}</caption>
           <thead><tr><th>Day</th><th>Minimum</th><th>Average</th><th>Maximum</th><th>Last</th><th>Samples</th></tr></thead>
           <tbody><tr v-for="bucket in buckets" :key="bucket.start">
             <th>{{ date(bucket.start) }}<small v-if="bucket.start === series.to"> · end-boundary sample</small><small v-else-if="bucket.partial"> · partial day</small></th>

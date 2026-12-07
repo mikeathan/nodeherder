@@ -5,7 +5,12 @@
  * Builders always return a new object. The Vuex getters return live state, so mutating a
  * getter result would write store state outside a mutation.
  */
-import type { AssistantSettingsType, HistorySettingsType, LoggerSettingsType } from '@/types/settings.type';
+import type {
+  AssistantSettingsType,
+  HistorySettingsType,
+  HubSettingsType,
+  LoggerSettingsType,
+} from '@/types/settings.type';
 import { TimeUnits, type TimeInterval, type TimeUnit } from '@/types/types.type';
 import { intervalSeconds } from '@/domain/reporting-settings';
 import { isValidHttpUrl } from '@/utils/http.utils';
@@ -62,6 +67,47 @@ export const LOGGER_DEFAULT: LoggerSettingsType = { enableRemoteLogger: false, l
 export const ASSISTANT_DEFAULT: AssistantSettingsType = { url: '' };
 
 export const ASSISTANT_URL_ERROR = 'Enter an http:// or https:// address, or leave it empty.';
+
+/** Base-topic message mirrors the backend validator so the UI can fail fast. */
+export const MQTT_BASE_TOPIC_ERROR =
+  'Use a topic prefix without #, +, whitespace, or empty segments (for example zigbee2mqtt).';
+
+/**
+ * Return an error message for an invalid Zigbee2MQTT base topic, or null.
+ *
+ * Mirrors `settings.ValidateMQTTBaseTopic`; the backend remains the authority.
+ */
+export function mqttBaseTopicError(topic: string): string | null {
+  const value = topic.trim();
+  if (!value) return 'Enter the Zigbee2MQTT base topic.';
+  if (/[#+]/.test(value)) return MQTT_BASE_TOPIC_ERROR;
+  if (value.startsWith('/') || value.endsWith('/') || value.includes('//')) return MQTT_BASE_TOPIC_ERROR;
+  if (/[\s\x00-\x1f\x7f]/.test(value)) return MQTT_BASE_TOPIC_ERROR;
+  return null;
+}
+
+/** True when the browser accepts the IANA zone name. */
+export function isValidTimezone(zone: string): boolean {
+  if (!zone.trim()) return false;
+  try {
+    new Intl.DateTimeFormat(undefined, { timeZone: zone.trim() });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+/** IANA zones offered by the timezone control; empty when the browser cannot list them. */
+export function timezoneOptions(): { value: string; label: string }[] {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: string) => string[] };
+  const zones = intl.supportedValuesOf?.('timeZone') ?? [];
+  return zones.map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }));
+}
+
+/** Build the save payload from the two controls; always returns a new object. */
+export function buildHubSettings(timezone: string, baseTopic: string): HubSettingsType {
+  return { timezone: timezone.trim(), baseTopic: baseTopic.trim() };
+}
 
 const UNIT_SECONDS: Readonly<Record<TimeUnit, number>> = {
   [TimeUnits.UnitMilliseconds]: 0.001,

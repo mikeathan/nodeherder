@@ -8,8 +8,10 @@
     formatHistoryMinutes,
     formatHistorySharePercent,
   } from '@/domain/history/format';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
 
   const props = defineProps<{ segments: StateSegment[]; expose: Expose; from: number; to: number }>();
+  const { timezone: zone } = useHubTimezone();
 
   const palette = computed(() => exposePalette(props.expose));
   const activeLabel = computed(() => formatExposeValue(props.expose, binaryOnValue(props.expose)));
@@ -20,7 +22,7 @@
   const ticks = computed(() => [props.from, (props.from + props.to) / 2, props.to]);
   const densityTitle = (bucket: { from: number; to: number; percent: number | null }) => {
     const share = formatHistorySharePercent(bucket.percent);
-    return `${formatHistoryClock(bucket.from)}–${formatHistoryClock(bucket.to)}: ${share ?? 'Unknown'}`;
+    return `${formatHistoryClock(bucket.from, zone.value)}–${formatHistoryClock(bucket.to, zone.value)}: ${share ?? 'Unknown'}`;
   };
 </script>
 
@@ -45,14 +47,14 @@
           'is-unknown': segment.active === null,
         }"
         :style="{ width: `${((segment.to - segment.from) / (to - from)) * 100}%` }"
-        :aria-label="`${segment.label}, ${formatHistoryClock(segment.from)} to ${formatHistoryClock(segment.to)}`"
+        :aria-label="`${segment.label}, ${formatHistoryClock(segment.from, zone)} to ${formatHistoryClock(segment.to, zone)}`"
         @click="selected = segment" />
     </div>
     <div class="state-times">
-      <span v-for="tick in ticks" :key="tick">{{ formatHistoryClock(tick) }}</span>
+      <span v-for="tick in ticks" :key="tick">{{ formatHistoryClock(tick, zone) }}</span>
     </div>
     <p v-if="selected" class="interval-detail" role="status">
-      {{ selected.label }} · {{ formatHistoryClock(selected.from) }}–{{ formatHistoryClock(selected.to) }} ·
+      {{ selected.label }} · {{ formatHistoryClock(selected.from, zone) }}–{{ formatHistoryClock(selected.to, zone) }} ·
       {{ formatHistoryMinutes(selected.to - selected.from) }}
     </p>
   </div>

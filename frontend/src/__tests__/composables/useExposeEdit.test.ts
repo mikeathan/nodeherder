@@ -20,7 +20,7 @@ test('preview, cancellation, confirmation, refusal and timeout never overwrite h
   store.commit('ws/setConnectionStatus', 'connected');
   const capture = captureWsFrames();
   const scope = effectScope();
-  const find = () => store.getters['hub/findDevice'](light.id);
+  const find = () => store.getters['hub/deviceMap'][light.id];
   const edit = scope.run(() => useExposeEdit(find, () => find().exposes.brightness))!;
   edit.dragging.value = true;
   edit.preview(100);
@@ -88,7 +88,7 @@ for (const reading of [
     store.commit('ws/setConnectionStatus', 'connected');
     const capture = captureWsFrames();
     const scope = effectScope();
-    const find = () => store.getters['hub/findDevice'](light.id);
+    const find = () => store.getters['hub/deviceMap'][light.id];
     const edit = scope.run(() => useExposeEdit(find, () => find().exposes[reading.name]))!;
     try {
       edit.dragging.value = true;

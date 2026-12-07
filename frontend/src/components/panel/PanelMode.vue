@@ -17,6 +17,8 @@
   import { useAutomationsLoader } from '@/composables/useAutomations';
   import { useThemeSettings } from '@/composables/useThemeSettings';
   import { useNow } from '@/composables/useClock';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
+  import { zonedFormatter } from '@/utils/display-time';
   import { normalizeRoomIndex, panelRoom } from '@/domain/panel';
   import { formatExposeValue } from '@/domain/exposes';
   import { isOnline, isBatteryPowered, hasLowBattery, linkQuality, batteryLevel } from '@/domain/devices';
@@ -59,6 +61,7 @@
   const automations = useAutomationsLoader();
   const { mode, toggleMode } = useThemeSettings();
   const now = useNow(15_000);
+  const { timezone } = useHubTimezone();
   // Schedule is the baseline. A manual choice persists for the current night cycle (12 h) so
   // a reload does not flip the panel back. Ambient light is out of scope until a lux source
   // is modelled in settings.
@@ -190,9 +193,13 @@
     selectedId.value = groups.value[roomIndex.value]?.id ?? null;
   }
 
-  const time = computed(() => new Date(now.value).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }));
+  const time = computed(() =>
+    zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit' }).format(new Date(now.value))
+  );
   const date = computed(() =>
-    new Date(now.value).toLocaleDateString([], { weekday: 'long', day: 'numeric', month: 'long' })
+    zonedFormatter(timezone.value, { weekday: 'long', day: 'numeric', month: 'long' }).format(
+      new Date(now.value)
+    )
   );
 
   const climate = computed(() => {

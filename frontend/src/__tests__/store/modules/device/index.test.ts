@@ -11,7 +11,7 @@ describe('test devices module', () => {
   beforeEach(() => {
     store.commit('hub/clear');
   });
-  test('test hub/findDevice can load all inserted devices', () => {
+  test('test hub/deviceMap can load all inserted devices', () => {
     // add them to store
     devices.forEach((device: any) => {
       var json = JSON.stringify(device);
@@ -23,14 +23,14 @@ describe('test devices module', () => {
     devices.forEach((device: any) => {
       var json = JSON.stringify(device);
       const newDevice: Device = JSON.parse(json);
-      const result = store.getters['hub/findDevice'](
+      const result = store.getters['hub/deviceMap'][
         newDevice.id
-      ) as Device;
+      ] as Device;
       expect(result).toEqual(newDevice);
     });
   });
 
-  test('test hub/listAllDevices returns a list of all devices', () => {
+  test('test hub/devices returns a list of all devices', () => {
     // add them to store
     devices.forEach((device: any) => {
       var json = JSON.stringify(device);
@@ -39,9 +39,7 @@ describe('test devices module', () => {
     });
 
     // assert values
-    const result = store.getters[
-      'hub/listAllDevices'
-    ]() as Devices;
+    const result = store.getters['hub/devices'] as Devices;
     devices.forEach((device: any, idx: number) => {
       var json = JSON.stringify(device);
       const newDevice: Device = JSON.parse(json);
@@ -60,9 +58,7 @@ describe('test devices module', () => {
 
     // assert values
     store.commit('hub/clear');
-    const result = store.getters[
-      'hub/listAllDevices'
-    ]() as Devices;
+    const result = store.getters['hub/devices'] as Devices;
 
     expect(result.length).toBe(0);
   });
@@ -70,9 +66,7 @@ describe('test devices module', () => {
   test('test hub/init inserts all devices in store', () => {
     // assert values
     store.dispatch('hub/init', { devices, config: mockConfig });
-    const result = store.getters[
-      'hub/listAllDevices'
-    ]() as Devices;
+    const result = store.getters['hub/devices'] as Devices;
 
     devices.forEach((device: any, idx: number) => {
       var json = JSON.stringify(device);
@@ -107,9 +101,9 @@ describe('test devices module', () => {
     store.commit('hub/updateDevice', update);
 
     // evaluate results
-    const result = store.getters['hub/findDevice'](
+    const result = store.getters['hub/deviceMap'][
       newDevice.id
-    ) as Device;
+    ] as Device;
 
     expect(result.exposes['temperature'].data).toBe(23.12);
     expect(result.exposes['battery'].data).toBe(88);
@@ -142,15 +136,15 @@ describe('test devices module', () => {
       atticLight,
     ] as Devices);
 
-    var result = store.getters['hub/findDevice'](
+    var result = store.getters['hub/deviceMap'][
       th01.id
-    ) as Device;
+    ] as Device;
     expect(result.exposes['temperature'].data).toBe(23.3);
     expect(result.exposes['humidity'].data).toBe(65.1);
 
-    var result = store.getters['hub/findDevice'](
+    var result = store.getters['hub/deviceMap'][
       atticLight.id
-    ) as Device;
+    ] as Device;
     expect(result.exposes['brightness'].data).toBe(100);
     expect(result.exposes['color_temp'].data).toBe(467);
   });

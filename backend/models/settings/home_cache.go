@@ -93,6 +93,7 @@ func (s *AppConfigCache) publicSnapshotLocked() *AppConfig {
 	config.ObservationIdentities = nil
 	config.Hub = cloneHubConfig(config.Hub)
 	config.Bridge = cloneBridgeConfig(config.Bridge)
+	config.MQTT = cloneMQTTConfig(config.MQTT)
 	return &config
 }
 

@@ -87,3 +87,27 @@ func TestTimeScope_ParseCaseInsensitive(t *testing.T) {
 		}
 	}
 }
+
+func TestTimeScope_CalendarScopesUseHubTimezone(t *testing.T) {
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 2026-07-01 00:30 UTC is 01:30 BST in London.
+	fixed := time.Date(2026, 7, 1, 0, 30, 0, 0, time.UTC)
+	ts := timescope.New(
+		timescope.WithTimezone(london),
+		timescope.WithClock(func() time.Time { return fixed }),
+	)
+	today := ts.Parse("today")
+	if want := time.Date(2026, 6, 30, 23, 0, 0, 0, time.UTC); !today.From.Equal(want) {
+		t.Fatalf("today.From = %s, want %s", today.From, want)
+	}
+	yesterday := ts.Parse("yesterday")
+	if want := time.Date(2026, 6, 29, 23, 0, 0, 0, time.UTC); !yesterday.From.Equal(want) {
+		t.Fatalf("yesterday.From = %s, want %s", yesterday.From, want)
+	}
+	if want := time.Date(2026, 6, 30, 23, 0, 0, 0, time.UTC); !yesterday.To.Equal(want) {
+		t.Fatalf("yesterday.To = %s, want %s", yesterday.To, want)
+	}
+}

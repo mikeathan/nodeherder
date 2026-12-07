@@ -5,11 +5,13 @@
   import { recentActivityWindow, stateSegments, stateStats } from '@/domain/history/state';
   import { binaryOnValue, binaryOffValue, exposePalette, formatExposeValue } from '@/domain/exposes';
   import { formatHistoryCoverage, formatHistoryMinutes, formatHistoryMoment, formatHistorySpan } from '@/domain/history/format';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
   import { stateFocusIsUseful } from './stateLayout';
   import StateHistoryChart from './StateHistoryChart.vue';
   import StateHistoryCompact from './StateHistoryCompact.vue';
 
   const props = defineProps<{ series: HistorySeries; expose: Expose; compact?: boolean }>();
+  const { timezone: zone } = useHubTimezone();
 
   const segments = computed(() => stateSegments(props.series, props.expose));
   const stats = computed(() => stateStats(segments.value));
@@ -39,10 +41,10 @@
   const isFocused = computed(() => !!focusRange.value);
 
   const fullRangeLabel = computed(
-    () => `${formatHistoryMoment(props.series.from)} – ${formatHistoryMoment(props.series.to)}`
+    () => `${formatHistoryMoment(props.series.from, zone.value)} – ${formatHistoryMoment(props.series.to, zone.value)}`
   );
   const focusRangeLabel = computed(
-    () => `${formatHistoryMoment(viewFrom.value)} – ${formatHistoryMoment(viewTo.value)}`
+    () => `${formatHistoryMoment(viewFrom.value, zone.value)} – ${formatHistoryMoment(viewTo.value, zone.value)}`
   );
   const activityDetail = computed(() =>
     activity.value
@@ -70,7 +72,7 @@
   function selectRange(from: number, to: number) {
     if (!(to - from > 0) || to - from < (props.series.to - props.series.from) * 0.005) return;
     focusRange.value = { from, to };
-    announcement.value = `Focused ${formatHistoryMoment(from)} – ${formatHistoryMoment(to)}. Selected range unchanged: ${fullRangeLabel.value}.`;
+    announcement.value = `Focused ${formatHistoryMoment(from, zone.value)} – ${formatHistoryMoment(to, zone.value)}. Selected range unchanged: ${fullRangeLabel.value}.`;
   }
   function resetFocus() {
     if (!focusRange.value) return;
