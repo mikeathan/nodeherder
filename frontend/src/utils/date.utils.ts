@@ -80,6 +80,12 @@ export const getLastWeekStartEndDate = (): {
   return { from, to };
 };
 
+/**
+ * Full timestamp with milliseconds for log rows.
+ *
+ * @param timestamp Epoch milliseconds.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
 export const formatTimestamp = (timestamp: number, zone?: string): string => {
   try {
     const date = new Date(timestamp);
@@ -110,6 +116,12 @@ export function formatDuration(durationMs: number): string {
   return `${minutes}m`;
 }
 
+/**
+ * Clock time for a moment.
+ *
+ * @param timestamp Epoch milliseconds.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
 export function formatTime(timestamp: number, zone?: string): string {
   const options: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' };
   return (zone ? zonedFormatter(zone, options, 'en-GB') : displayFormatter(options, 'en-GB')).format(
@@ -154,6 +166,12 @@ export function formatShortCalendarDate(date: string): string {
 }
 
 /** Format a saved instant using the display zone (hub timezone when configured). */
+/**
+ * Format a saved instant using the display zone.
+ *
+ * @param instant ISO timestamp from the hub.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
 export function formatLocalDateTime(instant: string, zone?: string): string {
   const target = zone ?? getDisplayTimeZone();
   return new Date(instant).toLocaleString(undefined, target ? { timeZone: target } : undefined);

@@ -10,6 +10,7 @@ import (
 	"node-herder/internal/metrics/query"
 	metrics "node-herder/internal/metrics/services"
 	"node-herder/models/devices"
+	"strings"
 	"time"
 )
 
@@ -66,6 +67,18 @@ func (h *IntentHandler) Handle(ctx context.Context, args json.RawMessage) *proto
 		return protocol.NewErrorResponse("validation_error", err.Error())
 	}
 
+	// Reject a malformed explicit range before device resolution: the caller must
+	// never pay for a lookup (or receive candidates) for a range it must fix.
+	translateOptions := intent.DefaultTranslateOptions
+	if h.timezone != nil {
+		translateOptions.Timezone = h.timezone()
+	}
+	if strings.TrimSpace(i.From) != "" || strings.TrimSpace(i.To) != "" {
+		if _, _, err := intent.ParseRange(i.From, i.To, translateOptions.Timezone); err != nil {
+			return protocol.NewErrorResponse("validation_error", err.Error())
+		}
+	}
+
 	// Resolve device
 	deviceID, candidates, err := h.resolver.Resolve(i.TargetName)
 	if err != nil {
@@ -75,12 +88,7 @@ func (h *IntentHandler) Handle(ctx context.Context, args json.RawMessage) *proto
 		return protocol.NewErrorResponse("resolution_error", err.Error())
 	}
 
-	// Translate intent to query. Explicit from/to values are validated here so a
-	// malformed range is a validation_error rather than a storage/query failure.
-	translateOptions := intent.DefaultTranslateOptions
-	if h.timezone != nil {
-		translateOptions.Timezone = h.timezone()
-	}
+	// Translate intent to query.
 	req, err := intent.Translate(i, deviceID, translateOptions)
 	if err != nil {
 		return protocol.NewErrorResponse("validation_error", err.Error())

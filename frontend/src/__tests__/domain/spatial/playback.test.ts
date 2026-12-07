@@ -92,6 +92,8 @@ describe('positions playback helpers', () => {
   test('formats clock values and durations for the transport labels', () => {
     expect(clock(0)).toBe('—');
     expect(clock(1_700_000_000_000)).toMatch(/\d{2}:\d{2}:\d{2}/);
+    expect(clock(Date.parse('2026-07-01T09:00:00Z'), {}, 'Europe/London')).toBe('10:00:00');
+    expect(clock(Date.parse('2026-07-01T09:00:00Z'), {}, 'America/New_York')).toBe('05:00:00');
     expect(durationLabel(0)).toBe('0 s');
     expect(durationLabel(45_000)).toBe('45 s');
     expect(durationLabel(240_000)).toBe('4 min');

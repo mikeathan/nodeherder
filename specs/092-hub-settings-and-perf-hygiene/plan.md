@@ -182,9 +182,21 @@ Also addressed in this scope: history calendar boundaries, daily buckets, custom
 explicit `from`/`to`, panel/spatial/status/chart date surfaces, and chart options that depend on the
 display zone.
 
+A second review pass found and fixed:
+
+- The settings form showed “sent” as soon as the frame left the browser, so a rejected save
+  looked applied. The status now appears only when the hub’s `appConfig` broadcast echoes the
+  submitted payload, and the copy says “saved”.
+- `startOfDate` fell back to UTC midnight for a date a zone skipped entirely (Samoa
+  2011-12-30); it now resolves to the first instant of the next existing date.
+- TLS is validated before the event hub starts, the invalid-zone warning is logged after the
+  schedule lock is released, and an invalid MCP range is rejected before device resolution.
+- Custom-range inputs are linked to the zone hint with `aria-describedby`, and duplicated or
+  missing doc comments on the new zone parameters were corrected.
+
 Still deferred: the PERF-08 configurable level policy remains out of scope under spec 075’s
-all-level default; router registration after the first request, event-hub cleanup on a TLS startup
-error, and lock-free logging around `ScheduleLocation` remain low-risk cleanup outside this spec.
+all-level default; router registration after the first request and dropped-topic `LastMessageAt`
+semantics remain low-risk cleanup.
 
 ## Completion
 
@@ -194,7 +206,7 @@ all acceptance scenarios implemented in this branch have local evidence; the PER
 - Backend: `go build ./...`, `go vet ./...`, `go test ./... -count=1` and the affected
   `-race` packages (`mcp`, `automations`, `settings`, `mqtt`, `controllers`, `api`, `utils`) pass. One earlier `internal/services` run failed transiently; the
   package and full suite passed on rerun.
-- Frontend: `npm ci`, Jest (`175` suites / `1193` tests under Node 24), `npm run lint`
+- Frontend: `npm ci`, Jest (`175` suites / `1195` tests under Node 24), `npm run lint`
   (`0` errors), `vue-tsc`/`vite build`, and `npm run type-check:e2e` pass. Node 18 cannot
   run the File/ICU suites; the repository `.nvmrc` is 24.
 - Browser: Settings (6 desktop + 6 mobile), DeviceMetrics (14 + 14 including the non-hub

@@ -102,13 +102,14 @@ export function wallTimeToInstant(input: WallInput, zone: string): number | unde
   return matching.length ? Math.min(...matching) : undefined;
 }
 
-function startOfDate(year: number, month: number, day: number, zone: string): number {
+/** First existing minute of a date in the zone, or undefined when the date never existed. */
+function firstExistingMinute(year: number, month: number, day: number, zone: string): number | undefined {
   const midnight = wallTimeToInstant({ year, month, day, hour: 0, minute: 0, second: 0, millisecond: 0 }, zone);
   if (midnight !== undefined) return midnight;
 
-  // Some zones skip midnight at a DST transition. The first valid minute of the
-  // date is the day's real start.
-  for (let offset = 1; offset <= 180; offset++) {
+  // Some zones skip midnight at a DST transition, so the day's start is the first
+  // valid minute of the date rather than the wall-clock midnight.
+  for (let offset = 1; offset < 1440; offset++) {
     const candidate = wallTimeToInstant(
       {
         year,
@@ -123,7 +124,20 @@ function startOfDate(year: number, month: number, day: number, zone: string): nu
     );
     if (candidate !== undefined) return candidate;
   }
-  return Date.UTC(year, month - 1, day);
+  return undefined;
+}
+
+function startOfDate(year: number, month: number, day: number, zone: string): number {
+  const start = firstExistingMinute(year, month, day, zone);
+  if (start !== undefined) return start;
+
+  // A zone change skipped the whole date (Samoa 2011-12-30), so no instant belongs to
+  // it; that day begins where the next existing date begins.
+  const next = new Date(Date.UTC(year, month - 1, day + 1));
+  return (
+    firstExistingMinute(next.getUTCFullYear(), next.getUTCMonth() + 1, next.getUTCDate(), zone) ??
+    Date.UTC(year, month - 1, day)
+  );
 }
 
 /**

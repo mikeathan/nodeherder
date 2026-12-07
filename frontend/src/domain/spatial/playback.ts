@@ -349,7 +349,13 @@ export function playedDistanceMm(points: readonly SpatialPoint[], at: number): n
   return Math.round(total);
 }
 
-/** Hub-time label for a sample; `date` adds the day, `seconds` adds seconds. */
+/**
+ * Hub-time label for a sample.
+ *
+ * @param at Epoch milliseconds.
+ * @param options `date` adds the day, `seconds` adds seconds.
+ * @param zone Optional IANA zone; omitted uses the committed display zone.
+ */
 export function clock(
   at: number,
   options: { date?: boolean; seconds?: boolean } = {},

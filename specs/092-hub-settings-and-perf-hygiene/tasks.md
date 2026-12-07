@@ -77,8 +77,15 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
 - [x] T054 — Chart options accept the zone and depend on it; IDs: FR-10, AC-27; Jest options
   test plus a non-hub `timezoneId` DeviceMetrics flow; chart options re-render from the
   zone dependency.
-- [ ] T055 — Remaining low-risk cleanup (router registration after serve, TLS startup hub
-  cleanup, ScheduleLocation lock/log): separate follow-up.
+- [x] T055 — Low-risk cleanup: validate MQTT TLS before starting the event hub, log the
+  invalid hub timezone after releasing the schedule lock, reject an invalid MCP range before
+  device resolution, and remove an unused composable return.
+- [ ] T056 — Remaining low-risk cleanup: router registration after serve and dropped-topic
+  `LastMessageAt` semantics.
+- [x] T057 — Second review pass: the hub-settings status now waits for the `appConfig`
+  confirmation (a rejected save no longer reads as applied), a fully skipped calendar date
+  resolves to the next existing date, custom-range inputs link to the zone hint, and the new
+  zone parameters are documented; IDs: FR-01, FE-03, FR-09, AC-25.
 
 ## Handoff
 
@@ -86,7 +93,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
   (after review follow-ups); affected `-race` packages PASS (`mqtt`, `controllers`, `api`, `utils`,
   `automations`, `settings`, `mcp`). One earlier `internal/services` failure was transient and
   passed on rerun.
-- [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (175 suites / 1193 tests after the
+- [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (175 suites / 1195 tests after the
   follow-up tests; Node 18 cannot run the ICU/File suites); `npm run lint` PASS (0 errors);
   `npm run build` PASS under Node 24; `npm run type-check:e2e` PASS.
 - [x] T032 — Browser: `Settings.spec.ts` desktop + mobile PASS (6 each), `DeviceMetrics.spec.ts`
@@ -97,4 +104,4 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
   as the repository commands do.
 - [x] T033 — Docs updated (`docs/improvement-plans` README/03/04/09, `docs/setup.md`); MINOR bump
   `frontend/package.json` 2.2.0 → 2.3.0.
-- [x] T034 — Final diff review in progress; findings recorded in the summary.
+- [x] T034 — Final diff review complete; findings fixed in T040–T057 and recorded in `plan.md`.

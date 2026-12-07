@@ -52,6 +52,8 @@ test('each section is reachable by URL and exposes exactly one section heading',
 test('hub timezone and base topic save with inline validation', async ({ page }) => {
   await signIn(page, '/settings?section=general');
   await expect(page.getByRole('heading', { level: 2, name: 'Hub & MQTT' })).toBeVisible();
+  await expect(page.getByLabel('Hub timezone')).toHaveAttribute('aria-describedby', 'hub-timezone-help');
+  await expect(page.getByLabel('Zigbee2MQTT base topic')).toHaveAttribute('aria-describedby', 'mqtt-base-topic-help');
 
   const topic = page.getByLabel('Zigbee2MQTT base topic');
   await topic.fill('home/#');
@@ -60,7 +62,7 @@ test('hub timezone and base topic save with inline validation', async ({ page })
   await topic.fill('home/zigbee');
   await page.getByLabel('Hub timezone').selectOption('Europe/Berlin');
   await page.getByRole('button', { name: 'Save hub settings' }).click();
-  await expect(page.getByText(/Hub settings sent/)).toBeVisible();
+  await expect(page.getByText(/Hub settings saved/)).toBeVisible();
 });
 
 test('retired and unknown section ids resolve instead of failing', async ({ page }) => {

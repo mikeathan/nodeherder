@@ -123,7 +123,11 @@ export function stateFocusIsUseful(
   return (cluster / span) * plotWidth < FOCUS_CLUSTER_MAX_PIXELS;
 }
 
-/** Fixed-width steps keep labels on clock/hour/day boundaries instead of raw offsets. */
+/**
+ * Fixed-width steps keep labels on clock/hour/day boundaries instead of raw offsets.
+ *
+ * @param zone Optional IANA zone for multi-day alignment; omitted uses the browser.
+ */
 export function alignedAxisInstants(from: number, to: number, step: number, zone?: string): number[] {
   if (step <= 0 || to <= from) return [];
   if (step < 86_400_000) {

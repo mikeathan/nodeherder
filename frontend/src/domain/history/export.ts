@@ -11,6 +11,14 @@ const cell = (value: unknown) => {
   const safe = typeof value === 'string' && /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;
 };
+/**
+ * Render a history export as CSV.
+ *
+ * @param series Validated history series to export.
+ * @param mode `history` writes raw samples; `statistics` writes hub-day buckets.
+ * @param zone IANA zone for the statistics buckets; defaults to UTC for callers
+ *   that have no hub zone.
+ */
 export function historyCSV(series: HistorySeries, mode: HistoryMode, zone = 'UTC'): string {
   const error = historyExportUnavailable(series);
   if (error) throw new Error(error);

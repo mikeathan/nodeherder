@@ -129,7 +129,6 @@ func parseRangeValue(value string, loc *time.Location, endOfDay bool) (time.Time
 }
 
 // AggregationMap maps intent aggregation strings to domain aggregation types.
-// AggregationMap maps intent aggregation strings to domain aggregation types.
 var AggregationMap = map[string]domain.AggregationType{
 	"count_events": domain.AggCount,
 	"count":        domain.AggCount,

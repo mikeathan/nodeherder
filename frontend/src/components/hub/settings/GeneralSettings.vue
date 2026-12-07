@@ -18,20 +18,21 @@
     timezoneOptions,
   } from '@/domain/settings/policy';
   import { DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
+  import type { HubSettingsType } from '@/types/settings.type';
   import { useHubTimezone } from '@/composables/useHubTimezone';
 
   const offline = computed(() => store.getters['ws/getConnectionStatus'] !== 'connected');
-  const { timezone: savedTimezone, label: displayZone } = useHubTimezone();
+  const { timezone: savedTimezone } = useHubTimezone();
   const savedBaseTopic = computed(() => store.getters['hub/mqttBaseTopic'] as string);
 
-  const effectiveZone = computed(() => savedTimezone.value || displayZone.value);
-
-  const timezone = ref(effectiveZone.value);
+  const timezone = ref(savedTimezone.value);
   const baseTopic = ref(savedBaseTopic.value);
   const error = ref('');
   const saved = ref(false);
   /** True while the user owns the draft, so an external update must not overwrite it. */
   const edited = ref(false);
+  /** Payload awaiting the hub's confirmation; only that broadcast proves it was applied. */
+  const pending = ref<HubSettingsType | null>(null);
 
   const zoneOptions = computed(() => {
     const options = timezoneOptions();
@@ -42,14 +43,19 @@
   });
 
   const baseTopicError = computed(() => (baseTopic.value === savedBaseTopic.value ? null : mqttBaseTopicError(baseTopic.value)));
-  const dirty = computed(() => timezone.value !== effectiveZone.value || baseTopic.value !== savedBaseTopic.value);
+  const dirty = computed(() => timezone.value !== savedTimezone.value || baseTopic.value !== savedBaseTopic.value);
   const baseTopicChanged = computed(() => baseTopic.value.trim() !== savedBaseTopic.value);
 
   // Another tab or a reconnect replaces the draft only when the user has not edited it.
+  // The confirmation is the hub echoing what was submitted, so the status cannot claim a
+  // rejected save was applied.
   watch([savedTimezone, savedBaseTopic], ([zone, topic]) => {
     if (error.value || edited.value) return;
-    timezone.value = zone || displayZone.value;
+    timezone.value = zone;
     baseTopic.value = topic;
+    const sent = pending.value;
+    saved.value = sent !== null && sent.timezone === zone && sent.baseTopic === topic;
+    if (saved.value) pending.value = null;
   });
 
   function save() {
@@ -67,8 +73,8 @@
     error.value = '';
     // The draft is exactly what was submitted; the next appConfig broadcast may sync it.
     edited.value = false;
+    pending.value = next;
     store.dispatch('hub/saveHubSettings', next);
-    saved.value = true;
   }
 </script>
 
@@ -133,12 +139,12 @@
             Save hub settings
           </UiButton>
           <span v-if="saved && !error" class="nh-muted" role="status">
-            <UiIcon name="check" /> Hub settings sent. Timezone applies now; restart for the base topic.
+            <UiIcon name="check" /> Hub settings saved. Timezone applies now; restart for the base topic.
           </span>
         </div>
       </form>
     </UiCard>
 
-    <p class="nh-help">Display zone: <strong>{{ displayZone }}</strong>.</p>
+    <p class="nh-help">Display zone: <strong>{{ savedTimezone }}</strong>.</p>
   </section>
 </template>

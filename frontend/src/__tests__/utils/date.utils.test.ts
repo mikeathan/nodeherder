@@ -53,3 +53,10 @@ test('formatTime uses the display zone', () => {
   expect(formatTime(Date.parse('2026-07-01T09:00:00Z'))).toBe('05:00');
   setDisplayTimeZone(undefined);
 });
+
+test('explicit zones override the committed display zone', () => {
+  const instant = Date.parse('2026-07-01T09:00:00Z');
+  expect(formatTime(instant, 'Europe/London')).toBe('10:00');
+  expect(formatTime(instant, 'America/New_York')).toBe('05:00');
+  expect(formatUnixTimestamp(instant, 'America/New_York')).toContain('05:00:00');
+});

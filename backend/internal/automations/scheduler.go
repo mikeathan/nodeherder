@@ -296,8 +296,6 @@ func SetScheduleTimezone(name string) {
 // to UTC, so a typo never stops schedules (spec 075 AC-23).
 func ScheduleLocation() *time.Location {
 	scheduleZone.Lock()
-	defer scheduleZone.Unlock()
-
 	name := strings.TrimSpace(scheduleZone.override)
 	if name == "" {
 		name = strings.TrimSpace(os.Getenv("HUB_TIMEZONE"))
@@ -309,16 +307,28 @@ func ScheduleLocation() *time.Location {
 		name = DefaultHubTimezone
 	}
 	if scheduleZone.loc != nil && scheduleZone.name == name {
-		return scheduleZone.loc
+		loc := scheduleZone.loc
+		scheduleZone.Unlock()
+		return loc
 	}
+
 	loc, err := time.LoadLocation(name)
-	if err != nil {
-		utils.LogWarnf("hub timezone %q is not a known time zone; using %s", name, DefaultHubTimezone)
-		if loc, err = time.LoadLocation(DefaultHubTimezone); err != nil {
+	invalid := err != nil
+	if invalid {
+		if fallback, fallbackErr := time.LoadLocation(DefaultHubTimezone); fallbackErr == nil {
+			loc = fallback
+		} else {
 			loc = time.UTC
 		}
 	}
 	scheduleZone.name, scheduleZone.loc = name, loc
+	scheduleZone.Unlock()
+
+	// Log after releasing the lock: the remote hook may broadcast, and schedule
+	// parsing must not hold this mutex across that call.
+	if invalid {
+		utils.LogWarnf("hub timezone %q is not a known time zone; using %s", name, DefaultHubTimezone)
+	}
 	return loc
 }
 

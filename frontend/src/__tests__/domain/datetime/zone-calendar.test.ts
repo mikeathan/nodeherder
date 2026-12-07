@@ -59,3 +59,10 @@ test('malformed values are rejected', () => {
   }
   expect(wallTimeToInstant({ year: 2026, month: 1, day: 1, hour: 10, minute: 0, second: 0, millisecond: 0 }, 'Europe/London')).toBeDefined();
 });
+
+test('a date a zone skipped entirely begins at the next existing date', () => {
+  // Pacific/Apia skipped 2011-12-30 when it crossed the date line, so no instant has
+  // that wall date; the day after 29 December starts at 31 December local midnight.
+  const dec29 = startOfDayInZone(Date.parse('2011-12-29T12:00:00Z'), 'Pacific/Apia');
+  expect(addDaysInZone(dec29, 1, 'Pacific/Apia')).toBe(Date.parse('2011-12-30T10:00:00Z'));
+});

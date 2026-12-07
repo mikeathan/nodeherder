@@ -45,13 +45,14 @@
     historyRange(hours.value, end.value, timezone.value, customFrom.value, customTo.value)
   );
   const valid = computed(() => validHistoryRange(range.value));
-  const customRangeInvalid = computed(() => {
-    if (hours.value !== 'custom' || (customFrom.value === '' && customTo.value === '')) return false;
-    return (
-      fromDateTimeLocalValue(customFrom.value, timezone.value) === undefined ||
-      fromDateTimeLocalValue(customTo.value, timezone.value) === undefined
-    );
-  });
+  const customFromInstant = computed(() => fromDateTimeLocalValue(customFrom.value, timezone.value));
+  const customToInstant = computed(() => fromDateTimeLocalValue(customTo.value, timezone.value));
+  const customRangeInvalid = computed(
+    () =>
+      hours.value === 'custom' &&
+      (customFrom.value !== '' || customTo.value !== '') &&
+      (customFromInstant.value === undefined || customToInstant.value === undefined)
+  );
   const selectedRangeLabel = computed(() =>
     valid.value ? formatHistoryRange(range.value.from, range.value.to, timezone.value) : ''
   );
@@ -96,11 +97,11 @@
       @mode="mode = $event" @refresh="reload" @export="download" />
     <div v-if="hours === 'custom'" class="custom-history-range">
       <label>From<input v-model="customFrom" class="nh-input" type="datetime-local" step="0.001"
-        :aria-invalid="customRangeInvalid || undefined" /></label>
+        aria-describedby="history-zone" :aria-invalid="customRangeInvalid || undefined" /></label>
       <label>To<input v-model="customTo" class="nh-input" type="datetime-local" step="0.001"
-        :aria-invalid="customRangeInvalid || undefined" /></label>
+        aria-describedby="history-zone" :aria-invalid="customRangeInvalid || undefined" /></label>
     </div>
-    <p class="history-zone">{{ zoneLabel }}<template v-if="valid"> ·
+    <p id="history-zone" class="history-zone">{{ zoneLabel }}<template v-if="valid"> ·
       {{ selectedRangeLabel }}</template></p>
     <p v-if="!valid" role="status">
       {{ customRangeInvalid

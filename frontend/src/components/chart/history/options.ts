@@ -34,7 +34,12 @@ type Datasets = NonNullable<HistoryChartOptions['datasets']>;
 type Scales = NonNullable<HistoryChartOptions['scales']>;
 type Tooltip = NonNullable<NonNullable<HistoryChartOptions['plugins']>['tooltip']>;
 
-/** One visual policy for compact/full history; transformations remain in the domain. */
+/**
+ * One visual policy for compact/full history; transformations remain in the domain.
+ *
+ * @param zone Optional IANA zone for axis ticks and tooltip titles; omitted uses
+ *   the committed display zone.
+ */
 export function historyOptions(
   style: ChartAppearance,
   from: number,
@@ -63,7 +68,13 @@ function chartAnimation(style: ChartAppearance): HistoryChartOptions['animation'
   return style.reducedMotion || style.compact ? false : { duration: 180 };
 }
 
-/** Floating ranges encode spread; mean/last markers use the same measured-value axis. */
+/**
+ * Statistics chart options sharing the history visual policy: floating ranges encode
+ * spread and mean/last markers use the same measured-value axis.
+ *
+ * @param zone Optional IANA zone for day labels and tooltips; omitted uses the
+ *   committed display zone.
+ */
 export function statisticsHistoryOptions(
   style: ChartAppearance,
   from: number,

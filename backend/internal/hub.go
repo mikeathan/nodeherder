@@ -157,17 +157,20 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 		option(&configuration)
 	}
 
+	// Validate broker TLS before any background resource starts, so a configuration
+	// error returns without leaving an event hub or logger hook running.
+	tlsConfig, err := mqtt.TLSConfigFromEnv()
+	if err != nil {
+		return nil, fmt.Errorf("MQTT TLS configuration: %w", err)
+	}
+	automations.SetScheduleTimezone(store.AppConfig().HubTimezone())
+
 	eventHub := ws.NewWsHub()
 	eventHub.Start()
 	context.AfterFunc(ctx, func() { _ = eventHub.Close() })
 
 	utils.RegisterRemoteLoggerHook(eventHub)
 
-	tlsConfig, err := mqtt.TLSConfigFromEnv()
-	if err != nil {
-		return nil, fmt.Errorf("MQTT TLS configuration: %w", err)
-	}
-	automations.SetScheduleTimezone(store.AppConfig().HubTimezone())
 	mqtt := mqtt.NewMqttClient(
 		mqtt.WithDefaultMqttConfig(),
 		mqtt.WithBaseTopic(store.AppConfig().MQTTBaseTopic()),
