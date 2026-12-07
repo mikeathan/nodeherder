@@ -918,6 +918,7 @@ func decodeTimestamp(key []byte) (time.Time, error) {
 	if len(key) != 8 {
 		return time.Time{}, fmt.Errorf("metrics timestamp key has %d bytes, want 8", len(key))
 	}
+	// #nosec G115 -- the sign-bit flip round-trips signed UnixNano through unsigned ordering.
 	nanos := int64(binary.BigEndian.Uint64(key) ^ (1 << 63))
 	return time.Unix(0, nanos).UTC(), nil
 }

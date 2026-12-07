@@ -195,6 +195,8 @@ func (s *HubRegisterService) RegisterBridge(bridgeInfoList []*devices.BridgeInfo
 		utils.LogDebugf("RegisterBridge: registering device ieee=%s friendlyName=%s exposeCount=%d", bridgeInfo.IeeeAddress, bridgeInfo.FriendlyName, len(d.Exposes))
 
 		// register device
-		s.store.StoreDevice(d.GetFriendlyName(), d)
+		if err := s.store.StoreDevice(d.GetFriendlyName(), d); err != nil {
+			utils.LogErrorf("RegisterBridge: storing device %s failed: %v", bridgeInfo.IeeeAddress, err)
+		}
 	}
 }

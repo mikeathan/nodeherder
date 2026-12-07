@@ -748,13 +748,16 @@ func BenchmarkBroadcast(b *testing.B) {
 	socket.Start(func(*melody.Session, []byte) {})
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _ = socket.HandleRequest(w, r) }))
 	defer server.Close()
-	defer socket.Close()
+	defer func() { _ = socket.Close() }()
 	address := "ws" + strings.TrimPrefix(server.URL, "http")
 
 	const clients = 16
 	conns := make([]*websocket.Conn, 0, clients)
 	for i := 0; i < clients; i++ {
-		conn, _, err := websocket.DefaultDialer.Dial(address, nil)
+		conn, resp, err := websocket.DefaultDialer.Dial(address, nil)
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
 		if err != nil {
 			b.Fatal(err)
 		}

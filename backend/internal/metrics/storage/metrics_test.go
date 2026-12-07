@@ -2187,7 +2187,7 @@ func TestCloseContextReturnsWhenFlusherBlocked(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		release()
-		<-result
+		_ = <-result
 		t.Fatal("CloseContext waited for the blocked flusher past its deadline")
 	}
 	release()
@@ -2219,8 +2219,11 @@ func TestCloseContextReturnsWhenWriteLockHeld(t *testing.T) {
 	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
 		t.Fatal(err)
 	}
-	flushDone := make(chan error, 1)
-	go func() { flushDone <- repo.(*metricsstorage.MetricsRepo).Flush(context.Background()) }()
+	flushDone := make(chan struct{}, 1)
+	go func() {
+		_ = repo.(*metricsstorage.MetricsRepo).Flush(context.Background())
+		flushDone <- struct{}{}
+	}()
 	select {
 	case <-blocking.entered:
 	case <-time.After(2 * time.Second):
@@ -2238,7 +2241,7 @@ func TestCloseContextReturnsWhenWriteLockHeld(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		release()
-		<-result
+		_ = <-result
 		t.Fatal("CloseContext waited for the held write lock past its deadline")
 	}
 	release()
@@ -2290,7 +2293,7 @@ func TestSnapshotContextReturnsWhenWriteBlocked(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		release()
-		<-result
+		_ = <-result
 		t.Fatal("SnapshotContext waited for the blocked write past its deadline")
 	}
 	release()
@@ -2356,7 +2359,7 @@ func TestCloseContextReturnsWhenFinalFlushBlocked(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		release()
-		<-result
+		_ = <-result
 		t.Fatal("CloseContext waited for the blocked final flush past its deadline")
 	}
 	release()
