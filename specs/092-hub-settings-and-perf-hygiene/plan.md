@@ -199,6 +199,9 @@ A second review pass found and fixed:
 - The logger disconnect browser test closed a socket handle that page mount could arm after the
   assertion reached it, so the disconnect silently no-opped. It now waits for the intercepted
   socket before closing it.
+- CI's en-US locale exposed locale-dependent 12-hour labels in the shared display formatters; they
+  now force the household 24-hour cycle, `formatLocalDateTime` included. The two new lint findings
+  are cleared (unchecked test `Close`, and gosec G304 on the operator-supplied CA file).
 
 Still deferred: the PERF-08 configurable level policy remains out of scope under spec 075’s
 all-level default; router registration after the first request and dropped-topic `LastMessageAt`

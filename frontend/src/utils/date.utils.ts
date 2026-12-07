@@ -165,16 +165,21 @@ export function formatShortCalendarDate(date: string): string {
   return shortCalendarFormatter.format(new Date(`${date}T12:00:00Z`));
 }
 
-/** Format a saved instant using the display zone (hub timezone when configured). */
 /**
  * Format a saved instant using the display zone.
+ *
+ * Runs on the household 24-hour clock: `hour12: false` would render midnight as 24:00 in
+ * some locales, so the cycle is fixed to h23.
  *
  * @param instant ISO timestamp from the hub.
  * @param zone Optional IANA zone; omitted uses the committed display zone.
  */
 export function formatLocalDateTime(instant: string, zone?: string): string {
   const target = zone ?? getDisplayTimeZone();
-  return new Date(instant).toLocaleString(undefined, target ? { timeZone: target } : undefined);
+  return new Date(instant).toLocaleString(undefined, {
+    ...(target ? { timeZone: target } : {}),
+    hourCycle: 'h23',
+  });
 }
 
 /** Format an instant with a caller-owned formatter for the desired timezone. */

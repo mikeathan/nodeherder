@@ -54,16 +54,35 @@ export function displayTimeZoneLabel(): string {
   return displayTimeZone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
 
+/**
+ * Keep clock fields on a 24-hour cycle unless the caller chose one.
+ *
+ * The app prints a 24-hour clock in every surface; without an explicit cycle Intl follows
+ * the viewer's locale, so an en-US browser would render "10:00 AM" beside 24-hour labels
+ * from the other surfaces. Callers that genuinely want 12-hour output pass `hour12` or
+ * `hourCycle` and keep it.
+ */
+function fixedClockOptions(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormatOptions {
+  const hasClock =
+    options.hour !== undefined ||
+    options.minute !== undefined ||
+    options.second !== undefined ||
+    options.timeStyle !== undefined;
+  if (!hasClock || options.hour12 !== undefined || options.hourCycle !== undefined) return options;
+  return { ...options, hourCycle: 'h23' };
+}
+
 function cachedFormatter(
   zone: string | undefined,
   options: Intl.DateTimeFormatOptions,
   locale?: string
 ): Intl.DateTimeFormat {
-  const key = `${locale ?? ''}|${zone ?? ''}|${JSON.stringify(options)}`;
+  const resolved = fixedClockOptions(options);
+  const key = `${locale ?? ''}|${zone ?? ''}|${JSON.stringify(resolved)}`;
   const cached = formatterCache.get(key);
   if (cached) return cached;
 
-  const formatter = new Intl.DateTimeFormat(locale, zone ? { ...options, timeZone: zone } : options);
+  const formatter = new Intl.DateTimeFormat(locale, zone ? { ...resolved, timeZone: zone } : resolved);
   formatterCache.set(key, formatter);
   return formatter;
 }

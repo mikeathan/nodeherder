@@ -116,3 +116,8 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
 - [x] T060 — Hardened `LoggerSettings.spec.ts`: the disconnect test closed a socket handle that
   mount could arm after the test reached it, so the close silently no-opped. It now waits for the
   intercepted socket; verified with an injected 1.5 s connect delay, then re-run without it.
+- [x] T061 — CI repair: the shared display formatters now force a 24-hour clock (an en-US runner
+  rendered "10:00 AM" against the 24-hour assertions), `formatLocalDateTime` uses the same cycle
+  and lost its duplicated doc comment, and the two new lint findings are cleared (unchecked
+  `wsConn.Close` and gosec G304 on the operator-supplied CA path). Verified with
+  `LC_ALL=en_US.UTF-8` Jest and browser runs plus `golangci-lint --new-from-patch`.

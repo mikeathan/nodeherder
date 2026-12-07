@@ -3,6 +3,7 @@ import {
   displayTimeZoneLabel,
   getDisplayTimeZone,
   setDisplayTimeZone,
+  zonedFormatter,
 } from '@/utils/display-time';
 
 afterEach(() => setDisplayTimeZone(undefined));
@@ -36,4 +37,15 @@ test('formatters are cached per zone and options', () => {
   const first = displayFormatter({ hour: '2-digit', minute: '2-digit' });
   const second = displayFormatter({ hour: '2-digit', minute: '2-digit' });
   expect(second).toBe(first);
+});
+
+test('clock fields use a 24-hour cycle in a 12-hour locale', () => {
+  setDisplayTimeZone('Europe/Berlin');
+  const instant = new Date('2026-07-01T09:00:00Z');
+  expect(displayFormatter({ hour: '2-digit', minute: '2-digit' }, 'en-US').format(instant)).toBe('11:00');
+  expect(
+    zonedFormatter('Europe/Berlin', { hour: '2-digit', minute: '2-digit' }, 'en-US').format(instant)
+  ).toBe('11:00');
+  // A caller that asks for 12-hour output keeps it.
+  expect(displayFormatter({ hour: 'numeric', hour12: true }, 'en-US').format(instant)).toBe('11 AM');
 });

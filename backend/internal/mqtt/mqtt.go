@@ -108,7 +108,7 @@ func TLSConfigFromEnv() (*tls.Config, error) {
 
 	config := &tls.Config{MinVersion: tls.VersionTLS12, ServerName: serverName}
 	if caFile != "" {
-		pem, err := os.ReadFile(caFile)
+		pem, err := os.ReadFile(caFile) //nolint:gosec // operator-provided MQTT_TLS_CA_FILE, not user input
 		if err != nil {
 			return nil, fmt.Errorf("MQTT_TLS_CA_FILE: %w", err)
 		}

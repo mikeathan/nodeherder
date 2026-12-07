@@ -3,6 +3,7 @@ import { describe, expect, it } from '@jest/globals';
 import {
   calendarDateInZone,
   createZonedTimeFormatter,
+  formatLocalDateTime,
   formatShortCalendarDate,
   formatTime,
   formatTimestamp as formatUnixTimestamp,
@@ -59,4 +60,11 @@ test('explicit zones override the committed display zone', () => {
   expect(formatTime(instant, 'Europe/London')).toBe('10:00');
   expect(formatTime(instant, 'America/New_York')).toBe('05:00');
   expect(formatUnixTimestamp(instant, 'America/New_York')).toContain('05:00:00');
+});
+
+test('saved instants keep the household 24-hour clock', () => {
+  // Midnight must read 00:00, not 24:00 or 12:00 AM, whatever the viewer locale is.
+  const midnight = '2026-07-01T00:00:00Z';
+  expect(formatLocalDateTime(midnight, 'UTC')).toContain('00:00:00');
+  expect(formatLocalDateTime(midnight, 'UTC')).not.toMatch(/AM|PM/);
 });

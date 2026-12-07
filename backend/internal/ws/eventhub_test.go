@@ -73,7 +73,7 @@ func TestHubNewClientEventsAreReceived(t *testing.T) {
 		}
 
 		defer s.Close()
-		defer wsConn.Close()
+		defer func() { _ = wsConn.Close() }()
 	}
 
 	defer wsHub.Close()
@@ -345,7 +345,7 @@ func TestHandlingLoadAutomationsMessage(t *testing.T) {
 // 		}
 // 	}
 // 	defer s.Close()
-// 	defer wsConn.Close()
+// 	defer func() { _ = wsConn.Close() }()
 // 	defer wsHub.Close()
 
 // }
@@ -443,7 +443,7 @@ func TestHandlingLoadAutomationsMessage(t *testing.T) {
 // 	}
 
 // 	defer s.Close()
-// 	defer wsConn.Close()
+// 	defer func() { _ = wsConn.Close() }()
 // }
 
 func TestSaveAutomation(t *testing.T) {
@@ -501,7 +501,7 @@ func TestSaveAutomation(t *testing.T) {
 	}
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 	wsHub.Close()
 }
 
@@ -564,7 +564,7 @@ func TestDeleteAutomation(t *testing.T) {
 	}
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 }
 
 func TestDeleteAutomationTrigger(t *testing.T) {
@@ -658,7 +658,7 @@ func TestDeleteAutomationTrigger(t *testing.T) {
 	}
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 }
 
 func TestLoadAppConfigMessage(t *testing.T) {
@@ -676,7 +676,7 @@ func TestLoadAppConfigMessage(t *testing.T) {
 
 	defer wsHub.Close()
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	wsData := &ws.EventMessage{Type: ws.LoadAppconfig, Payload: nil}
 	msg, err := wsData.MarshalJSON()
@@ -771,7 +771,7 @@ func TestSaveConfigMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(modifiedHistory)
 	wsData := &ws.EventMessage{Type: ws.SaveHistoryConfig, Payload: reqBytes}
@@ -818,7 +818,7 @@ func TestSaveHubSettingsBroadcastsAppConfig(t *testing.T) {
 	h := api.NewWsHandler(wsHub)
 	s, wsConn := NewTestWsServer(t, h)
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	wsData := &ws.EventMessage{
 		Type:    ws.SaveHubSettings,
@@ -886,7 +886,7 @@ func TestSaveAssistantConfigMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(modifiedAssistant)
 	wsData := &ws.EventMessage{Type: ws.SaveAssistantConfig, Payload: reqBytes}
@@ -950,7 +950,7 @@ func TestSaveDeviceConfigOverridesMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(modifiedDevConfig)
 	wsData := &ws.EventMessage{Type: ws.SaveDeviceConfigOverride, Payload: reqBytes}
@@ -1007,7 +1007,7 @@ func TestDeleteDeviceConfigOverridesMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(req)
 	wsData := &ws.EventMessage{Type: ws.DeleteDeviceConfigOverride, Payload: reqBytes}
@@ -1083,7 +1083,7 @@ func TestSaveDeviceConfigDefaultsMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(defaults)
 	wsData := &ws.EventMessage{Type: ws.SaveDeviceConfigDefaults, Payload: reqBytes}
@@ -1146,7 +1146,7 @@ func TestHandleBridgeDeviceRemoveMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(devices.NewDeviceRemoveRequest(deviceId, forceRemove))
 
@@ -1178,7 +1178,7 @@ func TestHandlerLoadDashboardGroupsMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	wsData := &ws.EventMessage{Type: ws.LoadDashboardGroups, Payload: nil}
 	msg, err := wsData.MarshalJSON()
@@ -1249,7 +1249,7 @@ func TestHandlerRenameDashboardGroupsMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	req := devices.DashboardGroupRenameRequest{}
 	req.OldName = "group1"
@@ -1326,7 +1326,7 @@ func TestHandlerImportDashboardGroupsMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(wantDashboardGroups)
 
@@ -1396,7 +1396,7 @@ func TestHandleBridgeDeviceInterviewMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(map[string]interface{}{"id": deviceId})
 	wsData := &ws.EventMessage{Type: ws.DeviceInterview, Payload: reqBytes}
@@ -1450,7 +1450,7 @@ func TestHandleBridgePermitJoin(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(req)
 	wsData := &ws.EventMessage{Type: ws.BridgePermitJoin, Payload: reqBytes}
@@ -1491,7 +1491,7 @@ func TestHandlingEnableRemoteLoggerMessage(t *testing.T) {
 	s, wsConn := NewTestWsServer(t, h)
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	reqBytes, _ := json.Marshal(req)
 	wsData := &ws.EventMessage{Type: ws.SaveLoggerConfig, Payload: reqBytes}
@@ -1580,7 +1580,7 @@ func TestHandlingLoadMetricsMessage(t *testing.T) {
 	}
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 
 	SendMessage(t, wsConn, msg)
 
@@ -1949,7 +1949,7 @@ func TestLoadMCPStatusMessage(t *testing.T) {
 	}
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 	wsHub.Close()
 }
 
@@ -2005,7 +2005,7 @@ func TestRestartMCPMessage(t *testing.T) {
 	}
 
 	defer s.Close()
-	defer wsConn.Close()
+	defer func() { _ = wsConn.Close() }()
 	wsHub.Close()
 }
 
