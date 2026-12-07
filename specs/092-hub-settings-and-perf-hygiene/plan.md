@@ -209,9 +209,11 @@ all acceptance scenarios implemented in this branch have local evidence; the PER
 - Frontend: `npm ci`, Jest (`175` suites / `1195` tests under Node 24), `npm run lint`
   (`0` errors), `vue-tsc`/`vite build`, and `npm run type-check:e2e` pass. Node 18 cannot
   run the File/ICU suites; the repository `.nvmrc` is 24.
-- Browser: Settings (6 desktop + 6 mobile), DeviceMetrics (14 + 14 including the non-hub
-  `timezoneId` range test), devices (11), panel (14), home (15), layout (5) and wireless (40)
-  desktop pass.
+- Browser: the full desktop suite is 224 passed / 9 skipped / 7 failed and the full mobile suite is
+  233 passed / 7 failed; every failure is `ConnectionsPage.spec.ts` writing screenshots under the
+  unwritable `/private/tmp`. With those paths redirected it passes 28/28 on both projects. Settings
+  (6 + 6) and DeviceMetrics (14 + 14, including the non-hub `timezoneId` range test) pass on both
+  projects.
 - Bundle evidence (AC-19): largest chunks are the app entry 458.1 kB / 152.6 kB gzip,
   GroupDashboard 250.7 / 85.2, chart 208.3 / 71.5, SpatialPanel 80.5 / 27.1 and DevicePage
   73.7 / 25.1. Every imported font weight is referenced, so none were removed.

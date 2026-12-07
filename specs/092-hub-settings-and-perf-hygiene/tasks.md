@@ -96,12 +96,18 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally
 - [x] T031 — Frontend: `npm ci` PASS; Jest PASS with Node 24 (175 suites / 1195 tests after the
   follow-up tests; Node 18 cannot run the ICU/File suites); `npm run lint` PASS (0 errors);
   `npm run build` PASS under Node 24; `npm run type-check:e2e` PASS.
-- [x] T032 — Browser: `Settings.spec.ts` desktop + mobile PASS (6 each), `DeviceMetrics.spec.ts`
-  desktop PASS (14) and mobile PASS (14, including the non-hub `timezoneId` range test),
-  `layout.spec.ts` desktop PASS (5), `devices.spec.ts` desktop PASS (11), `panel.spec.ts`
-  desktop PASS (14), `home.spec.ts` desktop PASS (15) and `wireless.spec.ts` desktop PASS (40). Running desktop and
-  mobile projects in one command can race the shared mock’s hub settings; run projects separately
-  as the repository commands do.
+- [x] T032 — Browser: full desktop suite PASS 224 / 9 skipped / 7 failed and full mobile suite PASS
+  233 / 7 failed. Every failure is `ConnectionsPage.spec.ts` writing screenshots under
+  `/private/tmp`, which is unwritable on Linux; with those eight paths redirected, that spec
+  passes 28/28 on desktop and 28/28 on mobile. `Settings.spec.ts` and `DeviceMetrics.spec.ts`
+  pass 6/6 and 14/14 per project after the final changes. Running desktop and mobile projects
+  in one command can race the shared mock’s hub settings; run projects separately as the
+  repository commands do.
 - [x] T033 — Docs updated (`docs/improvement-plans` README/03/04/09, `docs/setup.md`); MINOR bump
   `frontend/package.json` 2.2.0 → 2.3.0.
 - [x] T034 — Final diff review complete; findings fixed in T040–T057 and recorded in `plan.md`.
+- [x] T058 — Verified the review findings: `TestIntentHandler_InvalidRangePrecedesResolution`
+  fails when the early range check is removed, the skipped-date zone test fails against a
+  UTC-midnight fallback (both restored after the check), and the explicit-zone unit tests pass.
+  The named browser specs were re-run on both projects, and `ConnectionsPage` passes once its
+  screenshot directory is writable.
