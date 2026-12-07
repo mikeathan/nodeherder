@@ -32,6 +32,9 @@ test('logger is usable by keyboard and blocks edits while disconnected', async (
   const level = page.getByRole('combobox', { name: 'Minimum level' });
   await level.focus();
   await expect(level).toBeFocused();
+  // The socket is opened during mount, so a fast machine can reach this point before the
+  // route handler armed the close handle; a missing handle silently skipped the disconnect.
+  await expect.poll(() => disconnect !== undefined).toBe(true);
   disconnected = true;
   await disconnect?.();
   await expect(level).toBeDisabled();

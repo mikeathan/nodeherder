@@ -138,7 +138,7 @@ test('integration sections persist through operations, Help, reload and history'
   );
   await tabs.getByRole('link', { name: 'Help', exact: true }).click();
   await page.screenshot({
-    path: `/private/tmp/nodeherder-032-sections-help-${testInfo.project.name}.png`,
+    path: testInfo.outputPath('sections-help.png'),
     fullPage: true,
   });
   await page.reload();
@@ -173,7 +173,7 @@ test('direct provider entry exposes shared provider sections without guessing an
 test('manual setup, results and settings stay inside Integrations', async ({ page }, testInfo) => {
   await signInConnections(page);
   await addConnection(page);
-  await page.screenshot({ path: `/private/tmp/nodeherder-032-results-${testInfo.project.name}.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('results.png'), fullPage: true });
   await page.locator('.waste-schedule-status > summary').click();
   await expect(page.getByText(/Refresh is manual/)).toBeVisible();
   await page.locator('.waste-schedule-status > summary').click();
@@ -200,7 +200,7 @@ test('Form and YAML repair share a draft across Help and work without horizontal
   await addConnection(page);
   await page.getByRole('link', { name: 'Configure operations', exact: true }).click();
   await expect(page.getByRole('textbox', { name: 'Display name', exact: true })).toBeVisible();
-  await page.screenshot({ path: `/private/tmp/nodeherder-032-editor-${testInfo.project.name}.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('editor.png'), fullPage: true });
   await page.getByRole('textbox', { name: 'Display name', exact: true }).fill('Waste dates provider');
   await page.getByRole('textbox', { name: 'Display name', exact: true }).press('Tab');
   await expect(page.getByRole('textbox', { name: 'Provider URL', exact: true })).toBeFocused();
@@ -401,13 +401,13 @@ test('three collection headers and dates align with colour-matched bin illustrat
   }
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.screenshot({
-    path: `/private/tmp/nodeherder-032-colour-bins-${testInfo.project.name}.png`,
+    path: testInfo.outputPath('colour-bins.png'),
     fullPage: true,
   });
   await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
   await page.screenshot({
-    path: `/private/tmp/nodeherder-032-colour-bins-dark-${testInfo.project.name}.png`,
+    path: testInfo.outputPath('colour-bins-dark.png'),
     fullPage: true,
   });
 });
@@ -424,7 +424,7 @@ test('board shows saved results and direct card navigation', async ({ page }, te
   await expect(page.getByRole('button', { name: 'Reload providers', exact: true })).toHaveCount(0);
   const bounds = await widget.boundingBox();
   expect(bounds!.width).toBeLessThan(500);
-  await page.screenshot({ path: `/private/tmp/nodeherder-032-board-${testInfo.project.name}.png`, fullPage: true });
+  await page.screenshot({ path: testInfo.outputPath('board.png'), fullPage: true });
   await widget.getByRole('button', { name: 'Refresh Bin collections', exact: true }).click();
   await expect(page).toHaveURL(/\/integrations$/);
   const link = widget.getByRole('link', { name: 'Open Bin collections integration', exact: true });
@@ -585,7 +585,7 @@ test('compact integration entries fit long names in both themes and restore boar
   for (const theme of ['dark', 'light']) {
     await page.getByRole('button', { name: `Switch to ${theme} mode`, exact: true }).click();
     await page.screenshot({
-      path: `/private/tmp/nodeherder-032-board-three-${theme}-${testInfo.project.name}.png`,
+      path: testInfo.outputPath(`board-three-${theme}.png`),
       fullPage: true,
       animations: 'disabled',
     });
@@ -768,7 +768,7 @@ test('widget and full results show bins in upcoming collection-date order', asyn
   ]);
 });
 
-test('weather details retain five-day mobile pages and desktop scrolling', async ({ page }) => {
+test('weather details retain five-day mobile pages and desktop scrolling', async ({ page }, testInfo) => {
   await signInConnections(page);
   await ui.integrations.setup(page, 'Weather', 'Open-Meteo');
   await expect(page.getByRole('textbox', { name: 'API key / token' })).toHaveCount(0);
@@ -788,7 +788,7 @@ test('weather details retain five-day mobile pages and desktop scrolling', async
     await expect(page.getByText('Days 6–10 of 15', { exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Previous', exact: true }).click();
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBeTruthy();
-    await page.screenshot({ path: `/private/tmp/nodeherder-weather-${width}.png`, fullPage: true });
+    await page.screenshot({ path: testInfo.outputPath(`weather-${width}.png`), fullPage: true });
   }
 });
 
