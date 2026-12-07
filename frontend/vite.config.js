@@ -3,6 +3,7 @@ import vue from '@vitejs/plugin-vue';
 import { resolve } from 'path';
 import Components from 'unplugin-vue-components/vite';
 import { PrimeVueResolver } from '@primevue/auto-import-resolver';
+import { visualizer } from 'rollup-plugin-visualizer';
 import { createRequire } from 'module';
 
 const require = createRequire(import.meta.url);
@@ -24,6 +25,16 @@ export default defineConfig(() => ({
     Components({
       resolvers: [PrimeVueResolver()],
     }),
+    ...(process.env.ANALYZE
+      ? [
+        visualizer({
+          filename: 'bundle-report.html',
+          gzipSize: true,
+          brotliSize: true,
+          template: 'treemap',
+        }),
+      ]
+      : []),
   ],
   define: {
     __APP_VERSION__: JSON.stringify(appVersion),

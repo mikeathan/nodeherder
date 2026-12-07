@@ -92,57 +92,72 @@ Returns configured integration summaries and resource identifiers.
 `
 
 // PromptResource provides the system prompt as an MCP resource.
+//
+// The cache is lazy: change notifications only mark it stale. Rebuilding inside the store's
+// synchronous dirty callback would call LoadHubState while a settings save holds the config
+// cache lock, which is a same-goroutine lock re-entry.
 type PromptResource struct {
 	store         DeviceStore
 	cachedSummary []byte
+	stale         bool
 	mu            sync.RWMutex
+	buildMu       sync.Mutex
 }
 
 // NewPromptResource creates a new PromptResource.
 func NewPromptResource(store DeviceStore) *PromptResource {
-	r := &PromptResource{store: store}
-	r.buildCache()
+	r := &PromptResource{store: store, stale: true}
+	if err := r.buildCache(); err != nil {
+		log.Printf("Error loading hub state for prompt cache: %v", err)
+	}
 
-	store.RegisterIsDirtyCallback(func() {
-		r.buildCache()
-	})
-
+	store.RegisterIsDirtyCallback(r.markStale)
 	return r
 }
 
-func (r *PromptResource) buildCache() {
+func (r *PromptResource) markStale() {
+	r.mu.Lock()
+	r.stale = true
+	r.mu.Unlock()
+}
+
+func (r *PromptResource) buildCache() error {
+	r.buildMu.Lock()
+	defer r.buildMu.Unlock()
+
 	state, err := r.store.LoadHubState()
 	if err != nil {
-		log.Printf("Error loading hub state for prompt cache: %v", err)
-		return
+		return err
 	}
-
 	deviceSummary := buildDeviceSummary(state.Devices)
 	content := fmt.Appendf(nil, SystemPrompt, deviceSummary)
 
 	r.mu.Lock()
 	r.cachedSummary = content
+	r.stale = false
 	r.mu.Unlock()
+	return nil
 }
 
-// GetContent returns the system prompt as text.
+// GetContent returns the system prompt as text, rebuilding a stale cache on demand.
 func (r *PromptResource) GetContent() ([]byte, error) {
 	r.mu.RLock()
-	defer r.mu.RUnlock()
+	content := r.cachedSummary
+	stale := r.stale
+	r.mu.RUnlock()
 
-	if r.cachedSummary == nil {
-		// Fallback if cache is empty (shouldn't happen if initialized correctly, but good for safety)
-		// Or if initial load failed. Try one more time?
-		// For now, let's just return an error or try to rebuild.
-		r.mu.RUnlock()
-		r.buildCache()
-		r.mu.RLock()
-		if r.cachedSummary == nil {
-			return nil, fmt.Errorf("failed to load system prompt content")
+	if content == nil || stale {
+		if err := r.buildCache(); err != nil && content == nil {
+			return nil, fmt.Errorf("failed to load system prompt content: %w", err)
 		}
+		r.mu.RLock()
+		content = r.cachedSummary
+		r.mu.RUnlock()
 	}
-
-	return r.cachedSummary, nil
+	if content == nil {
+		return nil, fmt.Errorf("failed to load system prompt content")
+	}
+	return content, nil
 }
 
 func buildDeviceSummary(devs []*devices.Device) string {

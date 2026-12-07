@@ -34,9 +34,9 @@ lightweight path. Nothing here records approval, ratification or an exception.
 3. **Done (specs 088–090):** PERF-03, DEP-06, DEP-07.
 4. **Done (spec 092):** FEAT-02, FEUI-07, PERF-05, PERF-07, the PERF-08 round-trip and
    PERF-09, including hub-zone history calendar boundaries, daily buckets, custom ranges, panel/
-   spatial/status clocks and chart ticks, plus MCP explicit `from`/`to` ranges. Remaining from
-   those plans: the PERF-08 configurable level policy. **Next (structural):** PERF-02, PERF-04,
-   PERF-06, DEP-08/DEP-09, E2E-06…E2E-11, DOC-02…DOC-09, CI-07 release notes.
+   spatial/status clocks and chart ticks, plus MCP explicit `from`/`to` ranges. **Done (spec 094):**
+   PERF-00, PERF-02, PERF-04, PERF-06 and the PERF-08 level policy; rollups remain FEAT-08.
+   **Next (structural):** DEP-08/DEP-09, E2E-06…E2E-11, DOC-02…DOC-09, CI-07 release notes.
 5. **Features:** FEAT-01 (health) and FEAT-02 (hub settings) are done; FEAT-03…FEAT-11 remain.
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.

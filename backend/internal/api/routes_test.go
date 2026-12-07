@@ -1559,3 +1559,71 @@ func TestListLogFilesIncludesMetadata(t *testing.T) {
 		t.Fatal("modified timestamp was not populated")
 	}
 }
+
+func BenchmarkHubStateHandler(b *testing.B) {
+	appStore, err := utils_test.CreateStoreWithDevices()
+	if err != nil {
+		b.Fatal(err)
+	}
+	handler := api.NewHubStateHandler(appStore, 0)
+	req := httptest.NewRequest(http.MethodGet, "/", nil)
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, req)
+		if rr.Code != http.StatusOK {
+			b.Fatalf("status = %d", rr.Code)
+		}
+	}
+}
+
+func TestHubStateHandler_FragmentsMatchFullMarshalAndInvalidate(t *testing.T) {
+	appStore, err := utils_test.CreateStoreWithDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := api.NewHubStateHandler(appStore, 15*time.Minute)
+	request := func() []byte {
+		rr := httptest.NewRecorder()
+		handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+		if rr.Code != http.StatusOK {
+			t.Fatalf("status = %d", rr.Code)
+		}
+		return rr.Body.Bytes()
+	}
+
+	first := request()
+	state, err := appStore.LoadHubState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(first, expected) {
+		t.Fatalf("fragmented hub state differs from full marshal\nfragmented: %s\nfull: %s", first, expected)
+	}
+	if second := request(); !bytes.Equal(first, second) {
+		t.Fatal("unchanged cached request returned different bytes")
+	}
+
+	device := state.Devices[0]
+	device.SetLastSeen("2026-12-07T12:00:00Z")
+	if err := appStore.StoreDevice(device.GetFriendlyName(), device); err != nil {
+		t.Fatal(err)
+	}
+	updated := request()
+	state, err = appStore.LoadHubState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err = json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(updated, expected) {
+		t.Fatalf("updated fragmented hub state differs from full marshal\nfragmented: %s\nfull: %s", updated, expected)
+	}
+}

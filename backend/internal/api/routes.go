@@ -470,6 +470,11 @@ func (h *DataCollectorHandler) ServeHTTP(w http.ResponseWriter, r *http.Request)
 	w.Write([]byte("Success"))
 }
 
+type deviceFragment struct {
+	revision uint64
+	bytes    []byte
+}
+
 // HubStateHandler serves the encoded hub state from a cache that is reused until it expires or
 // the store reports a change.
 //
@@ -487,6 +492,9 @@ type HubStateHandler struct {
 	cachedHubState   []byte
 	cachedGeneration uint64
 	cacheLastUpdated time.Time
+	fragments        map[string]deviceFragment
+	configRevision   uint64
+	configBytes      []byte
 
 	refreshMu sync.Mutex
 }
@@ -496,6 +504,7 @@ func NewHubStateHandler(appStore store.AppStore, cacheExpiration time.Duration) 
 	sh := &HubStateHandler{
 		store:           appStore,
 		cacheExpiration: cacheExpiration,
+		fragments:       make(map[string]deviceFragment),
 	}
 
 	sh.store.RegisterIsDirtyCallback(sh.setDirty)
@@ -526,13 +535,29 @@ func (h *HubStateHandler) current() ([]byte, error) {
 	if data, ok := h.fresh(); ok {
 		return data, nil // another request refreshed while this one waited
 	}
+	// A TTL expiry forces a full rebuild even when fragments are still current.
+	h.mu.Lock()
+	if len(h.cachedHubState) == 0 || time.Since(h.cacheLastUpdated) > h.cacheExpiration {
+		h.fragments = make(map[string]deviceFragment)
+		h.configBytes = nil
+		h.configRevision = 0
+	}
+	h.mu.Unlock()
+
 	// Capture the generation before loading: changes after this point make the entry stale.
 	generation := h.generation.Load()
 	state, err := h.store.LoadHubState()
 	if err != nil {
 		return nil, err
 	}
-	data, err := json.Marshal(state)
+
+	revisions, fragmented := h.store.(store.HubStateRevisions)
+	var data []byte
+	if fragmented {
+		data, err = h.buildFragments(state, revisions)
+	} else {
+		data, err = json.Marshal(state)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -542,6 +567,75 @@ func (h *HubStateHandler) current() ([]byte, error) {
 	h.cacheLastUpdated = time.Now()
 	h.mu.Unlock()
 	return data, nil
+}
+
+// buildFragments marshals only devices whose revision changed. Config is cached separately
+// because settings writes invalidate it without touching device fragments.
+func (h *HubStateHandler) buildFragments(state *hub.HubState, revisions store.HubStateRevisions) ([]byte, error) {
+	configRevision := revisions.ConfigRevision()
+	h.mu.RLock()
+	configBytes, cachedConfigRevision := h.configBytes, h.configRevision
+	fragments := make(map[string]deviceFragment, len(h.fragments))
+	for id, fragment := range h.fragments {
+		fragments[id] = fragment
+	}
+	h.mu.RUnlock()
+
+	if configBytes == nil || cachedConfigRevision != configRevision {
+		encoded, err := json.Marshal(state.Config)
+		if err != nil {
+			return nil, err
+		}
+		configBytes = encoded
+	}
+
+	next := make(map[string]deviceFragment, len(state.Devices))
+	deviceBytes := make([][]byte, 0, len(state.Devices))
+	for _, device := range state.Devices {
+		if device == nil {
+			deviceBytes = append(deviceBytes, []byte("null"))
+			continue
+		}
+		revision := revisions.DeviceRevision(device.Id)
+		if cached, ok := fragments[device.Id]; ok && cached.revision == revision && device.Id != "" {
+			deviceBytes = append(deviceBytes, cached.bytes)
+			next[device.Id] = cached
+			continue
+		}
+		encoded, err := json.Marshal(device)
+		if err != nil {
+			return nil, err
+		}
+		deviceBytes = append(deviceBytes, encoded)
+		if device.Id != "" {
+			next[device.Id] = deviceFragment{revision: revision, bytes: encoded}
+		}
+	}
+
+	var buffer bytes.Buffer
+	buffer.WriteString(`{"config":`)
+	buffer.Write(configBytes)
+	buffer.WriteString(`,"devices":`)
+	if state.Devices == nil {
+		buffer.WriteString("null")
+	} else {
+		buffer.WriteByte('[')
+		for i, encoded := range deviceBytes {
+			if i > 0 {
+				buffer.WriteByte(',')
+			}
+			buffer.Write(encoded)
+		}
+		buffer.WriteByte(']')
+	}
+	buffer.WriteByte('}')
+
+	h.mu.Lock()
+	h.fragments = next
+	h.configBytes = configBytes
+	h.configRevision = configRevision
+	h.mu.Unlock()
+	return buffer.Bytes(), nil
 }
 
 func (h *HubStateHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

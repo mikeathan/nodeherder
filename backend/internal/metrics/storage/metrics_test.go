@@ -2,7 +2,9 @@ package storage_test
 
 import (
 	"context"
+	"encoding/binary"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"node-herder/internal/metrics/domain"
 	"node-herder/internal/metrics/query"
@@ -13,8 +15,11 @@ import (
 	"node-herder/utils"
 	utilsstorage "node-herder/utils/storage"
 	"os"
+	"path/filepath"
 	"testing"
 	"time"
+
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 func TestGenerateMockMetrics(t *testing.T) {
@@ -1389,22 +1394,22 @@ func TestDeleteBeforeKeepsCutoffAndNewerReadings(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer func() { _ = kvdb.Close() }()
-	var keys []string
-	if err := kvdb.ViewInRange("device", []byte(""), []byte{0xff}, func(key, _ []byte) error {
-		keys = append(keys, string(key))
+	var keys [][]byte
+	if err := kvdb.ViewNestedRange("device", "temperature", []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(key, _ []byte) error {
+		keys = append(keys, append([]byte(nil), key...))
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
 	if len(keys) != 2 {
-		t.Fatalf("retained %d readings, want the cutoff and newer reading: %v", len(keys), keys)
+		t.Fatalf("retained %d readings, want the cutoff and newer reading", len(keys))
 	}
-	generator := domain.NewTimestampedKeyGenerator(clock)
 	for _, key := range keys {
-		at, err := generator.GetTimestampFromkey([]byte(key))
-		if err != nil {
-			t.Fatal(err)
+		if len(key) != 8 {
+			t.Fatalf("v2 key length = %d, want 8", len(key))
 		}
+		nanos := int64(binary.BigEndian.Uint64(key) ^ (1 << 63))
+		at := time.Unix(0, nanos).UTC()
 		if at.Before(cutoff) {
 			t.Fatalf("retained reading %s older than cutoff %s", at, cutoff)
 		}
@@ -1440,7 +1445,7 @@ func TestPruneRemovesOnlyExpiredReadings(t *testing.T) {
 	}
 	defer func() { _ = kvdb.Close() }()
 	count := 0
-	if err := kvdb.ViewInRange("device", []byte(""), []byte{0xff}, func(_, _ []byte) error {
+	if err := kvdb.ViewNestedRange("device", "temperature", []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(_, _ []byte) error {
 		count++
 		return nil
 	}); err != nil {
@@ -1454,10 +1459,16 @@ func TestPruneRemovesOnlyExpiredReadings(t *testing.T) {
 func TestMaintenanceRecordsPruneOutcome(t *testing.T) {
 	filename := utils_test.Tempfile()
 	t.Cleanup(func() { _ = os.Remove(filename) })
-	repo, _, err := utils_test.CreateMetricsRepo(filename)
+	repo, clock, err := utils_test.CreateMetricsRepo(filename)
 	if err != nil {
 		t.Fatal(err)
 	}
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(now.Add(-48 * time.Hour))
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+	clock.SetMockTime(now)
 
 	if err := repo.Prune(24 * time.Hour); err != nil {
 		t.Fatal(err)
@@ -1465,6 +1476,9 @@ func TestMaintenanceRecordsPruneOutcome(t *testing.T) {
 	status := repo.Maintenance()
 	if status.LastStartedAt.IsZero() || status.LastFinishedAt.IsZero() || status.LastError != "" {
 		t.Fatalf("successful prune status = %+v", status)
+	}
+	if status.WriteCount != 1 || status.FlushCount != 1 || status.PrunedReadings != 1 || status.LastWriteAt.IsZero() || status.LastWriteError != "" {
+		t.Fatalf("metrics counters = %+v", status)
 	}
 
 	if err := repo.Close(); err != nil {
@@ -1476,5 +1490,409 @@ func TestMaintenanceRecordsPruneOutcome(t *testing.T) {
 	status = repo.Maintenance()
 	if status.LastError != "prune_failed" || status.LastFinishedAt.IsZero() {
 		t.Fatalf("failed prune status = %+v", status)
+	}
+}
+
+func BenchmarkStore(b *testing.B) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(b.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		b.Fatal(err)
+	}
+	clock := mocks.NewMockClock(func() time.Time { return time.Now().UTC() })
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	dev := createMockDevice("bench-store", "bench", 8, "numeric", time.Now(), nil)
+	payload := map[string]any{}
+	for name := range dev.Exposes {
+		payload[name] = float32(21.5)
+	}
+	base := time.Now().UTC()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		clock.SetMockTime(base.Add(time.Duration(i) * time.Millisecond))
+		if err := repo.Store(dev.Id, payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkBufferedStore(b *testing.B) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(b.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		b.Fatal(err)
+	}
+	clock := mocks.NewMockClock(func() time.Time { return time.Now().UTC() })
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	dev := createMockDevice("bench-buffered", "bench", 8, "numeric", time.Now(), nil)
+	payload := map[string]any{}
+	for name := range dev.Exposes {
+		payload[name] = float32(21.5)
+	}
+	base := time.Now().UTC()
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		clock.SetMockTime(base.Add(time.Duration(i) * time.Millisecond))
+		if err := repo.Store(dev.Id, payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+	b.StopTimer()
+	if err := repo.(*metricsstorage.MetricsRepo).Flush(context.Background()); err != nil {
+		b.Fatal(err)
+	}
+}
+
+func BenchmarkQueryRange(b *testing.B) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(b.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		b.Fatal(err)
+	}
+	clock := mocks.NewMockClock(func() time.Time { return time.Now().UTC() })
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0)
+	if err != nil {
+		b.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	dev := createMockDevice("bench-query", "bench", 8, "numeric", time.Now(), nil)
+	payload := map[string]any{}
+	for name := range dev.Exposes {
+		payload[name] = float32(21.5)
+	}
+	base := time.Now().UTC().Add(-24 * time.Hour)
+	const samples = 2_000
+	for i := 0; i < samples; i++ {
+		clock.SetMockTime(base.Add(time.Duration(i) * time.Second))
+		if err := repo.Store(dev.Id, payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+	from, to := base, base.Add(time.Duration(samples)*time.Second)
+	expose := "property_bench-query_1"
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		collector, err := domain.NewExposeResult(expose, "numeric", domain.AggNone, from, to)
+		if err != nil {
+			b.Fatal(err)
+		}
+		if _, err := repo.QueryDevice(dev.Id, from, to, nil, map[string]domain.ExposeResult{expose: collector}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func BenchmarkPrune(b *testing.B) {
+	for i := 0; i < b.N; i++ {
+		b.StopTimer()
+		kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(b.TempDir(), "metrics.db"), "metrics")
+		if err != nil {
+			b.Fatal(err)
+		}
+		clock := mocks.NewMockClock(func() time.Time { return time.Now().UTC() })
+		repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0)
+		if err != nil {
+			b.Fatal(err)
+		}
+		dev := createMockDevice("bench-prune", "bench", 4, "numeric", time.Now(), nil)
+		base := time.Now().UTC().Add(-48 * time.Hour)
+		for n := 0; n < 5_000; n++ {
+			clock.SetMockTime(base.Add(time.Duration(n) * time.Second))
+			if err := repo.Store(dev.Id, map[string]any{"property_bench-prune_1": float32(n)}); err != nil {
+				b.Fatal(err)
+			}
+		}
+		clock.SetMockTime(time.Now().UTC())
+		b.StartTimer()
+		if err := repo.Prune(24 * time.Hour); err != nil {
+			b.Fatal(err)
+		}
+		b.StopTimer()
+		_ = repo.Close()
+	}
+}
+
+func writeLegacyReading(t *testing.T, kvdb utilsstorage.KeyValueDatabase, clock *mocks.MockClock, deviceID, expose string, at time.Time, value any) {
+	t.Helper()
+	clock.SetMockTime(at)
+	key := domain.NewTimestampedKeyGenerator(clock).CreateKeyFromTimestamp(expose, at)
+	encoded, err := utils.AnyToByteArray(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := kvdb.SetBatch(deviceID, map[string]any{string(key): encoded}, func(k string, v any) ([]byte, []byte, error) {
+		return []byte(k), v.([]byte), nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestMetricsMigrationReadsLegacyDataAndActivatesV2(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	writeLegacyReading(t, kvdb, clock, "legacy-device", "temperature", base, float32(10))
+	writeLegacyReading(t, kvdb, clock, "legacy-device", "temperature", base.Add(time.Minute), float32(20))
+
+	clock.SetMockTime(base.Add(2 * time.Minute))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dev := createMockDevice("legacy-device", "legacy", 1, "numeric", base, nil)
+	dev.Exposes["temperature"] = devices.NewEntity("temperature")
+	dev.Exposes["temperature"].Type = "numeric"
+	collector, err := domain.NewExposeResult("temperature", "numeric", domain.AggNone, base, base.Add(2*time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.QueryDevice(dev.Id, base, base.Add(2*time.Minute), nil, map[string]domain.ExposeResult{"temperature": collector})
+	if err != nil {
+		t.Fatal(err)
+	}
+	numeric := domain.ToNumericExposeResults(result.Exposes[0])
+	if numeric == nil || len(numeric.Data) != 2 || numeric.Data[0].Y != 10 || numeric.Data[1].Y != 20 {
+		t.Fatalf("migrated data = %+v", result.Exposes)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	// v1 keys are retained for rollback and old-data reads.
+	legacy, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = legacy.Close() }()
+	legacyCount := 0
+	if err := legacy.ViewInRange("legacy-device", []byte(""), []byte{0xff}, func(_, value []byte) error {
+		if value != nil {
+			legacyCount++
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if legacyCount != 2 {
+		t.Fatalf("retained v1 readings = %d, want 2", legacyCount)
+	}
+}
+
+func TestMetricsMigrationIsIdempotentWithPartialV2Data(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	writeLegacyReading(t, kvdb, clock, "legacy-device", "temperature", base, float32(10))
+	// A previous crash left one v2 row but no completion marker.
+	if err := kvdb.WriteBatch([]utilsstorage.BatchEntry{{
+		Bucket: "legacy-device", SubBucket: "temperature",
+		Key: encodeTimestampForTest(base), Value: mustEncodeMetricValue(t, float32(10)),
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	clock.SetMockTime(base.Add(time.Minute))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	dev := createMockDevice("legacy-device", "legacy", 1, "numeric", base, nil)
+	dev.Exposes["temperature"] = devices.NewEntity("temperature")
+	dev.Exposes["temperature"].Type = "numeric"
+	collector, err := domain.NewExposeResult("temperature", "numeric", domain.AggNone, base, base.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.QueryDevice(dev.Id, base, base.Add(time.Minute), nil, map[string]domain.ExposeResult{"temperature": collector})
+	if err != nil {
+		t.Fatal(err)
+	}
+	numeric := domain.ToNumericExposeResults(result.Exposes[0])
+	if numeric == nil || len(numeric.Data) != 1 {
+		t.Fatalf("idempotent migration data = %+v", result.Exposes)
+	}
+}
+
+func encodeTimestampForTest(t time.Time) []byte {
+	var buffer [8]byte
+	binary.BigEndian.PutUint64(buffer[:], uint64(t.UnixNano())^(1<<63))
+	return buffer[:]
+}
+
+func mustEncodeMetricValue(t *testing.T, value any) []byte {
+	t.Helper()
+	encoded, err := domain.EncodeMetricValue(value)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return encoded
+}
+
+func TestBufferedMetricsReadYourWritesThroughTailCache(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, time.Minute, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	base := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(base)
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+	dev := createMockDevice("device", "device", 1, "numeric", base, nil)
+	dev.Exposes["temperature"] = devices.NewEntity("temperature")
+	dev.Exposes["temperature"].Type = "numeric"
+	collector, err := domain.NewExposeResult("temperature", "numeric", domain.AggNone, base, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.QueryDevice("device", base, base, nil, map[string]domain.ExposeResult{"temperature": collector})
+	if err != nil {
+		t.Fatal(err)
+	}
+	numeric := domain.ToNumericExposeResults(result.Exposes[0])
+	if numeric == nil || len(numeric.Data) != 1 {
+		t.Fatalf("read-your-writes result = %+v", result.Exposes)
+	}
+}
+
+func TestBufferedMetricsFlushOnClosePersistsSamples(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	base := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(base)
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo2, err := metricsstorage.NewMetricsRepoFromDatabase(reopened, clock, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo2.Close() }()
+	dev := createMockDevice("device", "device", 1, "numeric", base, nil)
+	dev.Exposes["temperature"] = devices.NewEntity("temperature")
+	dev.Exposes["temperature"].Type = "numeric"
+	collector, err := domain.NewExposeResult("temperature", "numeric", domain.AggNone, base, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo2.QueryDevice("device", base, base, nil, map[string]domain.ExposeResult{"temperature": collector})
+	if err != nil {
+		t.Fatal(err)
+	}
+	numeric := domain.ToNumericExposeResults(result.Exposes[0])
+	if numeric == nil || len(numeric.Data) != 1 {
+		t.Fatalf("persisted buffer result = %+v", result.Exposes)
+	}
+}
+
+func TestPurgeDropsPendingBufferedSamples(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	base := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(base)
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteBefore(base.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.(*metricsstorage.MetricsRepo).Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	dev := createMockDevice("device", "device", 1, "numeric", base, nil)
+	dev.Exposes["temperature"] = devices.NewEntity("temperature")
+	dev.Exposes["temperature"].Type = "numeric"
+	collector, err := domain.NewExposeResult("temperature", "numeric", domain.AggNone, base, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.QueryDevice("device", base, base, nil, map[string]domain.ExposeResult{"temperature": collector})
+	if err != nil && !errors.Is(err, berrors.ErrBucketNotFound) {
+		t.Fatal(err)
+	}
+	if err == nil && len(result.Exposes) != 0 {
+		t.Fatalf("purge left pending readings: %+v", result.Exposes)
+	}
+}
+
+func TestBufferedMetricsCoalescesWrites(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	base := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 100; i++ {
+		clock.SetMockTime(base.Add(time.Duration(i) * time.Millisecond))
+		if err := repo.Store("device", map[string]any{"temperature": float32(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	status := repo.Maintenance()
+	if status.WriteCount != 0 || status.FlushCount != 0 {
+		t.Fatalf("samples flushed before the interval: %+v", status)
+	}
+	if err := repo.(*metricsstorage.MetricsRepo).Flush(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	status = repo.Maintenance()
+	if status.WriteCount != 100 || status.FlushCount != 1 {
+		t.Fatalf("coalesced counters = %+v, want 100 writes in 1 flush", status)
 	}
 }

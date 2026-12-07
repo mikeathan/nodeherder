@@ -859,3 +859,46 @@ func createMockLivingRoomButtonDevices(brightnessValue float64, actionTimeValue 
 
 	return devices
 }
+
+func TestHubStateRevisionsAdvanceOnDeviceAndConfigChanges(t *testing.T) {
+	appStore := utils_test.CreateStore()
+	revisions, ok := appStore.(store.HubStateRevisions)
+	if !ok {
+		t.Fatal("app store does not expose hub-state revisions")
+	}
+	device := devices.NewDevice("dev-1")
+	device.SetFriendlyName("Device 1")
+	if err := appStore.StoreDevice(device.GetFriendlyName(), device); err != nil {
+		t.Fatal(err)
+	}
+	beforeDevice := revisions.DeviceRevision(device.Id)
+	if err := appStore.StoreDevice(device.GetFriendlyName(), device); err != nil {
+		t.Fatal(err)
+	}
+	if after := revisions.DeviceRevision(device.Id); after <= beforeDevice {
+		t.Fatalf("device revision did not advance: %d -> %d", beforeDevice, after)
+	}
+
+	// A removal keeps a tombstone revision so a re-add cannot reuse old bytes.
+	if err := appStore.RemoveDeviceById(device.Id); err != nil {
+		t.Fatal(err)
+	}
+	afterRemove := revisions.DeviceRevision(device.Id)
+	if afterRemove <= beforeDevice {
+		t.Fatalf("remove did not advance the revision: %d", afterRemove)
+	}
+
+	beforeConfig := revisions.ConfigRevision()
+	if _, err := appStore.AppConfig().SaveLoggerConfig(&settings.LoggerConfig{EnableRemoteLogger: false, Level: "info"}); err != nil {
+		t.Fatal(err)
+	}
+	if after := revisions.ConfigRevision(); after <= beforeConfig {
+		t.Fatalf("config revision did not advance: %d -> %d", beforeConfig, after)
+	}
+
+	beforeNotify := revisions.DeviceRevision(device.Id)
+	store.NotifyDeviceStateChanged(appStore, device.Id)
+	if after := revisions.DeviceRevision(device.Id); after <= beforeNotify {
+		t.Fatalf("notification revision did not advance: %d -> %d", beforeNotify, after)
+	}
+}

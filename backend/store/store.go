@@ -18,6 +18,24 @@ import (
 
 type AppStoreDirtyFlagCallback func()
 
+// HubStateRevisions is an optional capability used by the hub-state handler to cache
+// per-device JSON fragments. Test doubles that do not implement it keep the full-snapshot
+// path, so the capability can evolve without widening AppStore.
+type HubStateRevisions interface {
+	DeviceRevision(deviceID string) uint64
+	ConfigRevision() uint64
+	NotifyDeviceStateChanged(deviceID string)
+}
+
+// NotifyDeviceStateChanged invalidates one device's hub-state fragment when live state
+// changed without a persistence write (for example the availability timer). It is a no-op
+// for stores without the revision capability.
+func NotifyDeviceStateChanged(app AppStore, deviceID string) {
+	if revisions, ok := app.(HubStateRevisions); ok {
+		revisions.NotifyDeviceStateChanged(deviceID)
+	}
+}
+
 type AppStore interface {
 	StoreDevice(friendlyName string, device *devices.Device) error
 	RemoveDeviceById(id string) error
@@ -60,6 +78,10 @@ type appStore struct {
 	dirtyMu          sync.RWMutex
 	isDirtyCallbacks []AppStoreDirtyFlagCallback
 	deviceWriteMu    sync.Mutex
+
+	revisionMu      sync.Mutex
+	deviceRevisions map[string]uint64
+	configRevision  uint64
 }
 
 func NewAppStore(devices devices.Repository, metrics metrics.Repository, config *settings.AppConfigCache, assistantRepo assistant.Repository) (AppStore, error) {
@@ -71,11 +93,16 @@ func NewAppStore(devices devices.Repository, metrics metrics.Repository, config 
 		assistantRepo:    assistantRepo,
 		deviceIdMapper:   repository.NewDeviceIdMapper(devices),
 		isDirtyCallbacks: []AppStoreDirtyFlagCallback{},
+		deviceRevisions:  make(map[string]uint64),
 	}
 	if config != nil {
 		// Hub state embeds the configuration, so a settings save must invalidate it just like a
-		// device write does (spec 075 AC-18).
-		config.RegisterChangeListener(app.markDirty)
+		// device write does (spec 075 AC-18). The listener only bumps a counter: it runs while
+		// the config cache lock is held and must not read config back.
+		config.RegisterChangeListener(func() {
+			app.bumpConfigRevision()
+			app.markDirty()
+		})
 	}
 
 	return app, nil
@@ -99,6 +126,45 @@ func (s *appStore) markDirty() {
 	for _, cb := range callbacks {
 		cb()
 	}
+}
+
+func (s *appStore) bumpDeviceRevision(deviceID string) {
+	if deviceID == "" {
+		return
+	}
+	s.revisionMu.Lock()
+	s.deviceRevisions[deviceID]++
+	s.revisionMu.Unlock()
+}
+
+func (s *appStore) bumpConfigRevision() {
+	s.revisionMu.Lock()
+	s.configRevision++
+	s.revisionMu.Unlock()
+}
+
+// DeviceRevision returns the monotonic revision for one device. A removed device keeps a
+// tombstone revision so re-adding the same ID cannot reuse cached bytes.
+func (s *appStore) DeviceRevision(deviceID string) uint64 {
+	s.revisionMu.Lock()
+	defer s.revisionMu.Unlock()
+	return s.deviceRevisions[deviceID]
+}
+
+// ConfigRevision returns the monotonic revision across successful settings writes.
+func (s *appStore) ConfigRevision() uint64 {
+	s.revisionMu.Lock()
+	defer s.revisionMu.Unlock()
+	return s.configRevision
+}
+
+// NotifyDeviceStateChanged invalidates one device fragment without writing device state.
+func (s *appStore) NotifyDeviceStateChanged(deviceID string) {
+	if deviceID == "" {
+		return
+	}
+	s.bumpDeviceRevision(deviceID)
+	s.markDirty()
 }
 
 func (s *appStore) LoadHubState() (*hub.HubState, error) {
@@ -188,6 +254,7 @@ func (s *appStore) RemoveDeviceById(id string) error {
 		return err
 	}
 
+	s.bumpDeviceRevision(id)
 	s.markDirty()
 	return nil
 }
@@ -197,11 +264,14 @@ func (s *appStore) StoreDevice(friendlyName string, device *devices.Device) erro
 		return fmt.Errorf("device is required")
 	}
 	s.deviceWriteMu.Lock()
+	id := s.ResolveFriendlyName(friendlyName)
 	err := s.storeDevice(friendlyName, device)
 	s.deviceWriteMu.Unlock()
 	if err != nil {
 		return err
 	}
+	s.bumpDeviceRevision(id)
+	s.bumpDeviceRevision(device.Id)
 	s.markDirty()
 	return nil
 }
@@ -302,7 +372,7 @@ func (s *appStore) AllDevices() ([]*devices.Device, error) {
 	if err == nil {
 		// sort by friendly name
 		sort.Slice(devs, func(i, j int) bool {
-			return devs[i].FriendlyName < devs[j].FriendlyName
+			return devs[i].GetFriendlyName() < devs[j].GetFriendlyName()
 		})
 	}
 
@@ -311,6 +381,16 @@ func (s *appStore) AllDevices() ([]*devices.Device, error) {
 
 func (s *appStore) ResolveFriendlyName(friendlyName string) string {
 	return s.deviceIdMapper.ResolveFriendlyName(friendlyName)
+}
+
+// Close flushes and releases resources owned by the store. The HTTP server calls it
+// through a shutdown hook after requests have drained. Device and bridge state are
+// memory-only; metrics owns the only buffered writer.
+func (s *appStore) Close() error {
+	if s.metrics == nil {
+		return nil
+	}
+	return s.metrics.Close()
 }
 
 // BackupSources names the persisted state owned by the store. Device and bridge state is

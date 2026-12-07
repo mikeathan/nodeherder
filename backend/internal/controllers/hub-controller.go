@@ -1088,6 +1088,9 @@ func (d *HubController) handleDeviceAvailabilityChanged(p *devices.UpdatePackage
 	if err := d.eventHub.Broadcast(ws.DeviceUpdated, p); err != nil {
 		reportDeviceOutputError(p.Id, fmt.Errorf("broadcast availability: %w", err))
 	}
+	// Availability changes do not always persist a device, so invalidate the cached hub-state
+	// fragment explicitly. This is notification-only and does not change device semantics.
+	store.NotifyDeviceStateChanged(d.store, p.Id)
 }
 
 func (d *HubController) handleDeviceMeasurementsUpdated(device *devices.Device, payload map[string]interface{}) error {

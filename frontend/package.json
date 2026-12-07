@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "2.3.0",
+  "version": "3.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -14,6 +14,7 @@
     "type-check": "vue-tsc --noEmit --watch",
     "type-check:e2e": "tsc --noEmit --project tsconfig.e2e.json",
     "build": "vue-tsc --noEmit --project tsconfig.build.json && vite build",
+    "build:analyze": "vue-tsc --noEmit --project tsconfig.build.json && ANALYZE=1 vite build",
     "build:e2e": "vite build --mode e2e",
     "preview": "vite preview",
     "preview:e2e": "vite preview --port 4100 --strictPort",
@@ -97,6 +98,7 @@
     "eslint-plugin-vue": "^10.11.1",
     "globals": "^15.14.0",
     "jest": "^30.5.2",
+    "rollup-plugin-visualizer": "^6.0.0",
     "ts-jest": "^29.4.15",
     "typescript": "^5.6.3",
     "typescript-eslint": "^8.18.2",

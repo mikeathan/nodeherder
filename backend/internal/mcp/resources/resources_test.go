@@ -4,8 +4,11 @@ import (
 	"node-herder/internal/mcp/resources"
 	"node-herder/models/devices"
 	"node-herder/models/hub"
+	"node-herder/models/settings"
 	"node-herder/store"
+	utils_test "node-herder/testing"
 	"testing"
+	"time"
 )
 
 // mockDeviceStore implements the store interface for testing
@@ -152,5 +155,27 @@ func TestPromptResource_ContainsBooleanInterpretationSection(t *testing.T) {
 		if !contains(contentStr, section) {
 			t.Errorf("GetContent() missing expected boolean section: %q", section)
 		}
+	}
+}
+
+func TestPromptResourceSettingsSaveDoesNotDeadlock(t *testing.T) {
+	appStore := utils_test.CreateStore()
+	prompt := resources.NewPromptResource(appStore)
+
+	done := make(chan error, 1)
+	go func() {
+		_, err := appStore.AppConfig().SaveLoggerConfig(&settings.LoggerConfig{EnableRemoteLogger: false, Level: "info"})
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatal("saving settings deadlocked with a registered prompt resource")
+	}
+	if _, err := prompt.GetContent(); err != nil {
+		t.Fatal(err)
 	}
 }

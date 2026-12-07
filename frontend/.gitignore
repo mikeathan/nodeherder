@@ -25,3 +25,6 @@ pnpm-debug.log*
 # Playwright
 /test-results
 /playwright-report
+
+# Opt-in bundle analysis
+/bundle-report.html

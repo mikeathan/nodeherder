@@ -22,12 +22,21 @@ type MQTTTelemetry struct {
 	ConnectAttemptedAt time.Time
 }
 
-// MaintenanceTelemetry is the last metrics-prune result. LastError is a bounded
-// category; zero times mean the operation has not run in this process.
+// MaintenanceTelemetry is the last metrics-prune and process-lifetime metrics counters.
+// LastError and LastWriteError are bounded categories; zero times mean the operation has
+// not run in this process.
 type MaintenanceTelemetry struct {
 	LastStartedAt  time.Time
 	LastFinishedAt time.Time
 	LastError      string
+
+	WriteCount     uint64
+	WriteFailures  uint64
+	FlushCount     uint64
+	QueryCount     uint64
+	PrunedReadings uint64
+	LastWriteAt    time.Time
+	LastWriteError string
 }
 
 // IntegrationsTelemetry is the local integration-runtime summary. Error is the
@@ -186,6 +195,13 @@ func (c *Collector) storage() StorageStatus {
 		}
 		status.LastMetricsPruneAt = timePtr(finished)
 		status.LastMetricsPruneError = maintenance.LastError
+		status.MetricsWrites = maintenance.WriteCount
+		status.MetricsWriteFailures = maintenance.WriteFailures
+		status.MetricsFlushes = maintenance.FlushCount
+		status.MetricsQueries = maintenance.QueryCount
+		status.MetricsPrunedReadings = maintenance.PrunedReadings
+		status.LastMetricsWriteAt = timePtr(maintenance.LastWriteAt)
+		status.LastMetricsWriteError = maintenance.LastWriteError
 		if maintenance.LastError != "" {
 			status.Status = StateDegraded
 		}
@@ -239,7 +255,7 @@ func (s Snapshot) signature() string {
 		errorAt = s.MQTT.LastErrorAt.UTC().Format(time.RFC3339Nano)
 	}
 	return fmt.Sprintf(
-		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%t|%s|%s",
+		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%s|%t|%s|%s",
 		s.Status,
 		s.MQTT.Status,
 		s.MQTT.Reconnects,
@@ -250,6 +266,7 @@ func (s Snapshot) signature() string {
 		pruneAt,
 		s.Storage.LowDisk,
 		s.Storage.LastMetricsPruneError,
+		s.Storage.LastMetricsWriteError,
 		s.Integrations.Status,
 		s.Integrations.Available,
 		s.Integrations.Error,

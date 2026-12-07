@@ -291,6 +291,13 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 				LastStartedAt:  status.LastStartedAt,
 				LastFinishedAt: status.LastFinishedAt,
 				LastError:      status.LastError,
+				WriteCount:     status.WriteCount,
+				WriteFailures:  status.WriteFailures,
+				FlushCount:     status.FlushCount,
+				QueryCount:     status.QueryCount,
+				PrunedReadings: status.PrunedReadings,
+				LastWriteAt:    status.LastWriteAt,
+				LastWriteError: status.LastWriteError,
 			}
 		},
 		Lanes: func() systemhealth.LanesStatus {
@@ -388,6 +395,11 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 	}
 	if err == nil && providerManager != nil {
 		server.AddShutdownHook(providerManager.Close)
+	}
+	if err == nil {
+		if closer, ok := store.(interface{ Close() error }); ok {
+			server.AddShutdownHook(func(context.Context) error { return closer.Close() })
+		}
 	}
 	return server, err
 }
