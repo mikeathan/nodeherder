@@ -167,8 +167,10 @@ metrics prune outcome, lane queue counters, WebSocket fan-out diagnostics and th
 runtime. A monitor polls every five seconds and broadcasts only when the operator-visible
 signature changes; `loadSystemHealth` answers one correlated request. The snapshot contains no
 device names, IDs, values, topics, paths or raw broker errors: the MQTT client records bounded
-error categories and the metrics repository reports `prune_failed`. Counters are
-process-lifetime and informational; only current conditions degrade the aggregate. The
+error categories and the metrics repository reports `prune_failed`, `write_failed` and
+`migration_failed` plus process-lifetime write/flush/query/prune counters and the migration state.
+Counters are process-lifetime and informational; only current conditions (including a failed
+migration) degrade the aggregate. The
 Settings → System page and the header indicator consume the same validated snapshot, and the
 storage route shares its 30-second cached filesystem report.
 

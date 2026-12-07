@@ -16,6 +16,7 @@ import (
 	utilsstorage "node-herder/utils/storage"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 	"time"
 
@@ -1395,7 +1396,7 @@ func TestDeleteBeforeKeepsCutoffAndNewerReadings(t *testing.T) {
 	}
 	defer func() { _ = kvdb.Close() }()
 	var keys [][]byte
-	if err := kvdb.ViewNestedRange("device", "temperature", []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(key, _ []byte) error {
+	if err := kvdb.ViewNestedRanges("device", []string{"temperature"}, []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(_ string, key, _ []byte) error {
 		keys = append(keys, append([]byte(nil), key...))
 		return nil
 	}); err != nil {
@@ -1445,7 +1446,7 @@ func TestPruneRemovesOnlyExpiredReadings(t *testing.T) {
 	}
 	defer func() { _ = kvdb.Close() }()
 	count := 0
-	if err := kvdb.ViewNestedRange("device", "temperature", []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(_, _ []byte) error {
+	if err := kvdb.ViewNestedRanges("device", []string{"temperature"}, []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(_ string, _, _ []byte) error {
 		count++
 		return nil
 	}); err != nil {
@@ -1479,6 +1480,9 @@ func TestMaintenanceRecordsPruneOutcome(t *testing.T) {
 	}
 	if status.WriteCount != 1 || status.FlushCount != 1 || status.PrunedReadings != 1 || status.LastWriteAt.IsZero() || status.LastWriteError != "" {
 		t.Fatalf("metrics counters = %+v", status)
+	}
+	if status.MigrationState != domain.MigrationStateComplete {
+		t.Fatalf("migration state = %q, want complete", status.MigrationState)
 	}
 
 	if err := repo.Close(); err != nil {
@@ -1894,5 +1898,471 @@ func TestBufferedMetricsCoalescesWrites(t *testing.T) {
 	status = repo.Maintenance()
 	if status.WriteCount != 100 || status.FlushCount != 1 {
 		t.Fatalf("coalesced counters = %+v, want 100 writes in 1 flush", status)
+	}
+}
+
+func TestPruneDeletesBothLayoutsAndCountsAuthoritativeReadings(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	writeLegacyReading(t, kvdb, clock, "device", "temperature", base, float32(10))
+
+	clock.SetMockTime(base.Add(2 * time.Hour))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Store("device", map[string]any{"temperature": float32(20)}); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Prune(time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	status := repo.Maintenance()
+	if status.PrunedReadings != 1 {
+		t.Fatalf("pruned readings = %d, want one logical reading", status.PrunedReadings)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	v1Count := 0
+	if err := reopened.ViewInRange("device", []byte(""), []byte{0xff}, func(_ []byte, value []byte) error {
+		if value != nil {
+			v1Count++
+		}
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v1Count != 0 {
+		t.Fatalf("v1 readings after prune = %d, want 0", v1Count)
+	}
+	v2Count := 0
+	if err := reopened.ViewNestedRanges("device", []string{"temperature"}, []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(_ string, _, _ []byte) error {
+		v2Count++
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if v2Count != 1 {
+		t.Fatalf("v2 readings after prune = %d, want 1", v2Count)
+	}
+}
+
+type failingBatchDatabase struct {
+	utilsstorage.KeyValueDatabase
+}
+
+func (f failingBatchDatabase) WriteBatch([]utilsstorage.BatchEntry) error {
+	return errors.New("injected batch failure")
+}
+
+func TestAsyncMigrationFailureIsReportedAndKeepsV1Authoritative(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	writeLegacyReading(t, kvdb, clock, "device", "temperature", base, float32(10))
+
+	clock.SetMockTime(base.Add(2 * time.Hour))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(failingBatchDatabase{KeyValueDatabase: kvdb}, clock, 0, metricsstorage.WithAsyncMigration())
+	if err != nil {
+		t.Fatal(err)
+	}
+	waitCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := repo.(*metricsstorage.MetricsRepo).WaitForMigration(waitCtx); err == nil {
+		t.Fatal("injected migration failure was not returned")
+	}
+	status := repo.Maintenance()
+	if status.MigrationState != "failed" || status.MigrationError != "migration_failed" {
+		t.Fatalf("migration status = %q/%q, want failed/migration_failed", status.MigrationState, status.MigrationError)
+	}
+	if err := repo.Prune(time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	if got := repo.Maintenance().PrunedReadings; got != 1 {
+		t.Fatalf("pruned readings before migration = %d, want one v1 reading", got)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBufferedMetricsSnapshotFlushesPendingSamples(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(base)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+	if status := repo.Maintenance(); status.FlushCount != 0 {
+		t.Fatalf("sample flushed before snapshot: %+v", status)
+	}
+
+	snapshot, err := repo.(*metricsstorage.MetricsRepo).Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshotPath := filepath.Join(t.TempDir(), "snapshot.db")
+	file, err := os.Create(snapshotPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := snapshot.WriteTo(file); err != nil {
+		_ = file.Close()
+		t.Fatal(err)
+	}
+	if err := file.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if status := repo.Maintenance(); status.FlushCount != 1 {
+		t.Fatalf("snapshot did not flush pending samples: %+v", status)
+	}
+
+	restored, err := utilsstorage.NewBoltKeyValueDatabase(snapshotPath, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restored.Close() }()
+	count := 0
+	if err := restored.ViewNestedRanges("device", []string{"temperature"}, []byte{0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00}, []byte{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}, func(_ string, _, _ []byte) error {
+		count++
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("snapshot readings = %d, want 1", count)
+	}
+}
+
+func TestQueryDeviceMissingExposeUsesSingleSnapshotAndEmptyResult(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(base)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+
+	temperature, err := domain.NewExposeResult("temperature", "numeric", domain.AggNone, base, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	humidity, err := domain.NewExposeResult("humidity", "numeric", domain.AggNone, base, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.QueryDevice("device", base, base, nil, map[string]domain.ExposeResult{
+		"temperature": temperature,
+		"humidity":    humidity,
+	})
+	if err != nil {
+		t.Fatalf("mixed known/missing expose query errored: %v", err)
+	}
+	if len(result.Exposes) != 1 || result.Exposes[0].Size() != 1 {
+		t.Fatalf("mixed expose result = %+v", result.Exposes)
+	}
+
+	onlyMissing, err := domain.NewExposeResult("humidity", "numeric", domain.AggNone, base, base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	empty, err := repo.QueryDevice("device", base, base, nil, map[string]domain.ExposeResult{"humidity": onlyMissing})
+	if err != nil {
+		t.Fatalf("missing expose query errored instead of returning empty: %v", err)
+	}
+	if len(empty.Exposes) != 0 {
+		t.Fatalf("missing expose result = %+v", empty.Exposes)
+	}
+
+	existingWithoutCollectors, err := repo.QueryDevice("device", base, base, nil, map[string]domain.ExposeResult{})
+	if err != nil || len(existingWithoutCollectors.Exposes) != 0 {
+		t.Fatalf("empty collector query for existing device = %+v, %v", existingWithoutCollectors, err)
+	}
+	if _, err := repo.QueryDevice("unknown", base, base, nil, map[string]domain.ExposeResult{}); !errors.Is(err, berrors.ErrBucketNotFound) {
+		t.Fatalf("empty collector query for missing device error = %v, want ErrBucketNotFound", err)
+	}
+	if _, err := repo.QueryDevice("unknown", base, base, nil, map[string]domain.ExposeResult{"humidity": onlyMissing}); !errors.Is(err, berrors.ErrBucketNotFound) {
+		t.Fatalf("missing device error = %v, want ErrBucketNotFound", err)
+	}
+}
+
+type blockingBatchDatabase struct {
+	utilsstorage.KeyValueDatabase
+	entered    chan struct{}
+	release    chan struct{}
+	finished   chan struct{}
+	enterOnce  sync.Once
+	finishOnce sync.Once
+}
+
+func newBlockingBatchDatabase(db utilsstorage.KeyValueDatabase) *blockingBatchDatabase {
+	return &blockingBatchDatabase{
+		KeyValueDatabase: db,
+		entered:          make(chan struct{}),
+		release:          make(chan struct{}),
+		finished:         make(chan struct{}),
+	}
+}
+
+func (b *blockingBatchDatabase) WriteBatch(entries []utilsstorage.BatchEntry) error {
+	b.enterOnce.Do(func() { close(b.entered) })
+	<-b.release
+	err := b.KeyValueDatabase.WriteBatch(entries)
+	b.finishOnce.Do(func() { close(b.finished) })
+	return err
+}
+
+func TestCloseContextReturnsWhenFlusherBlocked(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocking := newBlockingBatchDatabase(kvdb)
+	clock := mocks.NewMockClock(nil)
+	clock.SetMockTime(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(blocking, clock, 0, metricsstorage.WithFlushInterval(5*time.Millisecond))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(blocking.release) }) }
+	defer func() {
+		release()
+		_ = repo.Close()
+	}()
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case <-blocking.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("flusher did not reach the blocked write")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- repo.(*metricsstorage.MetricsRepo).CloseContext(ctx) }()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("expected shutdown deadline error")
+		}
+	case <-time.After(2 * time.Second):
+		release()
+		<-result
+		t.Fatal("CloseContext waited for the blocked flusher past its deadline")
+	}
+	release()
+	select {
+	case <-blocking.finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked flusher did not finish after release")
+	}
+}
+
+func TestCloseContextReturnsWhenWriteLockHeld(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocking := newBlockingBatchDatabase(kvdb)
+	clock := mocks.NewMockClock(nil)
+	clock.SetMockTime(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(blocking, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(blocking.release) }) }
+	defer func() {
+		release()
+		_ = repo.Close()
+	}()
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+	flushDone := make(chan error, 1)
+	go func() { flushDone <- repo.(*metricsstorage.MetricsRepo).Flush(context.Background()) }()
+	select {
+	case <-blocking.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("flush did not reach the blocked write")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- repo.(*metricsstorage.MetricsRepo).CloseContext(ctx) }()
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("expected shutdown deadline error")
+		}
+	case <-time.After(2 * time.Second):
+		release()
+		<-result
+		t.Fatal("CloseContext waited for the held write lock past its deadline")
+	}
+	release()
+	select {
+	case <-flushDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked flush did not finish after release")
+	}
+}
+
+func TestSnapshotContextReturnsWhenWriteBlocked(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocking := newBlockingBatchDatabase(kvdb)
+	clock := mocks.NewMockClock(nil)
+	clock.SetMockTime(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(blocking, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(blocking.release) }) }
+	defer func() {
+		release()
+		_ = repo.Close()
+	}()
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() {
+		_, err := repo.(*metricsstorage.MetricsRepo).SnapshotContext(ctx)
+		result <- err
+	}()
+	select {
+	case <-blocking.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("snapshot flush did not reach the blocked write")
+	}
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("expected snapshot deadline error")
+		}
+	case <-time.After(2 * time.Second):
+		release()
+		<-result
+		t.Fatal("SnapshotContext waited for the blocked write past its deadline")
+	}
+	release()
+	select {
+	case <-blocking.finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked snapshot flush did not finish after release")
+	}
+}
+
+func TestSnapshotContextRejectsCanceledBeforeFlush(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, mocks.NewMockClock(nil), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := repo.(*metricsstorage.MetricsRepo).SnapshotContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Fatalf("snapshot error = %v, want context.Canceled", err)
+	}
+}
+
+func TestCloseContextReturnsWhenFinalFlushBlocked(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "metrics.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	blocking := newBlockingBatchDatabase(kvdb)
+	clock := mocks.NewMockClock(nil)
+	clock.SetMockTime(time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC))
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(blocking, clock, 0, metricsstorage.WithFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var releaseOnce sync.Once
+	release := func() { releaseOnce.Do(func() { close(blocking.release) }) }
+	defer func() {
+		release()
+		_ = repo.Close()
+	}()
+	if err := repo.Store("device", map[string]any{"temperature": float32(21.5)}); err != nil {
+		t.Fatal(err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+	defer cancel()
+	result := make(chan error, 1)
+	go func() { result <- repo.(*metricsstorage.MetricsRepo).CloseContext(ctx) }()
+	select {
+	case <-blocking.entered:
+	case <-time.After(2 * time.Second):
+		t.Fatal("close flush did not reach the blocked write")
+	}
+	select {
+	case err := <-result:
+		if err == nil {
+			t.Fatal("expected shutdown deadline error")
+		}
+	case <-time.After(2 * time.Second):
+		release()
+		<-result
+		t.Fatal("CloseContext waited for the blocked final flush past its deadline")
+	}
+	release()
+	select {
+	case <-blocking.finished:
+	case <-time.After(2 * time.Second):
+		t.Fatal("blocked close flush did not finish after release")
 	}
 }

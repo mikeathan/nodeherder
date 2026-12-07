@@ -544,17 +544,24 @@ func (h *HubStateHandler) current() ([]byte, error) {
 	}
 	h.mu.Unlock()
 
-	// Capture the generation before loading: changes after this point make the entry stale.
+	// Capture the generation and config revision before loading: changes after this point
+	// make the entry stale. Reading the revision first prevents a settings save that lands
+	// between LoadHubState's config snapshot and the revision read from caching that older
+	// snapshot under the new revision.
 	generation := h.generation.Load()
+	revisions, fragmented := h.store.(store.HubStateRevisions)
+	configRevision := uint64(0)
+	if fragmented {
+		configRevision = revisions.ConfigRevision()
+	}
 	state, err := h.store.LoadHubState()
 	if err != nil {
 		return nil, err
 	}
 
-	revisions, fragmented := h.store.(store.HubStateRevisions)
 	var data []byte
 	if fragmented {
-		data, err = h.buildFragments(state, revisions)
+		data, err = h.buildFragments(state, revisions, configRevision)
 	} else {
 		data, err = json.Marshal(state)
 	}
@@ -570,9 +577,10 @@ func (h *HubStateHandler) current() ([]byte, error) {
 }
 
 // buildFragments marshals only devices whose revision changed. Config is cached separately
-// because settings writes invalidate it without touching device fragments.
-func (h *HubStateHandler) buildFragments(state *hub.HubState, revisions store.HubStateRevisions) ([]byte, error) {
-	configRevision := revisions.ConfigRevision()
+// because settings writes invalidate it without touching device fragments. configRevision
+// is captured before the state load so an in-flight save cannot tag older config bytes
+// with the new revision.
+func (h *HubStateHandler) buildFragments(state *hub.HubState, revisions store.HubStateRevisions, configRevision uint64) ([]byte, error) {
 	h.mu.RLock()
 	configBytes, cachedConfigRevision := h.configBytes, h.configRevision
 	fragments := make(map[string]deviceFragment, len(h.fragments))

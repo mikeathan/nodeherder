@@ -100,8 +100,11 @@ type PromptResource struct {
 	store         DeviceStore
 	cachedSummary []byte
 	stale         bool
-	mu            sync.RWMutex
-	buildMu       sync.Mutex
+	// generation changes on every dirty notification. A rebuild clears stale only when
+	// no notification arrived while LoadHubState was running.
+	generation uint64
+	mu         sync.RWMutex
+	buildMu    sync.Mutex
 }
 
 // NewPromptResource creates a new PromptResource.
@@ -118,12 +121,34 @@ func NewPromptResource(store DeviceStore) *PromptResource {
 func (r *PromptResource) markStale() {
 	r.mu.Lock()
 	r.stale = true
+	r.generation++
 	r.mu.Unlock()
 }
 
 func (r *PromptResource) buildCache() error {
 	r.buildMu.Lock()
 	defer r.buildMu.Unlock()
+	return r.buildCacheLocked()
+}
+
+// refreshStale rebuilds only when the cache is still stale after waiting for another
+// caller's build, so a burst of readers does not repeat the same LoadHubState work.
+func (r *PromptResource) refreshStale() error {
+	r.buildMu.Lock()
+	defer r.buildMu.Unlock()
+	r.mu.RLock()
+	stale := r.stale || r.cachedSummary == nil
+	r.mu.RUnlock()
+	if !stale {
+		return nil
+	}
+	return r.buildCacheLocked()
+}
+
+func (r *PromptResource) buildCacheLocked() error {
+	r.mu.RLock()
+	generation := r.generation
+	r.mu.RUnlock()
 
 	state, err := r.store.LoadHubState()
 	if err != nil {
@@ -134,7 +159,9 @@ func (r *PromptResource) buildCache() error {
 
 	r.mu.Lock()
 	r.cachedSummary = content
-	r.stale = false
+	if r.generation == generation {
+		r.stale = false
+	}
 	r.mu.Unlock()
 	return nil
 }
@@ -147,7 +174,7 @@ func (r *PromptResource) GetContent() ([]byte, error) {
 	r.mu.RUnlock()
 
 	if content == nil || stale {
-		if err := r.buildCache(); err != nil && content == nil {
+		if err := r.refreshStale(); err != nil && content == nil {
 			return nil, fmt.Errorf("failed to load system prompt content: %w", err)
 		}
 		r.mu.RLock()
@@ -164,7 +191,7 @@ func buildDeviceSummary(devs []*devices.Device) string {
 	var b strings.Builder
 	for _, d := range devs {
 		b.WriteString("- ")
-		b.WriteString(d.FriendlyName) // Use Friendly Name as primary
+		b.WriteString(d.GetFriendlyName()) // Use Friendly Name as primary
 		b.WriteString(" (")
 		b.WriteString(d.Id)
 		b.WriteString(") | exposes: ")

@@ -584,6 +584,22 @@ func (d *Device) GetFriendlyName() string {
 	return d.FriendlyName
 }
 
+// GetDescription returns the public description under the device lock.
+func (d *Device) GetDescription() string {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	return d.Description
+}
+
+// GetPowerSource returns the power-source label under the device lock.
+func (d *Device) GetPowerSource() string {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	return d.PowerSource
+}
+
 // MarshalJSON snapshots the mutable fields under the device lock so a hub-state read
 // cannot race a last-seen/availability update. The wire shape is unchanged.
 func (d *Device) MarshalJSON() ([]byte, error) {

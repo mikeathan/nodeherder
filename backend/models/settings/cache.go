@@ -328,6 +328,15 @@ func (s *AppConfigCache) GetDeviceConfigCache() *DeviceConfigCache {
 	return s.deviceCache
 }
 
+// Close releases the settings repository owned by the cache. The store calls it during
+// shutdown after requests have drained; in-flight transactions finish first.
+func (s *AppConfigCache) Close() error {
+	if s.store == nil {
+		return nil
+	}
+	return s.store.Close()
+}
+
 // Snapshot opens a consistent read view of the settings database for backup. The cache
 // wrapper forwards to the file repository that owns the handle.
 func (s *AppConfigCache) Snapshot() (storage.Snapshot, error) {

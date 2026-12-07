@@ -2,16 +2,29 @@ package domain
 
 import "time"
 
-// MaintenanceStatus reports the last retention prune and process-lifetime metrics
-// counters. Timestamps are local clock values; a zero time means the operation has not
-// run in this process. LastError/LastWriteError are bounded categories, not raw storage
-// text, so they are safe to expose through health payloads.
+// Migration states reported by MaintenanceStatus.
+const (
+	// MigrationStatePending means the background v1-to-v2 copy is still running.
+	MigrationStatePending = "pending"
+	// MigrationStateComplete means v2 is authoritative and no copy is outstanding.
+	MigrationStateComplete = "complete"
+	// MigrationStateFailed means the copy stopped and v1 remains authoritative.
+	MigrationStateFailed = "failed"
+	// MigrationStateCanceled means shutdown interrupted an outstanding copy.
+	MigrationStateCanceled = "canceled"
+)
+
+// MaintenanceStatus reports the last retention prune, the v1-to-v2 migration state and
+// process-lifetime metrics counters. Timestamps are local clock values; a zero time means
+// the operation has not run in this process. LastError/LastWriteError/MigrationError are
+// bounded categories, not raw storage text, so they are safe to expose through health
+// payloads.
 type MaintenanceStatus struct {
 	LastStartedAt  time.Time
 	LastFinishedAt time.Time
 	LastError      string
 
-	// WriteCount counts accepted samples, not reports or transactions.
+	// WriteCount counts committed samples, not reports or transactions.
 	WriteCount uint64
 	// WriteFailures counts failed flushes since process start.
 	WriteFailures uint64
@@ -19,10 +32,15 @@ type MaintenanceStatus struct {
 	FlushCount uint64
 	// QueryCount counts repository query calls, not scanned rows.
 	QueryCount uint64
-	// PrunedReadings counts readings removed by prune or explicit purge.
+	// PrunedReadings counts logical readings removed by prune or explicit purge. While the
+	// v1 layout remains authoritative only v1 keys are counted; after migration only v2.
 	PrunedReadings uint64
 	// LastWriteAt is zero until the first successful flush.
 	LastWriteAt time.Time
 	// LastWriteError is a bounded category such as "write_failed".
 	LastWriteError string
+	// MigrationState is one of the MigrationState* values, or empty before a copy starts.
+	MigrationState string
+	// MigrationError is a bounded category such as "migration_failed".
+	MigrationError string
 }

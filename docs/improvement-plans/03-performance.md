@@ -95,9 +95,9 @@ v1 bucket readable until complete; rollback reads v1 (BE-04 fixtures for old fil
 **PERF-07.** Compose middleware once at route registration; `CORS` reads origins once at construction
 (config reload is a restart today).
 
-**PERF-08.** Hook builds `logging.LogMessage` directly and broadcasts the struct. The configurable
-warn+ default was deliberately not applied: spec 075 kept every level streamed by default, and
-`LOG_STREAM_LEVEL` still narrows it. That level-policy part remains a follow-up.
+**PERF-08.** Hook builds `logging.LogMessage` directly and broadcasts the struct. The warn+ default
+was applied by spec 094: the browser stream defaults to warning and above, `LOG_STREAM_LEVEL` widens
+or narrows the floor, and the hub's local level still intersects it.
 
 **PERF-09.** Convert hot closure getters (`listAllDevices`, `findDevice`) to cached getters or
 composable-level `computed`; load only used font weights; review route chunks with the analyzer.
@@ -147,8 +147,9 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full de
   handlers and mocks stay bounded; deriving names from the controller registry is a follow-up. A
   base-topic change needs a hub restart.
 - PERF-02 buffers writes for up to one second; an unclean shutdown can lose that window. Clean
-  shutdown flushes, and failures are logged and counted in health. v1 is retained for rollback but
-  older binaries cannot read post-migration writes.
+  shutdown and backups flush, overflow drops are logged, and failures and migration state are
+  counted/exposed in health. v1 is retained for rollback but older binaries cannot read
+  post-migration writes.
 - PERF-01 touches every WS request path; stage by event type (metrics first, then config loads, then mutations).
 - PERF-06 storage v2 is implemented by spec 094; rollups (1 m/1 h resolution and its aggregation
   semantics) remain FEAT-08. Migration restarts from the beginning after an interruption rather

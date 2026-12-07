@@ -94,9 +94,10 @@ func BuildDevice(source *devices.Device, zones []settings.SpatialZone) *devices.
 	device := devices.NewDevice(DeviceID(source.Id))
 	device.Provider = providerName
 	device.ConnectionType = connectionType
-	device.FriendlyName = friendlyName(source.FriendlyName)
-	device.Description = "Derived presence from " + source.FriendlyName + ". Read-only; values follow the saved mapping and zones."
-	device.PowerSource = source.PowerSource
+	sourceName := source.GetFriendlyName()
+	device.FriendlyName = friendlyName(sourceName)
+	device.Description = "Derived presence from " + sourceName + ". Read-only; values follow the saved mapping and zones."
+	device.PowerSource = source.GetPowerSource()
 	device.Properties = map[string]interface{}{
 		"source_device_id": source.Id,
 		"derived":          true,

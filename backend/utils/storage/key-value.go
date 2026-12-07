@@ -68,12 +68,12 @@ type KeyValueDatabase interface {
 	// skipped; migration uses this to find v1 device buckets.
 	ViewBucketNames(callback func(name string) error) error
 
-	// GetNested returns owned bytes for bucketName/subBucket/key. A missing bucket or key
-	// returns nil bytes and nil error.
-	GetNested(bucketName, subBucketName string, key []byte) ([]byte, error)
-
-	// ViewNestedRange scans the inclusive key range in bucketName/subBucketName.
-	ViewNestedRange(bucketName, subBucketName string, from, to []byte, callback func(key, value []byte) error) error
+	// ViewNestedRanges scans the inclusive key range of every existing sub-bucket under
+	// bucketName in one read transaction, so a multi-expose query observes a single
+	// snapshot. Missing sub-buckets are skipped; a missing bucketName returns
+	// bbolt's ErrBucketNotFound. Callback slices are borrowed and valid only while the
+	// callback runs.
+	ViewNestedRanges(bucketName string, subBucketNames []string, from, to []byte, callback func(subBucket string, key, value []byte) error) error
 
 	// DeleteNestedBefore removes keys lexicographically below cutoff from every
 	// bucketName/subBucketName pair. It mirrors DeleteBefore's bounded, ordered deletion.
@@ -245,46 +245,29 @@ func (b *BoltKeyValueDatabase) ViewBucketNames(callback func(name string) error)
 	})
 }
 
-// GetNested returns an owned copy of bucketName/subBucketName/key. A missing bucket is an
-// empty result, not an error, so migration and optional queries can treat it as no data.
-func (b *BoltKeyValueDatabase) GetNested(bucketName, subBucketName string, key []byte) ([]byte, error) {
-	var value []byte
-	err := b.db.View(func(tx *bolt.Tx) error {
-		bucket, err := b.openChildBucket(tx, bucketName)
-		if err != nil {
-			if errors.Is(err, berrors.ErrBucketNotFound) || errors.Is(err, bolt.ErrBucketNotFound) {
-				return nil
-			}
-			return err
-		}
-		sub := bucket.Bucket([]byte(subBucketName))
-		if sub == nil {
-			return nil
-		}
-		value = bytes.Clone(sub.Get(key))
-		return nil
-	})
-	return value, err
-}
-
-// ViewNestedRange scans an inclusive range inside one nested bucket.
-func (b *BoltKeyValueDatabase) ViewNestedRange(bucketName, subBucketName string, from, to []byte, callback func(key, value []byte) error) error {
+// ViewNestedRanges opens one read transaction for all requested sub-buckets so a
+// multi-expose query sees a consistent snapshot instead of one transaction per expose.
+// A missing device bucket is ErrBucketNotFound; individual missing sub-buckets are
+// skipped so a device with no readings for a requested expose yields an empty result.
+func (b *BoltKeyValueDatabase) ViewNestedRanges(bucketName string, subBucketNames []string, from, to []byte, callback func(subBucket string, key, value []byte) error) error {
 	return b.db.View(func(tx *bolt.Tx) error {
 		bucket, err := b.openChildBucket(tx, bucketName)
 		if err != nil {
 			return err
 		}
-		sub := bucket.Bucket([]byte(subBucketName))
-		if sub == nil {
-			return berrors.ErrBucketNotFound
-		}
-		cursor := sub.Cursor()
-		for key, value := cursor.Seek(from); key != nil && bytes.Compare(key, to) <= 0; key, value = cursor.Next() {
-			if value == nil {
+		for _, subBucketName := range subBucketNames {
+			sub := bucket.Bucket([]byte(subBucketName))
+			if sub == nil {
 				continue
 			}
-			if err := callback(key, value); err != nil {
-				return err
+			cursor := sub.Cursor()
+			for key, value := cursor.Seek(from); key != nil && bytes.Compare(key, to) <= 0; key, value = cursor.Next() {
+				if value == nil {
+					continue
+				}
+				if err := callback(subBucketName, key, value); err != nil {
+					return err
+				}
 			}
 		}
 		return nil

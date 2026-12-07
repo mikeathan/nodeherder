@@ -1,6 +1,6 @@
 # Spec: Performance foundation — baselines, batched metrics, hub-state snapshots and storage v2
 
-ID: 094 | Status: Implemented (local checks; CI/browser matrix recorded) | Owner: engineering | Updated: 2026-12-07
+ID: 094 | Status: Implemented (local checks; GitHub Actions and mobile browser project unrun) | Owner: engineering | Updated: 2026-12-07
 Constitution: 1.0.0 (proposed) | Components: backend, frontend, deployment tooling
 
 ## Problem, scope, exclusions
@@ -132,6 +132,25 @@ Independent verification: `utils` logger tests and docs.
 - AC-31: Given the settings UI, then the "minimum level" control remains the hub's local log level
   and the help text does not claim the browser stream ignores the warning floor.
 
+### US-06 — Follow-up hardening (priority P1)
+
+Independent verification: the affected backend suites plus `-race`; no breaking wire changes
+(the health snapshot gains additive migration fields).
+
+- AC-32: Given a settings save that completes between the hub-state state load and fragment assembly, when the next request runs, then the saved value is served; a stale config snapshot is never cached under the new revision.
+- AC-33: Given a shutdown deadline, when the metrics migration or flusher is still working, then `CloseContext` uses the hook context, stops starting new flushes after the deadline and does not join the migration unbounded. A bbolt commit already in flight may finish.
+- AC-34: Given buffered samples, when a backup snapshot is taken, then queued samples are flushed first and the archive includes them.
+- AC-35: Given a background migration, when it fails or is cancelled, then the health snapshot reports `pending`/`complete`/`failed`/`canceled` with a bounded error category; `failed` degrades storage status and v1 remains authoritative.
+- AC-36: Given both layouts contain a reading, when prune or purge removes it, then `PrunedReadings` counts one logical reading: v2 after migration, v1 while v1 is authoritative.
+- AC-37: Given a multi-expose query, when it runs, then all expose buckets are scanned in one read transaction, a missing requested expose yields an empty result and a missing device bucket still returns `ErrBucketNotFound`.
+- AC-38: Given a prune or purge, then the in-memory tail cache is cleared so removed readings cannot be served.
+- AC-39: Given the pending buffer overflows after a failed flush, then the dropped oldest samples are reported in the log.
+- AC-40: Given a blocked flusher, write lock or final flush, when `CloseContext` reaches its deadline, then it returns the context error without waiting; an in-flight flush or bbolt close continues in the background if necessary.
+- AC-41: Given a blocked metrics writer, when `SnapshotContext` reaches its deadline, then it returns an error; an in-flight flush may finish in the background, and the default `Snapshot` uses the same bounded wait.
+- AC-42: Given a dirty notification during a prompt rebuild, then the cache remains stale and the next read rebuilds from the newer state.
+- AC-43: Given server registration fails after store creation, then store-owned resources are closed on the error path.
+- AC-44: Given an empty collector set, then an existing device returns an empty result and an unknown device still returns `ErrBucketNotFound`.
+
 ## Requirements and success
 
 - FR-01: Add benchmarks for metrics store/query/prune, hub-state rendering and broadcast fan-out;
@@ -150,6 +169,13 @@ Independent verification: `utils` logger tests and docs.
 - FR-07: Prune and purge both layouts with the existing strict cutoff. Acceptance: AC-22, AC-24.
 - FR-08: Apply the remote log stream policy with warning as the default, an environment override
   and the local-level intersection. Acceptance: AC-27…AC-31.
+- FR-09: Harden the delivered foundation: fence the config fragment by reading its revision before
+  the state load, bound shutdown with the hook context, flush before backup snapshots, expose the
+  migration state, count logical pruned readings, scan multi-expose queries in one transaction,
+  clear the tail cache after prune/purge and log buffer overflow. Follow-up review fixes bound
+  worker joins/lock acquisition and snapshot flushes, fence prompt invalidations during rebuild,
+  close the store on registration failure and preserve empty-collector error semantics.
+  Acceptance: AC-32…AC-44.
 - NFR-01: Buffered writes lose at most the configured flush interval (default 1 second) of accepted
   samples on an unclean shutdown; clean shutdown flushes.
 - NFR-02: At 50 synthetic reporting devices, the measured fsync rate is at least 10× lower than the
@@ -157,8 +183,10 @@ Independent verification: `utils` logger tests and docs.
 - NFR-03: `/api/hubstate` p95 under synthetic load is at least 5× faster than the PERF-00 baseline.
 - NFR-04: A single-expose v2 query scans no other expose bucket; the recorded bytes/rows are lower
   than the equivalent v1 query.
-- NFR-05: Migration and flush goroutines are bounded, owned, cancellable and joined on shutdown;
-  they never hold the config-cache lock or a device lock.
+- NFR-05: Migration and flush goroutines are bounded, owned and cancellable. Normal shutdown
+  joins them within the hook context; if the deadline expires, `CloseContext` returns and the
+  bbolt close may finish in the background because an in-flight transaction cannot be cancelled.
+  They never hold the config-cache lock or a device lock.
 - NFR-06: No household values, device names, storage paths or secrets enter health counters, logs or
   the frontend bundle.
 - SC-01: Existing backend suites, race checks on affected packages, frontend Jest/lint/build and the
@@ -166,13 +194,17 @@ Independent verification: `utils` logger tests and docs.
 
 ## Entities and external interfaces
 
-- `KeyValueDatabase` gains batched entry writes, nested per-expose read/write/delete and bucket
-  enumeration for migration. Existing one-level methods remain for other repositories.
+- `KeyValueDatabase` gains batched entry writes, nested per-expose multi-bucket reads, nested
+  delete and bucket enumeration for migration. Existing one-level methods remain for other
+  repositories.
 - `MetricsRepo` gains a layout marker (`metrics_layout=2`), a background migrator, a bounded write
-  buffer and health counters. `domain.Repository` keeps its existing method signatures.
-- `/api/system/health` gains additive metrics counters. No existing field changes.
+  buffer, migration state/counters and a context-bounded close. `domain.Repository` keeps its
+  existing method signatures; `Snapshot` uses a bounded flush and `SnapshotContext` accepts a
+  caller deadline.
+- `/api/system/health` gains additive metrics counters and migration state. No existing field changes.
 - `/api/hubstate` JSON shape is unchanged; the handler uses optional store revision interfaces and
-  falls back to the current full snapshot for test doubles.
+  falls back to the current full snapshot for test doubles. The config revision is captured before
+  the state load so an in-flight save cannot poison the fragment cache.
 - `LoggerConfig` is unchanged. `LOG_STREAM_LEVEL` remains the environment override.
 - v1 layout remains readable and retained for rollback; new writes after completion are v2-only.
 - Backup archives include the same `metrics.db`; the layout marker travels with it.
@@ -196,3 +228,7 @@ Independent verification: `utils` logger tests and docs.
 - SC-03: Migration fixture tests prove a v1 file opens, migrates, queries and prunes correctly.
 - SC-04: The PR reports the chosen version bump (MAJOR for the persistence format) and all unrun
   checks.
+- SC-05: Follow-up hardening (FR-09) is verified by the affected backend suites and `-race`; the
+  hub-state config fence, bounded close/snapshot, prompt invalidation fence, migration health,
+  logical prune count, single-snapshot multi-expose query and tail invalidation have regression
+  tests.

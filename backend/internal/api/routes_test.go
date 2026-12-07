@@ -1627,3 +1627,131 @@ func TestHubStateHandler_FragmentsMatchFullMarshalAndInvalidate(t *testing.T) {
 		t.Fatalf("updated fragmented hub state differs from full marshal\nfragmented: %s\nfull: %s", updated, expected)
 	}
 }
+
+func requestHubState(t *testing.T, handler http.Handler) []byte {
+	t.Helper()
+	rr := httptest.NewRecorder()
+	handler.ServeHTTP(rr, httptest.NewRequest(http.MethodGet, "/", nil))
+	if rr.Code != http.StatusOK {
+		t.Fatalf("status = %d", rr.Code)
+	}
+	return rr.Body.Bytes()
+}
+
+func assertHubStateMatchesFullMarshal(t *testing.T, appStore store.AppStore, body []byte) {
+	t.Helper()
+	state, err := appStore.LoadHubState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	expected, err := json.Marshal(state)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(body, expected) {
+		t.Fatalf("fragmented hub state differs from full marshal\nfragmented: %s\nfull: %s", body, expected)
+	}
+}
+
+func TestHubStateHandlerReflectsSettingsSave(t *testing.T) {
+	appStore, err := utils_test.CreateStoreWithDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := api.NewHubStateHandler(appStore, 15*time.Minute)
+	first := requestHubState(t, handler)
+
+	if _, err := appStore.AppConfig().SaveLoggerConfig(&settings.LoggerConfig{EnableRemoteLogger: false, Level: "debug"}); err != nil {
+		t.Fatal(err)
+	}
+	updated := requestHubState(t, handler)
+	assertHubStateMatchesFullMarshal(t, appStore, updated)
+
+	var parsed struct {
+		Config struct {
+			Hub struct {
+				Logger struct {
+					Level string `json:"level"`
+				} `json:"logger"`
+			} `json:"hub"`
+		} `json:"config"`
+	}
+	if err := json.Unmarshal(updated, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Config.Hub.Logger.Level != "debug" {
+		t.Fatalf("hub state logger level = %q, want debug", parsed.Config.Hub.Logger.Level)
+	}
+	if bytes.Equal(first, updated) {
+		t.Fatal("settings save did not change the cached hub state")
+	}
+}
+
+func TestHubStateHandlerTTLRefreshesDeviceFragments(t *testing.T) {
+	appStore, err := utils_test.CreateStoreWithDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := api.NewHubStateHandler(appStore, time.Millisecond)
+	requestHubState(t, handler)
+
+	state, err := appStore.LoadHubState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// In-place state that does not bump a revision must still refresh after the TTL.
+	state.Devices[0].SetLastSeen("2030-01-01T00:00:00Z")
+	time.Sleep(5 * time.Millisecond)
+
+	updated := requestHubState(t, handler)
+	if !bytes.Contains(updated, []byte("2030-01-01T00:00:00Z")) {
+		t.Fatal("TTL expiry did not refresh an in-place device fragment")
+	}
+	assertHubStateMatchesFullMarshal(t, appStore, updated)
+}
+
+func TestHubStateHandlerReflectsRenameRemoveAndReAdd(t *testing.T) {
+	appStore, err := utils_test.CreateStoreWithDevices()
+	if err != nil {
+		t.Fatal(err)
+	}
+	handler := api.NewHubStateHandler(appStore, 15*time.Minute)
+	requestHubState(t, handler)
+
+	state, err := appStore.LoadHubState()
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := state.Devices[0]
+	id := device.Id
+	originalName := device.GetFriendlyName()
+	device.SetFriendlyName("zzz renamed")
+	// Resolve through the existing name so this exercises the fragment cache, not the
+	// separate bridge-rename mapping path.
+	if err := appStore.StoreDevice(originalName, device); err != nil {
+		t.Fatal(err)
+	}
+	renamed := requestHubState(t, handler)
+	if !bytes.Contains(renamed, []byte("zzz renamed")) {
+		t.Fatal("rename was not reflected in hub state")
+	}
+	assertHubStateMatchesFullMarshal(t, appStore, renamed)
+
+	if err := appStore.RemoveDeviceById(id); err != nil {
+		t.Fatal(err)
+	}
+	removed := requestHubState(t, handler)
+	if bytes.Contains(removed, []byte("zzz renamed")) {
+		t.Fatal("removed device remained in hub state")
+	}
+
+	device.SetFriendlyName("returned")
+	if err := appStore.StoreDevice(originalName, device); err != nil {
+		t.Fatal(err)
+	}
+	reAdded := requestHubState(t, handler)
+	if !bytes.Contains(reAdded, []byte("returned")) {
+		t.Fatal("re-added device missing from hub state")
+	}
+	assertHubStateMatchesFullMarshal(t, appStore, reAdded)
+}

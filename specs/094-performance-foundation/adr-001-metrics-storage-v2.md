@@ -32,9 +32,19 @@ Choose **option 3**.
 - A root `metrics_layout=2` marker means v2 is authoritative. Before the marker, writes are
   dual-written to v1 (gob) and v2 (compact), and queries read v1.
 - A background migrator copies direct v1 keys into per-expose v2 buckets in bounded transactions,
-  then writes the marker. It is idempotent and restarts from the beginning after interruption.
+  then writes the marker. It is idempotent and restarts from the beginning after interruption. Its
+  state is exposed through health; a failure keeps v1 authoritative and is retried on restart.
+- Multi-expose queries scan every requested expose sub-bucket in one read transaction, preserving
+  v1's single-snapshot view; a missing requested expose is an empty result, a missing device bucket
+  remains `ErrBucketNotFound`.
 - v1 buckets are retained and pruned alongside v2. An older binary can read pre-migration data but
   not writes made after completion; this is a documented MAJOR-format rollback limitation.
+- Backups flush buffered samples before taking the snapshot, so the archive matches accepted
+  readings rather than the buffered durability window. The flush honours `SnapshotContext`; the
+  default snapshot uses a bounded timeout.
+- Shutdown uses a context-aware write lock and bounded worker/final-flush waits. If the deadline
+  expires, the caller returns and an in-flight flush or bbolt close continues in the background
+  because a transaction already in progress cannot be cancelled.
 - Rollups are not part of v2 here. FEAT-08 owns rollup persistence and resolution semantics.
 - Verification: v1 fixture migration, query parity across numeric/binary/enum/filters/history,
   prune/purge boundaries, backup/restore and interrupted-restart tests.

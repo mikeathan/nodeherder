@@ -191,7 +191,8 @@ func (e *Engine) Sync(sourceID string) {
 		return
 	}
 
-	deviceKey := source.FriendlyName + "\x00" + zoneSignature(zones)
+	sourceName := source.GetFriendlyName()
+	deviceKey := sourceName + "\x00" + zoneSignature(zones)
 	geometryKey := zoneSignature(zones)
 	available := source.GetAvailability() != devices.OfflineAvailability
 
@@ -212,7 +213,7 @@ func (e *Engine) Sync(sourceID string) {
 		state.lastSignalsAt = time.Time{}
 		state.pending = nil
 	}
-	state.name = source.FriendlyName
+	state.name = sourceName
 	state.zones = zones
 	state.deviceKey = deviceKey
 	state.geometryKey = geometryKey

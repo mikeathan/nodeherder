@@ -521,29 +521,30 @@ func TestBoltKeyValueDatabase_WriteBatchAndNestedReads(t *testing.T) {
 	entries := []BatchEntry{
 		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x00, 0x01}, Value: []byte("cold")},
 		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x00, 0x02}, Value: []byte("warm")},
+		{Bucket: "device", SubBucket: "humidity", Key: []byte{0x00, 0x02}, Value: []byte("dry")},
 		{Bucket: "device", Key: []byte("legacy"), Value: []byte("v1")},
 	}
 	if err := db.WriteBatch(entries); err != nil {
 		t.Fatal(err)
 	}
 
-	value, err := db.GetNested("device", "temperature", []byte{0x00, 0x02})
-	if err != nil || string(value) != "warm" {
-		t.Fatalf("nested value = %q, %v", value, err)
-	}
-	if _, err := db.GetNested("device", "missing", []byte{0x00}); err != nil {
-		t.Fatalf("missing nested bucket returned error: %v", err)
-	}
-
-	var nestedKeys []byte
-	if err := db.ViewNestedRange("device", "temperature", []byte{0x00, 0x01}, []byte{0x00, 0x02}, func(key, _ []byte) error {
-		nestedKeys = append(nestedKeys, key...)
+	var nested []string
+	if err := db.ViewNestedRanges("device", []string{"humidity", "temperature", "missing"}, []byte{0x00, 0x01}, []byte{0x00, 0x02}, func(subBucket string, key, value []byte) error {
+		nested = append(nested, subBucket+":"+string(key)+"="+string(value))
 		return nil
 	}); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Equal(nestedKeys, []byte{0x00, 0x01, 0x00, 0x02}) {
-		t.Fatalf("nested range keys = %v", nestedKeys)
+	if len(nested) != 3 || nested[0] != "humidity:\x00\x02=dry" ||
+		nested[1] != "temperature:\x00\x01=cold" || nested[2] != "temperature:\x00\x02=warm" {
+		t.Fatalf("nested ranges = %q", nested)
+	}
+
+	// A missing device bucket remains distinguishable from a missing expose.
+	if err := db.ViewNestedRanges("missing-device", []string{"temperature"}, []byte{0x00}, []byte{0xff}, func(string, []byte, []byte) error {
+		return nil
+	}); err == nil {
+		t.Fatal("missing device bucket returned nil error")
 	}
 
 	var buckets []string
@@ -589,9 +590,15 @@ func TestBoltKeyValueDatabase_DeleteNestedBeforeKeepsDirectKeys(t *testing.T) {
 	if deleted != 1 {
 		t.Fatalf("deleted = %d, want 1", deleted)
 	}
-	value, err := db.GetNested("device", "temperature", []byte{0x03})
-	if err != nil || string(value) != "keep" {
-		t.Fatalf("cutoff value = %q, %v", value, err)
+	var retained string
+	if err := db.ViewNestedRanges("device", []string{"temperature"}, []byte{0x00}, []byte{0xff}, func(_ string, key, value []byte) error {
+		retained += string(key) + "=" + string(value) + ";"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if retained != "\x03=keep;" {
+		t.Fatalf("retained nested values = %q", retained)
 	}
 	var direct []byte
 	if err := db.ViewInRange("device", []byte("legacy"), []byte("legacy"), func(_, value []byte) error {

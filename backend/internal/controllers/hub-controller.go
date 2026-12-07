@@ -361,7 +361,7 @@ func (h *HubController) registerEventHubEvents() {
 			return nil, fmt.Errorf("LoadDeviceMetricsRequest failed. Device %s not found", req.Id)
 		}
 
-		utils.LogDebugf("OnLoadMetrics: device found id=%s friendlyName=%s exposeCount=%d", device.Id, device.FriendlyName, len(device.Exposes))
+		utils.LogDebugf("OnLoadMetrics: device found id=%s friendlyName=%s exposeCount=%d", device.Id, device.GetFriendlyName(), len(device.Exposes))
 
 		from := time.Unix(req.From, 0).UTC()
 		to := time.Unix(req.To, 0).UTC()
@@ -425,7 +425,7 @@ func (h *HubController) registerEventHubEvents() {
 		}
 
 		json, _ := json.Marshal(msg)
-		action := fmt.Sprintf("%s/set", device.FriendlyName)
+		action := fmt.Sprintf("%s/set", device.GetFriendlyName())
 		h.mqtt.Publish(action, json)
 
 		return nil
@@ -685,10 +685,10 @@ func (h *HubController) Ingest(id string, payload []byte, connType string) error
 // used by its automations and later reports. The caller owns the device until
 // this call and must not mutate its inventory after registration.
 func (h *HubController) RegisterProviderDevice(ctx context.Context, device *devices.Device) error {
-	if ctx == nil || device == nil || device.Provider == "" || device.FriendlyName == "" {
+	if ctx == nil || device == nil || device.Provider == "" || device.GetFriendlyName() == "" {
 		return errors.New("invalid provider device")
 	}
-	return h.deviceLanes.Do(ctx, device.FriendlyName, func() error { return h.getDeviceProcessor().RegisterProviderDevice(device) })
+	return h.deviceLanes.Do(ctx, device.GetFriendlyName(), func() error { return h.getDeviceProcessor().RegisterProviderDevice(device) })
 }
 
 // UpdateProviderDevice applies a confirmed report on its device lane. The map
@@ -724,9 +724,9 @@ func (h *HubController) ProviderDeviceOffline(ctx context.Context, id string) er
 		if device == nil || device.Provider == "" {
 			return errors.New("provider device not registered")
 		}
-		return h.deviceLanes.Do(ctx, device.FriendlyName, func() error {
+		return h.deviceLanes.Do(ctx, device.GetFriendlyName(), func() error {
 			device.SetAvailability(devices.OfflineAvailability)
-			if err := h.store.StoreDevice(device.FriendlyName, device); err != nil {
+			if err := h.store.StoreDevice(device.GetFriendlyName(), device); err != nil {
 				return err
 			}
 			update := devices.NewUpdatePackage(id)
@@ -757,7 +757,7 @@ func (h *HubController) RemoveProviderDevice(ctx context.Context, id string) err
 	if device == nil || device.Provider == "" {
 		return errors.New("provider device not found")
 	}
-	if err := h.deviceLanes.Do(ctx, device.FriendlyName, func() error { return h.getDeviceProcessor().RemoveDevice(id) }); err != nil {
+	if err := h.deviceLanes.Do(ctx, device.GetFriendlyName(), func() error { return h.getDeviceProcessor().RemoveDevice(id) }); err != nil {
 		return err
 	}
 	if engine := h.presenceEngine.Load(); engine != nil {
@@ -781,7 +781,7 @@ func (m *HubController) TriggerAutomation(device *devices.Device, payload map[st
 func (m *HubController) TriggerManual(ctx context.Context, automationId string, triggerName string) error {
 	key := automationId
 	if device, err := m.registrar.LookupById(automationId); err == nil {
-		key = device.FriendlyName
+		key = device.GetFriendlyName()
 	}
 
 	err := m.deviceLanes.Do(ctx, key, func() error {
@@ -1071,7 +1071,7 @@ func (d *HubController) broadcastAndStoreDevice(event string, payload any, devic
 	if broadcastErr != nil {
 		broadcastErr = fmt.Errorf("broadcast %s: %w", event, broadcastErr)
 	}
-	storeErr := d.store.StoreDevice(device.FriendlyName, device)
+	storeErr := d.store.StoreDevice(device.GetFriendlyName(), device)
 	if storeErr != nil {
 		storeErr = fmt.Errorf("store device: %w", storeErr)
 	}
@@ -1095,9 +1095,9 @@ func (d *HubController) handleDeviceAvailabilityChanged(p *devices.UpdatePackage
 
 func (d *HubController) handleDeviceMeasurementsUpdated(device *devices.Device, payload map[string]interface{}) error {
 
-	utils.LogTracef("handleDeviceMeasurementsUpdated: deviceId=%s friendlyName=%s keys=%d", device.Id, device.FriendlyName, len(payload))
+	utils.LogTracef("handleDeviceMeasurementsUpdated: deviceId=%s friendlyName=%s keys=%d", device.Id, device.GetFriendlyName(), len(payload))
 
-	if err := d.store.StoreMetrics(device.FriendlyName, payload); err != nil {
+	if err := d.store.StoreMetrics(device.GetFriendlyName(), payload); err != nil {
 		return fmt.Errorf("store metrics: %w", err)
 	}
 	return nil

@@ -25,45 +25,60 @@ The changes are staged in dependency order:
    monotonic revisions; config saves bump the config revision; `StoreDevice`/`RemoveDeviceById`
    bump device revisions (tombstones are retained so re-add cannot reuse bytes). The handler caches
    config bytes and per-device bytes, assembles
-   `{"config":...,"devices":[...]}`, and keeps the existing generation fence and TTL. A locked
-   `Device.MarshalJSON` and locked name reads make marshalling race-free. The MCP prompt cache
-   becomes lazy so a settings-save callback cannot re-enter the config cache lock.
+   `{"config":...,"devices":[...]}`, and keeps the existing generation fence and TTL. The config
+   revision is captured before `LoadHubState` so a save landing between the config snapshot and
+   the revision read cannot cache older bytes under the new revision. A locked
+   `Device.MarshalJSON` and locked metadata getters make marshalling race-free. The MCP prompt
+   cache becomes lazy so a settings-save callback cannot re-enter the config cache lock; a
+   generation fence keeps invalidations that arrive during a rebuild pending for the next read.
 4. **PERF-02 buffered writes.** `MetricsRepo` owns a bounded pending queue and one flush goroutine.
    `Store` captures one timestamp per report, encodes v1/v2 values, updates the tail cache and
    enqueues. A flush writes all pending entries in one bbolt transaction through a new
-   `WriteBatch`. `flushInterval=0` keeps a synchronous mode for tests. `Close` stops the flusher,
-   flushes with a bounded context and closes the database. The hub registers a shutdown hook for the
-   metrics owner. The tail cache provides read-your-writes; purge clears the pending queue so a
-   flush cannot resurrect pruned data.
+   `WriteBatch`. `flushInterval=0` keeps a synchronous mode for tests. `CloseContext` stops the
+   flusher, joins the migration under the shutdown context and bounds the final flush wait;
+   write-lock acquisition and worker joins honour the deadline. If the deadline expires, an
+   in-flight flush or bbolt close continues in the background because a transaction already in
+   progress cannot be cancelled. `appStore.CloseContext` forwards the HTTP shutdown hook's
+   context, and `Snapshot`/`SnapshotContext` bound the flush wait before opening the back-up view.
+   The hub registers a shutdown hook for the metrics owner. The tail cache provides
+   read-your-writes; prune and purge clear it and drop pending samples so removed data cannot be
+   served or resurrected. Buffer overflow after a failed flush logs the dropped count.
 5. **PERF-06 storage v2.** Metrics keys become
    `metrics/<device>/<expose>/<8-byte big-endian signed-nanos>`; values use a tagged compact codec
    with a gob fallback for v1. A `metrics_layout=2` root value marks completion. Until then writes
    are dual-written (v1 gob + v2 compact) and queries read v1. A background migrator enumerates
    device buckets, copies direct v1 keys into per-expose v2 buckets in chunks, and sets the marker.
    Migration is idempotent and restartable from the beginning; it is synchronous in tests and
-   asynchronous in production. Queries after completion read per-expose buckets. Prune/purge run
-   both the one-level v1 delete and the nested v2 delete. Backup/restore already snapshot the whole
-   database, so the marker and both layouts travel together. Rollups are deferred to FEAT-08.
+   asynchronous in production, and its state (`pending`/`complete`/`failed`/`canceled`) is exposed
+   through health. Queries after completion read per-expose buckets through one read transaction
+   per device (`ViewNestedRanges`), so multi-expose responses are a single snapshot. Prune/purge run
+   both the one-level v1 delete and the nested v2 delete and count one logical reading from the
+   authoritative layout. Backup/restore already snapshot the whole database, so the marker and
+   both layouts travel together. Rollups are deferred to FEAT-08.
 
 ## Key interfaces and algorithms
 
 - `storage.BatchEntry{Bucket, SubBucket string; Key, Value []byte}` and
   `WriteBatch([]BatchEntry) error` commit all entries in one `db.Update`.
-- `ViewNestedRange(bucket, subBucket, from, to, callback)`, `GetNested(...)`,
-  `DeleteNestedBefore(cutoff, chunkSize)` and `ViewBucketNames(...)` support v2 data and migration.
-- `domain.EncodeMetricValue(any)` writes `NH2` + tag + payload (`numeric float64`, `binary bool`,
-  `enum string`, `gob fallback`). `domain.DecodeMetricValue(raw)` accepts tagged v2, gob v1 and an
-  explicit expose type for conversion.
+- `ViewNestedRanges(bucket, subBuckets, from, to, callback)`, `DeleteNestedBefore(cutoff, chunkSize)`
+  and `ViewBucketNames(...)` support v2 data and migration; the multi-bucket read opens one
+  transaction for a whole multi-expose query.
+- `EncodeMetricValue(any)` writes `NH2` + tag + payload (`numeric float64`, `binary bool`,
+  `enum string`, `gob fallback`). `DecodeMetricValue(exposeType, raw)` accepts tagged v2, gob v1
+  and the expose type for conversion.
 - `MetricsRepo` options: `WithFlushInterval`, `WithAsyncMigration`. Defaults are synchronous for
   existing constructors; `NewMetricsRepo` opts into 1 second and asynchronous migration.
+  `CloseContext` forwards the shutdown deadline; `Maintenance` reports migration state.
 - Time keys use `uint64(ts.UnixNano()) ^ (1<<63)` in big-endian order so negative and positive
   timestamps sort correctly. The cutoff is the same transform.
 - Migration cursor is intentionally not persisted: a second pass is idempotent. This trades restart
   work for correctness and avoids a partially migrated marker.
 - Hub-state revisions are optional interfaces. Test doubles that do not implement them keep the
-  current full-snapshot path; production uses fragments.
-- `appStore.Close()` closes the metrics owner. `hub.Register` adds it as a shutdown hook after the
-  HTTP server drains.
+  current full-snapshot path; production uses fragments. The config revision is read before the
+  state load; device revisions are read immediately before each device marshals.
+- `appStore.CloseContext()` closes the metrics, settings and assistant owners within the hook
+  deadline; `hub.Register` adds it as a shutdown hook after the HTTP server drains. Registration
+  failure closes the store on the startup error path.
 
 ## Alternatives considered
 
@@ -123,14 +138,15 @@ The changes are staged in dependency order:
 | AC-01, SC-02 | `internal/metrics/storage/metrics_test.go`, `internal/api/routes_test.go`, `internal/ws/websocket_test.go` | `go test -run '^$' -bench . ./internal/metrics/storage ./internal/api ./internal/ws` | PASS (local, 2026-12-07): `BenchmarkStore` 5.96 ms/op, `BenchmarkBufferedStore` 5.1 µs/op, `BenchmarkQueryRange` 1.61 ms/op (98 KB/op, 4 077 allocs), `BenchmarkPrune` 6.78 ms/op, `BenchmarkHubStateHandler` 2.51 ms/op, `BenchmarkBroadcast` 0.61 ms/op (16 sessions). Pre-change v1 comparison in a clean worktree: Store 3.52 ms/op, QueryRange 15.93 ms/op (2.27 MB/op, 54 878 allocs), Prune 5.24 ms/op. Query range is ~9.9× faster with ~23× fewer bytes; buffered enqueue is ~690× faster than the v1 per-report commit. |
 | AC-02 | `internal/metrics/domain/maintenance.go`, `internal/systemhealth`, `internal/hub.go` | health collector/storage tests; route test | PASS (local): counters wired through `MaintenanceStatus` -> `StorageStatus`; `TestMaintenanceRecordsPruneOutcome` asserts writes, flushes and pruned readings. |
 | AC-03 | `frontend/package.json`, `frontend/vite.config.js` | `npm run build:analyze` | PASS (local, Node 24): `bundle-report.html` generated; largest chunks `index` 458.55 kB (152.80 kB gzip), `GroupDashboard` 250.81 kB, `chart` 208.27 kB. Normal build unchanged. |
-| AC-04…AC-09 | `internal/metrics/storage/metrics.go`, `utils/storage`, `store`, `internal/hub.go` | storage buffer tests, shutdown test, purge-with-pending, `-race` | PASS (local): read-your-writes, flush-on-close, purge-drops-pending, async failure counters and `-race` metrics/storage pass. |
-| AC-10…AC-15 | `internal/api/routes.go`, `store/store.go`, `models/devices/device.go`, `internal/mcp/resources` | hub-state fragment/byte-equality tests, store revision tests, config-save deadlock regression, `-race` | PASS (local): fragment bytes equal full marshal; device/config revisions and tombstone invalidation tested; prompt settings-save no longer deadlocks; `-race` API/store/MCP pass. |
-| AC-16…AC-18 | `internal/metrics/storage`, `internal/metrics/domain`, `internal/metrics/query`, `internal/metrics/services` | v2 store/query parity tests, filters/history/empty cases | PASS (local): existing numeric/binary/enum/filter/history/tail-cache/scan-budget suites run on v2; codec round-trip and legacy gob tests pass. |
-| AC-19…AC-23 | `internal/metrics/storage`, `utils/storage`, `internal/backup` | v1 fixture migration, interrupted/restart, backup/restore, old-layout read | PASS (local): v1 fixture migrates, v1 keys remain, partial-v2 restart is idempotent, backup suite unchanged. Unrun: a restore drill on a real archive. |
-| AC-22, AC-24 | `metrics` prune, `utils/storage` nested delete | cutoff/chunk/corrupt-key tests | PASS (local): nested delete keeps cutoff and direct v1 keys; corrupt keys are skipped by v2 queries; prune/purge tests pass. |
+| AC-04…AC-09 | `internal/metrics/storage/metrics.go`, `utils/storage`, `store`, `internal/hub.go` | storage buffer tests, shutdown test, purge-with-pending, `-race` | PASS (local): read-your-writes, flush-on-close, purge-drops-pending, async failure counters and `-race` metrics/storage pass. Follow-up: `CloseContext` uses the hook deadline, snapshot flushes pending, overflow is logged and prune clears the tail cache. |
+| AC-10…AC-15 | `internal/api/routes.go`, `store/store.go`, `models/devices/device.go`, `internal/mcp/resources` | hub-state fragment/byte-equality tests, store revision tests, config-save deadlock regression, `-race` | PASS (local): fragment bytes equal full marshal; device/config revisions and tombstone invalidation tested; settings-save and TTL/rename/remove/re-add tests pass; prompt settings-save no longer deadlocks; `-race` API/store/MCP pass. The config revision is read before the state load so an in-flight save cannot poison the cache. |
+| AC-16…AC-18 | `internal/metrics/storage`, `internal/metrics/domain`, `internal/metrics/query`, `internal/metrics/services` | v2 store/query parity tests, filters/history/empty cases | PASS (local): existing numeric/binary/enum/filter/history/tail-cache/scan-budget suites run on v2; codec round-trip and legacy gob tests pass. Multi-expose queries now scan one transaction and missing requested exposes return an empty result. |
+| AC-19…AC-23 | `internal/metrics/storage`, `utils/storage`, `internal/backup` | v1 fixture migration, interrupted/restart, backup/restore, old-layout read | PASS (local): v1 fixture migrates, v1 keys remain, partial-v2 restart is idempotent, backup suite unchanged. Follow-up: migration failure is exposed in health and `Snapshot` flushes pending samples. Unrun: a restore drill on a real archive. |
+| AC-22, AC-24 | `metrics` prune, `utils/storage` nested delete | cutoff/chunk/corrupt-key tests | PASS (local): nested delete keeps cutoff and direct v1 keys; corrupt keys are skipped by v2 queries; prune/purge tests pass. Follow-up: both layouts are pruned and `PrunedReadings` counts the authoritative layout once. |
 | AC-25 | metrics storage | same-timestamp overwrite test | PASS (by existing behavior): v2 keys are exactly 8 bytes, so a later report at the same nanosecond overwrites the earlier one; no sequence suffix is added. |
 | AC-26 | `metrics` benchmarks | v1/v2 benchmark comparison recorded | PASS (local): query range ~9.9× faster and ~23× fewer bytes; prune is ~1.3× slower from visiting per-expose buckets; buffered enqueue is ~690× faster. |
 | AC-27…AC-31 | `utils/logger.go`, `utils/logger_test.go`, `docs/setup.md`, `LoggerSettings.vue` | default/env/invalid/local-intersection tests; copy review | PASS (local): default warning, env widening, invalid fallback, local-level intersection and existing logger tests pass; setup/UI copy updated. |
+| AC-32…AC-44, SC-05 | `internal/api/routes.go`, `internal/metrics/storage`, `internal/mcp/resources`, `internal/systemhealth`, `utils/storage`, `store`, `main.go` | follow-up regression tests; `go test`, `go vet`, `go build`, affected `-race` | PASS (local, 2026-12-07): config-save/TTL/rename-remove tests, dual-layout prune and logical counter tests, migration-failure health test, snapshot-flush test, multi-expose single-snapshot test, empty-collector error test, prompt invalidation-during-rebuild test, blocked-flusher/write-lock `CloseContext` tests, blocked-write `SnapshotContext` test and concurrent device marshal/rename race test pass. |
 
 Commands: backend `go test ./...`, `go vet ./...`, `go build ./...`,
 `go test -race ./internal/metrics/... ./utils/storage/... ./internal/api/... ./store/... ./models/devices/...`;
@@ -146,10 +162,23 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, `npm run ty
 - **Migration restarts from the beginning** after interruption; it is idempotent but can redo work.
   Mitigated by batching and background execution.
 - **Async write failures** cannot be returned to the original `Store` caller after acknowledgment;
-  they are logged and counted. The durability window makes this unavoidable; clean shutdown flushes.
-- **Hub-state TTL** remains the backstop for live state changes that do not call `StoreDevice`
-  (filtered `LastSeen`, some availability paths); the availability broadcast now notifies
-  explicitly. Spec 006's non-atomic snapshot limitation remains.
+  they are logged, counted and retried, and overflow drops are logged. The durability window makes
+  this unavoidable; clean shutdown flushes.
+- **Shutdown commits cannot be cancelled**: `CloseContext` uses a context-aware write lock and
+  bounded worker/final-flush waits, and stops starting new flushes after the deadline. A bbolt
+  transaction already in flight (or a repository close waiting for one) may finish after the
+  deadline; the caller returns the context error and the flush/close continues in the background.
+  Batch size and the 5–10 s hook budget keep this practical.
+- **Hub-state TTL** remains the backstop for live state changes that do not bump a revision
+  (filtered `LastSeen`); the availability broadcast notifies explicitly. Spec 006's non-atomic
+  snapshot limitation remains. Reading the config revision before the state load prevents the
+  narrower cache-poisoning race.
+- **Migration failure** is now visible as health `failed`/`migration_failed`; retry still requires a
+  restart. A persisted cursor remains future work.
+- **Prune holds `writeMu` across the v1 and v2 passes** so the cutoff cannot race a flush or the
+  migrator. A very large first prune can delay writes; batches bound each transaction and the
+  cleanup task runs on the configured cadence. Revisit with a per-pass lock only if real data
+  shows stalls.
 - Unrun: GitHub Actions matrix and a Pi-class benchmark; the full desktop browser suite was run
   locally. CI will be the first matrix run for this branch.
 - No exceptions requested; constitutions are proposals and maintainer approval is not claimed.
@@ -166,4 +195,5 @@ Local checks on 2026-12-07 (Node 24 for frontend):
 - Playwright desktop suite: 231 passed, 9 skipped.
 - Unrun: mobile Playwright project, GitHub Actions, Pi-class benchmark, restore drill on a real archive.
 - Release bump: 3.0.0 (MAJOR, metrics persistence format).
-
+- Follow-up hardening (AC-32…AC-44) verified with `go test ./...`, `go vet ./...`, `go build ./...`
+  and `-race` on the affected packages; frontend assets were unchanged.

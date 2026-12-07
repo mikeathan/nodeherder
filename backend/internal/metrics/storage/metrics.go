@@ -36,6 +36,10 @@ const pruneBatchSize = 10_000
 // goroutine commits the queue on this interval and on clean shutdown.
 const defaultFlushInterval = time.Second
 
+// defaultSnapshotFlushTimeout bounds how long a backup waits for queued metrics before
+// giving up with an error instead of blocking the request indefinitely.
+const defaultSnapshotFlushTimeout = 5 * time.Second
+
 // defaultMaxPending bounds the in-memory queue if disk writes stall.
 const defaultMaxPending = 10_000
 
@@ -50,6 +54,36 @@ type pendingSample struct {
 	timestamp time.Time
 	v1Value   []byte
 	v2Value   []byte
+}
+
+// contextMutex serialises metrics writers while allowing shutdown to stop waiting for a
+// lock held by a prune or migration. Lock remains available to non-cancellable maintenance
+// work; LockContext is used by flushes whose caller owns a deadline.
+type contextMutex struct {
+	token chan struct{}
+}
+
+func newContextMutex() *contextMutex {
+	m := &contextMutex{token: make(chan struct{}, 1)}
+	m.token <- struct{}{}
+	return m
+}
+
+func (m *contextMutex) Lock() {
+	<-m.token
+}
+
+func (m *contextMutex) Unlock() {
+	m.token <- struct{}{}
+}
+
+func (m *contextMutex) LockContext(ctx context.Context) error {
+	select {
+	case <-m.token:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
 }
 
 type MetricsRepo struct {
@@ -67,7 +101,7 @@ type MetricsRepo struct {
 
 	// writeMu serialises flushes, prunes and purges. It prevents a purge from racing a
 	// flush that would otherwise rewrite a deleted reading.
-	writeMu sync.Mutex
+	writeMu *contextMutex
 
 	pendingMu    sync.Mutex
 	pending      []pendingSample
@@ -133,6 +167,7 @@ func NewMetricsRepoFromDatabase(kvdb storage.KeyValueDatabase, clock utils.Clock
 		tailWindow:    tailWindow,
 		tailCache:     make(map[string][]domain.CachedEntry),
 		tailCacheLock: sync.RWMutex{},
+		writeMu:       newContextMutex(),
 		maxPending:    defaultMaxPending,
 		stopFlush:     make(chan struct{}),
 		flushDone:     make(chan struct{}),
@@ -147,6 +182,12 @@ func NewMetricsRepoFromDatabase(kvdb storage.KeyValueDatabase, clock utils.Clock
 	}
 
 	async := repo.migrationCtx != nil
+	switch {
+	case repo.v2Active.Load():
+		repo.setMigrationState(domain.MigrationStateComplete, "")
+	case async:
+		repo.setMigrationState(domain.MigrationStatePending, "")
+	}
 	if repo.flushInterval > 0 {
 		go repo.flushLoop()
 	} else {
@@ -156,6 +197,12 @@ func NewMetricsRepoFromDatabase(kvdb storage.KeyValueDatabase, clock utils.Clock
 		go repo.runMigration()
 	} else {
 		if err := repo.migrateLegacy(); err != nil {
+			// The flusher may already be running; stop it before closing the database so
+			// the failed constructor does not leak a goroutine retrying a closed store.
+			if repo.flushInterval > 0 {
+				close(repo.stopFlush)
+				<-repo.flushDone
+			}
 			_ = kvdb.Close()
 			return nil, err
 		}
@@ -189,30 +236,90 @@ func (s *MetricsRepo) WaitForMigration(ctx context.Context) error {
 // Flush commits queued samples now. It is used by graceful shutdown and tests; normal
 // callers rely on the flusher.
 func (s *MetricsRepo) Flush(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	return s.flushPending(ctx)
 }
 
+// Close flushes queued samples and releases the database with the default five-second
+// shutdown budget.
 func (s *MetricsRepo) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.CloseContext(ctx)
+}
+
+// CloseContext stops the flush and migration owners, flushes queued samples and closes
+// the database within ctx. Worker joins, write-lock acquisition and the final flush wait
+// honour the deadline. If the deadline expires, the context error is returned and an
+// in-flight flush or bbolt close continues in the background because a transaction already
+// in progress cannot be cancelled. It is safe to call more than once.
+func (s *MetricsRepo) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
 	s.closeOnce.Do(func() {
-		if s.flushInterval > 0 {
-			close(s.stopFlush)
-			<-s.flushDone
-		}
+		// Cancel migration first so it can release writeMu after its current batch and
+		// let an in-flight flush finish before the shutdown deadline.
 		if s.migrationCancel != nil {
 			s.migrationCancel()
 		}
-		<-s.migrationDone
-
-		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-		defer cancel()
-		if err := s.flushPending(ctx); err != nil {
+		if s.flushInterval > 0 {
+			close(s.stopFlush)
+			if err := waitForMetricsOwner(ctx, s.flushDone, "flusher"); err != nil {
+				s.closeErr = err
+			}
+		}
+		if err := waitForMetricsOwner(ctx, s.migrationDone, "migration"); err != nil && s.closeErr == nil {
 			s.closeErr = err
 		}
-		if err := s.kvdb.Close(); err != nil && s.closeErr == nil {
+		if s.closeErr == nil {
+			if err := ctx.Err(); err != nil {
+				s.closeErr = err
+			} else {
+				flushDone := make(chan error, 1)
+				go func() { flushDone <- s.flushPending(ctx) }()
+				select {
+				case err := <-flushDone:
+					if err != nil {
+						s.closeErr = err
+					}
+				case <-ctx.Done():
+					s.closeErr = ctx.Err()
+				}
+			}
+		}
+		if err := s.closeDatabase(ctx); err != nil && s.closeErr == nil {
 			s.closeErr = err
 		}
 	})
 	return s.closeErr
+}
+
+// waitForMetricsOwner bounds a worker join by the shutdown context.
+func waitForMetricsOwner(ctx context.Context, done <-chan struct{}, owner string) error {
+	select {
+	case <-done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("metrics %s did not stop before shutdown: %w", owner, ctx.Err())
+	}
+}
+
+// closeDatabase starts the bbolt close exactly once and lets the caller stop waiting at
+// its deadline. bbolt close itself waits for active transactions, so the close goroutine
+// may finish after a timed-out shutdown returns.
+func (s *MetricsRepo) closeDatabase(ctx context.Context) error {
+	done := make(chan error, 1)
+	go func() { done <- s.kvdb.Close() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		utils.LogWarn("metrics database close continuing after shutdown deadline")
+		return ctx.Err()
+	}
 }
 
 func (s *MetricsRepo) Store(id string, data map[string]any) error {
@@ -280,8 +387,16 @@ func (s *MetricsRepo) flushLoop() {
 }
 
 func (s *MetricsRepo) flushPending(ctx context.Context) error {
-	s.writeMu.Lock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.writeMu.LockContext(ctx); err != nil {
+		return err
+	}
 	defer s.writeMu.Unlock()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	s.pendingMu.Lock()
 	if len(s.pending) == 0 {
@@ -293,13 +408,20 @@ func (s *MetricsRepo) flushPending(ctx context.Context) error {
 	s.pendingCount = 0
 	s.pendingMu.Unlock()
 
-	entries := make([]storage.BatchEntry, 0, len(batch)*2)
+	// writeMu excludes migration marker publication, so one read of the flag applies to
+	// the whole batch and the dual-write decision cannot change mid-flush.
+	v2Active := s.v2Active.Load()
+	capacity := len(batch)
+	if !v2Active {
+		capacity *= 2
+	}
+	entries := make([]storage.BatchEntry, 0, capacity)
 	for _, sample := range batch {
 		if err := ctx.Err(); err != nil {
 			s.requeue(batch)
 			return err
 		}
-		if s.v2Active.Load() {
+		if v2Active {
 			entries = append(entries, storage.BatchEntry{
 				Bucket: sample.deviceID, SubBucket: sample.expose,
 				Key: encodeTimestamp(sample.timestamp), Value: sample.v2Value,
@@ -317,6 +439,11 @@ func (s *MetricsRepo) flushPending(ctx context.Context) error {
 				Key: encodeTimestamp(sample.timestamp), Value: sample.v2Value,
 			},
 		)
+	}
+	// Do not start a write when the shutdown budget is already spent.
+	if err := ctx.Err(); err != nil {
+		s.requeue(batch)
+		return err
 	}
 
 	if err := s.kvdb.WriteBatch(entries); err != nil {
@@ -337,14 +464,27 @@ func (s *MetricsRepo) flushPending(ctx context.Context) error {
 	return nil
 }
 
+// requeue puts a failed batch ahead of samples accepted while the write ran. If the
+// combined queue exceeds maxPending, the oldest samples are dropped and counted in the
+// log so a stalled disk does not grow memory without an operator-visible signal.
 func (s *MetricsRepo) requeue(samples []pendingSample) {
 	s.pendingMu.Lock()
-	defer s.pendingMu.Unlock()
-	s.pending = append(samples, s.pending...)
-	if len(s.pending) > s.maxPending {
-		s.pending = s.pending[len(s.pending)-s.maxPending:]
+	pending := append(samples, s.pending...)
+	dropped := 0
+	if len(pending) > s.maxPending {
+		dropped = len(pending) - s.maxPending
+		pending = pending[len(pending)-s.maxPending:]
 	}
-	s.pendingCount = len(s.pending)
+	if dropped > 0 {
+		// Copy so the dropped prefix is not retained by the backing array.
+		pending = append([]pendingSample(nil), pending...)
+	}
+	s.pending = pending
+	s.pendingCount = len(pending)
+	s.pendingMu.Unlock()
+	if dropped > 0 {
+		utils.LogWarnf("metrics buffer overflow dropped %d oldest samples", dropped)
+	}
 }
 
 func (s *MetricsRepo) ViewDeviceTimeRange(device *devices.Device, from time.Time, to time.Time) (*domain.DeviceMetricsResult, error) {
@@ -374,15 +514,23 @@ func (s *MetricsRepo) Prune(expireAt time.Duration) error {
 	currentTime := started
 	cutoff := currentTime.Add(-expireAt)
 	s.dropPendingBefore(cutoff)
+	// Count the authoritative layout so "readings removed" means one logical reading,
+	// not the v1+v2 copy retained during the migration window.
+	v2Active := s.v2Active.Load()
 	deletedV1, err := s.kvdb.DeleteBefore(s.keyGenerator.CreateKeyPrefixFromTimestamp(cutoff), pruneBatchSize)
-	deleted := deletedV1
+	deletedV2 := 0
 	if err == nil {
-		var deletedV2 int
 		deletedV2, err = s.kvdb.DeleteNestedBefore(encodeTimestamp(cutoff), pruneBatchSize)
-		deleted += deletedV2
+	}
+	deleted := deletedV1
+	if v2Active {
+		deleted = deletedV2
 	}
 	// A sample enqueued while the deletes ran must not be resurrected by the next flush.
 	s.dropPendingBefore(cutoff)
+	if err == nil {
+		s.clearTailCache()
+	}
 	if deleted > 0 {
 		s.prunedReadings.Add(uint64(deleted))
 	}
@@ -423,12 +571,17 @@ func (s *MetricsRepo) DeleteBefore(cutoff time.Time) error {
 	s.writeMu.Lock()
 	defer s.writeMu.Unlock()
 	s.dropPendingBefore(cutoff)
+	// Count the authoritative layout so "readings removed" means one logical reading,
+	// not the v1+v2 copy retained during the migration window.
+	v2Active := s.v2Active.Load()
 	deletedV1, err := s.kvdb.DeleteBefore(s.keyGenerator.CreateKeyPrefixFromTimestamp(cutoff), pruneBatchSize)
-	deleted := deletedV1
+	deletedV2 := 0
 	if err == nil {
-		var deletedV2 int
 		deletedV2, err = s.kvdb.DeleteNestedBefore(encodeTimestamp(cutoff), pruneBatchSize)
-		deleted += deletedV2
+	}
+	deleted := deletedV1
+	if v2Active {
+		deleted = deletedV2
 	}
 	// A sample enqueued while the deletes ran must not be resurrected by the next flush.
 	s.dropPendingBefore(cutoff)
@@ -436,9 +589,7 @@ func (s *MetricsRepo) DeleteBefore(cutoff time.Time) error {
 		return err
 	}
 	s.prunedReadings.Add(uint64(deleted))
-	s.tailCacheLock.Lock()
-	s.tailCache = make(map[string][]domain.CachedEntry)
-	s.tailCacheLock.Unlock()
+	s.clearTailCache()
 	utils.LogInfof("Metrics purge removed %d readings older than %s", deleted, cutoff.Format(time.RFC3339))
 	return nil
 }
@@ -459,8 +610,39 @@ func (s *MetricsRepo) dropPendingBefore(cutoff time.Time) {
 	s.pendingCount = len(s.pending)
 }
 
-// Snapshot opens a consistent read view of the metrics database for backup.
+// Snapshot flushes queued samples with a bounded default timeout and then opens a
+// consistent read view for backup, so an archive does not omit readings accepted inside
+// the durability window or block forever behind a stalled writer.
 func (s *MetricsRepo) Snapshot() (storage.Snapshot, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), defaultSnapshotFlushTimeout)
+	defer cancel()
+	return s.SnapshotContext(ctx)
+}
+
+// SnapshotContext flushes queued samples within ctx before opening a consistent backup
+// view. A deadline or failed flush returns an error instead of silently omitting samples;
+// a flush already writing to bbolt may finish in the background after the deadline.
+func (s *MetricsRepo) SnapshotContext(ctx context.Context) (storage.Snapshot, error) {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if err := ctx.Err(); err != nil {
+		return storage.Snapshot{}, err
+	}
+	flushDone := make(chan error, 1)
+	go func() { flushDone <- s.flushPending(ctx) }()
+	select {
+	case err := <-flushDone:
+		if err != nil {
+			return storage.Snapshot{}, fmt.Errorf("flush metrics before snapshot: %w", err)
+		}
+	case <-ctx.Done():
+		utils.LogWarn("metrics snapshot flush continuing after deadline")
+		return storage.Snapshot{}, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return storage.Snapshot{}, err
+	}
 	return s.kvdb.Snapshot()
 }
 
@@ -498,6 +680,8 @@ func (s *MetricsRepo) execute(deviceID string, from, to time.Time, filters []dom
 	return nil
 }
 
+// updateTailCache keeps recent encoded readings for read-your-writes before the next
+// flush. It trims each device to tailWindow based on the process clock.
 func (s *MetricsRepo) updateTailCache(deviceID string, newEntries []domain.CachedEntry) {
 	if s.tailWindow == 0 || len(newEntries) == 0 {
 		return
@@ -522,6 +706,24 @@ func (s *MetricsRepo) updateTailCache(deviceID string, newEntries []domain.Cache
 	}
 
 	s.tailCache[deviceID] = entries
+}
+
+// clearTailCache drops every cached reading after a prune or purge. Callers hold writeMu,
+// so no flush can persist a sample after the cache is cleared; a report accepted after
+// the purge is newer than the cutoff and is cached normally.
+func (s *MetricsRepo) clearTailCache() {
+	s.tailCacheLock.Lock()
+	s.tailCache = make(map[string][]domain.CachedEntry)
+	s.tailCacheLock.Unlock()
+}
+
+// setMigrationState records the background v1-to-v2 copy outcome for health. The error
+// category is bounded; raw storage text stays in the log.
+func (s *MetricsRepo) setMigrationState(state, errorCategory string) {
+	s.maintenanceLock.Lock()
+	s.maintenance.MigrationState = state
+	s.maintenance.MigrationError = errorCategory
+	s.maintenanceLock.Unlock()
 }
 
 func (s *MetricsRepo) prepareExposeCollectors(device *devices.Device, from, to time.Time) (map[string]domain.ExposeResult, error) {
@@ -631,34 +833,31 @@ func (s *MetricsRepo) queryDatabaseV2(deviceID string,
 
 	fromKey := encodeTimestamp(dbFrom)
 	toKey := encodeTimestamp(dbTo)
-	foundBucket := false
-	for expose, collector := range collectors {
-		err := s.kvdb.ViewNestedRange(deviceID, expose, fromKey, toKey, func(key, value []byte) error {
-			if err := checkScan(collectors); err != nil {
-				return err
-			}
-			ts, err := decodeTimestamp(key)
-			if err != nil {
-				// One corrupt key must not hide every readable reading in the range.
-				return nil
-			}
-			if !query.MatchesFilters(value, filters, collector.GetType()) {
-				return nil
-			}
-			return collector.Collect(ts, value)
-		})
-		if errors.Is(err, berrors.ErrBucketNotFound) {
-			continue
+	exposes := make([]string, 0, len(collectors))
+	for expose := range collectors {
+		exposes = append(exposes, expose)
+	}
+	sort.Strings(exposes)
+	// One read transaction covers every requested expose, so a multi-expose response is a
+	// single snapshot and a missing sub-bucket is an empty result rather than an error.
+	return s.kvdb.ViewNestedRanges(deviceID, exposes, fromKey, toKey, func(expose string, key, value []byte) error {
+		collector, ok := collectors[expose]
+		if !ok {
+			return nil
 		}
-		if err != nil {
+		if err := checkScan(collectors); err != nil {
 			return err
 		}
-		foundBucket = true
-	}
-	if !foundBucket {
-		return berrors.ErrBucketNotFound
-	}
-	return nil
+		ts, err := decodeTimestamp(key)
+		if err != nil {
+			// One corrupt key must not hide every readable reading in the range.
+			return nil
+		}
+		if !query.MatchesFilters(value, filters, collector.GetType()) {
+			return nil
+		}
+		return collector.Collect(ts, value)
+	})
 }
 
 // tailEntries returns a stable snapshot; an empty cache falls back to the full DB
@@ -726,13 +925,22 @@ func decodeTimestamp(key []byte) (time.Time, error) {
 func (s *MetricsRepo) runMigration() {
 	defer close(s.migrationDone)
 	if s.v2Active.Load() {
+		s.setMigrationState(domain.MigrationStateComplete, "")
 		return
 	}
 	if err := s.migrateLegacy(); err != nil {
 		s.migrationErr = err
+		if errors.Is(err, context.Canceled) {
+			s.setMigrationState(domain.MigrationStateCanceled, "")
+			utils.LogWarn("metrics storage v2 migration canceled during shutdown")
+			return
+		}
+		// The error category is safe for health; the detailed error stays in the log.
+		s.setMigrationState(domain.MigrationStateFailed, "migration_failed")
 		utils.LogErrorf("metrics storage migration failed: %v", err)
 		return
 	}
+	s.setMigrationState(domain.MigrationStateComplete, "")
 	utils.LogInfo("metrics storage v2 migration complete")
 }
 
@@ -758,6 +966,7 @@ func (s *MetricsRepo) migrateLegacy() error {
 		return fmt.Errorf("write metrics layout marker: %w", err)
 	}
 	s.v2Active.Store(true)
+	s.setMigrationState(domain.MigrationStateComplete, "")
 	return nil
 }
 
@@ -772,7 +981,6 @@ func (s *MetricsRepo) migrateDevice(deviceID string) error {
 			if s.migrationCtx != nil && s.migrationCtx.Err() != nil {
 				return s.migrationCtx.Err()
 			}
-			last = bytes.Clone(key)
 			if value == nil {
 				// A v2 expose bucket; direct v1 keys are the values.
 				return nil
@@ -790,6 +998,8 @@ func (s *MetricsRepo) migrateDevice(deviceID string) error {
 				Key: encodeTimestamp(timestamp), Value: bytes.Clone(value),
 			})
 			if len(entries) >= migrationBatchSize {
+				// Resume strictly after the last appended key.
+				last = bytes.Clone(key)
 				return errMigrationBatch
 			}
 			return nil

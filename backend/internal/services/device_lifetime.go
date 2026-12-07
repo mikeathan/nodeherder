@@ -110,7 +110,7 @@ func (d *DeviceLifetimeService) Seed(payload map[string]interface{}) {
 	d.device.SetLastSeen(devices.LastSeenFrom(payload))
 
 	d.device.SetAvailability(devices.OnlineAvailability)
-	utils.LogInfof("device [%s] %s is online", d.device.Id, d.device.FriendlyName)
+	utils.LogInfof("device [%s] %s is online", d.device.Id, d.device.GetFriendlyName())
 
 	// Seed fires automation directly, no cooldown is required
 	if hasChanges && d.automationQueries.IsAutomationEnabled(d.device.Id) {
@@ -271,7 +271,7 @@ func (d *DeviceLifetimeService) restoreAvailability(live *devices.UpdatePackage)
 	}
 	d.device.SetAvailability(devices.OnlineAvailability)
 	live.Availability = devices.OnlineAvailability
-	utils.LogInfof("device [%s] %s is online", d.device.Id, d.device.FriendlyName)
+	utils.LogInfof("device [%s] %s is online", d.device.Id, d.device.GetFriendlyName())
 	d.resetAvailabilityTimer()
 }
 

@@ -49,3 +49,23 @@ Each task maps to requirement/acceptance IDs. Mark done only with evidence.
 - [x] T026 — Run frontend Jest/lint/build/type-check and affected Playwright specs; IDs: NH-05.
 - [x] T027 — Update `docs/history.md`, `docs/setup.md`, improvement-plan status and PR notes; IDs: AC-21, AC-31, SC-04.
 - [x] T028 — Final diff review against NH/BE/FE rules and report passed/failed/unrun checks; IDs: all.
+
+## Follow-up hardening
+
+- [x] T029 — Fence the config fragment by reading `ConfigRevision` before `LoadHubState`; add a settings-save regression; IDs: AC-32.
+- [x] T030 — Add `CloseContext`/`ContextCloser`, forward the shutdown hook context and bound the migration join; IDs: AC-33.
+- [x] T031 — Flush pending samples before a backup snapshot; IDs: AC-34.
+- [x] T032 — Expose migration state/error through `MaintenanceStatus` and system health; degrade on failure; IDs: AC-35.
+- [x] T033 — Count one logical pruned reading from the authoritative layout and clear the tail cache on prune/purge; IDs: AC-36, AC-38.
+- [x] T034 — Replace per-expose nested reads with `ViewNestedRanges` so a multi-expose query is one snapshot; return empty for missing exposes; IDs: AC-37.
+- [x] T035 — Log buffer-overflow drops and correct `WriteCount`/`PrunedReadings` documentation; IDs: AC-39.
+- [x] T036 — Add hub-state TTL/rename/remove/re-add, dual-layout prune, migration-failure health, snapshot-flush and device-marshal race tests; IDs: SC-05.
+- [x] T037 — Update the stale log-level/CI claims and ADR/plan/history drift; IDs: SC-04, SC-05.
+
+## Review follow-up
+
+- [x] T038 — Make `writeMu` context-aware, bound flusher/migration joins and run bbolt close with a deadline; add blocked-flusher/write-lock tests; IDs: AC-40.
+- [x] T039 — Add `SnapshotContext` and a default snapshot flush timeout; add a blocked-write regression; IDs: AC-41.
+- [x] T040 — Fence prompt invalidations with a generation counter and test a dirty notification during rebuild; IDs: AC-42.
+- [x] T041 — Close the store when `hub.Register` fails after creation; IDs: AC-43.
+- [x] T042 — Preserve missing-device errors for empty collector sets, snapshot spatial metadata once, use the named `ContextCloser`, and correct the remaining contract docs; IDs: AC-44, SC-05.

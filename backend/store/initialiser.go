@@ -18,11 +18,14 @@ func Create(ctx context.Context) (AppStore, error) {
 
 	assistantRepo, err := repository.NewAssistantRepo()
 	if err != nil {
+		_ = metricsRepo.Close()
 		return nil, fmt.Errorf("loading assistant repository failed: %v", err.Error())
 	}
 
 	configRepo, err := repository.NewFileSettingsRepo()
 	if err != nil {
+		_ = assistantRepo.Close()
+		_ = metricsRepo.Close()
 		return nil, fmt.Errorf("loading settings repository failed: %v", err.Error())
 	}
 	// Build Tasks
@@ -30,8 +33,18 @@ func Create(ctx context.Context) (AppStore, error) {
 
 	configCache, err := settings.NewAppConfigCache(configRepo, tasks)
 	if err != nil {
+		_ = configRepo.Close()
+		_ = assistantRepo.Close()
+		_ = metricsRepo.Close()
 		return nil, fmt.Errorf("loading settings cache failed: %v", err.Error())
 	}
 
-	return NewAppStore(devicesRepo, metricsRepo, configCache, assistantRepo)
+	appStore, err := NewAppStore(devicesRepo, metricsRepo, configCache, assistantRepo)
+	if err != nil {
+		_ = configCache.Close()
+		_ = assistantRepo.Close()
+		_ = metricsRepo.Close()
+		return nil, err
+	}
+	return appStore, nil
 }
