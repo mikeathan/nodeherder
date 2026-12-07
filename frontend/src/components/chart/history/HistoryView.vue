@@ -9,6 +9,7 @@
   import HistorySamples from './HistorySamples.vue';
   import type { HistoryMode } from '@/domain/history/export';
   import { coveredHistoryWindow } from '@/domain/history/stats';
+  import { historyResolutionLabel, isAggregatedHistory } from '@/domain/history/types';
   import { exposeKind, exposeValueColor, formatExposeValue } from '@/domain/exposes';
   import { formatHistoryMoment, formatHistoryRange } from '@/domain/history/format';
   import { useHubTimezone } from '@/composables/useHubTimezone';
@@ -18,8 +19,16 @@
   const props = defineProps<{ series: HistorySeries; expose: Expose; compact?: boolean; mode?: HistoryMode; interactive?: boolean }>();
   const { timezone: zone } = useHubTimezone();
   const isEnergy = computed(() => isEnergyCounter(props.series));
+  const aggregated = computed(() => isAggregatedHistory(props.series));
+  const resolutionLabel = computed(() => historyResolutionLabel(props.series.resolution));
+  // Cumulative counters must use the bucket's last reading, not its mean.
+  const counterPoints = computed(() =>
+    isEnergy.value && aggregated.value
+      ? props.series.data.map((point) => (point.last === undefined ? point : { ...point, value: point.last }))
+      : props.series.data
+  );
   const buckets = computed(() =>
-    isEnergy.value ? energyBuckets(props.series.data, props.series.from, props.series.to) : []
+    isEnergy.value ? energyBuckets(counterPoints.value, props.series.from, props.series.to) : []
   );
   const consumption = computed(() => energySummary(buckets.value));
   const recent = computed(() => props.series.data.slice(-6).reverse());
@@ -36,6 +45,10 @@
     :class="`kind-${exposeKind(expose.name)}`">
     <p v-if="series.partial" class="history-notice" role="status">
       Partial history · narrow the period for complete results.
+    </p>
+    <p v-if="aggregated" class="history-notice" role="status">
+      Aggregated {{ resolutionLabel }} ·
+      {{ isEnergy ? 'last reading per bucket' : 'line shows the average, band shows the range' }}.
     </p>
     <p v-if="series.partial && covered" class="history-notice">
       Covered samples: {{ formatHistoryRange(covered.from, covered.to, zone) }}. Newer samples may be missing.

@@ -4,37 +4,40 @@ import { RENDER_LIMIT } from './types';
 /**
  * Min, max, mean and last value of a series, or null when it holds no finite number.
  *
- * Computed in a single pass with running values rather than `Math.min(...values)`. The spread form
- * is not merely slower, it is unsafe: passing more than roughly 120,000 arguments exceeds the
- * engine's call stack and throws RangeError. The HTTP contract caps a series at HISTORY_LIMIT
- * today, so that crash was not reachable from the network, but it made correctness a property of
- * the caller rather than of this function — and an exported helper should not have a hidden
- * upper bound on its input.
+ * Raw points count once. Aggregated points carry `count` and true extrema, so a bucket
+ * contributes its full sample weight to the mean and its stored min/max rather than being
+ * treated as one sample. Computed in a single pass with running values rather than
+ * `Math.min(...values)`. The spread form is not merely slower, it is unsafe: passing more
+ * than roughly 120,000 arguments exceeds the engine's call stack and throws RangeError.
  *
- * A single pass also avoids materialising an intermediate array of the values, which for a
- * 10,000-point series halves the allocation this function performs.
+ * A null is a gap, not a zero: counting it would drag the mean down and report a minimum
+ * that never happened. Non-finite numbers are excluded for the same reason.
  */
 export function numericStats(points: HistoryPoint[]) {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
-  let sum = 0;
+  let weightedSum = 0;
   let count = 0;
   let last = 0;
 
   for (const point of points) {
     const value = point.value;
-    // Null is a gap, not a zero: counting it would drag the mean down and report a minimum that
-    // never happened. Non-finite numbers are excluded for the same reason.
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    if (value < min) min = value;
-    if (value > max) max = value;
-    sum += value;
-    count++;
-    last = value;
+    const weight = point.count !== undefined && point.count > 0 ? point.count : 1;
+    if (point.min !== undefined && point.max !== undefined && weight > 1) {
+      min = Math.min(min, point.min);
+      max = Math.max(max, point.max);
+    } else {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    weightedSum += value * weight;
+    count += weight;
+    last = point.last ?? value;
   }
 
   if (count === 0) return null;
-  return { min, max, avg: sum / count, last };
+  return { min, max, avg: weightedSum / count, last };
 }
 
 /** Decimate independent continuous runs: a missing interval can never become a line. */

@@ -112,6 +112,12 @@ type MetricsRepo struct {
 	stopFlush     chan struct{}
 	flushDone     chan struct{}
 
+	// rollupInterval is zero when the rollup worker is disabled (tests and opt-out
+	// configurations). Production starts it after v2 raw storage is available.
+	rollupInterval time.Duration
+	stopRollup     chan struct{}
+	rollupDone     chan struct{}
+
 	v2Active atomic.Bool
 
 	migrationCtx    context.Context
@@ -150,13 +156,20 @@ func WithAsyncMigration() RepoOption {
 	}
 }
 
+// WithRollupInterval enables background history rollups for d. A non-positive interval
+// leaves the worker disabled so tests and lightweight configurations pay no goroutine or
+// background reads. Existing rollup buckets stay readable either way.
+func WithRollupInterval(d time.Duration) RepoOption {
+	return func(r *MetricsRepo) { r.rollupInterval = d }
+}
+
 func NewMetricsRepo() (domain.Repository, error) {
 	kvdb, err := storage.NewBoltKeyValueDatabase(filepath.Join(utils.GetDataDir(), metricsBaseFilename), metricsBucketName)
 	if err != nil {
 		return nil, err
 	}
 	return NewMetricsRepoFromDatabase(kvdb, utils.NewRealClock(), 90*time.Second,
-		WithFlushInterval(defaultFlushInterval), WithAsyncMigration())
+		WithFlushInterval(defaultFlushInterval), WithAsyncMigration(), WithRollupInterval(defaultRollupInterval))
 }
 
 func NewMetricsRepoFromDatabase(kvdb storage.KeyValueDatabase, clock utils.Clock, tailWindow time.Duration, opts ...RepoOption) (domain.Repository, error) {
@@ -171,6 +184,8 @@ func NewMetricsRepoFromDatabase(kvdb storage.KeyValueDatabase, clock utils.Clock
 		maxPending:    defaultMaxPending,
 		stopFlush:     make(chan struct{}),
 		flushDone:     make(chan struct{}),
+		stopRollup:    make(chan struct{}),
+		rollupDone:    make(chan struct{}),
 		migrationDone: make(chan struct{}),
 	}
 	for _, opt := range opts {
@@ -179,6 +194,12 @@ func NewMetricsRepoFromDatabase(kvdb storage.KeyValueDatabase, clock utils.Clock
 	if err := repo.loadLayout(); err != nil {
 		_ = kvdb.Close()
 		return nil, err
+	}
+	if through, ok := repo.RollupThrough(); ok {
+		repo.maintenance.RollupThrough = through
+	}
+	if repo.rollupInterval > 0 {
+		repo.setRollupState(domain.RollupStateBackfilling, "")
 	}
 
 	async := repo.migrationCtx != nil
@@ -207,6 +228,12 @@ func NewMetricsRepoFromDatabase(kvdb storage.KeyValueDatabase, clock utils.Clock
 			return nil, err
 		}
 		close(repo.migrationDone)
+	}
+	if repo.rollupInterval > 0 {
+		go repo.rollupLoop()
+	} else {
+		repo.setRollupState(domain.RollupStateDisabled, "")
+		close(repo.rollupDone)
 	}
 	return repo, nil
 }
@@ -250,11 +277,11 @@ func (s *MetricsRepo) Close() error {
 	return s.CloseContext(ctx)
 }
 
-// CloseContext stops the flush and migration owners, flushes queued samples and closes
-// the database within ctx. Worker joins, write-lock acquisition and the final flush wait
-// honour the deadline. If the deadline expires, the context error is returned and an
-// in-flight flush or bbolt close continues in the background because a transaction already
-// in progress cannot be cancelled. It is safe to call more than once.
+// CloseContext stops the flush, rollup and migration owners, flushes queued samples and
+// closes the database within ctx. Worker joins, write-lock acquisition and the final flush
+// wait honour the deadline. If the deadline expires, the context error is returned and an
+// in-flight flush, rollup window or bbolt close continues in the background because a
+// transaction already in progress cannot be cancelled. It is safe to call more than once.
 func (s *MetricsRepo) CloseContext(ctx context.Context) error {
 	if ctx == nil {
 		ctx = context.Background()
@@ -265,11 +292,17 @@ func (s *MetricsRepo) CloseContext(ctx context.Context) error {
 		if s.migrationCancel != nil {
 			s.migrationCancel()
 		}
+		if s.rollupInterval > 0 {
+			close(s.stopRollup)
+		}
 		if s.flushInterval > 0 {
 			close(s.stopFlush)
 			if err := waitForMetricsOwner(ctx, s.flushDone, "flusher"); err != nil {
 				s.closeErr = err
 			}
+		}
+		if err := waitForMetricsOwner(ctx, s.rollupDone, "rollup worker"); err != nil && s.closeErr == nil {
+			s.closeErr = err
 		}
 		if err := waitForMetricsOwner(ctx, s.migrationDone, "migration"); err != nil && s.closeErr == nil {
 			s.closeErr = err
@@ -330,6 +363,9 @@ func (s *MetricsRepo) Store(id string, data map[string]any) error {
 	samples := make([]pendingSample, 0, len(data))
 	tail := make([]domain.CachedEntry, 0, len(data))
 	for exposeName, value := range data {
+		if isReservedExposeName(exposeName) {
+			return fmt.Errorf("expose name %q is reserved for rollup buckets", exposeName)
+		}
 		var v1Value []byte
 		if !s.v2Active.Load() {
 			encoded, err := utils.AnyToByteArray(value)
@@ -520,7 +556,17 @@ func (s *MetricsRepo) Prune(expireAt time.Duration) error {
 	deletedV1, err := s.kvdb.DeleteBefore(s.keyGenerator.CreateKeyPrefixFromTimestamp(cutoff), pruneBatchSize)
 	deletedV2 := 0
 	if err == nil {
-		deletedV2, err = s.kvdb.DeleteNestedBefore(encodeTimestamp(cutoff), pruneBatchSize)
+		// Count only raw readings; rollup rows are derived and would inflate the logical
+		// reading count an operator sees in health.
+		deletedV2, err = s.kvdb.DeleteNestedBeforeFiltered(encodeTimestamp(cutoff), pruneBatchSize, isRollupBucket)
+	}
+	if err == nil {
+		// A bucket that contains the cutoff still has retained samples. Delete by bucket
+		// start so the boundary minute/hour is kept instead of leaving a rollup gap.
+		err = s.deleteRollupResolutionBefore(cutoff, domain.RollupResolutionMinute)
+	}
+	if err == nil {
+		err = s.deleteRollupResolutionBefore(cutoff, domain.RollupResolutionHour)
 	}
 	deleted := deletedV1
 	if v2Active {
@@ -577,7 +623,17 @@ func (s *MetricsRepo) DeleteBefore(cutoff time.Time) error {
 	deletedV1, err := s.kvdb.DeleteBefore(s.keyGenerator.CreateKeyPrefixFromTimestamp(cutoff), pruneBatchSize)
 	deletedV2 := 0
 	if err == nil {
-		deletedV2, err = s.kvdb.DeleteNestedBefore(encodeTimestamp(cutoff), pruneBatchSize)
+		// Count only raw readings; rollup rows are derived and would inflate the logical
+		// reading count an operator sees in health.
+		deletedV2, err = s.kvdb.DeleteNestedBeforeFiltered(encodeTimestamp(cutoff), pruneBatchSize, isRollupBucket)
+	}
+	if err == nil {
+		// A bucket that contains the cutoff still has retained samples. Delete by bucket
+		// start so the boundary minute/hour is kept instead of leaving a rollup gap.
+		err = s.deleteRollupResolutionBefore(cutoff, domain.RollupResolutionMinute)
+	}
+	if err == nil {
+		err = s.deleteRollupResolutionBefore(cutoff, domain.RollupResolutionHour)
 	}
 	deleted := deletedV1
 	if v2Active {
@@ -992,6 +1048,10 @@ func (s *MetricsRepo) migrateDevice(deviceID string) error {
 			}
 			expose, err := s.keyGenerator.GetIdFromKey(key)
 			if err != nil {
+				return nil
+			}
+			if isReservedExposeName(expose) {
+				// Never create a raw bucket that the rollup namespace reserves.
 				return nil
 			}
 			entries = append(entries, storage.BatchEntry{

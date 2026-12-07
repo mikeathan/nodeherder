@@ -300,6 +300,10 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 				LastWriteError: status.LastWriteError,
 				MigrationState: status.MigrationState,
 				MigrationError: status.MigrationError,
+				RollupState:    status.RollupState,
+				RollupThrough:  status.RollupThrough,
+				RollupFailures: status.RollupFailures,
+				RollupError:    status.RollupError,
 			}
 		},
 		Lanes: func() systemhealth.LanesStatus {

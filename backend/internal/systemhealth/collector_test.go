@@ -262,8 +262,38 @@ func TestFailedMetricsMigrationDegradesStorage(t *testing.T) {
 	}
 }
 
+func TestSnapshotProjectsRollupState(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	snapshot := snapshotWith(t, func(s *Sources) {
+		s.Maintenance = func() MaintenanceTelemetry {
+			return MaintenanceTelemetry{
+				RollupState: "ready", RollupThrough: now.Add(-time.Minute),
+				RollupFailures: 2, RollupError: "",
+			}
+		}
+	})
+	if snapshot.Storage.MetricsRollupState != "ready" || snapshot.Storage.MetricsRollupFailures != 2 ||
+		snapshot.Storage.MetricsRollupThrough == nil || !snapshot.Storage.MetricsRollupThrough.Equal(now.Add(-time.Minute)) {
+		t.Fatalf("rollup fields = %+v", snapshot.Storage)
+	}
+	if snapshot.Status != StateOK {
+		t.Fatalf("ready rollups degraded status: %s", snapshot.Status)
+	}
+}
+
+func TestFailedRollupsDegradeStorage(t *testing.T) {
+	snapshot := snapshotWith(t, func(s *Sources) {
+		s.Maintenance = func() MaintenanceTelemetry {
+			return MaintenanceTelemetry{RollupState: "failed", RollupError: "rollup_failed"}
+		}
+	})
+	if snapshot.Storage.MetricsRollupState != "failed" || snapshot.Storage.Status != StateDegraded || snapshot.Status != StateDegraded {
+		t.Fatalf("failed rollup status = %+v / %q", snapshot.Storage, snapshot.Status)
+	}
+}
+
 func TestMigrationFailureStateMatchesDomain(t *testing.T) {
-	if migrationFailedState != metricsdomain.MigrationStateFailed {
-		t.Fatalf("migration failure state = %q, domain = %q", migrationFailedState, metricsdomain.MigrationStateFailed)
+	if failedState != metricsdomain.MigrationStateFailed {
+		t.Fatalf("migration failure state = %q, domain = %q", failedState, metricsdomain.MigrationStateFailed)
 	}
 }

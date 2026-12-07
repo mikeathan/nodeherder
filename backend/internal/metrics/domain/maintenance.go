@@ -14,6 +14,18 @@ const (
 	MigrationStateCanceled = "canceled"
 )
 
+// Rollup generation states reported by MaintenanceStatus.
+const (
+	// RollupStateDisabled means no rollup worker is configured (tests and lightweight hosts).
+	RollupStateDisabled = "disabled"
+	// RollupStateBackfilling means completed windows are still being persisted.
+	RollupStateBackfilling = "backfilling"
+	// RollupStateReady means the watermark is within one window of the clock.
+	RollupStateReady = "ready"
+	// RollupStateFailed means the worker stopped advancing and queries must fall back to raw.
+	RollupStateFailed = "failed"
+)
+
 // MaintenanceStatus reports the last retention prune, the v1-to-v2 migration state and
 // process-lifetime metrics counters. Timestamps are local clock values; a zero time means
 // the operation has not run in this process. LastError/LastWriteError/MigrationError are
@@ -43,4 +55,14 @@ type MaintenanceStatus struct {
 	MigrationState string
 	// MigrationError is a bounded category such as "migration_failed".
 	MigrationError string
+
+	// RollupState is one of the RollupState* values.
+	RollupState string
+	// RollupThrough is the end of the newest completed rollup window, or zero when
+	// rollups have not advanced yet.
+	RollupThrough time.Time
+	// RollupFailures counts failed rollup windows since process start.
+	RollupFailures uint64
+	// RollupError is a bounded category such as "rollup_failed".
+	RollupError string
 }

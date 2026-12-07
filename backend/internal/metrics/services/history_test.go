@@ -67,3 +67,197 @@ func TestQueryHistoryDistinguishesEmptyAndFailed(t *testing.T) {
 		t.Fatal("missing device accepted")
 	}
 }
+
+type fakeRollupStore struct {
+	fakeMultiMetricStore
+	through   time.Time
+	available bool
+	queried   string
+	rawCalls  int
+}
+
+func (f *fakeRollupStore) RollupThrough() (time.Time, bool) {
+	return f.through, f.available
+}
+
+func (f *fakeRollupStore) QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]domain.ExposeResult) error {
+	f.queried = resolution
+	for expose, collector := range collectors {
+		raw, err := domain.EncodeRollupValue(resolution, domain.RollupValue{Count: 2, Sum: 20, Min: 5, Max: 15, Last: 15})
+		if err != nil {
+			return err
+		}
+		if err := collector.Collect(domain.RollupBucketStart(from, resolution), raw); err != nil {
+			return err
+		}
+		_ = expose
+	}
+	return nil
+}
+
+func (f *fakeRollupStore) QueryDevice(deviceID string, from, to time.Time, filters []domain.MetricFilter, collectors map[string]domain.ExposeResult) (*domain.DeviceMetricsResult, error) {
+	f.rawCalls++
+	return f.fakeMultiMetricStore.QueryDevice(deviceID, from, to, filters, collectors)
+}
+
+func numericDevice() *devices.Device {
+	entity := devices.NewEntity("temperature")
+	entity.Type = "numeric"
+	entity.Unit = "°C"
+	return &devices.Device{Id: "dev1", Exposes: map[string]*devices.Entity{"temperature": entity}}
+}
+
+func historyRange(duration time.Duration) query.MetricsQueryRequest {
+	to := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)
+	return query.MetricsQueryRequest{
+		History: true, DeviceIds: []string{"dev1"}, Exposes: []string{"temperature"}, Limit: 10001,
+		Time: domain.TimeQuery{From: to.Add(-duration), To: to},
+	}
+}
+
+func TestQueryHistorySelectsResolutionAndUsesRollups(t *testing.T) {
+	device := numericDevice()
+	to := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)
+	cases := []struct {
+		name       string
+		duration   time.Duration
+		requested  string
+		available  bool
+		want       string
+		wantRollup bool
+	}{
+		{name: "auto month uses hours", duration: 30 * 24 * time.Hour, available: true, want: domain.RollupResolutionHour, wantRollup: true},
+		{name: "auto day uses minutes", duration: 24 * time.Hour, available: true, want: domain.RollupResolutionMinute, wantRollup: true},
+		{name: "auto short uses raw", duration: 4 * time.Hour, available: true, want: "raw"},
+		{name: "explicit raw", duration: 30 * 24 * time.Hour, requested: "raw", available: true, want: "raw"},
+		{name: "explicit hour", duration: 4 * time.Hour, requested: domain.RollupResolutionHour, available: true, want: domain.RollupResolutionHour, wantRollup: true},
+		{name: "unavailable falls back", duration: 30 * 24 * time.Hour, want: "raw"},
+	}
+	for _, testCase := range cases {
+		t.Run(testCase.name, func(t *testing.T) {
+			store := &fakeRollupStore{fakeMultiMetricStore: fakeMultiMetricStore{devices: []*devices.Device{device}},
+				through: to, available: testCase.available}
+			service := services.NewQueryService(store)
+			request := historyRange(testCase.duration)
+			request.Resolution = testCase.requested
+			result, err := service.QueryHistory(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(*result) != 1 || len((*result)[0].Values) != 1 {
+				t.Fatalf("unexpected response: %+v", *result)
+			}
+			value := (*result)[0].Values[0].Value
+			if testCase.wantRollup {
+				rollup, ok := value.(*domain.RollupResult)
+				if !ok {
+					t.Fatalf("value is %T, want rollup result", value)
+				}
+				if rollup.Resolution != testCase.want || store.queried != testCase.want {
+					t.Fatalf("resolution = %q / queried %q, want %q", rollup.Resolution, store.queried, testCase.want)
+				}
+				if len(rollup.Data) != 1 || rollup.Data[0].Count != 2 || rollup.Data[0].Value != float32(10) {
+					t.Fatalf("unexpected rollup point: %+v", rollup.Data)
+				}
+				if store.rawCalls != 0 {
+					t.Fatalf("raw path used with rollups: %d calls", store.rawCalls)
+				}
+			} else {
+				raw, ok := value.(*domain.HistoryResult)
+				if !ok {
+					t.Fatalf("value is %T, want raw history result", value)
+				}
+				if raw.Resolution != "raw" || store.queried != "" {
+					t.Fatalf("raw resolution = %q, queried %q", raw.Resolution, store.queried)
+				}
+			}
+		})
+	}
+}
+
+func TestQueryHistoryKeepsBinaryRawWhenRollupsAvailable(t *testing.T) {
+	entity := devices.NewEntity("presence")
+	entity.Type = "binary"
+	device := &devices.Device{Id: "dev1", Exposes: map[string]*devices.Entity{"presence": entity}}
+	to := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)
+	store := &fakeRollupStore{fakeMultiMetricStore: fakeMultiMetricStore{devices: []*devices.Device{device}},
+		through: to, available: true}
+	service := services.NewQueryService(store)
+	request := historyRange(30 * 24 * time.Hour)
+	request.Exposes = []string{"presence"}
+	result, err := service.QueryHistory(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := (*result)[0].Values[0].Value.(*domain.HistoryResult); !ok {
+		t.Fatalf("binary history used %T", (*result)[0].Values[0].Value)
+	}
+	if store.rawCalls != 1 || store.queried != "" {
+		t.Fatalf("binary should use raw path: raw=%d rollup=%q", store.rawCalls, store.queried)
+	}
+}
+
+func TestValidateHistoryRejectsUnknownResolution(t *testing.T) {
+	request := historyRange(time.Hour)
+	request.Resolution = "5m"
+	if err := services.ValidateHistory(request); err == nil {
+		t.Fatal("unknown resolution accepted")
+	}
+	for _, resolution := range []string{"", "auto", "raw", "1m", "1h"} {
+		request.Resolution = resolution
+		if err := services.ValidateHistory(request); err != nil {
+			t.Fatalf("%q rejected: %v", resolution, err)
+		}
+	}
+}
+
+type brokenRollupStore struct {
+	fakeMultiMetricStore
+	through  time.Time
+	failRead bool
+}
+
+func (f *brokenRollupStore) RollupThrough() (time.Time, bool) { return f.through, true }
+
+func (f *brokenRollupStore) QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]domain.ExposeResult) error {
+	if f.failRead {
+		return errors.New("rollup read failed")
+	}
+	return nil
+}
+
+func (f *brokenRollupStore) QueryDevice(deviceID string, from, to time.Time, filters []domain.MetricFilter, collectors map[string]domain.ExposeResult) (*domain.DeviceMetricsResult, error) {
+	return f.fakeMultiMetricStore.QueryDevice(deviceID, from, to, filters, collectors)
+}
+
+func TestQueryHistoryFallsBackToRawOnRollupReadOrEmptySeries(t *testing.T) {
+	device := numericDevice()
+	to := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)
+	for _, testCase := range []struct {
+		name  string
+		store *brokenRollupStore
+	}{
+		{name: "read error", store: &brokenRollupStore{failRead: true}},
+		{name: "empty rollups", store: &brokenRollupStore{}},
+	} {
+		t.Run(testCase.name, func(t *testing.T) {
+			testCase.store.fakeMultiMetricStore = fakeMultiMetricStore{devices: []*devices.Device{device}}
+			testCase.store.through = to
+			service := services.NewQueryService(testCase.store)
+			request := historyRange(30 * 24 * time.Hour)
+			request.Resolution = domain.RollupResolutionHour
+			result, err := service.QueryHistory(context.Background(), request)
+			if err != nil {
+				t.Fatal(err)
+			}
+			value := (*result)[0].Values[0].Value
+			raw, ok := value.(*domain.HistoryResult)
+			if !ok {
+				t.Fatalf("value is %T, want raw fallback", value)
+			}
+			if raw.Resolution != "raw" || len(raw.Data) != 1 {
+				t.Fatalf("raw fallback = %+v", raw)
+			}
+		})
+	}
+}

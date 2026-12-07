@@ -75,9 +75,22 @@ type KeyValueDatabase interface {
 	// callback runs.
 	ViewNestedRanges(bucketName string, subBucketNames []string, from, to []byte, callback func(subBucket string, key, value []byte) error) error
 
+	// ViewNestedBucketNames lists immediate nested bucket names under bucketName. Root
+	// values are skipped. A missing bucketName returns nil so callers can treat it as empty.
+	ViewNestedBucketNames(bucketName string, callback func(name string) error) error
+
+	// ViewNestedFirstKeys lists every immediate nested bucket under bucketName with its
+	// first key (nil when empty) in one read transaction. Root values and missing buckets
+	// are skipped.
+	ViewNestedFirstKeys(bucketName string, callback func(name string, key []byte) error) error
+
 	// DeleteNestedBefore removes keys lexicographically below cutoff from every
 	// bucketName/subBucketName pair. It mirrors DeleteBefore's bounded, ordered deletion.
 	DeleteNestedBefore(cutoff []byte, chunkSize int) (int, error)
+
+	// DeleteNestedBeforeFiltered behaves like DeleteNestedBefore but lets the caller skip
+	// nested buckets by name, so derived data does not inflate logical reading counts.
+	DeleteNestedBeforeFiltered(cutoff []byte, chunkSize int, skip func(name string) bool) (int, error)
 
 	HasDataInRange(bucketName string, from, to []byte) (bool, error)
 
@@ -277,7 +290,59 @@ func (b *BoltKeyValueDatabase) ViewNestedRanges(bucketName string, subBucketName
 // DeleteNestedBefore deletes v2 readings in bounded chunks. It visits every device/expose
 // bucket but stops each bucket at its first retained key, so a retained tail is never
 // scanned. Only nested buckets are touched; direct v1 keys are left to DeleteBefore.
+// ViewNestedBucketNames lists immediate nested bucket names under bucketName. Root
+// values are skipped; callers see only real sub-buckets.
+func (b *BoltKeyValueDatabase) ViewNestedBucketNames(bucketName string, callback func(name string) error) error {
+	return b.db.View(func(tx *bolt.Tx) error {
+		bucket, err := b.openChildBucket(tx, bucketName)
+		if errors.Is(err, berrors.ErrBucketNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return bucket.ForEach(func(name, value []byte) error {
+			if value != nil {
+				return nil
+			}
+			return callback(string(name))
+		})
+	})
+}
+
+// ViewNestedFirstKeys lists each immediate nested bucket with its first key in one
+// snapshot. Keys are copied because bbolt bytes are borrowed; an empty bucket reports nil.
+func (b *BoltKeyValueDatabase) ViewNestedFirstKeys(bucketName string, callback func(name string, key []byte) error) error {
+	return b.db.View(func(tx *bolt.Tx) error {
+		bucket, err := b.openChildBucket(tx, bucketName)
+		if errors.Is(err, berrors.ErrBucketNotFound) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		return bucket.ForEach(func(name, value []byte) error {
+			if value != nil {
+				return nil
+			}
+			sub := bucket.Bucket(name)
+			if sub == nil {
+				return nil
+			}
+			key, _ := sub.Cursor().First()
+			return callback(string(name), bytes.Clone(key))
+		})
+	})
+}
+
 func (b *BoltKeyValueDatabase) DeleteNestedBefore(cutoff []byte, chunkSize int) (int, error) {
+	return b.DeleteNestedBeforeFiltered(cutoff, chunkSize, nil)
+}
+
+// DeleteNestedBeforeFiltered deletes nested readings in bounded chunks, skipping any
+// sub-bucket whose name matches skip. Deletion stops at each bucket's first retained key,
+// so a live tail is never scanned.
+func (b *BoltKeyValueDatabase) DeleteNestedBeforeFiltered(cutoff []byte, chunkSize int, skip func(name string) bool) (int, error) {
 	if len(cutoff) == 0 {
 		return 0, errors.New("prune cutoff is required")
 	}
@@ -286,7 +351,7 @@ func (b *BoltKeyValueDatabase) DeleteNestedBefore(cutoff []byte, chunkSize int) 
 	}
 	deleted := 0
 	for {
-		removed, err := b.deleteNestedChunk(cutoff, chunkSize)
+		removed, err := b.deleteNestedChunk(cutoff, chunkSize, skip)
 		deleted += removed
 		if err != nil {
 			return deleted, err
@@ -297,7 +362,7 @@ func (b *BoltKeyValueDatabase) DeleteNestedBefore(cutoff []byte, chunkSize int) 
 	}
 }
 
-func (b *BoltKeyValueDatabase) deleteNestedChunk(cutoff []byte, chunkSize int) (int, error) {
+func (b *BoltKeyValueDatabase) deleteNestedChunk(cutoff []byte, chunkSize int, skip func(name string) bool) (int, error) {
 	removed := 0
 	err := b.db.Update(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(b.rootBucket))
@@ -314,6 +379,9 @@ func (b *BoltKeyValueDatabase) deleteNestedChunk(cutoff []byte, chunkSize int) (
 			}
 			return device.ForEach(func(subName, subValue []byte) error {
 				if subValue != nil {
+					return nil
+				}
+				if skip != nil && skip(string(subName)) {
 					return nil
 				}
 				sub := device.Bucket(subName)

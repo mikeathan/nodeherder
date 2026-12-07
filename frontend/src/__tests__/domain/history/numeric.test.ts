@@ -154,3 +154,18 @@ function timeReduction(points: { timestamp: number; value: number | null }[]): n
   }
   return best;
 }
+
+test('aggregate buckets contribute their sample weight and true extrema', () => {
+  expect(
+    numericStats([
+      { timestamp: 0, value: 10, min: 5, max: 15, last: 15, count: 2 },
+      { timestamp: 60_000, value: 30, min: 30, max: 30, last: 30, count: 1 },
+    ])
+  ).toEqual({ min: 5, max: 30, avg: 50 / 3, last: 30 });
+});
+
+test('aggregate points report the newest sample as last, not the bucket mean', () => {
+  expect(
+    numericStats([{ timestamp: 0, value: 10, min: 5, max: 15, last: 14, count: 2 }])
+  ).toEqual({ min: 5, max: 15, avg: 10, last: 14 });
+});

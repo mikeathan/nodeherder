@@ -27,10 +27,16 @@
         ...(series.color ? { backgroundColor: series.color, borderColor: series.color, pointBackgroundColor: series.color } : {}),
         ...(series.outline ? { borderColor: series.outline, borderWidth: 1, pointBorderColor: series.outline } : {}),
         ...(series.pointStyle ? { pointStyle: series.pointStyle, showLine: false, fill: false, pointBorderWidth: 2, pointHoverRadius: 6 } : {}),
+        ...(series.pointRadius !== undefined ? { pointRadius: series.pointRadius } : {}),
+        ...(series.backgroundColor ? { backgroundColor: series.backgroundColor } : {}),
+        ...(series.parsing !== undefined ? { parsing: series.parsing } : {}),
+        ...(series.barPercentage !== undefined ? { barPercentage: series.barPercentage } : {}),
+        ...(series.categoryPercentage !== undefined ? { categoryPercentage: series.categoryPercentage } : {}),
+        ...(series.borderRadius !== undefined ? { borderRadius: series.borderRadius } : {}),
         order: series.pointStyle ? 0 : 1,
         // Mark the last actual sample, never the right edge of an unknown gap.
-        pointRadius: (context: { dataIndex: number }) =>
-          series.pointStyle ? 5 : series.data.length === 1 || (props.endMarker && context.dataIndex === last) ? 3 : 0,
+        pointRadius: series.pointRadius ?? ((context: { dataIndex: number }) =>
+          series.pointStyle ? 5 : series.data.length === 1 || (props.endMarker && context.dataIndex === last) ? 3 : 0),
       };
     });
   function lastKnownIndex(data: HistoryChartPoint[]) {

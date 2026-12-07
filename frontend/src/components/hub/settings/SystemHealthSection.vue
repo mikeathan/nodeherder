@@ -20,6 +20,18 @@
   const offline = computed(() => connection.value !== 'connected');
   const unavailable = ref(false);
   const loading = computed(() => !health.value && !offline.value);
+  /** Rollup state is optional so older hubs and fixtures keep parsing. */
+  const rollupState = computed(() => health.value?.storage.metricsRollupState ?? null);
+  const rollupFailed = computed(() => rollupState.value === 'failed');
+  const rollupLabel = computed(() => {
+    switch (rollupState.value) {
+      case 'ready': return 'Ready';
+      case 'backfilling': return 'Backfilling';
+      case 'failed': return 'Failed';
+      case 'disabled': return 'Disabled';
+      default: return 'Not reported';
+    }
+  });
   let watchdog: ReturnType<typeof setTimeout> | null = null;
 
   const statusLabels: Record<SystemHealthState, string> = {
@@ -161,11 +173,12 @@
       </UiCard>
 
       <UiCard title="Storage" icon="settingsUsage" :heading-level="3">
-        <p v-if="health.storage.lowDisk || health.storage.lastMetricsPruneError" class="nh-alert is-danger" role="alert">
+        <p v-if="health.storage.lowDisk || health.storage.lastMetricsPruneError || rollupFailed" class="nh-alert is-danger" role="alert">
           <UiIcon name="error" />
           <span>
             <template v-if="health.storage.lowDisk">Disk free space is below 5%. </template>
             <template v-if="health.storage.lastMetricsPruneError">The last metrics prune failed ({{ health.storage.lastMetricsPruneError }}).</template>
+            <template v-if="rollupFailed">History rollups failed ({{ health.storage.metricsRollupError ?? 'rollup_failed' }}); long ranges fall back to raw readings.</template>
           </span>
         </p>
         <dl class="nh-kv">
@@ -187,6 +200,16 @@
           </template>
           <dt>Last metrics prune</dt>
           <dd>{{ moment(health.storage.lastMetricsPruneAt) }}</dd>
+          <dt>History rollups</dt>
+          <dd>
+            {{ rollupLabel }}
+            <span v-if="health.storage.metricsRollupThrough" class="nh-muted">
+              · through {{ moment(health.storage.metricsRollupThrough) }}
+            </span>
+            <span v-if="health.storage.metricsRollupFailures" class="nh-muted">
+              · {{ health.storage.metricsRollupFailures }} failed
+            </span>
+          </dd>
         </dl>
       </UiCard>
 

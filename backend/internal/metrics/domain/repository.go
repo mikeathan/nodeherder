@@ -19,6 +19,15 @@ type Repository interface {
 
 	QueryDevice(deviceID string, from, to time.Time, filters []MetricFilter, collectors map[string]ExposeResult) (*DeviceMetricsResult, error)
 
+	// RollupThrough reports the exclusive end of the newest persisted rollup window.
+	// False means rollups are unavailable and history must read raw samples.
+	RollupThrough() (time.Time, bool)
+
+	// QueryRollups scans persisted numeric rollup buckets for the requested exposes. The
+	// resolution must be RollupResolutionMinute or RollupResolutionHour; missing buckets
+	// are empty results, not errors.
+	QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]ExposeResult) error
+
 	Prune(expireAt time.Duration) error
 
 	// Maintenance reports the last prune outcome. It is read-only and safe to call

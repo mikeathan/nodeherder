@@ -17,7 +17,12 @@
   const unit = computed(() => displayed.value.unit);
   const summary = computed(() => numericStats(displayed.value.data));
   const buckets = computed(() => props.daily ? dailyHistoryStats(displayed.value, zone.value) : []);
-  const basis = computed(() => displayed.value.data.filter((p) => typeof p.value === 'number').length);
+  const basis = computed(() =>
+    displayed.value.data.reduce(
+      (total, point) => total + (typeof point.value === 'number' ? point.count ?? 1 : 0),
+      0
+    )
+  );
   // Units own rounding, spacing and the missing-value placeholder; this must not invent a second
   // sentinel ("Unknown") beside the one every sibling renders ("—").
   const format = (value: number | null) => formatWithUnit(value, unit.value, { digits: 2 });

@@ -43,6 +43,12 @@ export interface SystemHealthStorage {
   lastMetricsPruneAt: string | null;
   /** Bounded category such as `prune_failed`; never raw storage text. */
   lastMetricsPruneError: string | null;
+  /** Rollup generation state; absent on older hubs. */
+  metricsRollupState?: 'disabled' | 'backfilling' | 'ready' | 'failed' | null;
+  metricsRollupThrough?: string | null;
+  metricsRollupFailures?: number;
+  /** Bounded category such as `rollup_failed`; never raw storage text. */
+  metricsRollupError?: string | null;
 }
 
 export interface SystemHealthLanes {

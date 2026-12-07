@@ -7,9 +7,9 @@ import (
 
 const startupWindow = 30 * time.Second
 
-// migrationFailedState mirrors the metrics domain's failed migration category; the
-// package intentionally keeps local telemetry types instead of importing that domain.
-const migrationFailedState = "failed"
+// failedState mirrors the metrics domain's "failed" category for migrations and rollups;
+// the package intentionally keeps local telemetry types instead of importing that domain.
+const failedState = "failed"
 
 // MQTTTelemetry is the broker-link view a collector consumes. It mirrors the
 // MQTT client's status without making this package depend on that transport.
@@ -26,9 +26,10 @@ type MQTTTelemetry struct {
 	ConnectAttemptedAt time.Time
 }
 
-// MaintenanceTelemetry is the last metrics-prune result, migration state and
-// process-lifetime metrics counters. LastError, LastWriteError and MigrationError are
-// bounded categories; zero times mean the operation has not run in this process.
+// MaintenanceTelemetry is the last metrics-prune result, migration/rollup state and
+// process-lifetime metrics counters. LastError, LastWriteError, MigrationError and
+// RollupError are bounded categories; zero times mean the operation has not run in this
+// process.
 type MaintenanceTelemetry struct {
 	LastStartedAt  time.Time
 	LastFinishedAt time.Time
@@ -43,6 +44,11 @@ type MaintenanceTelemetry struct {
 	LastWriteError string
 	MigrationState string
 	MigrationError string
+
+	RollupState    string
+	RollupThrough  time.Time
+	RollupFailures uint64
+	RollupError    string
 }
 
 // IntegrationsTelemetry is the local integration-runtime summary. Error is the
@@ -210,12 +216,21 @@ func (c *Collector) storage() StorageStatus {
 		status.LastMetricsWriteError = maintenance.LastWriteError
 		status.MetricsMigrationState = maintenance.MigrationState
 		status.MetricsMigrationError = maintenance.MigrationError
+		status.MetricsRollupState = maintenance.RollupState
+		status.MetricsRollupThrough = timePtr(maintenance.RollupThrough)
+		status.MetricsRollupFailures = maintenance.RollupFailures
+		status.MetricsRollupError = maintenance.RollupError
 		if maintenance.LastError != "" {
 			status.Status = StateDegraded
 		}
 		// A failed migration keeps the hub on the slow v1 layout; surface it as a
 		// current condition even though queries still work.
-		if maintenance.MigrationState == migrationFailedState {
+		if maintenance.MigrationState == failedState {
+			status.Status = StateDegraded
+		}
+		// Failed rollups only slow long-range history (queries fall back to raw), so
+		// they are degraded but not an outage.
+		if maintenance.RollupState == failedState {
 			status.Status = StateDegraded
 		}
 	}
@@ -268,7 +283,7 @@ func (s Snapshot) signature() string {
 		errorAt = s.MQTT.LastErrorAt.UTC().Format(time.RFC3339Nano)
 	}
 	return fmt.Sprintf(
-		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%s|%s|%s|%t|%s|%s",
+		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%s|%s|%s|%s|%s|%t|%s|%s",
 		s.Status,
 		s.MQTT.Status,
 		s.MQTT.Reconnects,
@@ -282,6 +297,8 @@ func (s Snapshot) signature() string {
 		s.Storage.LastMetricsWriteError,
 		s.Storage.MetricsMigrationState,
 		s.Storage.MetricsMigrationError,
+		s.Storage.MetricsRollupState,
+		s.Storage.MetricsRollupError,
 		s.Integrations.Status,
 		s.Integrations.Available,
 		s.Integrations.Error,

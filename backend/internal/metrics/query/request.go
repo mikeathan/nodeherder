@@ -20,6 +20,10 @@ type MetricsQueryRequest struct {
 
 	Limit    int  `json:"limit"`
 	SortDesc bool `json:"sortDesc"`
+
+	// Resolution optionally overrides history resolution: auto (default), raw, 1m or 1h.
+	// Non-history queries ignore it.
+	Resolution string `json:"resolution,omitempty"`
 }
 
 func ResolveTime(q domain.TimeQuery, now time.Time) (time.Time, time.Time) {

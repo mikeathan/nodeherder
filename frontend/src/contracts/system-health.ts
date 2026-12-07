@@ -13,6 +13,7 @@ import type {
 } from '@/types/system-health';
 
 const HEALTH_STATES: readonly SystemHealthState[] = ['ok', 'degraded', 'unknown'];
+const ROLLUP_STATES = ['disabled', 'backfilling', 'ready', 'failed'] as const;
 const MQTT_STATES: readonly MQTTConnectionState[] = ['connected', 'disconnected', 'unknown'];
 const BRIDGE_STATES: readonly BridgeState[] = ['online', 'offline', 'unknown'];
 const MAX_TEXT = 256;
@@ -116,6 +117,10 @@ function parseStorage(value: unknown): SystemHealthStorage | null {
     lowDisk: source.lowDisk,
     lastMetricsPruneAt: timestamp(source.lastMetricsPruneAt),
     lastMetricsPruneError: optionalText(source.lastMetricsPruneError),
+    metricsRollupState: oneOf(source.metricsRollupState, ROLLUP_STATES),
+    metricsRollupThrough: timestamp(source.metricsRollupThrough),
+    metricsRollupFailures: counter(source.metricsRollupFailures) ?? 0,
+    metricsRollupError: optionalText(source.metricsRollupError),
   };
 }
 

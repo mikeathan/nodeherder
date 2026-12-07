@@ -1,6 +1,6 @@
 # Plan: New features
 
-Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-06
+Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; browser/build pending) | Updated: 2026-12-07
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Features (FEAT)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -23,7 +23,7 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 5 | FEAT-05 | Backup & restore in the UI, scheduled local backups | High | M | DEP-07 |
 | 6 | FEAT-06 | Sun-based automation triggers (sunrise/sunset ± offset) | Med | M | FEAT-02 (location/timezone) |
 | 7 | FEAT-07 | Outbound notifications (ntfy, Pushover, Telegram, Web Push) | Med | M | FEAT-01 |
-| 8 | FEAT-08 | Fast long-range history (rollups) | Med | L | PERF-06 |
+| 8 | FEAT-08 | Fast long-range history (rollups) (implemented locally: spec 095) | Med | L | PERF-06 |
 | 9 | FEAT-09 | HTTPS out of the box | Med | M | SEC-08, DEP-03 |
 | 10 | FEAT-10 | Prometheus `/metrics` for operators | Low | S | PERF-00 |
 | 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell | Med | M | FEUI-06 |

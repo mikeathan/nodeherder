@@ -29,6 +29,13 @@ export type HistoryChartSeries = {
   color?: string;
   outline?: string;
   pointStyle?: 'circle' | 'rectRot';
+  /** Per-series overrides for bands and boundaries. */
+  pointRadius?: number;
+  backgroundColor?: string;
+  parsing?: HistoryChartOptions['parsing'];
+  barPercentage?: number;
+  categoryPercentage?: number;
+  borderRadius?: number;
 };
 type Datasets = NonNullable<HistoryChartOptions['datasets']>;
 type Scales = NonNullable<HistoryChartOptions['scales']>;
@@ -143,7 +150,7 @@ function tooltip(style: ChartAppearance, unit: string, zone?: string): Tooltip {
     callbacks: {
       title: (items) =>
         items.length && items[0].parsed.x !== null ? formatHistoryMoment(items[0].parsed.x, zone) : '',
-      label: (item) => tooltipValue(item.parsed.y, unit),
+      label: (item) => tooltipValue((item.raw as HistoryChartPoint).y, unit),
     },
   };
 }
