@@ -117,7 +117,8 @@ traceability table during implementation.
 ## Contracts, data, rollout
 
 **HTTP `/api/metrics/query` (history mode).** Request gains optional
-`"resolution": "auto"|"raw"|"1m"|"1h"` (default `auto`); unknown values are 400. Response groups
+`"resolution": "auto"|"raw"|"1m"|"1h"` (omitted keeps raw for old clients; the new frontend
+sends `auto`); unknown values are 400. Response groups
 keep their shape; each `value` gains `"resolution"` and numeric points gain optional
 `"min"`, `"max"`, `"last"`, `"count"`. `value` remains the mean for aggregated numeric points. Raw
 points are unchanged. This is additive → **MINOR** (`X.Y.0` in `frontend/package.json`). Old clients
@@ -147,8 +148,8 @@ operator wants them removed sooner.
 | FR-01, AC-06, AC-09 | `backend/internal/metrics/domain/rollup.go`, `storage/rollups.go` | Table tests: codec round-trip, truncation, NaN; minute/hour aggregation against raw oracle; recompute equality | PASS: codec/bucket tests; hour fold idempotence test |
 | FR-02, AC-05, AC-10, AC-13 | `backend/internal/metrics/storage/rollups.go`, `metrics.go`, `utils/storage/key-value.go` | Backfill fixture with cursor restart, interrupt/resume, missing rollups fallback, failure injection; health assertions | PASS: watermark restart/snapshot tests, health projection tests, non-finite sample test, service read/empty fallback tests |
 | FR-03, FR-04, AC-01…AC-05, AC-08 | `backend/internal/metrics/services/history.go`, `domain/history.go`, `api/history.go` | Resolution table (4h/24h/30d/override/invalid), boundary bucket fixture, response field assertions | PASS: service resolution table and contract tests |
-| FR-05, AC-07, AC-14 | `domain/history.go`, frontend contracts/chart | Gap fixture (no samples ⇒ no point, never zero), fallback `partial`/resolution assertions | PASS: gap/fallback tests; empty buckets omitted |
-| FR-06, AC-11 | `storage/metrics.go`, `utils/storage/key-value.go` | Prune/purge test with raw+rollups: same cutoff, raw logical count, no resurrected rows | PASS: prune count test and boundary-bucket retention test |
+| FR-05, AC-07, AC-14, AC-21 | `domain/history.go`, frontend contracts/chart | Gap fixture (no samples ⇒ no point, never zero), fallback `partial`/resolution assertions | PASS: gap/fallback tests; empty buckets omitted |
+| FR-06, AC-11, AC-22 | `storage/metrics.go`, `utils/storage/key-value.go` | Prune/purge test with raw+rollups: same cutoff, raw logical count, no resurrected rows | PASS: prune count test and boundary-bucket retention test |
 | FR-07, AC-12, AC-13, AC-15 | `domain/maintenance.go`, `systemhealth/*`, `storage/metrics.go` | Snapshot/restore includes rollups; maintenance/health additive fields; shutdown join deadline | PASS: health fields, backfill/ready state, snapshot restore and worker shutdown tests |
 | FR-08, AC-16…AC-19 | `frontend/src/domain/history/*`, `components/chart/history/*`, `contracts/history.ts` | Jest stats/export/decode/band tests; Playwright `DeviceMetrics.spec.ts`, `EntityViewDialog.spec.ts` desktop + mobile | PARTIAL: Jest/contract/type-check pass; Playwright not run (Node 18 cannot build) |
 | FR-09, AC-20 | `backend/internal/metrics/**`, `frontend/src/contracts/history.ts` | Existing raw history, migration and v2 parity suites unchanged; old-response decode test | PASS: full backend suite and legacy raw contract tests |
@@ -191,12 +192,14 @@ Commands (from repository root):
 
 Implemented locally on `feat/095-long-range-history-rollups`. Backend: `go test ./...`,
 `go vet ./...`, `go build ./...` and `go test -race ./internal/metrics/... ./utils/storage/...
-./internal/systemhealth/...` pass. Frontend: history/system-health Jest suites, `npm run lint`
-(0 errors), `vue-tsc` and `type-check:e2e` pass. Review follow-up added: boundary-safe rollup
-pruning, non-finite sample filtering, `backfilling`/watermark health, raw fallback on empty/read
-failures, chunked backfill with yielding, floating range-band rendering, weighted extrema/last
-statistics, system-health rollup fields and restart/snapshot/prune/fallback tests. Unrun:
-`npm run build` and desktop/mobile Playwright because the installed Node 18 cannot load
-`unplugin` (`import.meta.dirname`); `.nvmrc` expects Node 24. Six unrelated Jest suites also fail
-under this Node version (`File`/`crypto`/locale environment). Maintainer review of ADR-001/Q1–Q5
-and the browser checks remain. The PR records the MINOR bump (3.1.0) and these results.
+./internal/systemhealth/...` pass. Frontend: `npm run build`, `vue-tsc`, `type-check:e2e`, lint
+(0 errors), targeted Jest suites, the full desktop browser suite (231 passed) and the full mobile
+suite (240 passed) pass under Node 24 (`npx node@24`). Six unrelated Jest suites still fail under
+the installed Node 18 (`File`/`crypto`/locale environment).
+
+Review follow-up added: boundary-safe retention pruning and strict explicit purge, non-finite
+sample filtering, `backfilling`/watermark health, retention-coverage partials, raw fallback on
+empty/read failures, chunked backfill with yielding, floating range-band rendering, weighted
+extrema/last statistics, system-health rollup fields, aggregate-aware chart decimation and
+restart/snapshot/prune/fallback/limit tests. Maintainer review of ADR-001/Q1–Q5 remains. The PR
+records the MINOR bump (3.1.0) and these results.

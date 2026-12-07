@@ -297,3 +297,20 @@ func TestMigrationFailureStateMatchesDomain(t *testing.T) {
 		t.Fatalf("migration failure state = %q, domain = %q", failedState, metricsdomain.MigrationStateFailed)
 	}
 }
+
+func TestRollupProgressChangesHealthSignature(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	first := snapshotWith(t, func(s *Sources) {
+		s.Maintenance = func() MaintenanceTelemetry {
+			return MaintenanceTelemetry{RollupState: "ready", RollupThrough: now.Add(-time.Minute)}
+		}
+	})
+	second := snapshotWith(t, func(s *Sources) {
+		s.Maintenance = func() MaintenanceTelemetry {
+			return MaintenanceTelemetry{RollupState: "ready", RollupThrough: now}
+		}
+	})
+	if first.signature() == second.signature() {
+		t.Fatal("rollup watermark did not change the health signature")
+	}
+}

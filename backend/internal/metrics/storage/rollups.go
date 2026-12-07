@@ -24,7 +24,11 @@ const (
 	rollupFormatKey       = "metrics_rollups_format"
 	rollupFormatV1        = "1"
 	rollupWatermarkKey    = "metrics_rollups_through"
+	rollupFromKey         = "metrics_rollups_from"
 	defaultRollupInterval = time.Minute
+	// rollupBackfillThreshold separates a real backlog from the normal one-minute
+	// catch-up tick, so health does not flicker backfilling/ready every minute.
+	rollupBackfillThreshold = time.Hour
 )
 
 // rollupBucketName returns the reserved nested bucket for one expose and resolution.
@@ -72,6 +76,70 @@ func (s *MetricsRepo) RollupThrough() (time.Time, bool) {
 	return through, true
 }
 
+// RollupFrom reports the earliest rollup bucket still present, including after retention
+// pruning. False means the marker is absent or no rollups have been initialised.
+func (s *MetricsRepo) RollupFrom() (time.Time, bool) {
+	format, err := s.kvdb.Get([]byte(rollupFormatKey))
+	if err != nil || string(format) != rollupFormatV1 {
+		return time.Time{}, false
+	}
+	raw, err := s.kvdb.Get([]byte(rollupFromKey))
+	if err != nil || len(raw) == 0 {
+		return time.Time{}, false
+	}
+	from, err := decodeTimestamp(raw)
+	if err != nil {
+		return time.Time{}, false
+	}
+	return from, true
+}
+
+// ensureRollupCoverage records the first rollup bucket without moving an existing marker.
+func (s *MetricsRepo) ensureRollupCoverage(start time.Time) error {
+	s.writeMu.Lock()
+	defer s.writeMu.Unlock()
+	// Re-check under the write lock: a concurrent prune may have advanced coverage.
+	if _, ok := s.RollupFrom(); ok {
+		return nil
+	}
+	return s.kvdb.Set([]byte(rollupFromKey), encodeTimestamp(start))
+}
+
+// advanceRollupCoverageLocked moves the coverage marker forward after retention prunes.
+// The boundary bucket is retained, so coverage starts at that bucket's start. The caller
+// already holds writeMu.
+func (s *MetricsRepo) advanceRollupCoverageLocked(cutoff time.Time) error {
+	next := domain.RollupBucketStart(cutoff, domain.RollupResolutionMinute)
+	return s.setRollupCoverageLocked(next)
+}
+
+// advanceRollupCoverageStrictLocked moves coverage past buckets removed by an explicit
+// purge. A bucket starting inside the cutoff is removed, so coverage starts at the next
+// minute. The caller already holds writeMu.
+func (s *MetricsRepo) advanceRollupCoverageStrictLocked(cutoff time.Time) error {
+	next := domain.RollupBucketStart(cutoff, domain.RollupResolutionMinute)
+	if next.Before(cutoff) {
+		next = next.Add(time.Minute)
+	}
+	return s.setRollupCoverageLocked(next)
+}
+
+func (s *MetricsRepo) setRollupCoverageLocked(next time.Time) error {
+	format, err := s.kvdb.Get([]byte(rollupFormatKey))
+	if err != nil {
+		return err
+	}
+	if len(format) == 0 {
+		// Retention may run before the first rollup worker starts; do not seed coverage
+		// for a layer that does not exist yet.
+		return nil
+	}
+	if current, ok := s.RollupFrom(); ok && !current.Before(next) {
+		return nil
+	}
+	return s.kvdb.Set([]byte(rollupFromKey), encodeTimestamp(next))
+}
+
 // deleteRollupResolutionBefore removes completed buckets of one resolution. The cutoff is
 // aligned down to a bucket start so a bucket overlapping the cutoff is retained: it may
 // still contain raw samples newer than the cutoff.
@@ -82,10 +150,44 @@ func (s *MetricsRepo) deleteRollupResolutionBefore(cutoff time.Time, resolution 
 	return err
 }
 
+// deleteRollupResolutionStrictBefore removes every rollup bucket that starts before the
+// exact cutoff. Explicit purge must not leave aggregates containing pre-cutoff samples.
+func (s *MetricsRepo) deleteRollupResolutionStrictBefore(cutoff time.Time, resolution string) error {
+	_, err := s.kvdb.DeleteNestedBeforeFiltered(
+		encodeTimestamp(cutoff), pruneBatchSize, skipOtherRollupResolutions(resolution))
+	return err
+}
+
+// errRollupPointsFull stops a scan once every collector has its point budget.
+var errRollupPointsFull = errors.New("rollup point limit reached")
+
+// rollupCollectorsFull reports whether every requested rollup collector reached its limit.
+func rollupCollectorsFull(collectors map[string]domain.ExposeResult) bool {
+	if len(collectors) == 0 {
+		return true
+	}
+	for _, collector := range collectors {
+		result, ok := collector.(*domain.RollupResult)
+		if !ok || result.Limit <= 0 || result.Size() < result.Limit {
+			return false
+		}
+	}
+	return true
+}
+
+// markRollupCollectorsPartial records truncation when another bucket exists after a full scan.
+func markRollupCollectorsPartial(collectors map[string]domain.ExposeResult) {
+	for _, collector := range collectors {
+		if result, ok := collector.(*domain.RollupResult); ok {
+			result.Partial = true
+		}
+	}
+}
+
 // QueryRollups scans persisted buckets for the requested numeric collectors. Buckets are
 // read in one snapshot; a missing device or rollup bucket yields an empty result. Corrupt
 // rows are skipped so one bad bucket cannot hide readable peers, while the collector's
-// budget still bounds the scan.
+// budget still bounds the scan. The scan stops as soon as every collector is full.
 func (s *MetricsRepo) QueryRollups(deviceID string, from, to time.Time, resolution string,
 	collectors map[string]domain.ExposeResult) error {
 	if domain.RollupPeriod(resolution) == 0 {
@@ -107,14 +209,22 @@ func (s *MetricsRepo) QueryRollups(deviceID string, from, to time.Time, resoluti
 	sort.Strings(bucketNames)
 	fromKey := encodeTimestamp(domain.RollupBucketStart(from, resolution))
 	toKey := encodeTimestamp(domain.RollupBucketStart(to, resolution))
-	return s.kvdb.ViewNestedRanges(deviceID, bucketNames, fromKey, toKey,
+	err := s.kvdb.ViewNestedRanges(deviceID, bucketNames, fromKey, toKey,
 		func(bucket string, key, value []byte) error {
 			expose, ok := exposes[bucket]
 			if !ok {
 				return nil
 			}
+			if rollupCollectorsFull(collectors) {
+				markRollupCollectorsPartial(collectors)
+				return errRollupPointsFull
+			}
 			collector := collectors[expose]
 			if err := checkScan(collectors); err != nil {
+				if errors.Is(err, domain.ErrHistoryScanBudget) {
+					markRollupCollectorsPartial(collectors)
+					return errRollupPointsFull
+				}
 				return err
 			}
 			timestamp, err := decodeTimestamp(key)
@@ -126,6 +236,10 @@ func (s *MetricsRepo) QueryRollups(deviceID string, from, to time.Time, resoluti
 			}
 			return nil
 		})
+	if errors.Is(err, errRollupPointsFull) {
+		return nil
+	}
+	return err
 }
 
 // rollupLoop waits for v2 raw storage, advances the watermark continuously until it is
@@ -191,13 +305,15 @@ func (s *MetricsRepo) catchUpRollups(ctx context.Context) error {
 	}
 	target := s.lastCompletedMinute()
 	if through.After(target) {
-		// A clock jump backwards must not block progress; restart from the oldest data.
-		if err := s.initialiseRollups(); err != nil {
+		// A backward clock step should rewind the watermark, not replay retention history.
+		// Rewinding repeats only the affected windows when time advances again; every write
+		// is idempotent.
+		if err := s.storeRollupWatermark(target); err != nil {
 			return err
 		}
-		through, _ = s.RollupThrough()
+		through = target
 	}
-	if through.Before(target) {
+	if target.Sub(through) > rollupBackfillThreshold {
 		s.setRollupState(domain.RollupStateBackfilling, "")
 	}
 	for through.Before(target) {
@@ -263,6 +379,15 @@ func (s *MetricsRepo) rollupCheckpoint(ctx context.Context) error {
 // initialiseRollups writes the format marker and sets the first watermark to the oldest
 // readable raw minute, or to the current minute when the database is empty.
 func (s *MetricsRepo) initialiseRollups() error {
+	existing, err := s.kvdb.Get([]byte(rollupFormatKey))
+	if err != nil {
+		return fmt.Errorf("read rollup format marker: %w", err)
+	}
+	if len(existing) > 0 && string(existing) != rollupFormatV1 {
+		// A future format may have incompatible semantics. Refuse to rewrite it rather
+		// than silently converting the database back to v1.
+		return fmt.Errorf("unsupported rollup format %q", existing)
+	}
 	if err := s.kvdb.Set([]byte(rollupFormatKey), []byte(rollupFormatV1)); err != nil {
 		return fmt.Errorf("write rollup format marker: %w", err)
 	}
@@ -273,7 +398,11 @@ func (s *MetricsRepo) initialiseRollups() error {
 	if oldest.IsZero() {
 		oldest = s.lastCompletedMinute()
 	}
-	return s.storeRollupWatermark(domain.RollupBucketStart(oldest, domain.RollupResolutionMinute))
+	start := domain.RollupBucketStart(oldest, domain.RollupResolutionMinute)
+	if err := s.ensureRollupCoverage(start); err != nil {
+		return fmt.Errorf("write rollup coverage: %w", err)
+	}
+	return s.storeRollupWatermark(start)
 }
 
 func (s *MetricsRepo) storeRollupWatermark(at time.Time) error {
@@ -345,6 +474,10 @@ func (s *MetricsRepo) rollupMinuteWindow(start time.Time) error {
 func (s *MetricsRepo) rollupHourWindow(start time.Time) error {
 	const chunk = 5 * time.Minute
 	end := start.Add(time.Hour)
+	devices, err := s.metricDeviceIDs()
+	if err != nil {
+		return err
+	}
 	for from := start; from.Before(end); from = from.Add(chunk) {
 		select {
 		case <-s.stopRollup:
@@ -354,10 +487,6 @@ func (s *MetricsRepo) rollupHourWindow(start time.Time) error {
 		chunkEnd := from.Add(chunk)
 		if chunkEnd.After(end) {
 			chunkEnd = end
-		}
-		devices, err := s.metricDeviceIDs()
-		if err != nil {
-			return err
 		}
 		for _, device := range devices {
 			select {
@@ -390,10 +519,9 @@ func (s *MetricsRepo) rollupDevice(device string, from, to time.Time, expectedBu
 		return err
 	}
 	entries := make([]storage.BatchEntry, 0, len(exposes)*expectedBuckets)
-	writeHour := to.Sub(from) >= time.Hour
 	for _, expose := range exposes {
 		minutes := byExpose[expose]
-		if err := appendRollupEntries(device, expose, minutes, from, writeHour, &entries); err != nil {
+		if err := appendRollupEntries(device, expose, minutes, &entries); err != nil {
 			return err
 		}
 	}
@@ -403,15 +531,14 @@ func (s *MetricsRepo) rollupDevice(device string, from, to time.Time, expectedBu
 	return s.kvdb.WriteBatch(entries)
 }
 
-// appendRollupEntries appends one expose's minute rows plus a single hour row when the
-// range is an hour window. Empty buckets are absent, so gaps stay gaps.
-func appendRollupEntries(device, expose string, minutes map[time.Time]domain.RollupValue, from time.Time, writeHour bool, entries *[]storage.BatchEntry) error {
+// appendRollupEntries appends one expose's non-empty minute rows. Empty buckets are
+// absent, so gaps stay gaps; foldHour owns the 1-hour row.
+func appendRollupEntries(device, expose string, minutes map[time.Time]domain.RollupValue, entries *[]storage.BatchEntry) error {
 	starts := make([]time.Time, 0, len(minutes))
 	for start := range minutes {
 		starts = append(starts, start)
 	}
 	sort.Slice(starts, func(i, j int) bool { return starts[i].Before(starts[j]) })
-	var hour domain.RollupValue
 	for _, start := range starts {
 		value := minutes[start]
 		encoded, err := domain.EncodeRollupValue(domain.RollupResolutionMinute, value)
@@ -421,17 +548,6 @@ func appendRollupEntries(device, expose string, minutes map[time.Time]domain.Rol
 		*entries = append(*entries, storage.BatchEntry{
 			Bucket: device, SubBucket: rollupBucketName(expose, domain.RollupResolutionMinute),
 			Key: encodeTimestamp(start), Value: encoded,
-		})
-		hour.Merge(value)
-	}
-	if writeHour && hour.Count > 0 {
-		encoded, err := domain.EncodeRollupValue(domain.RollupResolutionHour, hour)
-		if err != nil {
-			return err
-		}
-		*entries = append(*entries, storage.BatchEntry{
-			Bucket: device, SubBucket: rollupBucketName(expose, domain.RollupResolutionHour),
-			Key: encodeTimestamp(domain.RollupBucketStart(from, domain.RollupResolutionHour)), Value: encoded,
 		})
 	}
 	return nil
@@ -481,6 +597,11 @@ func (s *MetricsRepo) foldHour(start, end time.Time) error {
 		return err
 	}
 	for _, device := range devices {
+		select {
+		case <-s.stopRollup:
+			return context.Canceled
+		default:
+		}
 		exposes, err := s.rawExposeNames(device)
 		if err != nil {
 			return err
@@ -581,6 +702,11 @@ func (s *MetricsRepo) oldestRawStart() (time.Time, error) {
 		return time.Time{}, err
 	}
 	for _, device := range devices {
+		select {
+		case <-s.stopRollup:
+			return time.Time{}, context.Canceled
+		default:
+		}
 		err := s.kvdb.ViewNestedFirstKeys(device, func(name string, key []byte) error {
 			if isRollupBucket(name) || len(key) == 0 {
 				return nil

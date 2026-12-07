@@ -32,11 +32,13 @@
           Page {{ samplePage + 1 }} of {{ pageCount }} ·
           {{ aggregated ? 'aggregated buckets' : 'recorded samples' }} · {{ zoneLabel }}
         </p>
+        <div class="sample-table">
         <table>
           <thead>
             <tr>
               <th>Time</th>
               <th>{{ aggregated ? 'Average' : 'Value' }}</th>
+              <th v-if="aggregated">Last</th>
               <th v-if="aggregated">Range</th>
               <th v-if="aggregated">Samples</th>
             </tr>
@@ -45,11 +47,13 @@
             <tr v-for="(point, i) in samples" :key="i">
               <td :title="new Date(point.timestamp).toISOString()">{{ formatHistoryMoment(point.timestamp, zone) }}</td>
               <td>{{ format(point.value) }}</td>
+              <td v-if="aggregated">{{ format(point.last ?? null) }}</td>
               <td v-if="aggregated">{{ range(point) }}</td>
               <td v-if="aggregated">{{ point.count ?? format(null) }}</td>
             </tr>
           </tbody>
         </table>
+        </div>
         <div class="sample-pages">
           <button type="button" class="nh-btn" :disabled="samplePage === 0" @click="samplePage--">Newer samples</button>
           <button type="button" class="nh-btn" :disabled="samplePage + 1 >= pageCount" @click="samplePage++">
@@ -73,6 +77,9 @@
     justify-content: space-between;
     gap: 0.5rem;
     padding-top: 0.75rem;
+  }
+  .sample-table {
+    overflow-x: auto;
   }
   table {
     width: 100%;

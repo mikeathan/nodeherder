@@ -61,7 +61,8 @@ type MaintenanceStatus struct {
 	// RollupThrough is the end of the newest completed rollup window, or zero when
 	// rollups have not advanced yet.
 	RollupThrough time.Time
-	// RollupFailures counts failed rollup windows since process start.
+	// RollupFailures counts failed rollup catch-up attempts since process start; one attempt
+	// may cover several windows.
 	RollupFailures uint64
 	// RollupError is a bounded category such as "rollup_failed".
 	RollupError string

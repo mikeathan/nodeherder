@@ -4,7 +4,7 @@
   import type { HistorySeries } from '@/domain/history/types';
   import { historyResolutionLabel, isAggregatedHistory } from '@/domain/history/types';
   import { displayNumber } from '@/domain/controls';
-  import { decimate } from '@/domain/history/numeric';
+  import { decimate, decimateAggregated } from '@/domain/history/numeric';
   import { isEnergyCounter, energyBuckets } from '@/domain/history/energy';
   import { historyDisplayUnit } from '@/domain/history/stats';
   import { exposeDisplayLabel } from '@/domain/exposes';
@@ -19,10 +19,9 @@
   const { timezone: zone } = useHubTimezone();
   const energy = computed(() => isEnergyCounter(props.series));
   const aggregated = computed(() => isAggregatedHistory(props.series));
-  // Aggregated points are already bounded by the backend (≤10,001) and each carries a
-  // min/max band; decimating them by mean would drop true extremes. Raw series keep the
-  // tighter render budget.
-  const points = computed(() => (aggregated.value ? props.series.data : decimate(props.series.data)));
+  // Aggregated series keep a larger render budget and preserve the global band extrema;
+  // raw series keep the tighter mean-based budget.
+  const points = computed(() => (aggregated.value ? decimateAggregated(props.series.data, 5000) : decimate(props.series.data)));
   // A cumulative counter's bucket mean is meaningless; its last reading is the counter value.
   const counterPoints = computed(() =>
     energy.value ? points.value.map((point) => (point.last === undefined ? point : { ...point, value: point.last })) : []

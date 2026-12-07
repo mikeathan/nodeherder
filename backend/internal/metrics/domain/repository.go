@@ -23,6 +23,10 @@ type Repository interface {
 	// False means rollups are unavailable and history must read raw samples.
 	RollupThrough() (time.Time, bool)
 
+	// RollupFrom reports the earliest rollup bucket still retained. Queries starting
+	// earlier must be marked partial because retention removed those aggregates.
+	RollupFrom() (time.Time, bool)
+
 	// QueryRollups scans persisted numeric rollup buckets for the requested exposes. The
 	// resolution must be RollupResolutionMinute or RollupResolutionHour; missing buckets
 	// are empty results, not errors.

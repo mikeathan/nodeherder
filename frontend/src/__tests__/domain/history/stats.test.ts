@@ -127,3 +127,16 @@ test('an aggregated bucket overlapping the range start belongs to the first day'
   const buckets = dailyHistoryStats(series, LONDON);
   expect(buckets[0]).toMatchObject({ min: 5, max: 20, count: 3 });
 });
+
+test('a one-hour bucket crossing hub midnight marks the affected day partial', () => {
+  // Local midnight in India is 18:30Z; this bucket runs 18:00–19:00Z and crosses it.
+  const from = Date.parse('2026-06-01T18:30:00Z'), to = Date.parse('2026-06-02T18:30:00Z');
+  const series = {
+    ...base,
+    from,
+    to,
+    resolution: '1h' as const,
+    data: [{ timestamp: Date.parse('2026-06-02T18:00:00Z'), value: 10, min: 5, max: 15, last: 15, count: 2 }],
+  };
+  expect(dailyHistoryStats(series, 'Asia/Kolkata')[0].partial).toBe(true);
+});

@@ -287,9 +287,6 @@ func (b *BoltKeyValueDatabase) ViewNestedRanges(bucketName string, subBucketName
 	})
 }
 
-// DeleteNestedBefore deletes v2 readings in bounded chunks. It visits every device/expose
-// bucket but stops each bucket at its first retained key, so a retained tail is never
-// scanned. Only nested buckets are touched; direct v1 keys are left to DeleteBefore.
 // ViewNestedBucketNames lists immediate nested bucket names under bucketName. Root
 // values are skipped; callers see only real sub-buckets.
 func (b *BoltKeyValueDatabase) ViewNestedBucketNames(bucketName string, callback func(name string) error) error {
@@ -335,6 +332,9 @@ func (b *BoltKeyValueDatabase) ViewNestedFirstKeys(bucketName string, callback f
 	})
 }
 
+// DeleteNestedBefore deletes v2 readings in bounded chunks. It visits every device/expose
+// bucket but stops each bucket at its first retained key, so a retained tail is never
+// scanned. Only nested buckets are touched; direct v1 keys are left to DeleteBefore.
 func (b *BoltKeyValueDatabase) DeleteNestedBefore(cutoff []byte, chunkSize int) (int, error) {
 	return b.DeleteNestedBeforeFiltered(cutoff, chunkSize, nil)
 }

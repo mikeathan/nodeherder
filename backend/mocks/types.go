@@ -736,6 +736,11 @@ func (s *NopMetricsRepo) RollupThrough() (time.Time, bool) {
 	return time.Time{}, false
 }
 
+// RollupFrom reports no retained rollup coverage in the mock repository.
+func (s *NopMetricsRepo) RollupFrom() (time.Time, bool) {
+	return time.Time{}, false
+}
+
 // QueryRollups is a no-op; the mock repository never has rollup buckets.
 func (s *NopMetricsRepo) QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]metrics.ExposeResult) error {
 	fmt.Println("Mocked QueryRollups")
@@ -982,6 +987,11 @@ func (s *NopAppStore) QueryDevice(deviceID string, from, to time.Time, filters [
 
 // RollupThrough reports no persisted rollups in the mock store.
 func (s *NopAppStore) RollupThrough() (time.Time, bool) {
+	return time.Time{}, false
+}
+
+// RollupFrom reports no retained rollup coverage in the mock store.
+func (s *NopAppStore) RollupFrom() (time.Time, bool) {
 	return time.Time{}, false
 }
 

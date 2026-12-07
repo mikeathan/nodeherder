@@ -1,6 +1,6 @@
 # Spec: Long-range history rollups
 
-ID: 095 | Status: Implemented (local; build/browser checks unrun) | Owner: engineering | Updated: 2026-12-07
+ID: 095 | Status: Implemented (local checks pass; maintainer review pending) | Owner: engineering | Updated: 2026-12-07
 Constitution: 1.0.0 (proposed) | Components: backend, frontend
 
 Implements improvement-plan feature **FEAT-08** (`docs/improvement-plans/09-features.md:26,71-72`),
@@ -71,8 +71,9 @@ tests; device history e2e.
   covered window is complete.
 - AC-02: Given a 24-hour query, when rollups are ready, then the series uses 1-minute resolution;
   given a 4-hour query, it uses raw samples.
-- AC-03: Given any range, when `resolution` is omitted or `auto`, then the backend selects raw for
-  ≤ 6 h, 1-minute for > 6 h and ≤ 48 h, and 1-hour for > 48 h.
+- AC-03: Given any range, when `resolution` is `auto`, then the backend selects raw for ≤ 6 h,
+  1-minute for > 6 h and ≤ 48 h, and 1-hour for > 48 h; an omitted field keeps raw for older
+  clients.
 - AC-04: Given an explicit `resolution` of `raw`, `1m` or `1h`, when the request is valid, then the
   response reports exactly that resolution; an unknown value is rejected with 400.
 - AC-05: Given a requested resolution whose rollup buckets are not available (backfill incomplete
@@ -101,6 +102,8 @@ Independent verification: codec/aggregator unit tests, boundary fixtures, migrat
   cutoff, then rollups before the cutoff are removed too (the bucket overlapping the cutoff is
   retained because it can still contain retained samples), the `PrunedReadings` count still
   counts logical raw readings once, and no rollup references a pruned-only window.
+- AC-21: Given retention removed rollups before the requested `from`, when a long query runs, then the series is marked partial so the UI can show the covered window.
+- AC-22: Given an explicit purge cutoff inside a bucket, when it completes, then that rollup bucket and all older buckets are removed, even though retention pruning would retain the boundary bucket.
 - AC-12: Given a backup/restore, when the archive is restored, then rollups and the backfill
   marker are included and long-range history is immediately available.
 
@@ -182,7 +185,8 @@ Independent verification: frontend unit tests; desktop and mobile Playwright his
   extrema; `last` is the newest sample (used by cumulative counters); `count` is the number of
   contributing samples. Absent fields mean raw.
 - **History request**: existing body gains optional `resolution: "auto"|"raw"|"1m"|"1h"`
-  (default `auto`). `aggregation` stays `""`, filters and descending sort stay unsupported for
+  (omitted keeps raw for older clients; `auto` opts into range selection). `aggregation` stays
+  `""`, filters and descending sort stay unsupported for
   history.
 - **Storage**: device bucket gains reserved nested buckets prefixed with a control character
   (for example `\x00r1m\x00<expose>` and `\x00r1h\x00<expose>`), plus root markers for rollup

@@ -21,6 +21,6 @@ test('aggregated history exports the bucket average, extrema and sample count', 
     data: [{ timestamp: 0, value: 15, min: 5, max: 25, last: 20, count: 4 }],
   };
   const csv = historyCSV(aggregated, 'history');
-  expect(csv.split('\r\n')[0]).toBe('bucket_start,average,min,max,samples,unit');
-  expect(csv).toContain('1970-01-01T00:00:00.000Z,15,5,25,4,°C');
+  expect(csv.split('\r\n')[0]).toBe('bucket_start,average,min,max,last,samples,unit');
+  expect(csv).toContain('1970-01-01T00:00:00.000Z,15,5,25,20,4,°C');
 });

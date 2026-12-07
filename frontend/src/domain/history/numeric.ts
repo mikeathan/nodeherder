@@ -129,3 +129,26 @@ function dedupeByTimestamp(points: HistoryPoint[]): HistoryPoint[] {
   }
   return result;
 }
+
+/**
+ * Decimate aggregated buckets while keeping the true global minimum and maximum
+ * represented. Mean-based decimation alone can drop the bucket that owns the band's
+ * extreme; this keeps a bounded chart without hiding the overall range.
+ */
+export function decimateAggregated(points: HistoryPoint[], limit = RENDER_LIMIT): HistoryPoint[] {
+  if (points.length <= limit) return points;
+  const reduced = decimate(points, Math.max(2, limit - 2));
+  const present = new Set(reduced);
+  let minPoint: HistoryPoint | undefined;
+  let maxPoint: HistoryPoint | undefined;
+  for (const point of points) {
+    if (point.min === undefined || point.max === undefined) continue;
+    if (!minPoint || point.min < (minPoint.min ?? Number.POSITIVE_INFINITY)) minPoint = point;
+    if (!maxPoint || point.max > (maxPoint.max ?? Number.NEGATIVE_INFINITY)) maxPoint = point;
+  }
+  for (const point of [minPoint, maxPoint]) {
+    if (point && !present.has(point)) reduced.push(point);
+  }
+  reduced.sort((a, b) => a.timestamp - b.timestamp);
+  return reduced;
+}

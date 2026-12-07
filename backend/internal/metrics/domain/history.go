@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"node-herder/utils"
 	"time"
@@ -16,13 +17,17 @@ type HistoryBudget struct {
 	Remaining int
 }
 
+// ErrHistoryScanBudget marks a bounded scan that stopped because it ran out of rows, not
+// because storage failed. Callers may return the collected partial series instead of an error.
+var ErrHistoryScanBudget = errors.New("history scan budget exceeded")
+
 func (b *HistoryBudget) CheckScan() error {
 	if err := b.Context.Err(); err != nil {
 		return err
 	}
 	b.Remaining--
 	if b.Remaining < 0 {
-		return fmt.Errorf("history scan budget exceeded; narrow the range")
+		return fmt.Errorf("%w; narrow the range", ErrHistoryScanBudget)
 	}
 	return nil
 }

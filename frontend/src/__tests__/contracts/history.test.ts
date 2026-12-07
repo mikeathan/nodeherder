@@ -115,3 +115,18 @@ test('rejects aggregate fields outside numeric rollups and unknown resolutions',
   incomplete[0].values[0].value.data = [{ timestamp: 60_000, value: 15, min: 5, count: 4 }];
   expect(() => decodeHistory(incomplete, range)).toThrow();
 });
+
+test('rejects null or incomplete aggregate points', () => {
+  const range = { ...request, from: 60_000, to: 3_660_000 };
+  for (const point of [
+    { timestamp: 60_000, value: null, min: 5, max: 25, last: 20, count: 4 },
+    { timestamp: 60_000, value: 15, min: 5, max: 25, count: 4 },
+  ]) {
+    const raw: any = response(15);
+    raw[0].values[0].value.from = range.from;
+    raw[0].values[0].value.to = range.to;
+    raw[0].values[0].value.resolution = '1m';
+    raw[0].values[0].value.data = [point];
+    expect(() => decodeHistory(raw, range)).toThrow();
+  }
+});

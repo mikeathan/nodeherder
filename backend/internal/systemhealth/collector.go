@@ -282,8 +282,12 @@ func (s Snapshot) signature() string {
 	if s.MQTT.LastErrorAt != nil {
 		errorAt = s.MQTT.LastErrorAt.UTC().Format(time.RFC3339Nano)
 	}
+	rollupThrough := ""
+	if s.Storage.MetricsRollupThrough != nil {
+		rollupThrough = s.Storage.MetricsRollupThrough.UTC().Format(time.RFC3339Nano)
+	}
 	return fmt.Sprintf(
-		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%s|%s|%s|%s|%s|%t|%s|%s",
+		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%s|%s|%s|%s|%s|%d|%s|%t|%s|%s",
 		s.Status,
 		s.MQTT.Status,
 		s.MQTT.Reconnects,
@@ -299,6 +303,8 @@ func (s Snapshot) signature() string {
 		s.Storage.MetricsMigrationError,
 		s.Storage.MetricsRollupState,
 		s.Storage.MetricsRollupError,
+		rollupThrough,
+		s.Storage.MetricsRollupFailures,
 		s.Integrations.Status,
 		s.Integrations.Available,
 		s.Integrations.Error,

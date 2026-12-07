@@ -31,8 +31,9 @@ function point(value: unknown): HistoryPoint {
   }
   if ((min === undefined) !== (max === undefined)) throw new Error('Incomplete history range');
   if (min !== undefined && max !== undefined && min > max) throw new Error('Inverted history range');
-  if (count === 0) throw new Error('Empty aggregate point');
-  if (count !== undefined && count > 0 && (min === undefined || last === undefined)) throw new Error('Incomplete aggregate point');
+  const hasAggregate = min !== undefined || max !== undefined || last !== undefined || count !== undefined;
+  const completeAggregate = min !== undefined && max !== undefined && last !== undefined && count !== undefined && count > 0;
+  if (hasAggregate && !completeAggregate) throw new Error('Incomplete aggregate point');
   if (v === null || typeof v === 'boolean' || typeof v === 'string') return { timestamp: p.timestamp, value: v, min, max, count, last };
   if (typeof v === 'number' && Number.isFinite(v)) return { timestamp: p.timestamp, value: v, min, max, count, last };
   throw new Error('Invalid history value');
@@ -48,11 +49,12 @@ function seriesResolution(value: unknown): HistoryResolution {
 }
 function typedPoint(value: unknown, kind: HistorySeries['type'], resolution: HistoryResolution): HistoryPoint {
   const result = point(value);
+  const aggregated = result.count !== undefined && result.count > 0;
+  if (aggregated && (kind !== 'numeric' || resolution === 'raw')) throw new Error('Aggregate point outside numeric rollups');
+  if (aggregated && result.value === null) throw new Error('Aggregate point has no mean');
   if (result.value === null) return result;
   const expected = { numeric: 'number', binary: 'boolean', enum: 'string' }[kind];
   if (typeof result.value !== expected) throw new Error('History value does not match its type');
-  const aggregated = result.count !== undefined && result.count > 0;
-  if ((kind !== 'numeric' || resolution === 'raw') && aggregated) throw new Error('Aggregate point outside numeric rollups');
   return result;
 }
 function series(raw: unknown, unit: unknown, request: HistoryRequest): HistorySeries {

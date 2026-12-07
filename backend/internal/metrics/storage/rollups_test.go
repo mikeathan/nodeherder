@@ -284,7 +284,7 @@ func TestPruneRetainsRollupBucketOverlappingCutoff(t *testing.T) {
 	if err := repo.GenerateRollups(context.Background()); err != nil {
 		t.Fatal(err)
 	}
-	if err := repo.DeleteBefore(base.Add(30 * time.Second)); err != nil {
+	if err := repo.Prune(2*time.Hour - 30*time.Second); err != nil {
 		t.Fatal(err)
 	}
 	// The 10:00 minute bucket still contains the retained 10:00:40 sample and must survive.
@@ -358,6 +358,9 @@ func TestRollupWatermarkSurvivesRestart(t *testing.T) {
 	maintenance := restarted.Maintenance()
 	if !maintenance.RollupThrough.Equal(through) {
 		t.Fatalf("maintenance through = %v, want %v", maintenance.RollupThrough, through)
+	}
+	if from, ok := restarted.RollupFrom(); !ok || !from.Equal(base) {
+		t.Fatalf("coverage after restart = %v, %v", from, ok)
 	}
 	points := queryRollupPoints(t, restarted, base, base.Add(5*time.Minute), domain.RollupResolutionMinute)
 	if len(points) != 1 {
@@ -440,5 +443,125 @@ func TestRollupWriteFailureDoesNotAdvanceWatermark(t *testing.T) {
 	through, ok := repo.RollupThrough()
 	if !ok || !through.Equal(base) {
 		t.Fatalf("watermark advanced after failure: %v %v", through, ok)
+	}
+}
+
+func TestRollupStateStaysReadyForRoutineCatchUp(t *testing.T) {
+	repo, clock, kvdb := newRollupRepo(t)
+	defer func() { _ = kvdb.Close() }()
+	base := time.Date(2024, time.January, 2, 10, 0, 0, 0, time.UTC)
+	storeRollupSample(t, repo, clock, base.Add(10*time.Second), float64(10))
+	clock.SetMockTime(base.Add(5 * time.Minute))
+	if err := repo.GenerateRollups(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if state := repo.Maintenance().RollupState; state != domain.RollupStateReady {
+		t.Fatalf("state = %q, want ready", state)
+	}
+	clock.SetMockTime(base.Add(6 * time.Minute))
+	if err := repo.GenerateRollups(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if state := repo.Maintenance().RollupState; state != domain.RollupStateReady {
+		t.Fatalf("routine catch-up changed state to %q", state)
+	}
+}
+
+func TestRollupBackwardClockOnlyRewinds(t *testing.T) {
+	repo, clock, kvdb := newRollupRepo(t)
+	defer func() { _ = kvdb.Close() }()
+	base := time.Date(2024, time.January, 2, 10, 0, 0, 0, time.UTC)
+	storeRollupSample(t, repo, clock, base.Add(10*time.Second), float64(10))
+	clock.SetMockTime(base.Add(5 * time.Minute))
+	if err := repo.GenerateRollups(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	clock.SetMockTime(base.Add(3 * time.Minute))
+	if err := repo.GenerateRollups(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	through, ok := repo.RollupThrough()
+	if !ok || !through.Equal(base.Add(3*time.Minute)) {
+		t.Fatalf("backward clock watermark = %v, want rewind", through)
+	}
+}
+
+func TestExplicitPurgeRemovesBoundaryAggregates(t *testing.T) {
+	repo, clock, kvdb := newRollupRepo(t)
+	defer func() { _ = kvdb.Close() }()
+	base := time.Date(2024, time.January, 2, 10, 0, 0, 0, time.UTC)
+	storeRollupSample(t, repo, clock, base.Add(10*time.Second), float64(10))
+	storeRollupSample(t, repo, clock, base.Add(40*time.Second), float64(20))
+	clock.SetMockTime(base.Add(2 * time.Hour))
+	if err := repo.GenerateRollups(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.DeleteBefore(base.Add(30 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	if points := queryRollupPoints(t, repo, base, base.Add(5*time.Minute), domain.RollupResolutionMinute); len(points) != 0 {
+		t.Fatalf("explicit purge left boundary aggregates: %+v", points)
+	}
+	if from, ok := repo.RollupFrom(); !ok || !from.Equal(base.Add(time.Minute)) {
+		t.Fatalf("purge coverage = %v, %v", from, ok)
+	}
+}
+
+func TestQueryRollupsStopsAtCollectorLimit(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "limit.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = kvdb.Close() }()
+	base := time.Date(2024, time.January, 2, 10, 0, 0, 0, time.UTC)
+	value, err := domain.EncodeRollupValue(domain.RollupResolutionMinute, domain.RollupValue{Count: 1, Sum: 10, Min: 10, Max: 10, Last: 10})
+	if err != nil {
+		t.Fatal(err)
+	}
+	entries := make([]utilsstorage.BatchEntry, 0, 20)
+	for i := 0; i < 20; i++ {
+		entries = append(entries, utilsstorage.BatchEntry{
+			Bucket: "dev", SubBucket: "\x00r1m\x00temperature",
+			Key: encodeTimestampForTest(base.Add(time.Duration(i) * time.Minute)), Value: value,
+		})
+	}
+	if err := kvdb.WriteBatch(entries); err != nil {
+		t.Fatal(err)
+	}
+	repoIface, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, mocks.NewMockClock(nil), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := repoIface.(*metricsstorage.MetricsRepo)
+	collector := &domain.RollupResult{Name: "temperature", Type: "numeric", Resolution: domain.RollupResolutionMinute, Limit: 5}
+	if err := repo.QueryRollups("dev", base, base.Add(30*time.Minute), domain.RollupResolutionMinute,
+		map[string]domain.ExposeResult{"temperature": collector}); err != nil {
+		t.Fatal(err)
+	}
+	if len(collector.Data) != 5 || !collector.Partial {
+		t.Fatalf("limit stop = %d points, partial %v", len(collector.Data), collector.Partial)
+	}
+}
+
+func TestRollupsRefuseUnknownFormat(t *testing.T) {
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "future.db"), "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = kvdb.Close() }()
+	if err := kvdb.Set([]byte("metrics_rollups_format"), []byte("2")); err != nil {
+		t.Fatal(err)
+	}
+	repoIface, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, mocks.NewMockClock(nil), 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := repoIface.(*metricsstorage.MetricsRepo)
+	if err := repo.GenerateRollups(context.Background()); err == nil {
+		t.Fatal("unknown format was overwritten")
+	}
+	format, err := kvdb.Get([]byte("metrics_rollups_format"))
+	if err != nil || string(format) != "2" {
+		t.Fatalf("format marker = %q, %v", format, err)
 	}
 }

@@ -29,8 +29,8 @@ export function historyCSV(series: HistorySeries, mode: HistoryMode, zone = 'UTC
       ...dailyHistoryStats(series, zone).map((b) => [new Date(b.start).toISOString(), new Date(b.end).toISOString(),
         b.min, b.avg, b.max, b.last, b.count, series.unit])]
     : aggregated
-      ? [['bucket_start', 'average', 'min', 'max', 'samples', 'unit'],
-        ...series.data.map((p) => [new Date(p.timestamp).toISOString(), p.value, p.min, p.max, p.count, series.unit])]
+      ? [['bucket_start', 'average', 'min', 'max', 'last', 'samples', 'unit'],
+        ...series.data.map((p) => [new Date(p.timestamp).toISOString(), p.value, p.min, p.max, p.last, p.count, series.unit])]
       : [['timestamp', 'value', 'unit'], ...series.data.map((p) => [new Date(p.timestamp).toISOString(), p.value, series.unit])];
   return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }

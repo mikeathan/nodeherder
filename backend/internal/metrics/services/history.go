@@ -21,6 +21,7 @@ const (
 // QueryService keeps working with plain QueryDevice fakes by falling back to raw data.
 type rollupHistorySource interface {
 	RollupThrough() (time.Time, bool)
+	RollupFrom() (time.Time, bool)
 	QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]domain.ExposeResult) error
 }
 
@@ -71,6 +72,9 @@ func validateHistoryRange(req query.MetricsQueryRequest) error {
 // the caller, which downgrades to raw when the layer cannot cover the range.
 func historyResolution(requested string, from, to time.Time) string {
 	switch requested {
+	case "":
+		// Older clients omit the field and must keep receiving raw samples.
+		return historyResolutionRaw
 	case historyResolutionRaw, domain.RollupResolutionMinute, domain.RollupResolutionHour:
 		return requested
 	}
@@ -109,10 +113,12 @@ func (s *QueryService) QueryHistory(ctx context.Context, req query.MetricsQueryR
 	budget := &domain.HistoryBudget{Context: ctx, Remaining: maxScannedRows}
 	resolution := historyResolution(req.Resolution, req.Time.From, req.Time.To)
 	if resolution != historyResolutionRaw {
-		// Rollups cover completed windows only. The newest partial window (at most one
-		// bucket) is omitted rather than fabricated; a larger lag means the backfill has
-		// not reached this range, so use raw data.
-		if through, ok := s.rollupThrough(); !ok || req.Time.To.After(through.Add(domain.RollupPeriod(resolution))) {
+		// Rollups cover completed windows only. Allow the current bucket plus one minute of
+		// ticker slack: the worker may not have processed the just-finished minute yet, and
+		// the query omits that bucket rather than fabricating it. A larger lag means the
+		// backfill has not reached this range, so use raw data.
+		if through, ok := s.rollupThrough(); !ok ||
+			req.Time.To.After(through.Add(domain.RollupPeriod(resolution)+time.Minute)) {
 			resolution = historyResolutionRaw
 		}
 	}
@@ -127,6 +133,7 @@ func (s *QueryService) QueryHistory(ctx context.Context, req query.MetricsQueryR
 			results, rollups, raw = historyCollectors(found[0], req, budget, resolution)
 		} else {
 			raw = appendUnique(raw, s.rawFallbackForEmpty(req, results, rollups, budget))
+			s.markCoveragePartial(req, results)
 		}
 	}
 	if len(raw) > 0 {
@@ -172,6 +179,27 @@ func appendUnique(target, source map[string]domain.ExposeResult) map[string]doma
 		}
 	}
 	return target
+}
+
+// markCoveragePartial flags series when retention removed data before the requested
+// range; the frontend then shows its partial/covered-window notice.
+func (s *QueryService) markCoveragePartial(req query.MetricsQueryRequest, results map[string]historySeries) {
+	source, ok := s.metrics.(rollupHistorySource)
+	if !ok {
+		return
+	}
+	from, ok := source.RollupFrom()
+	if !ok || !req.Time.From.Before(from) {
+		return
+	}
+	for _, series := range results {
+		switch result := series.collector.(type) {
+		case *domain.RollupResult:
+			result.Partial = true
+		case *domain.HistoryResult:
+			result.Partial = true
+		}
+	}
 }
 
 func (s *QueryService) rollupThrough() (time.Time, bool) {

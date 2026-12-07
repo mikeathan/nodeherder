@@ -72,6 +72,7 @@ type AppStore interface {
 	ViewMetrics(device *devices.Device, from time.Time, to time.Time) (*metrics.DeviceMetricsResult, error)
 	QueryDevice(deviceID string, from, to time.Time, filters []metrics.MetricFilter, collectors map[string]metrics.ExposeResult) (*metrics.DeviceMetricsResult, error)
 	RollupThrough() (time.Time, bool)
+	RollupFrom() (time.Time, bool)
 	QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]metrics.ExposeResult) error
 	ResolveFriendlyName(friendlyName string) string
 	RegisterIsDirtyCallback(cb AppStoreDirtyFlagCallback)
@@ -220,6 +221,11 @@ func (s *appStore) QueryDevice(deviceID string, from, to time.Time, filters []me
 // RollupThrough reports the newest persisted history rollup window.
 func (s *appStore) RollupThrough() (time.Time, bool) {
 	return s.metrics.RollupThrough()
+}
+
+// RollupFrom reports the earliest retained history rollup bucket.
+func (s *appStore) RollupFrom() (time.Time, bool) {
+	return s.metrics.RollupFrom()
 }
 
 // QueryRollups scans persisted history rollup buckets for one device.

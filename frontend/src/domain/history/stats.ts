@@ -17,7 +17,7 @@ export function historyDisplayUnit(series: HistorySeries, expose: Expose): strin
   return series.unit;
 }
 
-/** Convert every raw sample before aggregation, including nonlinear mired → kelvin. */
+/** Convert values and bucket extrema into display units; nonlinear means are approximate. */
 export function statisticsDisplaySeries(series: HistorySeries, expose: Expose): HistorySeries {
   const convert = (value: number | undefined) =>
     value === undefined ? undefined : displayNumber(expose, value);
@@ -80,9 +80,13 @@ export function dailyHistoryStats(series: HistorySeries, zone: string): DailyHis
     }
     const stats = numericStats(points);
     const count = points.reduce((total, p) => total + (typeof p.value === 'number' && Number.isFinite(p.value) ? p.count ?? 1 : 0), 0);
+    // A bucket can cross a hub midnight (notably UTC-aligned 1h buckets in half-hour zones);
+    // the day cannot claim exact aggregates then, so surface it as partial.
+    const spills = width > 0 && points.some((p) => p.timestamp < start || p.timestamp + width > end);
     result.push({ start, end, min: stats?.min ?? null, avg: stats?.avg ?? null, max: stats?.max ?? null,
       last: stats?.last ?? null, count,
-      partial: start < series.from || end > series.to || (series.partial && (!covered || end > covered.to)) });
+      partial: start < series.from || end > series.to || spills ||
+        (series.partial && (!covered || end > covered.to)) });
   }
   return result;
 }

@@ -71,6 +71,7 @@ func TestQueryHistoryDistinguishesEmptyAndFailed(t *testing.T) {
 type fakeRollupStore struct {
 	fakeMultiMetricStore
 	through   time.Time
+	from      time.Time
 	available bool
 	queried   string
 	rawCalls  int
@@ -78,6 +79,10 @@ type fakeRollupStore struct {
 
 func (f *fakeRollupStore) RollupThrough() (time.Time, bool) {
 	return f.through, f.available
+}
+
+func (f *fakeRollupStore) RollupFrom() (time.Time, bool) {
+	return f.from, !f.from.IsZero()
 }
 
 func (f *fakeRollupStore) QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]domain.ExposeResult) error {
@@ -126,9 +131,10 @@ func TestQueryHistorySelectsResolutionAndUsesRollups(t *testing.T) {
 		want       string
 		wantRollup bool
 	}{
-		{name: "auto month uses hours", duration: 30 * 24 * time.Hour, available: true, want: domain.RollupResolutionHour, wantRollup: true},
-		{name: "auto day uses minutes", duration: 24 * time.Hour, available: true, want: domain.RollupResolutionMinute, wantRollup: true},
-		{name: "auto short uses raw", duration: 4 * time.Hour, available: true, want: "raw"},
+		{name: "auto month uses hours", duration: 30 * 24 * time.Hour, requested: "auto", available: true, want: domain.RollupResolutionHour, wantRollup: true},
+		{name: "auto day uses minutes", duration: 24 * time.Hour, requested: "auto", available: true, want: domain.RollupResolutionMinute, wantRollup: true},
+		{name: "auto short uses raw", duration: 4 * time.Hour, requested: "auto", available: true, want: "raw"},
+		{name: "omitted keeps raw", duration: 30 * 24 * time.Hour, available: true, want: "raw"},
 		{name: "explicit raw", duration: 30 * 24 * time.Hour, requested: "raw", available: true, want: "raw"},
 		{name: "explicit hour", duration: 4 * time.Hour, requested: domain.RollupResolutionHour, available: true, want: domain.RollupResolutionHour, wantRollup: true},
 		{name: "unavailable falls back", duration: 30 * 24 * time.Hour, want: "raw"},
@@ -219,6 +225,8 @@ type brokenRollupStore struct {
 
 func (f *brokenRollupStore) RollupThrough() (time.Time, bool) { return f.through, true }
 
+func (f *brokenRollupStore) RollupFrom() (time.Time, bool) { return time.Time{}, false }
+
 func (f *brokenRollupStore) QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]domain.ExposeResult) error {
 	if f.failRead {
 		return errors.New("rollup read failed")
@@ -259,5 +267,40 @@ func TestQueryHistoryFallsBackToRawOnRollupReadOrEmptySeries(t *testing.T) {
 				t.Fatalf("raw fallback = %+v", raw)
 			}
 		})
+	}
+}
+
+func TestQueryHistoryToleratesTickerPhase(t *testing.T) {
+	device := numericDevice()
+	to := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)
+	store := &fakeRollupStore{fakeMultiMetricStore: fakeMultiMetricStore{devices: []*devices.Device{device}},
+		through: to.Add(-30 * time.Second), available: true}
+	service := services.NewQueryService(store)
+	request := historyRange(24 * time.Hour)
+	request.Resolution = "auto"
+	result, err := service.QueryHistory(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := (*result)[0].Values[0].Value.(*domain.RollupResult); !ok {
+		t.Fatalf("ticker phase forced raw: %T", (*result)[0].Values[0].Value)
+	}
+}
+
+func TestQueryHistoryMarksRetentionCoveragePartial(t *testing.T) {
+	device := numericDevice()
+	to := time.Date(2024, time.February, 1, 0, 0, 0, 0, time.UTC)
+	store := &fakeRollupStore{fakeMultiMetricStore: fakeMultiMetricStore{devices: []*devices.Device{device}},
+		through: to, from: to.Add(-10 * 24 * time.Hour), available: true}
+	service := services.NewQueryService(store)
+	request := historyRange(30 * 24 * time.Hour)
+	request.Resolution = "auto"
+	result, err := service.QueryHistory(context.Background(), request)
+	if err != nil {
+		t.Fatal(err)
+	}
+	rollup, ok := (*result)[0].Values[0].Value.(*domain.RollupResult)
+	if !ok || !rollup.Partial {
+		t.Fatalf("retention coverage not marked partial: %+v", (*result)[0].Values[0].Value)
 	}
 }

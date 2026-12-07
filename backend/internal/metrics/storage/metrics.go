@@ -568,6 +568,9 @@ func (s *MetricsRepo) Prune(expireAt time.Duration) error {
 	if err == nil {
 		err = s.deleteRollupResolutionBefore(cutoff, domain.RollupResolutionHour)
 	}
+	if err == nil {
+		err = s.advanceRollupCoverageLocked(cutoff)
+	}
 	deleted := deletedV1
 	if v2Active {
 		deleted = deletedV2
@@ -630,10 +633,13 @@ func (s *MetricsRepo) DeleteBefore(cutoff time.Time) error {
 	if err == nil {
 		// A bucket that contains the cutoff still has retained samples. Delete by bucket
 		// start so the boundary minute/hour is kept instead of leaving a rollup gap.
-		err = s.deleteRollupResolutionBefore(cutoff, domain.RollupResolutionMinute)
+		err = s.deleteRollupResolutionStrictBefore(cutoff, domain.RollupResolutionMinute)
 	}
 	if err == nil {
-		err = s.deleteRollupResolutionBefore(cutoff, domain.RollupResolutionHour)
+		err = s.deleteRollupResolutionStrictBefore(cutoff, domain.RollupResolutionHour)
+	}
+	if err == nil {
+		err = s.advanceRollupCoverageStrictLocked(cutoff)
 	}
 	deleted := deletedV1
 	if v2Active {
