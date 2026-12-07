@@ -392,3 +392,43 @@ func TestDevicePublicMetadataJSONCompatibility(t *testing.T) {
 		t.Fatal("metadata lost in persisted JSON")
 	}
 }
+
+func TestDeviceConcurrentMarshalAndMetadataUpdates(t *testing.T) {
+	device := devices.NewDevice("concurrent")
+	device.SetFriendlyName("initial")
+	device.SetDescription("initial")
+	device.SetPowerSource("mains")
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	wg.Add(2)
+	go func() {
+		defer wg.Done()
+		<-start
+		for i := 0; i < 200; i++ {
+			device.SetFriendlyName("rename")
+			device.SetDescription("changed")
+			device.SetPowerSource("battery")
+			device.GetFriendlyName()
+			device.GetDescription()
+			device.GetPowerSource()
+		}
+	}()
+	go func() {
+		defer wg.Done()
+		<-start
+		for i := 0; i < 200; i++ {
+			encoded, err := json.Marshal(device)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			var value map[string]any
+			if err := json.Unmarshal(encoded, &value); err != nil {
+				t.Errorf("invalid JSON: %s (%v)", encoded, err)
+				return
+			}
+		}
+	}()
+	close(start)
+	wg.Wait()
+}

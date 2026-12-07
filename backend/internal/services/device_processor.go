@@ -156,13 +156,13 @@ func (dm *DeviceProcessor) CreateOrUpdateDevice(friendlyName, connType string, d
 // stable ID. The caller must serialize it with reports and removal on the device
 // lane. Storage failure leaves the previous lifetime untouched.
 func (dm *DeviceProcessor) RegisterProviderDevice(device *devices.Device) error {
-	if device == nil || device.Id == "" || device.Provider == "" || device.FriendlyName == "" {
+	if device == nil || device.Id == "" || device.Provider == "" || device.GetFriendlyName() == "" {
 		return fmt.Errorf("provider device identity is required")
 	}
 	dm.mutex.RLock()
 	old := dm.deviceServices[device.Id]
 	dm.mutex.RUnlock()
-	storeDevice := func() error { return dm.registrar.store.StoreDevice(device.FriendlyName, device) }
+	storeDevice := func() error { return dm.registrar.store.StoreDevice(device.GetFriendlyName(), device) }
 	var err error
 	if old != nil {
 		// Change-only binary sensors may not republish their current state after a
@@ -233,7 +233,7 @@ func (dm *DeviceProcessor) ProviderOffline(id string) error {
 		return fmt.Errorf("provider device not registered")
 	}
 	entry.service.ProviderOffline()
-	if err := dm.registrar.store.StoreDevice(entry.service.device.FriendlyName, entry.service.device); err != nil {
+	if err := dm.registrar.store.StoreDevice(entry.service.device.GetFriendlyName(), entry.service.device); err != nil {
 		return fmt.Errorf("store provider availability: %w", err)
 	}
 	return nil

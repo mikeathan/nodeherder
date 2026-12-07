@@ -63,19 +63,29 @@ func (h *HistoryResult) Collect(at time.Time, raw []byte) error {
 }
 
 func decodeHistoryValue(kind string, raw []byte) (any, error) {
+	decoded, err := DecodeMetricValue(kind, raw)
+	if err != nil {
+		return nil, err
+	}
 	switch kind {
 	case "numeric":
-		var value float32
-		err := utils.DecodeGobValue(raw, &value)
-		return value, err
+		value, ok := utils.ConvertToFloat64(decoded)
+		if !ok {
+			return nil, fmt.Errorf("numeric history value decoded as %T", decoded)
+		}
+		return float32(value), nil
 	case "binary":
-		var value bool
-		err := utils.DecodeGobValue(raw, &value)
-		return value, err
+		value, ok := utils.ConvertToBool(decoded)
+		if !ok {
+			return nil, fmt.Errorf("binary history value decoded as %T", decoded)
+		}
+		return value, nil
 	case "enum":
-		var value string
-		err := utils.DecodeGobValue(raw, &value)
-		return value, err
+		value, ok := decoded.(string)
+		if !ok {
+			return nil, fmt.Errorf("enum history value decoded as %T", decoded)
+		}
+		return value, nil
 	default:
 		return nil, fmt.Errorf("unsupported history type %q", kind)
 	}

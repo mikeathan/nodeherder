@@ -129,9 +129,13 @@ func (e *ExposeBinaryEventsResult) Size() int {
 }
 
 func (e *ExposeBinaryEventsResult) Collect(timestamp time.Time, raw []byte) error {
-	var val bool
-	if err := utils.DecodeGobValue(raw, &val); err != nil {
+	decoded, err := DecodeMetricValue("binary", raw)
+	if err != nil {
 		return err
+	}
+	val, ok := decoded.(bool)
+	if !ok {
+		return fmt.Errorf("binary metric decoded as %T", decoded)
 	}
 
 	e.Data = append(e.Data, &BinaryEvent{
@@ -220,13 +224,16 @@ func NewExposeNumericMetricResult(name string, aggregator AggregationType, from 
 }
 
 func (e *ExposeNumericMetricsResult) Collect(timestamp time.Time, data []byte) error {
-	var value float32
-	err := utils.DecodeGobValue(data, &value)
+	decoded, err := DecodeMetricValue("numeric", data)
 	if err != nil {
 		return err
 	}
+	value, ok := utils.ConvertToFloat64(decoded)
+	if !ok {
+		return fmt.Errorf("numeric metric decoded as %T", decoded)
+	}
 
-	truncated := utils.TruncateFloat32(value, 1)
+	truncated := utils.TruncateFloat32(float32(value), 1)
 	e.Add(truncated, timestamp)
 	return nil
 }
@@ -290,10 +297,13 @@ func NewExposeEnumMetricResult(name string, from time.Time, to time.Time) Expose
 }
 
 func (e *ExposeTimeRangeMetricsResult) Collect(timestamp time.Time, data []byte) error {
-	var value string
-	err := utils.DecodeGobValue(data, &value)
+	decoded, err := DecodeMetricValue("enum", data)
 	if err != nil {
 		return err
+	}
+	value, ok := decoded.(string)
+	if !ok {
+		return fmt.Errorf("enum metric decoded as %T", decoded)
 	}
 	if e.prevValue == nil {
 		e.prevValue = &timeRangeStartValue{value, timestamp}

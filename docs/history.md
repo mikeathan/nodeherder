@@ -52,6 +52,19 @@ large cleanup does not hold the storage writer open for the whole pass. Query bo
 exports are unchanged. Keys that sort before the cutoff but cannot be parsed as readings are
 treated as expired and removed; they were never queryable.
 
+Readings now use a per-device, per-expose layout (`metrics/<device>/<expose>/<timestamp>`). On the
+first start after upgrading, the hub copies existing readings to the new layout in the background.
+Queries keep reading the old layout until that copy finishes, and new reports are written to both
+during the copy; this makes an interrupted upgrade safe to restart. Clean shutdown flushes buffered
+reports. If the process is killed, at most the last second of accepted readings can be lost.
+Backups flush buffered reports first, and the system-health snapshot reports the migration as
+`pending`, `complete`, `failed` or `canceled`; a failure keeps the old layout readable and is
+retried on the next start.
+
+The old layout is retained for rollback and old-data reads. An older binary can read
+pre-upgrade history but does not see readings written after the new layout completed. Keep the
+matching backup if you may need to roll back.
+
 bbolt never shrinks a file by itself. After lowering retention or purging history, run
 `scripts/manage-stack.sh compact` (backend stopped by the manager) to rewrite each database with
 only its live pages. The command needs free space for the largest database and leaves the original

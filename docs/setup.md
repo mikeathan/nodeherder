@@ -522,7 +522,7 @@ Optional hardening settings (all default to the previous behaviour):
 | `HUB_TIMEZONE` | backend/.env | Seed IANA zone when `hub.timezone` is unset; saved settings win (fallback: `TZ`, then Europe/London) |
 | `MQTT_BASE_TOPIC` | backend/.env | Seed Zigbee2MQTT prefix when `mqtt.baseTopic` is unset (default `zigbee2mqtt`); saved settings win |
 | `MQTT_TLS_CA_FILE`, `MQTT_TLS_CERT_FILE`, `MQTT_TLS_KEY_FILE`, `MQTT_TLS_SERVER_NAME` | backend/.env | Optional MQTT TLS root CA, client certificate/key and server name. Configured-but-invalid files stop startup; secrets stay out of settings and the browser |
-| `LOG_STREAM_LEVEL` | backend/.env | Lowest level streamed to the browser console (default: all) |
+| `LOG_STREAM_LEVEL` | backend/.env | Lowest level streamed to the browser console (default: `warning`; the hub's local level still applies) |
 | `MQTT_BIND_ADDRESS`, `Z2M_BIND_ADDRESS` | root .env | Host address for ports 1883/8089 (default `0.0.0.0`) |
 | `NODEHERDER_DEV_ALLOWED_HOSTS` | shell | Extra Vite dev-server host names (localhost, `*.local` and IPs always work) |
 | `NODEHERDER_IMAGE_REGISTRY` | shell | Registry for `--image-tag` when `--registry` is omitted (e.g. `ghcr.io/<owner>`) |

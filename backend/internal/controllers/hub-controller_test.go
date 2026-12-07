@@ -387,6 +387,7 @@ func TestHubEnableRemoteLogger(t *testing.T) {
 
 	// cleanup any previous remote logger hooks
 	utils.RemoveRemoteLoggerHook()
+	t.Setenv("LOG_STREAM_LEVEL", "info")
 
 	// setup device
 	devices := createMockDialAndLightDevices("x01111111", "x02222222")
@@ -478,6 +479,7 @@ func TestHubTriggersRemoteLogger(t *testing.T) {
 	wg := sync.WaitGroup{}
 	// cleanup any previous remote logger hooks
 	utils.RemoveRemoteLoggerHook()
+	t.Setenv("LOG_STREAM_LEVEL", "info")
 
 	// setup device
 	devices := createMockDialAndLightDevices("x01111111", "x02222222")

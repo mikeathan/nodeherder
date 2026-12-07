@@ -742,3 +742,58 @@ func TestReplyRejectsMissingSession(t *testing.T) {
 		t.Fatal("Reply(nil) returned nil error")
 	}
 }
+
+func BenchmarkBroadcast(b *testing.B) {
+	socket := NewWebSocket().(*webSocketImpl)
+	socket.Start(func(*melody.Session, []byte) {})
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { _ = socket.HandleRequest(w, r) }))
+	defer server.Close()
+	defer func() { _ = socket.Close() }()
+	address := "ws" + strings.TrimPrefix(server.URL, "http")
+
+	const clients = 16
+	conns := make([]*websocket.Conn, 0, clients)
+	for i := 0; i < clients; i++ {
+		conn, resp, err := websocket.DefaultDialer.Dial(address, nil)
+		if resp != nil && resp.Body != nil {
+			_ = resp.Body.Close()
+		}
+		if err != nil {
+			b.Fatal(err)
+		}
+		conns = append(conns, conn)
+		go func(conn *websocket.Conn) {
+			for {
+				if _, _, err := conn.ReadMessage(); err != nil {
+					return
+				}
+			}
+		}(conn)
+	}
+	defer func() {
+		for _, conn := range conns {
+			_ = conn.Close()
+		}
+	}()
+
+	deadline := time.Now().Add(3 * time.Second)
+	for {
+		sessions, err := socket.conn.Sessions()
+		if err == nil && len(sessions) == clients {
+			break
+		}
+		if time.Now().After(deadline) {
+			b.Fatalf("sessions = %d, want %d", len(sessions), clients)
+		}
+		time.Sleep(time.Millisecond)
+	}
+
+	payload := map[string]any{"value": strings.Repeat("x", 512)}
+	b.ReportAllocs()
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		if err := socket.Broadcast("bench", payload); err != nil {
+			b.Fatal(err)
+		}
+	}
+}

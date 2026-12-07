@@ -24,14 +24,14 @@ import (
 	"node-herder/internal/systemhealth"
 	"node-herder/internal/ws"
 	observationsmodel "node-herder/models/observations"
-	"node-herder/store"
+	appstore "node-herder/store"
 	"node-herder/utils"
 	"os"
 	"path/filepath"
 	"time"
 )
 
-func registerApi(port int, eventHub ws.EventHub, hub *controllers.HubController, store store.AppStore, mcpServer *mcpserver.Server, ctx context.Context, options ...Option) (*api.ApiServer, error) {
+func registerApi(port int, eventHub ws.EventHub, hub *controllers.HubController, store appstore.AppStore, mcpServer *mcpserver.Server, ctx context.Context, options ...Option) (*api.ApiServer, error) {
 	router, err := newRouter(port, eventHub, hub, store, mcpServer, ctx, options...)
 	if err != nil {
 		return nil, err
@@ -39,7 +39,7 @@ func registerApi(port int, eventHub ws.EventHub, hub *controllers.HubController,
 	return api.NewHttpServer(port, api.WithContext(ctx), api.WithRouter(router)), nil
 }
 
-func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store store.AppStore, mcpServer *mcpserver.Server, ctx context.Context, options ...Option) (*api.Router, error) {
+func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store appstore.AppStore, mcpServer *mcpserver.Server, ctx context.Context, options ...Option) (*api.Router, error) {
 
 	router := api.NewRouter()
 	// Log routes read only the directory the logger writes to (LOGS_DIR), never the working directory.
@@ -147,7 +147,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store s
 	return router, nil
 }
 
-func Register(port int, store store.AppStore, ctx context.Context, options ...Option) (*api.ApiServer, error) {
+func Register(port int, store appstore.AppStore, ctx context.Context, options ...Option) (*api.ApiServer, error) {
 	startedAt := time.Now()
 	// Applied before anything is constructed rather than only inside the router, because the
 	// observation service needs to ask the integration runtime whether observation is wanted —
@@ -291,6 +291,15 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 				LastStartedAt:  status.LastStartedAt,
 				LastFinishedAt: status.LastFinishedAt,
 				LastError:      status.LastError,
+				WriteCount:     status.WriteCount,
+				WriteFailures:  status.WriteFailures,
+				FlushCount:     status.FlushCount,
+				QueryCount:     status.QueryCount,
+				PrunedReadings: status.PrunedReadings,
+				LastWriteAt:    status.LastWriteAt,
+				LastWriteError: status.LastWriteError,
+				MigrationState: status.MigrationState,
+				MigrationError: status.MigrationError,
 			}
 		},
 		Lanes: func() systemhealth.LanesStatus {
@@ -388,6 +397,14 @@ func Register(port int, store store.AppStore, ctx context.Context, options ...Op
 	}
 	if err == nil && providerManager != nil {
 		server.AddShutdownHook(providerManager.Close)
+	}
+	if err == nil {
+		switch closer := store.(type) {
+		case appstore.ContextCloser:
+			server.AddShutdownHook(closer.CloseContext)
+		case interface{ Close() error }:
+			server.AddShutdownHook(func(context.Context) error { return closer.Close() })
+		}
 	}
 	return server, err
 }

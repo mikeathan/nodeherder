@@ -584,6 +584,55 @@ func (d *Device) GetFriendlyName() string {
 	return d.FriendlyName
 }
 
+// GetDescription returns the public description under the device lock.
+func (d *Device) GetDescription() string {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	return d.Description
+}
+
+// GetPowerSource returns the power-source label under the device lock.
+func (d *Device) GetPowerSource() string {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	return d.PowerSource
+}
+
+// MarshalJSON snapshots the mutable fields under the device lock so a hub-state read
+// cannot race a last-seen/availability update. The wire shape is unchanged.
+func (d *Device) MarshalJSON() ([]byte, error) {
+	if d == nil {
+		return []byte("null"), nil
+	}
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+	type deviceJSON Device
+	return json.Marshal((*deviceJSON)(d))
+}
+
+// SetFriendlyName updates the display name under the device lock.
+func (d *Device) SetFriendlyName(name string) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	d.FriendlyName = name
+}
+
+// SetDescription updates the public description under the device lock.
+func (d *Device) SetDescription(description string) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	d.Description = description
+}
+
+// SetPowerSource updates the power-source label under the device lock.
+func (d *Device) SetPowerSource(powerSource string) {
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+	d.PowerSource = powerSource
+}
+
 func (d *Device) GetExpose(name string) (*Entity, bool) {
 	d.mutex.RLock()
 	defer d.mutex.RUnlock()

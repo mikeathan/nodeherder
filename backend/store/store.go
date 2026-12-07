@@ -1,6 +1,8 @@
 package store
 
 import (
+	"context"
+	"errors"
 	"fmt"
 	"node-herder/internal/backup"
 	metrics "node-herder/internal/metrics/domain"
@@ -17,6 +19,34 @@ import (
 )
 
 type AppStoreDirtyFlagCallback func()
+
+// appStore exposes the bounded shutdown capability to the HTTP server.
+var _ ContextCloser = (*appStore)(nil)
+
+// HubStateRevisions is an optional capability used by the hub-state handler to cache
+// per-device JSON fragments. Test doubles that do not implement it keep the full-snapshot
+// path, so the capability can evolve without widening AppStore.
+type HubStateRevisions interface {
+	DeviceRevision(deviceID string) uint64
+	ConfigRevision() uint64
+	NotifyDeviceStateChanged(deviceID string)
+}
+
+// NotifyDeviceStateChanged invalidates one device's hub-state fragment when live state
+// changed without a persistence write (for example the availability timer). It is a no-op
+// for stores without the revision capability.
+func NotifyDeviceStateChanged(app AppStore, deviceID string) {
+	if revisions, ok := app.(HubStateRevisions); ok {
+		revisions.NotifyDeviceStateChanged(deviceID)
+	}
+}
+
+// ContextCloser releases store-owned resources within a shutdown budget. The HTTP server
+// prefers it over Close so buffered owners can honour the hook deadline; a close that
+// outlives the context may finish in the background.
+type ContextCloser interface {
+	CloseContext(context.Context) error
+}
 
 type AppStore interface {
 	StoreDevice(friendlyName string, device *devices.Device) error
@@ -60,6 +90,10 @@ type appStore struct {
 	dirtyMu          sync.RWMutex
 	isDirtyCallbacks []AppStoreDirtyFlagCallback
 	deviceWriteMu    sync.Mutex
+
+	revisionMu      sync.Mutex
+	deviceRevisions map[string]uint64
+	configRevision  uint64
 }
 
 func NewAppStore(devices devices.Repository, metrics metrics.Repository, config *settings.AppConfigCache, assistantRepo assistant.Repository) (AppStore, error) {
@@ -71,11 +105,16 @@ func NewAppStore(devices devices.Repository, metrics metrics.Repository, config 
 		assistantRepo:    assistantRepo,
 		deviceIdMapper:   repository.NewDeviceIdMapper(devices),
 		isDirtyCallbacks: []AppStoreDirtyFlagCallback{},
+		deviceRevisions:  make(map[string]uint64),
 	}
 	if config != nil {
 		// Hub state embeds the configuration, so a settings save must invalidate it just like a
-		// device write does (spec 075 AC-18).
-		config.RegisterChangeListener(app.markDirty)
+		// device write does (spec 075 AC-18). The listener only bumps a counter: it runs while
+		// the config cache lock is held and must not read config back.
+		config.RegisterChangeListener(func() {
+			app.bumpConfigRevision()
+			app.markDirty()
+		})
 	}
 
 	return app, nil
@@ -99,6 +138,45 @@ func (s *appStore) markDirty() {
 	for _, cb := range callbacks {
 		cb()
 	}
+}
+
+func (s *appStore) bumpDeviceRevision(deviceID string) {
+	if deviceID == "" {
+		return
+	}
+	s.revisionMu.Lock()
+	s.deviceRevisions[deviceID]++
+	s.revisionMu.Unlock()
+}
+
+func (s *appStore) bumpConfigRevision() {
+	s.revisionMu.Lock()
+	s.configRevision++
+	s.revisionMu.Unlock()
+}
+
+// DeviceRevision returns the monotonic revision for one device. A removed device keeps a
+// tombstone revision so re-adding the same ID cannot reuse cached bytes.
+func (s *appStore) DeviceRevision(deviceID string) uint64 {
+	s.revisionMu.Lock()
+	defer s.revisionMu.Unlock()
+	return s.deviceRevisions[deviceID]
+}
+
+// ConfigRevision returns the monotonic revision across successful settings writes.
+func (s *appStore) ConfigRevision() uint64 {
+	s.revisionMu.Lock()
+	defer s.revisionMu.Unlock()
+	return s.configRevision
+}
+
+// NotifyDeviceStateChanged invalidates one device fragment without writing device state.
+func (s *appStore) NotifyDeviceStateChanged(deviceID string) {
+	if deviceID == "" {
+		return
+	}
+	s.bumpDeviceRevision(deviceID)
+	s.markDirty()
 }
 
 func (s *appStore) LoadHubState() (*hub.HubState, error) {
@@ -188,6 +266,7 @@ func (s *appStore) RemoveDeviceById(id string) error {
 		return err
 	}
 
+	s.bumpDeviceRevision(id)
 	s.markDirty()
 	return nil
 }
@@ -197,11 +276,14 @@ func (s *appStore) StoreDevice(friendlyName string, device *devices.Device) erro
 		return fmt.Errorf("device is required")
 	}
 	s.deviceWriteMu.Lock()
+	id := s.ResolveFriendlyName(friendlyName)
 	err := s.storeDevice(friendlyName, device)
 	s.deviceWriteMu.Unlock()
 	if err != nil {
 		return err
 	}
+	s.bumpDeviceRevision(id)
+	s.bumpDeviceRevision(device.Id)
 	s.markDirty()
 	return nil
 }
@@ -302,7 +384,7 @@ func (s *appStore) AllDevices() ([]*devices.Device, error) {
 	if err == nil {
 		// sort by friendly name
 		sort.Slice(devs, func(i, j int) bool {
-			return devs[i].FriendlyName < devs[j].FriendlyName
+			return devs[i].GetFriendlyName() < devs[j].GetFriendlyName()
 		})
 	}
 
@@ -311,6 +393,54 @@ func (s *appStore) AllDevices() ([]*devices.Device, error) {
 
 func (s *appStore) ResolveFriendlyName(friendlyName string) string {
 	return s.deviceIdMapper.ResolveFriendlyName(friendlyName)
+}
+
+// Close flushes and releases resources owned by the store with a five-second shutdown
+// budget. The HTTP server calls CloseContext through a shutdown hook after requests have
+// drained. Device and bridge state are memory-only.
+func (s *appStore) Close() error {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	return s.CloseContext(ctx)
+}
+
+// CloseContext flushes and releases the metrics writer, settings and assistant stores
+// within ctx, joining their errors. If a repository close outlives ctx it continues in the
+// background, because bbolt cannot cancel an in-flight transaction.
+func (s *appStore) CloseContext(ctx context.Context) error {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	var errs []error
+	if s.metrics != nil {
+		if closer, ok := s.metrics.(interface {
+			CloseContext(context.Context) error
+		}); ok {
+			errs = append(errs, closer.CloseContext(ctx))
+		} else {
+			errs = append(errs, closeStoreResource(ctx, "metrics", s.metrics.Close))
+		}
+	}
+	if s.config != nil {
+		errs = append(errs, closeStoreResource(ctx, "settings", s.config.Close))
+	}
+	if s.assistantRepo != nil {
+		errs = append(errs, closeStoreResource(ctx, "assistant", s.assistantRepo.Close))
+	}
+	return errors.Join(errs...)
+}
+
+// closeStoreResource bounds the wait for a repository close that cannot accept a context.
+func closeStoreResource(ctx context.Context, name string, closeFn func() error) error {
+	done := make(chan error, 1)
+	go func() { done <- closeFn() }()
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		utils.LogWarnf("%s close continuing after shutdown deadline", name)
+		return ctx.Err()
+	}
 }
 
 // BackupSources names the persisted state owned by the store. Device and bridge state is

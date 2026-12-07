@@ -86,6 +86,11 @@ func runServer(ctx context.Context, port int, version string) error {
 		}
 		h, err := hub.Register(port, appStore, ctx, hub.WithConnections(connections), hub.WithVersion(version))
 		if err != nil {
+			if closer, ok := appStore.(interface{ Close() error }); ok {
+				if closeErr := closer.Close(); closeErr != nil {
+					utils.LogWarnf("close store after server registration failed: %v", closeErr)
+				}
+			}
 			return nil, fmt.Errorf("register server: %w", err)
 		}
 		return h, nil

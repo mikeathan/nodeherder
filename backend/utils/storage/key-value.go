@@ -30,6 +30,22 @@ type Snapshotter interface {
 	Snapshot() (Snapshot, error)
 }
 
+// BatchEntry is one key/value pair in a multi-bucket write transaction.
+//
+// SubBucket is empty for the one-level layout used by the existing repositories. When it
+// is set, the value is written under bucketName/subBucket/key, which is the metrics v2
+// per-expose layout.
+type BatchEntry struct {
+	// Bucket is the immediate child bucket name (for example a device ID).
+	Bucket string
+	// SubBucket is the optional nested bucket name (for example an expose name).
+	SubBucket string
+	// Key is the ordered timestamp or record key; it must not be empty.
+	Key []byte
+	// Value is the encoded record.
+	Value []byte
+}
+
 type KeyValueDatabase interface {
 	Snapshotter
 
@@ -42,7 +58,26 @@ type KeyValueDatabase interface {
 
 	SetBatch(bucketName string, data map[string]any, callback func(key string, value any) ([]byte, []byte, error)) error
 
+	// WriteBatch commits every entry in one write transaction. It is the coalesced path
+	// used by the metrics writer and migration; callers must provide stable keys.
+	WriteBatch(entries []BatchEntry) error
+
 	ViewInRange(bucketName string, from []byte, to []byte, callback func(key, value []byte) error) error
+
+	// ViewBucketNames lists immediate child buckets of the root bucket. Root values are
+	// skipped; migration uses this to find v1 device buckets.
+	ViewBucketNames(callback func(name string) error) error
+
+	// ViewNestedRanges scans the inclusive key range of every existing sub-bucket under
+	// bucketName in one read transaction, so a multi-expose query observes a single
+	// snapshot. Missing sub-buckets are skipped; a missing bucketName returns
+	// bbolt's ErrBucketNotFound. Callback slices are borrowed and valid only while the
+	// callback runs.
+	ViewNestedRanges(bucketName string, subBucketNames []string, from, to []byte, callback func(subBucket string, key, value []byte) error) error
+
+	// DeleteNestedBefore removes keys lexicographically below cutoff from every
+	// bucketName/subBucketName pair. It mirrors DeleteBefore's bounded, ordered deletion.
+	DeleteNestedBefore(cutoff []byte, chunkSize int) (int, error)
 
 	HasDataInRange(bucketName string, from, to []byte) (bool, error)
 
@@ -161,6 +196,158 @@ func (b *BoltKeyValueDatabase) SetBatch(bucketName string, data map[string]any, 
 
 		return nil
 	})
+}
+
+// WriteBatch commits all entries in one transaction. It is deliberately narrow: callers
+// own the key/value encoding, so the storage layer does not need to know metrics,
+// observation or spatial schemas.
+func (b *BoltKeyValueDatabase) WriteBatch(entries []BatchEntry) error {
+	if len(entries) == 0 {
+		return nil
+	}
+	return b.db.Update(func(tx *bolt.Tx) error {
+		for _, entry := range entries {
+			if len(entry.Key) == 0 {
+				return errors.New("batch entry key is required")
+			}
+			bucket, err := b.createChildBucket(tx, entry.Bucket)
+			if err != nil {
+				return err
+			}
+			if entry.SubBucket != "" {
+				bucket, err = bucket.CreateBucketIfNotExists([]byte(entry.SubBucket))
+				if err != nil {
+					return fmt.Errorf("create nested bucket %q: %w", entry.SubBucket, err)
+				}
+			}
+			if err := bucket.Put(entry.Key, entry.Value); err != nil {
+				return fmt.Errorf("write batch entry to %q: %w", entry.Bucket, err)
+			}
+		}
+		return nil
+	})
+}
+
+// ViewBucketNames lists immediate child buckets of the root bucket. Root values such as
+// the metrics layout marker are not bucket names and are skipped.
+func (b *BoltKeyValueDatabase) ViewBucketNames(callback func(name string) error) error {
+	return b.db.View(func(tx *bolt.Tx) error {
+		root := tx.Bucket([]byte(b.rootBucket))
+		if root == nil {
+			return nil
+		}
+		return root.ForEach(func(name, value []byte) error {
+			if value != nil {
+				return nil
+			}
+			return callback(string(name))
+		})
+	})
+}
+
+// ViewNestedRanges opens one read transaction for all requested sub-buckets so a
+// multi-expose query sees a consistent snapshot instead of one transaction per expose.
+// A missing device bucket is ErrBucketNotFound; individual missing sub-buckets are
+// skipped so a device with no readings for a requested expose yields an empty result.
+func (b *BoltKeyValueDatabase) ViewNestedRanges(bucketName string, subBucketNames []string, from, to []byte, callback func(subBucket string, key, value []byte) error) error {
+	return b.db.View(func(tx *bolt.Tx) error {
+		bucket, err := b.openChildBucket(tx, bucketName)
+		if err != nil {
+			return err
+		}
+		for _, subBucketName := range subBucketNames {
+			sub := bucket.Bucket([]byte(subBucketName))
+			if sub == nil {
+				continue
+			}
+			cursor := sub.Cursor()
+			for key, value := cursor.Seek(from); key != nil && bytes.Compare(key, to) <= 0; key, value = cursor.Next() {
+				if value == nil {
+					continue
+				}
+				if err := callback(subBucketName, key, value); err != nil {
+					return err
+				}
+			}
+		}
+		return nil
+	})
+}
+
+// DeleteNestedBefore deletes v2 readings in bounded chunks. It visits every device/expose
+// bucket but stops each bucket at its first retained key, so a retained tail is never
+// scanned. Only nested buckets are touched; direct v1 keys are left to DeleteBefore.
+func (b *BoltKeyValueDatabase) DeleteNestedBefore(cutoff []byte, chunkSize int) (int, error) {
+	if len(cutoff) == 0 {
+		return 0, errors.New("prune cutoff is required")
+	}
+	if chunkSize <= 0 {
+		return 0, fmt.Errorf("prune chunk size %d must be positive", chunkSize)
+	}
+	deleted := 0
+	for {
+		removed, err := b.deleteNestedChunk(cutoff, chunkSize)
+		deleted += removed
+		if err != nil {
+			return deleted, err
+		}
+		if removed < chunkSize {
+			return deleted, nil
+		}
+	}
+}
+
+func (b *BoltKeyValueDatabase) deleteNestedChunk(cutoff []byte, chunkSize int) (int, error) {
+	removed := 0
+	err := b.db.Update(func(tx *bolt.Tx) error {
+		root := tx.Bucket([]byte(b.rootBucket))
+		if root == nil {
+			return berrors.ErrBucketNotFound
+		}
+		err := root.ForEach(func(name, value []byte) error {
+			if value != nil {
+				return nil
+			}
+			device := root.Bucket(name)
+			if device == nil {
+				return nil
+			}
+			return device.ForEach(func(subName, subValue []byte) error {
+				if subValue != nil {
+					return nil
+				}
+				sub := device.Bucket(subName)
+				if sub == nil {
+					return nil
+				}
+				cursor := sub.Cursor()
+				for key, entry := cursor.First(); key != nil; key, entry = cursor.Next() {
+					if removed == chunkSize {
+						return errChunkFull
+					}
+					if entry == nil {
+						continue
+					}
+					if bytes.Compare(key, cutoff) >= 0 {
+						return nil
+					}
+					if err := cursor.Delete(); err != nil {
+						return fmt.Errorf("prune nested bucket %q/%q: %w", name, subName, err)
+					}
+					removed++
+				}
+				if removed == chunkSize {
+					return errChunkFull
+				}
+				return nil
+			})
+		})
+		if errors.Is(err, errChunkFull) {
+			return nil
+		}
+		return err
+	})
+	return removed, err
 }
 
 func (b *BoltKeyValueDatabase) Get(key []byte) ([]byte, error) {

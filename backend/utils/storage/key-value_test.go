@@ -510,3 +510,115 @@ func TestBoltKeyValueDatabase_LegacyReadWriteReopen(t *testing.T) {
 		}
 	}
 }
+
+func TestBoltKeyValueDatabase_WriteBatchAndNestedReads(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "batch.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	entries := []BatchEntry{
+		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x00, 0x01}, Value: []byte("cold")},
+		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x00, 0x02}, Value: []byte("warm")},
+		{Bucket: "device", SubBucket: "humidity", Key: []byte{0x00, 0x02}, Value: []byte("dry")},
+		{Bucket: "device", Key: []byte("legacy"), Value: []byte("v1")},
+	}
+	if err := db.WriteBatch(entries); err != nil {
+		t.Fatal(err)
+	}
+
+	var nested []string
+	if err := db.ViewNestedRanges("device", []string{"humidity", "temperature", "missing"}, []byte{0x00, 0x01}, []byte{0x00, 0x02}, func(subBucket string, key, value []byte) error {
+		nested = append(nested, subBucket+":"+string(key)+"="+string(value))
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(nested) != 3 || nested[0] != "humidity:\x00\x02=dry" ||
+		nested[1] != "temperature:\x00\x01=cold" || nested[2] != "temperature:\x00\x02=warm" {
+		t.Fatalf("nested ranges = %q", nested)
+	}
+
+	// A missing device bucket remains distinguishable from a missing expose.
+	if err := db.ViewNestedRanges("missing-device", []string{"temperature"}, []byte{0x00}, []byte{0xff}, func(string, []byte, []byte) error {
+		return nil
+	}); err == nil {
+		t.Fatal("missing device bucket returned nil error")
+	}
+
+	var buckets []string
+	if err := db.ViewBucketNames(func(name string) error {
+		buckets = append(buckets, name)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(buckets) != 1 || buckets[0] != "device" {
+		t.Fatalf("bucket names = %v, want [device]", buckets)
+	}
+
+	var legacy []byte
+	if err := db.ViewInRange("device", []byte("legacy"), []byte("legacy"), func(_, value []byte) error {
+		legacy = append([]byte(nil), value...)
+		return nil
+	}); err != nil || string(legacy) != "v1" {
+		t.Fatalf("legacy value = %q, %v", legacy, err)
+	}
+}
+
+func TestBoltKeyValueDatabase_DeleteNestedBeforeKeepsDirectKeys(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "nested-prune.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	entries := []BatchEntry{
+		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x01}, Value: []byte("old")},
+		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x03}, Value: []byte("keep")},
+		{Bucket: "device", Key: []byte("legacy"), Value: []byte("keep-direct")},
+	}
+	if err := db.WriteBatch(entries); err != nil {
+		t.Fatal(err)
+	}
+
+	deleted, err := db.DeleteNestedBefore([]byte{0x03}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted = %d, want 1", deleted)
+	}
+	var retained string
+	if err := db.ViewNestedRanges("device", []string{"temperature"}, []byte{0x00}, []byte{0xff}, func(_ string, key, value []byte) error {
+		retained += string(key) + "=" + string(value) + ";"
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if retained != "\x03=keep;" {
+		t.Fatalf("retained nested values = %q", retained)
+	}
+	var direct []byte
+	if err := db.ViewInRange("device", []byte("legacy"), []byte("legacy"), func(_, value []byte) error {
+		direct = append([]byte(nil), value...)
+		return nil
+	}); err != nil || string(direct) != "keep-direct" {
+		t.Fatalf("direct key = %q, %v", direct, err)
+	}
+}
+
+func TestBoltKeyValueDatabase_DeleteNestedBeforeRejectsInvalidArguments(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "nested-args.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if _, err := db.DeleteNestedBefore(nil, 1); err == nil {
+		t.Fatal("empty cutoff was accepted")
+	}
+	if _, err := db.DeleteNestedBefore([]byte{1}, 0); err == nil {
+		t.Fatal("zero chunk size was accepted")
+	}
+}

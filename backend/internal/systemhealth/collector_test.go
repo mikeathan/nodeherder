@@ -2,6 +2,7 @@ package systemhealth
 
 import (
 	"encoding/json"
+	metricsdomain "node-herder/internal/metrics/domain"
 	"strings"
 	"testing"
 	"time"
@@ -220,5 +221,49 @@ func TestBridgeStateIsUnknownWhenBrokerLinkIsDown(t *testing.T) {
 	}
 	if snapshot.Status != StateDegraded {
 		t.Fatalf("aggregate = %q, want degraded from MQTT loss", snapshot.Status)
+	}
+}
+
+func TestSnapshotProjectsMetricsCounters(t *testing.T) {
+	now := time.Date(2026, 12, 7, 12, 0, 0, 0, time.UTC)
+	snapshot := snapshotWith(t, func(s *Sources) {
+		s.Maintenance = func() MaintenanceTelemetry {
+			return MaintenanceTelemetry{
+				LastStartedAt: now.Add(-time.Hour), LastFinishedAt: now.Add(-time.Hour),
+				WriteCount: 42, WriteFailures: 1, FlushCount: 3, QueryCount: 7, PrunedReadings: 11,
+				LastWriteAt: now.Add(-time.Minute), LastWriteError: "write_failed",
+				MigrationState: "complete",
+			}
+		}
+	})
+	if snapshot.Storage.MetricsWrites != 42 || snapshot.Storage.MetricsWriteFailures != 1 ||
+		snapshot.Storage.MetricsFlushes != 3 || snapshot.Storage.MetricsQueries != 7 ||
+		snapshot.Storage.MetricsPrunedReadings != 11 || snapshot.Storage.LastMetricsWriteError != "write_failed" ||
+		snapshot.Storage.MetricsMigrationState != "complete" {
+		t.Fatalf("metrics counters = %+v", snapshot.Storage)
+	}
+	if snapshot.Status != StateOK {
+		// A write error is operator-visible but does not degrade the whole hub; prune errors do.
+		t.Fatalf("write-only failure degraded status: %s", snapshot.Status)
+	}
+}
+
+func TestFailedMetricsMigrationDegradesStorage(t *testing.T) {
+	snapshot := snapshotWith(t, func(s *Sources) {
+		s.Maintenance = func() MaintenanceTelemetry {
+			return MaintenanceTelemetry{MigrationState: "failed", MigrationError: "migration_failed"}
+		}
+	})
+	if snapshot.Storage.MetricsMigrationState != "failed" || snapshot.Storage.MetricsMigrationError != "migration_failed" {
+		t.Fatalf("migration fields = %+v", snapshot.Storage)
+	}
+	if snapshot.Storage.Status != StateDegraded || snapshot.Status != StateDegraded {
+		t.Fatalf("failed migration status = %q/%q, want degraded", snapshot.Storage.Status, snapshot.Status)
+	}
+}
+
+func TestMigrationFailureStateMatchesDomain(t *testing.T) {
+	if migrationFailedState != metricsdomain.MigrationStateFailed {
+		t.Fatalf("migration failure state = %q, domain = %q", migrationFailedState, metricsdomain.MigrationStateFailed)
 	}
 }

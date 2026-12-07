@@ -18,7 +18,7 @@ func (a *deviceInfoAdapter) AllDeviceInfo() ([]resolver.DeviceInfo, error) {
 	for i, d := range state.Devices {
 		result[i] = resolver.DeviceInfo{
 			ID:   d.Id,
-			Name: d.FriendlyName,
+			Name: d.GetFriendlyName(),
 		}
 	}
 	return result, nil

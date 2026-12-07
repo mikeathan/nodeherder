@@ -288,7 +288,7 @@ func (a *MqttBaseAction) publishConfiguration(device *devices.Device, client mqt
 		a.Id = device.Id
 	}
 	a.Client = client
-	a.configuration.Store(&actionConfiguration{friendlyName: device.FriendlyName, deviceID: device.Id, provider: device.Provider != "", client: client, registrar: registrar, operation: operation})
+	a.configuration.Store(&actionConfiguration{friendlyName: device.GetFriendlyName(), deviceID: device.Id, provider: device.Provider != "", client: client, registrar: registrar, operation: operation})
 }
 
 type providerCommandSender interface {

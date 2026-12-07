@@ -9,28 +9,31 @@ func MatchesFilters(raw []byte, filters []domain.MetricFilter, exposeType string
 	if len(filters) == 0 {
 		return true
 	}
-
+	decoded, err := domain.DecodeMetricValue(exposeType, raw)
+	if err != nil {
+		return false
+	}
 	switch exposeType {
 	case "numeric":
-		var v float64
-		if err := utils.DecodeGobValue(raw, &v); err != nil {
+		value, ok := utils.ConvertToFloat64(decoded)
+		if !ok {
 			return false
 		}
-		return matchNumericFilters(v, filters)
+		return matchNumericFilters(value, filters)
 
 	case "binary":
-		var v bool
-		if err := utils.DecodeGobValue(raw, &v); err != nil {
+		value, ok := utils.ConvertToBool(decoded)
+		if !ok {
 			return false
 		}
-		return matchBoolFilters(v, filters)
+		return matchBoolFilters(value, filters)
 
 	case "enum":
-		var v string
-		if err := utils.DecodeGobValue(raw, &v); err != nil {
+		value, ok := decoded.(string)
+		if !ok {
 			return false
 		}
-		return matchStringFilters(v, filters)
+		return matchStringFilters(value, filters)
 
 	default:
 		// Unknown expose type

@@ -55,9 +55,10 @@ func (s *DeviceIdMapper) Configure() {
 	// Provider identities survive bridge refresh and process restart; Zigbee
 	// mappings take precedence if an invalid historical name collision exists.
 	for _, device := range registered {
-		if device.Provider != "" && device.FriendlyName != "" {
-			if _, exists := s.deviceIdMapper[device.FriendlyName]; !exists {
-				s.deviceIdMapper[device.FriendlyName] = device.Id
+		name := device.GetFriendlyName()
+		if device.Provider != "" && name != "" {
+			if _, exists := s.deviceIdMapper[name]; !exists {
+				s.deviceIdMapper[name] = device.Id
 			}
 		}
 	}

@@ -21,7 +21,8 @@ defaults that keep every existing local client working.
 
 **Overrides of plan defaults (to avoid breaking existing installs):** broker/Z2M ports stay published
 by default with an opt-in bind address (SEC-07); the remote log stream keeps all levels by default
-(SEC-09); the Vite dev server stays on all interfaces (SEC-10); local sign-in keeps GET `/offline/start`
+(SEC-09; superseded by [spec 094](../094-performance-foundation/spec.md): default warning, env
+override); the Vite dev server stays on all interfaces (SEC-10); local sign-in keeps GET `/offline/start`
 (SEC-04); roles (SEC-03) are out of scope, see below; schedules keep
 Europe/London unless `HUB_TIMEZONE` is set (BEC-06); MQTT publish stays QoS 0 (BEC-04, NH-02).
 
@@ -108,8 +109,9 @@ before the upstream call (`TestAssistantMessageHandlerDoesNotConcealFailedWrite`
 - AC-28: `docs/notes`, `docs/auth/jwt`, `docs/mqtt/info`, `docs/service/info` are removed.
 - AC-29: nginx adds `X-Content-Type-Options` and `Referrer-Policy` on every location.
 - AC-30: Broker/Z2M published ports bind to `${MQTT_BIND_ADDRESS:-0.0.0.0}`/`${Z2M_BIND_ADDRESS:-0.0.0.0}`.
-- AC-31: Remote log streaming honours `LOG_STREAM_LEVEL` (default: all); blocked CORS origins are
-  logged locally at most once per origin per 10 minutes.
+- AC-31: Remote log streaming honours `LOG_STREAM_LEVEL` (default: all; superseded by
+  [spec 094](../094-performance-foundation/spec.md) AC-27…AC-29: default warning); blocked CORS
+  origins are logged locally at most once per origin per 10 minutes.
 - AC-32: The Vite dev server accepts `.local`/localhost/IP hosts plus `NODEHERDER_DEV_ALLOWED_HOSTS`
   instead of every host.
 - AC-33: Dead code (`fileserver.go`, `OfflineStartProxyHandler`, `FileDeviceRepo`, no-op

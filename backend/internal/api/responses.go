@@ -45,8 +45,8 @@ func toDeviceContextResponse(device *devices.Device) *DeviceContext {
 
 	return &DeviceContext{
 		ID:          device.Id,
-		Name:        device.FriendlyName,
-		Description: device.Description,
+		Name:        device.GetFriendlyName(),
+		Description: device.GetDescription(),
 		Exposes:     exposes,
 	}
 }

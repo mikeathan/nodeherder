@@ -92,13 +92,23 @@ type StorageUsage struct {
 	LowDisk                bool           `json:"lowDisk"`
 }
 
-// StorageStatus adds metrics-prune state to the filesystem report. LastError is
-// a bounded category ("prune_failed"), never raw storage text or a path.
+// StorageStatus adds metrics-prune, migration and write counters to the filesystem
+// report. LastError fields are bounded categories ("prune_failed", "write_failed",
+// "migration_failed"), never raw storage text or a path.
 type StorageStatus struct {
 	StorageUsage
 	Status                State      `json:"status"`
 	LastMetricsPruneAt    *time.Time `json:"lastMetricsPruneAt,omitempty"`
 	LastMetricsPruneError string     `json:"lastMetricsPruneError,omitempty"`
+	MetricsWrites         uint64     `json:"metricsWrites"`
+	MetricsWriteFailures  uint64     `json:"metricsWriteFailures"`
+	MetricsFlushes        uint64     `json:"metricsFlushes"`
+	MetricsQueries        uint64     `json:"metricsQueries"`
+	MetricsPrunedReadings uint64     `json:"metricsPrunedReadings"`
+	LastMetricsWriteAt    *time.Time `json:"lastMetricsWriteAt,omitempty"`
+	LastMetricsWriteError string     `json:"lastMetricsWriteError,omitempty"`
+	MetricsMigrationState string     `json:"metricsMigrationState,omitempty"`
+	MetricsMigrationError string     `json:"metricsMigrationError,omitempty"`
 }
 
 // LanesStatus reports queue pressure without lane keys, which are device names

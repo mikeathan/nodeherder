@@ -149,8 +149,9 @@ func LogLocalErrorf(format string, msg ...interface{}) {
 
 type RemoteHook struct {
 	levels []logrus.Level
-	// mu guards emitter against concurrent Configure/Remove while background goroutines log.
-	// Without it, removing the hook could clear the emitter between Fire's check and call.
+	// mu guards emitter and levels against concurrent Configure/Remove/registration while
+	// background goroutines log. Without it, removing the hook could clear the emitter
+	// between Fire's check and call.
 	mu      sync.RWMutex
 	emitter logging.RemoteHookEmitter
 	enabled atomic.Bool
@@ -158,8 +159,18 @@ type RemoteHook struct {
 
 func newRemoteHook() *RemoteHook {
 	return &RemoteHook{
-		levels: logrus.AllLevels,
+		// Warning is the default browser stream floor (spec 094). LOG_STREAM_LEVEL can widen
+		// or narrow it, but never below the local logger's own level.
+		levels: warningLevels(),
 	}
+}
+
+// SetLevels replaces the remote stream threshold. The hook is registered for every level and
+// filters in Fire, because logrus snapshots Levels() when AddHook runs.
+func (h *RemoteHook) SetLevels(levels []logrus.Level) {
+	h.mu.Lock()
+	h.levels = levels
+	h.mu.Unlock()
 }
 
 func (h *RemoteHook) Configure(emitter logging.RemoteHookEmitter) {
@@ -167,8 +178,9 @@ func (h *RemoteHook) Configure(emitter logging.RemoteHookEmitter) {
 	h.emitter = emitter
 	h.mu.Unlock()
 }
+
 func (h *RemoteHook) Levels() []logrus.Level {
-	return h.levels
+	return logrus.AllLevels
 }
 
 func (h *RemoteHook) Enabled(enabled bool) {
@@ -181,8 +193,15 @@ func (h *RemoteHook) Fire(entry *logrus.Entry) error {
 	}
 	h.mu.RLock()
 	emitter := h.emitter
+	levels := h.levels
 	h.mu.RUnlock()
 	if emitter == nil {
+		return nil
+	}
+	if levels == nil {
+		levels = warningLevels()
+	}
+	if !containsLevel(levels, entry.Level) {
 		return nil
 	}
 
@@ -195,28 +214,46 @@ func (h *RemoteHook) Fire(entry *logrus.Entry) error {
 	})
 }
 
+func containsLevel(levels []logrus.Level, target logrus.Level) bool {
+	for _, level := range levels {
+		if level == target {
+			return true
+		}
+	}
+	return false
+}
+
 // RegisterRemoteLoggerHook streams log entries to connected clients through emitter. The
-// optional LOG_STREAM_LEVEL (logrus level name, e.g. "warning") limits streaming to that level
-// and more severe ones; unset streams every level as before. Local logs are unaffected.
+// optional LOG_STREAM_LEVEL (logrus level name, e.g. "warning") sets the browser stream floor;
+// unset or invalid means warning. Local logs are unaffected, and the local level still filters
+// before hooks fire.
 func RegisterRemoteLoggerHook(emitter logging.RemoteHookEmitter) {
 	log.Infof("Remote hook registered")
 
-	remoteHook.levels = streamLevels(os.Getenv("LOG_STREAM_LEVEL"))
+	remoteHook.SetLevels(streamLevels(os.Getenv("LOG_STREAM_LEVEL")))
 	remoteHook.Configure(emitter)
 	log.AddHook(remoteHook)
 }
 
 // streamLevels returns the levels at or above (more severe than) name. An empty or invalid name
-// returns every level; an invalid one is reported so a typo does not go unnoticed.
+// falls back to warning and is reported so a typo does not go unnoticed.
 func streamLevels(name string) []logrus.Level {
 	if name == "" {
-		return logrus.AllLevels
+		name = "warning"
 	}
 	limit, err := logrus.ParseLevel(name)
 	if err != nil {
-		log.Warnf("LOG_STREAM_LEVEL=%q is not a log level; streaming every level", name)
-		return logrus.AllLevels
+		log.Warnf("LOG_STREAM_LEVEL=%q is not a log level; streaming warning and above", name)
+		limit = logrus.WarnLevel
 	}
+	return levelsAtOrAbove(limit)
+}
+
+func warningLevels() []logrus.Level {
+	return levelsAtOrAbove(logrus.WarnLevel)
+}
+
+func levelsAtOrAbove(limit logrus.Level) []logrus.Level {
 	levels := make([]logrus.Level, 0, len(logrus.AllLevels))
 	for _, level := range logrus.AllLevels {
 		if level <= limit {
