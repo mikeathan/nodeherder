@@ -23,7 +23,7 @@ const (
 
 	rollupFormatKey       = "metrics_rollups_format"
 	rollupFormatV1        = "1"
-	rollupWatermarkKey    = "metrics_rollups_through"
+	rollupWatermarkKey    = "metrics_rollups_through" // #nosec G101 -- storage key name, not a credential
 	rollupFromKey         = "metrics_rollups_from"
 	defaultRollupInterval = time.Minute
 	// rollupBackfillThreshold separates a real backlog from the normal one-minute

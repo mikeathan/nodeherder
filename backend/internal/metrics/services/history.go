@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 	"node-herder/internal/metrics/domain"
 	"node-herder/internal/metrics/query"
 	"node-herder/models/devices"
@@ -130,7 +130,7 @@ func (s *QueryService) QueryHistory(ctx context.Context, req query.MetricsQueryR
 			}
 			// A rollup read failure must not hide raw data that is still readable.
 			resolution = historyResolutionRaw
-			results, rollups, raw = historyCollectors(found[0], req, budget, resolution)
+			results, _, raw = historyCollectors(found[0], req, budget, resolution)
 		} else {
 			raw = appendUnique(raw, s.rawFallbackForEmpty(req, results, rollups, budget))
 			s.markCoveragePartial(req, results)
@@ -216,7 +216,7 @@ func (s *QueryService) readRollupHistory(req query.MetricsQueryRequest, resoluti
 		return fmt.Errorf("history rollups are unavailable")
 	}
 	err := source.QueryRollups(req.DeviceIds[0], req.Time.From, req.Time.To, resolution, collectors)
-	if errors.Is(err, bolt.ErrBucketNotFound) {
+	if errors.Is(err, berrors.ErrBucketNotFound) {
 		return nil
 	}
 	return err
@@ -252,7 +252,7 @@ func historyCollectors(device *devices.Device, req query.MetricsQueryRequest, bu
 
 func (s *QueryService) readHistory(req query.MetricsQueryRequest, collectors map[string]domain.ExposeResult) error {
 	_, err := s.metrics.QueryDevice(req.DeviceIds[0], req.Time.From, req.Time.To, nil, collectors)
-	if errors.Is(err, bolt.ErrBucketNotFound) {
+	if errors.Is(err, berrors.ErrBucketNotFound) {
 		return nil
 	}
 	return err
