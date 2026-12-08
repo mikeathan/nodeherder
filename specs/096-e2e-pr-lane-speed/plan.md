@@ -1,6 +1,6 @@
 # Plan: Fast, focused PR browser lane
 
-Spec: [spec.md](spec.md) | Status: Implemented (local checks pass; CI verification pending) | Author: engineering | Updated: 2026-12-08
+Spec: [spec.md](spec.md) | Status: Implemented (local + PR CI checks pass; nightly dispatch pending) | Author: engineering | Updated: 2026-12-08
 Constitutions: parent 1.0.0 (proposed); frontend 1.0.0 (proposed)
 Programme source: [plan 10, E2E-06…E2E-11](../../docs/improvement-plans/10-e2e-speed-and-reliability.md)
 
@@ -180,12 +180,12 @@ None of these assert a phone layout or touch gesture; their desktop coverage is 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
 | AC-01…AC-03, FR-01/02 | `frontend/playwright.config.ts`, `frontend/e2e/*.spec.ts` | `npx playwright test --list` for both projects; tag audit table | PASS (local): desktop 241 / mobile 87 in 21 files; desktop suite 232 passed/9 skipped (6.2 min); mobile 87 passed (3.7 min); audit table above |
-| AC-04, AC-05, NFR-03 | `.github/workflows/ci.yml`, `docs/ci.md` | matrix review; first PR run summary; job wall clock | PARTIAL: matrix includes are valid; UNRUN: first PR run and wall clock |
+| AC-04, AC-05, NFR-03 | `.github/workflows/ci.yml`, `docs/ci.md` | matrix review; first PR run summary; job wall clock | PASS (PR CI run 48165075084): desktop 1m40s–2m26s, mobile 2m24s–2m29s; slowest 2m29s ≤2.5 min; all six E2E partitions green |
 | AC-06…AC-08, FR-03/04 | `frontend/e2e/EntityViewDialog.spec.ts`, `.github/workflows/e2e-nightly.yml` | 5-cycle and 50-cycle local runs; `workflow_dispatch`; workflow lint | PARTIAL (local): 5-cycle green both projects; 50-cycle `@slow` desktop 28.0 s / mobile 28.7 s; actionlint clean. UNRUN: scheduled/dispatched run |
 | AC-09…AC-12, FR-05/06 | `frontend/playwright.config.ts`, `docs/ci.md` | full local suite; targeted NotificationBell/StatusBanners/PanelDeviceSheet/ESPHome runs | PASS (local): 15 s default; desktop 232 passed/9 skipped; mobile reruns: NotificationBell inbox 4.6 s, digest 1.5 s; StatusBanners connection loss 4.3/3.3 s, permit 1.3 s; PanelDeviceSheet offline 0.7 s; ESPHome management 1.9 s; quarantine contract documented |
 | AC-13/AC-14, FR-07 | `frontend/package.json`, `frontend/README.md`, `docs/ci.md` | run each script; `--help` confirms `--only-changed`/`--last-failed` | PARTIAL (local): scripts added; desktop/mobile suites exercised via the direct Playwright equivalents; `--only-changed=origin/main --list` selects 21 files (314 tests); flags present in 1.56.1. UNRUN: `test:e2e:failed` end-to-end |
 | NFR-01/02/04 | all changed paths | diff review; `--list` counts; grep that no assertion was deleted | PASS (local): test/CI-only diff; no production path; all mobile-responsive cases tagged; 241 desktop cases retain the full suite minus `@slow` |
-| SC-01 | frontend | `npm run type-check:e2e`, `npm run lint`, `npm run build`, desktop and mobile suites | PARTIAL (local): desktop 232 passed/9 skipped, mobile 87 passed (3.7 min); `tsc` e2e type-check, lint (0 errors, 109 pre-existing warnings), `vue-tsc` and production build pass. UNRUN: the PR timing evidence required by SC-01 |
+| SC-01 | frontend | `npm run type-check:e2e`, `npm run lint`, `npm run build`, desktop and mobile suites | PASS (local + PR CI run 48165075084): desktop 232 passed/9 skipped, mobile 87 passed (3.7 min); `tsc` e2e type-check, lint (0 errors, 109 pre-existing warnings), `vue-tsc` and production build pass; PR checks all green |
 
 Commands: `cd frontend && npm run build:e2e`, `npx playwright test --project=desktop --list`,
 `npx playwright test --project=mobile --list`, `npm run test:e2e:desktop`,
