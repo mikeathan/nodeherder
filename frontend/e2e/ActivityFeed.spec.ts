@@ -1,7 +1,7 @@
 import { test, expect, signIn } from './support/fixtures';
 import { MOCK } from './support/mock';
 
-test('activity search filters devices without changing recording, links or clear-all', async ({ page, ws }, testInfo) => {
+test('activity search filters devices without changing recording, links or clear-all', { tag: '@responsive' }, async ({ page, ws }, testInfo) => {
   // Controlled incoming reports only: no device command or live hub is involved.
   const deviceErrors: string[] = [];
   page.on('console', (message) => {

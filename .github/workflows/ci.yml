@@ -232,6 +232,21 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - name: Install locked dependencies
         run: npm ci
+      - name: Check the browser-test quarantine budget
+        env:
+          E2E_INCLUDE_SLOW: "1"
+        # Count selected tests, not tag strings: a describe-level tag covers every case inside it.
+        run: |
+          output=$(npx playwright test --list --project=desktop --grep '@quarantine' 2>&1) || true
+          count=$(printf '%s\n' "$output" | awk '/^Total:/ {print $2; found=1} END {if (!found) print "missing"}')
+          if [ "$count" = "missing" ]; then
+            echo "::error::could not list quarantined browser cases; the Playwright config or specs are broken."
+            exit 1
+          fi
+          if [ "$count" -gt 5 ]; then
+            echo "::error::$count quarantined browser cases; the limit is 5. Fix or remove one."
+            exit 1
+          fi
       - name: Test the mock fixture routes
         run: node --test tools/server/history.test.mjs tools/server/routes.test.mjs
       - name: Lint
@@ -255,7 +270,7 @@ jobs:
         run: npm audit --omit=dev --audit-level=high
 
   frontend-e2e:
-    name: Frontend E2E (${{ matrix.project }}, shard ${{ matrix.shard }}/4)
+    name: Frontend E2E (${{ matrix.project }}, shard ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     timeout-minutes: 15
     # Browsers and their system libraries are baked into this image, so no apt/Chromium
@@ -269,8 +284,28 @@ jobs:
       # Each job owns its isolated hubs. Keep one worker per set: their state is shared.
       fail-fast: false
       matrix:
-        project: [desktop, mobile]
-        shard: [1, 2, 3, 4]
+        # Desktop keeps four partitions; the mobile project runs only @responsive/@smoke and
+        # measured 3.7 min for 87 cases on one worker. The first run summary decides the wall
+        # clock (expect ~2.5–3 min); E2E-09 is the next lever if it misses 2.5 min.
+        include:
+          - project: desktop
+            shard: 1
+            shards: 4
+          - project: desktop
+            shard: 2
+            shards: 4
+          - project: desktop
+            shard: 3
+            shards: 4
+          - project: desktop
+            shard: 4
+            shards: 4
+          - project: mobile
+            shard: 1
+            shards: 2
+          - project: mobile
+            shard: 2
+            shards: 2
     defaults:
       run:
         working-directory: frontend
@@ -327,9 +362,10 @@ jobs:
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/timings.json
           E2E_PROJECT: ${{ matrix.project }}
           E2E_SHARD: ${{ matrix.shard }}
+          E2E_SHARDS: ${{ matrix.shards }}
           E2E_HUB_BINARY: ./e2e-hub.test
         # The bundle and fixture were built in this job; only the test run is per shard.
-        run: npx playwright test --project="$E2E_PROJECT" --shard="$E2E_SHARD/4" --reporter=list,html,json
+        run: npx playwright test --project="$E2E_PROJECT" --shard="$E2E_SHARD/$E2E_SHARDS" --reporter=list,html,json
       - name: Keep per-test timings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

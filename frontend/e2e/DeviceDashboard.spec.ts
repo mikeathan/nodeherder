@@ -47,7 +47,7 @@ async function cardFixture(page: Page) {
   };
 }
 
-test('mixed online and offline cards pack at natural heights with compact footers at all widths', async ({ page }, info) => {
+test('mixed online and offline cards pack at natural heights with compact footers at all widths', { tag: '@responsive' }, async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('nodeherder_theme', JSON.stringify({
     v: 1, theme: 'graphite', mode: 'dark',
@@ -126,7 +126,7 @@ test('friendly-name headers navigate to online and offline device pages without 
   expect(fixture.commands).toHaveLength(0);
 });
 
-test('card sliders keep native commands, pending confirmation, keyboard focus and unknown readings', async ({ page }, info) => {
+test('card sliders keep native commands, pending confirmation, keyboard focus and unknown readings', { tag: '@responsive' }, async ({ page }, info) => {
   await page.addInitScript(() => localStorage.setItem('nodeherder_theme', JSON.stringify({
     v: 1, theme: 'graphite', mode: 'dark',
   })));
@@ -184,7 +184,7 @@ test('card sliders keep native commands, pending confirmation, keyboard focus an
   await expect(page.locator('.nh-dcard.is-offline input[type="range"]')).toHaveCount(0);
 });
 
-test('card commands show no progress indicators and never move cards, rails or footers', async ({ page }, info) => {
+test('card commands show no progress indicators and never move cards, rails or footers', { tag: '@responsive' }, async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   const fixture = await cardFixture(page);
   await signIn(page, '/devicedashboard');

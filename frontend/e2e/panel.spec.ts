@@ -14,7 +14,7 @@ test.beforeEach(async ({ page }) => {
 
 // Spec 007 US-07 (AC-23, AC-24): panel mode shows each Home area and exits back to Home.
 test.describe('panel mode', () => {
-  test('shows one tab per area and exits to Home', async ({ page }) => {
+  test('shows one tab per area and exits to Home', { tag: '@smoke' }, async ({ page }) => {
     await signIn(page, ui.panel.path);
     await expect(ui.panel.roomTabs(page)).toHaveCount(MOCK.groups.length);
     await ui.panel.roomTabs(page).nth(1).click();
@@ -89,7 +89,7 @@ test.describe('browser default view', () => {
     await expect(page.getByRole('button', { name: pinName })).toHaveCount(0);
   });
 
-  test('sign-out waits for a deferred shell before opening navigation', async ({ page }) => {
+  test('sign-out waits for a deferred shell before opening navigation', { tag: '@responsive' }, async ({ page }) => {
     await signIn(page, '/overview');
     await expect(page.getByRole('navigation', { name: 'Main', includeHidden: true })).toBeAttached();
     let release!: () => void;
@@ -163,7 +163,7 @@ test.describe('browser default view', () => {
 });
 
 
-test('panel dock stays compact with accessible touch targets and keyboard navigation', async ({ page }, testInfo) => {
+test('panel dock stays compact with accessible touch targets and keyboard navigation', { tag: '@responsive' }, async ({ page }, testInfo) => {
   await signIn(page, '/panel');
   const dock = page.getByRole('navigation', { name: 'Panel', exact: true });
   const pin = dock.getByRole('button', { name: 'Pin view as the default on this browser' });
@@ -241,7 +241,7 @@ test('room keyboard focus follows selection and modal controls never change room
   await expect(tabs.nth(1)).toHaveAttribute('aria-selected', 'true');
 });
 
-test('panel disconnect status leaves the dock usable in narrow and short viewports', async ({ page }, testInfo) => {
+test('panel disconnect status leaves the dock usable in narrow and short viewports', { tag: '@responsive' }, async ({ page }, testInfo) => {
   let disconnected = false;
   let disconnect: (() => Promise<void>) | undefined;
   await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
@@ -272,7 +272,7 @@ test('panel disconnect status leaves the dock usable in narrow and short viewpor
   await expect(page).toHaveURL(/\/groupdashboard$/);
 });
 
-test('12-hour clock remains on one line at 320px', async ({ page }) => {
+test('12-hour clock remains on one line at 320px', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 844 });
   await signIn(page, '/panel');
   await page.locator('.hp-clock b').evaluate((el) => { el.textContent = '12:59 PM'; });

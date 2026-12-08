@@ -1,6 +1,6 @@
 # Plan: E2E speed and reliability
 
-Status: Draft; E2E-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); E2E-02 and E2E-08 (dependency cache, per-shard build) by [spec 077](../../specs/077-e2e-ci-speed/spec.md); E2E-03…E2E-05 by [spec 080](../../specs/080-deterministic-browser-tests/spec.md) | Updated: 2026-12-04
+Status: Draft; E2E-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); E2E-02 and E2E-08 (dependency cache, per-shard build) by [spec 077](../../specs/077-e2e-ci-speed/spec.md); E2E-03…E2E-05 by [spec 080](../../specs/080-deterministic-browser-tests/spec.md); E2E-06, E2E-07, E2E-08 (shard totals), E2E-10 and E2E-11 by [spec 096](../../specs/096-e2e-pr-lane-speed/spec.md) (local checks + PR CI green; 2.5 min target partial; nightly dispatch pending). E2E-09 remains the next lever. | Updated: 2026-12-08
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Browser tests (E2E)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -8,8 +8,8 @@ Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (propos
 
 Make the Playwright suite fast and deterministic without losing coverage:
 
-- **PR E2E wall clock ≤ 2.5 min** (today the slowest E2E job takes ~5 min and is the CI critical path).
-- **Runner minutes for E2E halved** (today 8 jobs × 2m40s–5m).
+- **PR E2E wall clock ≤ 2.5 min** (at the 2026-12-03 baseline the slowest E2E job took 4m57s and was the CI critical path).
+- **Runner minutes for E2E halved** (baseline: 8 jobs × 2m40s–5m).
 - **No test waits on real time longer than 1 s**; no reliance on background mock timers.
 - **Flaky outcomes visible per run and below 1 % of PR runs**, with a quarantine process instead of re-runs.
 
@@ -106,13 +106,14 @@ anything still slow is marked `test.slow()` with a reason.
 
 **E2E-06 Viewport split.** Tag cases that depend on layout, touch or viewport (`{ tag: '@responsive' }`):
 layout, panel, navigation drawer, history options sheet, drag/touch, dialogs' mobile variants. Mobile
-project uses `grep: /@responsive|@smoke/`; desktop runs everything. Review each spec file once to tag;
-the [AGENTS.md](../../AGENTS.md) rule "add `--project=mobile` for layout/touch/viewport work" stays valid.
+project uses `grep: /@responsive|@smoke/`; desktop runs everything except `@slow`/`@quarantine`.
+Review each spec file once to tag; the [AGENTS.md](../../AGENTS.md) rule uses
+`npm run test:e2e:mobile` for layout/touch/viewport work.
 Expected saving: most of the ~520 s mobile repeat.
 
 **E2E-07 Slow lane.** `@slow` tag for 50-cycle leak checks (~51 s) and other soak cases; PR runs a
 5-cycle variant asserting the same invariants; a scheduled nightly workflow (and `workflow_dispatch`)
-runs `--grep @slow` on both projects and opens an issue on failure.
+runs `--grep '@slow|@quarantine'` on both projects and comments on or opens one issue on failure.
 
 **E2E-08 CI overhead.**
 - Cache `frontend/node_modules` with `actions/cache` keyed on `.nvmrc` + `package-lock.json`; skip
@@ -124,7 +125,8 @@ runs `--grep @slow` on both projects and opens an issue on failure.
 - Duration-balanced shards: `fullyParallel: true` already spreads cases from one file across shards, but
   by count. Use E2E-01 timings to pick the shard count, and remove the long tail (E2E-04/05/07) so case
   durations converge; do not split spec files into feature-named files (AGENTS.md test-file ownership).
-- After E2E-06/09, re-evaluate: likely desktop × 2–3 jobs + mobile × 1 job.
+- After E2E-06/09, re-evaluate: spec 096 currently uses desktop × 4 + mobile × 2; the run summary
+  decides whether mobile needs more than two shards or desktop needs more.
 
 **E2E-09 Per-worker isolation.** A worker-scoped fixture starts its own Node mock on `4110 + 10·workerIndex`
 and routes the page's API/WS traffic to it (the same `page.route` + WebSocket shim used today by
@@ -140,14 +142,14 @@ E2E-02…08 show the remaining floor.
 - Quarantine: `test.fixme` is not allowed silently — a quarantined case carries `{ tag: '@quarantine',
   annotation: { type: 'issue', description: <url> } }`, runs in the nightly lane, and has an owner and a
   removal date. Max 5 quarantined cases.
-- Lower the default test timeout from 30 s to 15 s once E2E-03/04/05 land, so a broken case fails fast.
+- Applied by spec 096 after E2E-03/04/05 landed: the default timeout is 15 s so a broken case fails fast.
 - Investigate the recent failures listed above (NotificationBell digest, StatusBanners countdown,
   PanelDeviceSheet offline reading, ESPHome management on mobile): each is a timer/periodic-update
   scenario that E2E-03/04 make deterministic; confirm root cause and record it in the spec.
 
-**E2E-11 Local loop.** Scripts: `test:e2e:desktop`, `test:e2e:changed` (`--only-changed=origin/main`),
-`test:e2e:failed` (`--last-failed`); document in frontend README and AGENTS.md's PR-verification section
-(keeping its required-suite rules unchanged).
+**E2E-11 Local loop.** Scripts: `test:e2e:desktop`, `test:e2e:mobile`, `test:e2e:changed`
+(`--only-changed=origin/main`), `test:e2e:failed` (`--last-failed`); document in frontend README and
+AGENTS.md's PR-verification section (keeping its required-suite rules unchanged).
 
 ## Constitution check
 
@@ -160,15 +162,15 @@ E2E-02…08 show the remaining floor.
 | NH-05 | Coverage preserved: every removed wait replaced by an assertion; slow cases move to a lane that still runs; before/after timings recorded | PASS (design) | pending |
 | NH-06 | N/A — no persistence or device behaviour change | N/A | N/A |
 | FE-02 | Mock push endpoints emit the same validated payload shapes as the backend | PASS (design) | pending |
-| FE-04 | Mobile project still runs every layout/touch/viewport case (`@responsive`) | PASS (design) | pending |
+| FE-04 | No UI control/layout change; mobile coverage is tracked by E2E-06/AC-02, not this rule | N/A | N/A |
 | BE-03 | Go fixture per-worker processes have owned lifecycle and cleanup | PASS (design) | pending |
 
 ## Rollout
 
 1. E2E-01, E2E-05, E2E-07, E2E-11 (small, independent) → measure.
 2. E2E-02 and E2E-03 → measure; then E2E-04 per timer feature.
-3. E2E-06 and E2E-08 → reduce jobs.
-4. E2E-09 only if the floor is still above target. E2E-10 policy applies from step 1.
+3. Done (spec 096, local checks): E2E-06 tags, E2E-07 slow lane, E2E-08 shard totals, E2E-10 policy and E2E-11 scripts.
+4. E2E-09 remains the lever if the first PR run is still above the 2.5 min target.
 
 Rollback: each step is a config/fixture change revertible on its own; the dev-server mode stays available.
 
@@ -176,23 +178,26 @@ Rollback: each step is a config/fixture change revertible on its own; the dev-se
 
 | IDs | Paths | Procedure | Actual result |
 | --- | --- | --- | --- |
-| E2E-01 | frontend/tools/quality, .github/workflows/ci.yml, docs/ci.md | Summary appears on a PR run; numbers match artifacts | pending |
+| E2E-01 | frontend/tools/quality, .github/workflows/ci.yml, docs/ci.md | Summary appears on a PR run; numbers match artifacts | PASS by spec 075: informational summary job merges shard timings; flaky reporting present |
 | E2E-02 | frontend/playwright.config.ts, e2e/support/fixtures.ts, vite.config.js | Full desktop + mobile suite green; startup time recorded | PASS by spec 077: desktop 226/9 skipped (4.4 min), mobile 235 (4.8 min) |
 | E2E-03 | frontend/tools/server/*.mjs, e2e/support/fixtures.ts, affected specs | Deterministic push routes; no background timers in e2e; suite green | PASS by spec 080: push routes, loud resets, home/observation flows green |
 | E2E-04/05 | affected specs | No `waitForTimeout`/sleep/`networkidle` left (grep check in CI); timings before/after | PASS by spec 080: grep clean; confirmation/permit/ESPHome use `page.clock`; readiness replaced `networkidle` |
-| E2E-06/07 | specs (tags), playwright.config.ts, nightly workflow | Mobile case count and duration recorded; nightly run green | pending |
-| E2E-08 | .github/workflows/ci.yml | Cache hit observed; job overhead before/after | partial by spec 077: dependency cache + bundle/fixture per shard; duration-balanced shards pending; CI timings pending |
-| E2E-09 | fixtures, mock server, backend/internal/hub_test.go | Suite green with `workers: 4` 5× consecutively; `go test -race ./internal` | pending |
-| E2E-10 | playwright.config.ts, docs/ci.md | Quarantine rules documented; flaky report present | pending |
+| E2E-06/07 | specs (tags), playwright.config.ts, nightly workflow | Mobile case count and duration recorded; nightly run green | PARTIAL (local+CI) by spec 096: mobile `--list` 87 cases (21 files), 3.7 min on one worker; two PR CI runs green, E2E 1m40s–2m29s and 1m52s–2m44s; 5-cycle PR and 50-cycle `@slow` cases pass locally; nightly workflow lints. UNRUN: scheduled/dispatched nightly run |
+| E2E-08 | .github/workflows/ci.yml | Cache hit observed; job overhead before/after | PARTIAL by specs 077/096: dependency cache + per-shard bundle/fixture; shard totals desktop 4 / mobile 2; PR runs 1m40s–2m29s and 1m52s–2m44s, all green; the second run misses 2.5 min |
+| E2E-09 | fixtures, mock server, backend/internal/hub_test.go | Suite green with `workers: 4` 5× consecutively; `go test -race ./internal` | pending (deferred; next lever if the focused lane misses the wall-clock target) |
+| E2E-10 | playwright.config.ts, docs/ci.md | Quarantine rules documented; flaky report present | PASS (local+CI) by spec 096: 15 s default, `test.slow()` reasons, `@quarantine` contract documented; desktop 232 passed and mobile 87 passed, including the recent flake scenarios |
+| E2E-11 | frontend/package.json, frontend/README.md, docs/ci.md | Focused local scripts run | PARTIAL (local) by spec 096: desktop/mobile/changed/failed scripts added; Playwright 1.56.1 supports `--only-changed` and `--last-failed`; UNRUN: `test:e2e:failed` end-to-end |
 
 Acceptance for the whole plan: three consecutive PR runs with E2E wall clock ≤ 2.5 min, zero flaky
 cases, and the same set of assertions (or a documented move to the nightly lane).
-Commands: `npm run test:e2e -- --project=desktop`, `npm run test:e2e -- --project=mobile`,
-`npm run type-check:e2e`, `npm run lint`; CI timings from the E2E-01 summary.
+Commands: `npm run test:e2e:desktop`, `npm run test:e2e:mobile`, `npm run test:e2e:changed`,
+`npm run test:e2e:failed`, `npm run type-check:e2e`, `npm run lint`; nightly
+`E2E_INCLUDE_SLOW=1 npx playwright test --project=desktop --grep '@slow|@quarantine'`.
+CI timings come from the E2E-01 summary.
 
 ## Risks
 
 - Testing a built bundle hides dev-only warnings; keep `npm run dev` manual checks and Jest for those.
 - Tagging for mobile can miss a viewport-sensitive case; mitigated by review of each spec file and by
-  the nightly lane running the full suite on mobile.
+  the desktop suite and the per-spec audit; the nightly lane runs only the @slow/@quarantine soak.
 - Per-worker isolation touches fixture auth assumptions; staged last.

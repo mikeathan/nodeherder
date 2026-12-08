@@ -28,7 +28,7 @@ test('provider button requires confirmation before sending an action', async ({ 
   await expect.poll(() => commands.length).toBe(1);
 });
 
-test('device-page sliders use simple rails, aligned values and usable targets in both modes', async ({ page }, info) => {
+test('device-page sliders use simple rails, aligned values and usable targets in both modes', { tag: '@responsive' }, async ({ page }, info) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.addInitScript(() => localStorage.setItem('nodeherder_theme', JSON.stringify({
     v: 1, theme: 'graphite', mode: 'dark',
@@ -90,7 +90,7 @@ test('device-page sliders use simple rails, aligned values and usable targets in
 // No command reaches the mock hub or any physical device. The Go investigation separately
 // reproduces why the production backend can suppress numeric echoes for 60 seconds.
 for (const gesture of ['keyboard', 'drag'] as const) {
-  test(`brightness ${gesture} sends again but times out when its confirmation is suppressed`, async ({ page }) => {
+  test(`brightness ${gesture} sends again but times out when its confirmation is suppressed`, { tag: '@responsive' }, async ({ page }) => {
     const commands: { id: string; name: string; value: number }[] = [];
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();

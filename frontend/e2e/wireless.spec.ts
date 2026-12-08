@@ -349,7 +349,7 @@ test.describe('wireless viewer', () => {
     expect(Math.abs(box.width - box.height)).toBeLessThan(2);
   });
 
-  test('the radar fills the column on a phone without overflow', async ({ page }) => {
+  test('the radar fills the column on a phone without overflow', { tag: '@responsive' }, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page, '/wireless');
     await showRadar(page);
@@ -420,7 +420,7 @@ test.describe('wireless viewer', () => {
     await expect(page.getByRole('button', { name: 'Known', exact: true }).first()).not.toBeFocused();
   });
 
-  test('layout fits at desktop and phone widths', async ({ page }) => {
+  test('layout fits at desktop and phone widths', { tag: '@responsive' }, async ({ page }) => {
     for (const viewport of [
       { width: 1280, height: 800 },
       { width: 390, height: 844 },
@@ -531,7 +531,7 @@ test.describe('classification', () => {
     await expect(legend.getByText('Yours', { exact: true })).toBeVisible();
   });
 
-  test('classification survives a phone viewport without overflow', async ({ page }) => {
+  test('classification survives a phone viewport without overflow', { tag: '@responsive' }, async ({ page }) => {
     await signIn(page, '/wireless');
     await page.locator('.observation-groups').getByRole('button', { name: /^Isolate addr:aa:bb:cc:dd:ee:01, /, exact: false }).click();
 
@@ -646,7 +646,7 @@ test.describe('filter layout', () => {
     expect(Math.max(...gaps) - Math.min(...gaps)).toBeLessThan(1);
   });
 
-  test('the phone filter panel opens and its bands wrap without clipping', async ({ page }) => {
+  test('the phone filter panel opens and its bands wrap without clipping', { tag: '@responsive' }, async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await signIn(page, '/wireless');
     await page.locator('.observation-filters__disclosure').waitFor();

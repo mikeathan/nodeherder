@@ -88,8 +88,9 @@ CI runs the full matrix; a PR must not be a check's first run. Before opening on
 the checks above plus the browser specs for every changed page, component and domain
 module. Shared modules are often covered from another page: `domain/history/entities.ts`
 → `e2e/DeviceMetrics.spec.ts` + `e2e/EntityViewDialog.spec.ts`. Cross-page changes need
-the full desktop suite (`npm run test:e2e -- --project=desktop`), adding `--project=mobile`
-for layout/touch/viewport work. Report commands and results, including unrun checks.
+the desktop PR suite (`npm run test:e2e:desktop`), adding `npm run test:e2e:mobile` for
+layout/touch/viewport work (the mobile project filters to `@responsive`/`@smoke`; soak
+`@slow` cases run nightly — see [docs/ci.md](docs/ci.md)). The desktop script excludes `@slow`/`@quarantine`. Report commands and results, including unrun checks.
 
 ## Test file ownership
 

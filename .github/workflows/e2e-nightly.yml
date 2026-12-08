@@ -1,0 +1,140 @@
+name: E2E nightly
+
+# Slow/soak browser checks run outside the PR lane (spec 096 E2E-07). The PR suite keeps short
+# variants; this workflow owns the long leak cycle and any @quarantine cases. One job runs both
+# projects so a ~30 s soak does not pay two full setup/bundle/fixture costs.
+on:
+  schedule:
+    - cron: "17 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: e2e-nightly
+  cancel-in-progress: false
+
+jobs:
+  slow:
+    name: Slow browser checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    container:
+      image: mcr.microsoft.com/playwright:v1.56.1-noble
+      options: --ipc=host
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version-file: ".nvmrc"
+      - name: Restore E2E dependencies
+        id: e2e-deps
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: frontend/node_modules
+          key: e2e-node-modules-${{ runner.os }}-${{ hashFiles('.nvmrc', 'frontend/package-lock.json') }}
+      - name: Install locked dependencies (cache miss)
+        if: steps.e2e-deps.outputs.cache-hit != 'true'
+        run: npm ci
+      - name: Build the browser-test bundle
+        run: npm run build:e2e
+      - name: Compile the Go browser fixture
+        working-directory: backend
+        run: go test -c -o ./e2e-hub.test ./internal
+      - name: Verify the Playwright image matches the installed version
+        # Keep the nightly lane's failure mode clear if the image tag and package drift.
+        run: |
+          image_line=$(sed -n '/^[[:space:]]*image:.*playwright:v/p' ../.github/workflows/e2e-nightly.yml | head -n 1)
+          expected=${image_line#*:v}
+          expected=${expected%%-*}
+          installed=$(node -p "require('./node_modules/@playwright/test/package.json').version")
+          if [ -z "$expected" ] || [ "$installed" != "$expected" ]; then
+            echo "::error::@playwright/test $installed does not match the nightly Playwright image v$expected."
+            exit 1
+          fi
+          echo "Playwright $installed matches the nightly browser image."
+      - name: Verify both projects have nightly cases
+        env:
+          E2E_INCLUDE_SLOW: "1"
+        # @slow joins the mobile project only when it is also @responsive; fail loudly if a
+        # future tag change leaves one project with nothing to run.
+        run: |
+          for project in desktop mobile; do
+            count=$(npx playwright test --list --project="$project" --grep '@slow|@quarantine' 2>&1 | awk '/^Total:/ {print $2}')
+            if [ "${count:-0}" -lt 1 ]; then
+              echo "::error::nightly has no @slow/@quarantine cases for $project; fix the tags."
+              exit 1
+            fi
+          done
+      - name: Run the slow and quarantined browser cases
+        env:
+          CI: "true"
+          E2E_INCLUDE_SLOW: "1"
+          E2E_HUB_BINARY: ./e2e-hub.test
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/timings.json
+        # Mobile keeps @responsive/@smoke; the 50-cycle case is both @slow and @responsive.
+        run: npx playwright test --grep '@slow|@quarantine' --reporter=list,html,json
+      - name: Summarise failures for the nightly issue
+        if: failure()
+        # The same summary the PR lane uses, so the issue names the failing cases.
+        run: node tools/quality/e2e-report.cjs test-results/timings.json > nightly-failure.md || true
+      - name: Upload the failure summary
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly-failure
+          path: frontend/nightly-failure.md
+          if-no-files-found: ignore
+          retention-days: 14
+      - name: Keep the slow-run report
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: nightly
+          path: |
+            frontend/test-results
+            frontend/playwright-report
+          retention-days: 14
+
+  report-failure:
+    name: Report nightly failure
+    needs: slow
+    if: failure()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - name: Download the failure summary
+        continue-on-error: true
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: nightly-failure*
+          path: nightly-failures
+      - name: Open or update one nightly issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          body="Nightly slow E2E checks failed: ${RUN_URL}"
+          while IFS= read -r summary; do
+            body="${body}"$'\n\n'"$(cat "$summary")"
+          done < <(find nightly-failures -name nightly-failure.md -type f 2>/dev/null)
+          existing=$(gh issue list --repo "$GITHUB_REPOSITORY" --state open \
+            --search 'in:title "Nightly E2E failed"' --limit 1 --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh issue comment "$existing" --repo "$GITHUB_REPOSITORY" --body "$body"
+          else
+            gh issue create --repo "$GITHUB_REPOSITORY" --title "Nightly E2E failed" --body "$body"
+          fi

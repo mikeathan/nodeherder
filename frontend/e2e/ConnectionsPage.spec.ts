@@ -51,7 +51,7 @@ async function addConnection(page: Page, openDetails = true) {
   }
 }
 
-test('selected section has clear space above the saved schedule', async ({ page }) => {
+test('selected section has clear space above the saved schedule', { tag: '@responsive' }, async ({ page }) => {
   await signInConnections(page);
   await addConnection(page);
   const tabs = page.getByRole('navigation', { name: 'Integration sections' });
@@ -62,7 +62,7 @@ test('selected section has clear space above the saved schedule', async ({ page 
   expect(gap).toBeGreaterThanOrEqual(12);
 });
 
-test('operations and Help retain header, tabs and cached draft geometry during delayed reads', async ({ page }) => {
+test('operations and Help retain header, tabs and cached draft geometry during delayed reads', { tag: '@responsive' }, async ({ page }) => {
   await signInConnections(page);
   await addConnection(page);
   await expect(page.locator('.connection-detail')).toHaveAttribute('aria-busy', 'false');
@@ -111,7 +111,7 @@ test('operations and Help retain header, tabs and cached draft geometry during d
   }
 });
 
-test('integration sections persist through operations, Help, reload and history', async ({ page }, testInfo) => {
+test('integration sections persist through operations, Help, reload and history', { tag: '@responsive' }, async ({ page }, testInfo) => {
   await signInConnections(page);
   await addConnection(page);
   const tabs = page.getByRole('navigation', { name: 'Integration sections' });
@@ -193,7 +193,7 @@ test('manual setup, results and settings stay inside Integrations', async ({ pag
   await page.goto('/panel');
   await expect(page.getByRole('heading', { name: 'Blue bin' })).toHaveCount(0);
 });
-test('Form and YAML repair share a draft across Help and work without horizontal overflow', async ({
+test('Form and YAML repair share a draft across Help and work without horizontal overflow', { tag: '@responsive' }, async ({
   page,
 }, testInfo) => {
   await signInConnections(page);
@@ -311,7 +311,7 @@ test('an expired editor session discards private drafts without a leave confirma
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('three collection headers and dates align with colour-matched bin illustrations', async ({ page }, testInfo) => {
+test('three collection headers and dates align with colour-matched bin illustrations', { tag: '@responsive' }, async ({ page }, testInfo) => {
   await signInConnections(page);
   await addConnection(page);
   // Change only the isolated read DTO: no extra remote lookup or household data is involved.
@@ -462,7 +462,7 @@ test('hide/save survives reload and restore keeps the existing configured addres
   expect(persisted).not.toContain('p:synthetic');
 });
 
-test('board layout conflict preserves the draft and narrow layouts fit', async ({ page }) => {
+test('board layout conflict preserves the draft and narrow layouts fit', { tag: '@responsive' }, async ({ page }) => {
   await signInConnections(page);
   await addConnection(page, false);
   await page.route('**/api/integrations/board', async (route) => {
@@ -552,7 +552,7 @@ test('removing an integration requires confirmation and it can be configured aga
   await expect(page.locator('.integration-entry')).toHaveCount(1);
 });
 
-test('compact integration entries fit long names in both themes and restore board position', async ({
+test('compact integration entries fit long names in both themes and restore board position', { tag: '@responsive' }, async ({
   page,
 }, testInfo) => {
   await signInConnections(page);
@@ -609,7 +609,7 @@ test('compact integration entries fit long names in both themes and restore boar
     .toBeLessThanOrEqual(40);
 });
 
-test('cached navigation keeps the header and content stable while reads are pending', async ({ page }) => {
+test('cached navigation keeps the header and content stable while reads are pending', { tag: '@responsive' }, async ({ page }) => {
   await signInConnections(page);
   await addConnection(page, false);
   let releaseInstance!: () => void;
@@ -768,7 +768,7 @@ test('widget and full results show bins in upcoming collection-date order', asyn
   ]);
 });
 
-test('weather details retain five-day mobile pages and desktop scrolling', async ({ page }, testInfo) => {
+test('weather details retain five-day mobile pages and desktop scrolling', { tag: '@responsive' }, async ({ page }, testInfo) => {
   await signInConnections(page);
   await ui.integrations.setup(page, 'Weather', 'Open-Meteo');
   await expect(page.getByRole('textbox', { name: 'API key / token' })).toHaveCount(0);

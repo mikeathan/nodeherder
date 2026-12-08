@@ -2,7 +2,7 @@ import { test, expect, signIn } from './support/fixtures';
 import { MOCK } from './support/mock';
 
 // Spec 073: the panel detail sheet is usable on a phone as well as a wall tablet.
-test('panel details fit a 390 px screen, expose a full-device link and return focus', async ({ page }) => {
+test('panel details fit a 390 px screen, expose a full-device link and return focus', { tag: '@responsive' }, async ({ page }) => {
   await page.route('**/api/hubstate', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -39,7 +39,7 @@ test('panel details fit a 390 px screen, expose a full-device link and return fo
   await expect(opener).toBeFocused();
 });
 
-test('offline details keep the last-known reading', async ({ page }) => {
+test('offline details keep the last-known reading', { tag: '@responsive' }, async ({ page }) => {
   await page.route('**/api/hubstate', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -61,7 +61,7 @@ test('offline details keep the last-known reading', async ({ page }) => {
   await expect(sheet.locator('.nh-ps-hero strong')).toHaveText('72 %');
 });
 
-test('unknown availability is not labelled removed', async ({ page }) => {
+test('unknown availability is not labelled removed', { tag: '@responsive' }, async ({ page }) => {
   await page.route('**/api/hubstate', async (route) => {
     const response = await route.fetch();
     const body = await response.json();

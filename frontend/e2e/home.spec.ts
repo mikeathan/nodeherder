@@ -251,6 +251,8 @@ test('the wireless observation tile shares the tile styling and links from the w
 });
 
 test('standalone cards align with the neighboring area tile rows', async ({ page }, info) => {
+  // Density and width sweeps are intentional geometry coverage, not a soak loop.
+  test.slow();
   await mixedHomeFixture(page);
   const instances = (await (await page.request.get(`${AUTOMATION_HUB_API}/integrations/instances`)).json()).data;
   const instance = instances[0];
@@ -357,9 +359,11 @@ test('standalone cards align with the neighboring area tile rows', async ({ page
   await page.screenshot({ path: info.outputPath('aligned-home-cards-first-row.png'), fullPage: true });
 });
 
-test('individual integration cards move naturally between areas and Home with shared panel visibility', async ({
+test('individual integration cards move naturally between areas and Home with shared panel visibility', { tag: '@responsive' }, async ({
   page,
 }, info) => {
+  // Theme and width sweeps are the point of this geometry check; keep the longer budget.
+  test.slow();
   const errors: Error[] = [];
   page.on('pageerror', (error) => errors.push(error));
   await mixedHomeFixture(page);
@@ -643,7 +647,7 @@ test.describe('home dashboard', () => {
     await expect(ui.home.groupTitles(page)).toHaveCount(MOCK.groups.length);
   });
 
-  test('switching a light sends deviceSetValue for its state expose', async ({ page, ws }) => {
+  test('switching a light sends deviceSetValue for its state expose', { tag: '@smoke' }, async ({ page, ws }) => {
     await signIn(page, ui.home.path);
     await expect(page.locator('.nh-conn:not([aria-hidden="true"]).is-connected')).toBeVisible();
     // Bring the fixture's light online with an explicit report instead of waiting for a timer.
@@ -676,7 +680,7 @@ test.describe('home dashboard', () => {
     await ui.home.done(page);
   });
 
-  test('dragging an area by its handle reorders and saves', async ({ page }) => {
+  test('dragging an area by its handle reorders and saves', { tag: '@responsive' }, async ({ page }) => {
     await signIn(page, ui.home.path);
     // Keep both areas short on a phone while retaining a real card in the drag preview.
     const original = (await (await page.request.get(`${HUB_API}/home/layout`)).json()).data;
@@ -751,7 +755,7 @@ test.describe('home dashboard', () => {
     await expect(emptyResults).toBeVisible();
   });
 
-  test('presence overview card renders with its own preview and links', async ({ page }) => {
+  test('presence overview card renders with its own preview and links', { tag: '@responsive' }, async ({ page }) => {
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
@@ -796,7 +800,7 @@ test.describe('home dashboard', () => {
     }
   });
 
-  test('presence overview lists every spatial sensor with one section header', async ({ page }) => {
+  test('presence overview lists every spatial sensor with one section header', { tag: '@responsive' }, async ({ page }) => {
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const body = await response.json();

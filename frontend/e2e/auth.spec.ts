@@ -52,7 +52,7 @@ test.describe('sign in', () => {
     });
   }
 
-  test('local access has local wording and completes without Google', async ({ page }, testInfo) => {
+  test('local access has local wording and completes without Google', { tag: '@smoke' }, async ({ page }, testInfo) => {
     await page.route(`${HUB_API}/auth/mode`, (route) => route.fulfill({ json: { mode: 'local' } }));
     await page.route(`${HUB_API}/auth/login`, (route) => route.fulfill({ json: { url: `${HUB_API}/auth/offline/start` } }));
     await page.route(`${HUB_API}/auth/offline/start`, async (route) => {
@@ -173,7 +173,7 @@ test.describe('sign in', () => {
     await expect(ui.home.groupTitles(page).first()).toBeVisible();
   });
 
-  test('protected route shows sign-in; Google button completes the OAuth round trip', async ({ page }) => {
+  test('protected route shows sign-in; Google button completes the OAuth round trip', { tag: '@smoke' }, async ({ page }) => {
     await page.goto(ui.home.path);
     const button = ui.login.signInButton(page);
     await expect(button).toBeVisible();

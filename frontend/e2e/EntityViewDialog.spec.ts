@@ -1,4 +1,5 @@
 import { test, expect, signIn, dragBetween, HUB_API } from './support/fixtures';
+import type { Page } from '@playwright/test';
 import { MOCK } from './support/mock';
 import { ui } from './support/ui';
 const mockSocketURL = HUB_API.replace(/^http/, 'ws').replace(/\/api$/, '/ws');
@@ -33,7 +34,7 @@ test('full history keeps the sheet expose ahead of saved preferences', async ({ 
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
-test('phone sheet drag dismisses only from the header with motion enabled', async ({ page }) => {
+test('phone sheet drag dismisses only from the header with motion enabled', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signIn(page, ui.home.path);
@@ -47,7 +48,7 @@ test('phone sheet drag dismisses only from the header with motion enabled', asyn
   await expect(dialog).toHaveCount(0);
 });
 
-test('brightness uses native values, fullscreen mobile, shared confirmation and minimal history', async ({
+test('brightness uses native values, fullscreen mobile, shared confirmation and minimal history', { tag: ['@responsive', '@smoke'] }, async ({
   page,
   ws,
 }, info) => {
@@ -157,9 +158,15 @@ test('history failures are explicit and refresh retries a read', async ({ page }
   await expect(dialog.locator('.nh-history-canvas[data-ready="true"]')).toBeVisible();
 });
 
-test('closing 50 completed views releases chart instances, keyboard listeners and body scroll', async ({ page }) => {
-  // Fifty sequential mounts are the point of the leak check; E2E-07 moves this case to the slow lane.
-  test.slow();
+/**
+ * Open and close the entity dialog repeatedly, then assert that chart instances, keyboard
+ * listeners and body scroll are released.
+ *
+ * Five cycles run on every PR; the 50-cycle version is the nightly soak (spec 096 E2E-07).
+ * Sampling more than once gives a warm/final pair so a one-frame retention does not look like
+ * a leak.
+ */
+async function runDialogLeakCheck(page: Page, cycles: number): Promise<void> {
   await page.addInitScript(() => {
     const add = document.addEventListener.bind(document);
     const remove = document.removeEventListener.bind(document);
@@ -213,7 +220,8 @@ test('closing 50 completed views releases chart instances, keyboard listeners an
     }
     return best;
   };
-  for (let i = 0; i < 50; i++) {
+  const sampleAt = new Set([Math.floor(cycles / 2)]);
+  for (let i = 0; i < cycles; i++) {
     await opener.click();
     const dialog = page.getByRole('dialog');
     // The dialog/chart chunks load asynchronously and the history service allows a 10 s
@@ -222,28 +230,50 @@ test('closing 50 completed views releases chart instances, keyboard listeners an
     await expect(dialog.locator('.nh-history-canvas[data-ready="true"]')).toBeVisible({ timeout: 15_000 });
     await dialog.getByRole('button', { name: 'Close', exact: true }).click();
     await expect(dialog).toHaveCount(0);
-    if ([4, 24].includes(i)) heaps.push(await settledHeap(i + 1));
+    if (sampleAt.has(i)) heaps.push(await settledHeap(i + 1));
   }
   // Measure the final state only after every history read has finished, so a late
   // response cannot be mistaken for retained memory.
   await expect.poll(() => pending.size).toBe(0);
-  heaps.push(await settledHeap(50));
+  heaps.push(await settledHeap(cycles));
   await cdp.detach();
   await test.info().attach('retained-heap-trend', { body: JSON.stringify(heaps), contentType: 'application/json' });
-  console.log(`Entity retained heap (${test.info().project.name}): ${JSON.stringify(heaps)}`);
+  console.log(`Entity retained heap (${test.info().project.name}, ${cycles} cycles): ${JSON.stringify(heaps)}`);
   expect(await page.evaluate(() => document.body.style.overflow)).toBe('');
   expect(
     await page.evaluate(() => (window as unknown as { modalListenerCount: () => number }).modalListenerCount())
   ).toBe(0);
   expect(await page.locator('canvas.nh-history-canvas').count()).toBe(0);
-  const warm = heaps[1],
-    final = heaps[2];
-  expect(final.nodes).toBeLessThanOrEqual(warm.nodes + 100);
-  expect(final.listeners).toBeLessThanOrEqual(warm.listeners + 5);
-  expect(final.usedBytes - warm.usedBytes).toBeLessThan(2 * 1024 * 1024);
+  const warm = heaps[heaps.length - 2],
+    final = heaps[heaps.length - 1];
+  // The PR window is shorter than the nightly one; tighten its budget so a per-cycle leak cannot
+  // hide inside the 50-cycle tolerance.
+  const nodeBudget = cycles >= 50 ? 100 : 50;
+  const listenerBudget = cycles >= 50 ? 5 : 3;
+  const byteBudget = cycles >= 50 ? 2 * 1024 * 1024 : 1024 * 1024;
+  expect(final.nodes).toBeLessThanOrEqual(warm.nodes + nodeBudget);
+  expect(final.listeners).toBeLessThanOrEqual(warm.listeners + listenerBudget);
+  expect(final.usedBytes - warm.usedBytes).toBeLessThan(byteBudget);
+}
+
+// Five cycles keep the leak signal on every PR; the 50-cycle soak runs nightly (spec 096 E2E-07).
+test('closing repeated completed views releases chart instances, keyboard listeners and body scroll', { tag: '@responsive' }, async ({ page }) => {
+  // Each open can legitimately wait for a 10 s history read; test.slow gives 45 s, so allow a
+  // little more for a pathological five-open run.
+  test.slow();
+  test.setTimeout(75_000);
+  await runDialogLeakCheck(page, 5);
 });
 
-test('vertical adjustment commits once after a mouse or touch gesture and cancellation sends nothing', async ({
+test('closing 50 completed views releases chart instances, keyboard listeners and body scroll', { tag: ['@slow', '@responsive'] }, async ({ page }) => {
+  // The nightly soak needs the original ~51 s budget; test.slow marks the deliberate long case
+  // and the explicit 120 s bound keeps 50 mounts from being cut short.
+  test.slow();
+  test.setTimeout(120_000);
+  await runDialogLeakCheck(page, 50);
+});
+
+test('vertical adjustment commits once after a mouse or touch gesture and cancellation sends nothing', { tag: '@responsive' }, async ({
   page,
   ws,
 }) => {
@@ -293,7 +323,7 @@ test('a missing adjustable reading is explicit, never a minimum fill', async ({ 
   await expect(dialog.locator('.nh-range-grip')).toHaveCount(0);
 });
 
-test('read-only entity without history keeps its stable shell and explains the empty chart', async ({ page }, info) => {
+test('read-only entity without history keeps its stable shell and explains the empty chart', { tag: '@responsive' }, async ({ page }, info) => {
   await page.route('**/api/metrics/query', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -364,7 +394,7 @@ test('counter history without a complete interval explains the gap', async ({ pa
   await expect(dialog.locator('canvas.nh-history-canvas')).toHaveCount(0);
 });
 
-test('primary controls stay reachable at 320x568', async ({ page }) => {
+test('primary controls stay reachable at 320x568', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await signIn(page, ui.home.path);
   await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
@@ -378,7 +408,7 @@ test('primary controls stay reachable at 320x568', async ({ page }) => {
 // Hold history until after the first geometry assertion: settled screenshots missed
 // the original sheet-to-screen flash. All families use one stable phone shell.
 for (const label of ['Temperature', 'Humidity', 'Presence', 'Illuminance', 'Energy', 'Contact', 'Smoke', 'Battery', 'Alarm']) {
-  test(`${label} opens full-screen before empty history resolves`, async ({ page }, info) => {
+  test(`${label} opens full-screen before empty history resolves`, { tag: '@responsive' }, async ({ page }, info) => {
     test.skip(info.project.name !== 'mobile', 'Phone-shell contract');
     let release!: () => void;
     const gate = new Promise<void>((resolve) => { release = resolve; });
@@ -414,7 +444,7 @@ test('energy meter reading stays visible without inventing a consumption percent
   await expect(meter.locator('svg')).toBeVisible();
 });
 
-test('continuous drag sends once and preserves the slider through confirmation', async ({ page, ws }, info) => {
+test('continuous drag sends once and preserves the slider through confirmation', { tag: '@responsive' }, async ({ page, ws }, info) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signIn(page, ui.home.path);
   await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
@@ -449,7 +479,7 @@ test('continuous drag sends once and preserves the slider through confirmation',
 });
 
 for (const viewport of [{ width: 768, height: 1024 }, { width: 844, height: 390 }]) {
-  test(`entity shell stays full-screen at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+  test(`entity shell stays full-screen at ${viewport.width}x${viewport.height}`, { tag: '@responsive' }, async ({ page }) => {
     await page.setViewportSize(viewport);
     await signIn(page, ui.home.path);
     await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
@@ -559,7 +589,7 @@ for (const control of [
   { name: 'brightness', label: 'Brightness', during: 20, pending: 30 },
   { name: 'color_temp', label: 'Colour temperature', during: 490, pending: 480 },
 ]) {
-  test(`${control.name} ignores live reports during native drag and pending confirmation`, async ({ page }) => {
+  test(`${control.name} ignores live reports during native drag and pending confirmation`, { tag: '@responsive' }, async ({ page }) => {
     const commands: { id: string; name: string; value: unknown }[] = [];
     let report!: (value: unknown, name?: string) => void;
     await page.routeWebSocket(mockSocketURL, (socket) => {
