@@ -622,3 +622,71 @@ func TestBoltKeyValueDatabase_DeleteNestedBeforeRejectsInvalidArguments(t *testi
 		t.Fatal("zero chunk size was accepted")
 	}
 }
+
+func TestBoltKeyValueDatabase_NestedBucketNamesAndFirstKeys(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "nested-names.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	entries := []BatchEntry{
+		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x02}, Value: []byte("b")},
+		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x01}, Value: []byte("a")},
+		{Bucket: "device", SubBucket: "humidity", Key: []byte{0x05}, Value: []byte("c")},
+		{Bucket: "device", Key: []byte("direct"), Value: []byte("d")},
+	}
+	if err := db.WriteBatch(entries); err != nil {
+		t.Fatal(err)
+	}
+	var names []string
+	if err := db.ViewNestedBucketNames("device", func(name string) error {
+		names = append(names, name)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if len(names) != 2 || names[0] != "humidity" || names[1] != "temperature" {
+		t.Fatalf("nested names = %v", names)
+	}
+	firsts := make(map[string]string)
+	if err := db.ViewNestedFirstKeys("device", func(name string, key []byte) error {
+		firsts[name] = string(key)
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if firsts["temperature"] != "\x01" || firsts["humidity"] != "\x05" {
+		t.Fatalf("first keys = %v", firsts)
+	}
+}
+
+func TestBoltKeyValueDatabase_DeleteNestedBeforeFilteredSkipsBuckets(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "nested-filter.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	entries := []BatchEntry{
+		{Bucket: "device", SubBucket: "temperature", Key: []byte{0x01}, Value: []byte("old-raw")},
+		{Bucket: "device", SubBucket: "\x00r1m\x00temperature", Key: []byte{0x01}, Value: []byte("old-rollup")},
+	}
+	if err := db.WriteBatch(entries); err != nil {
+		t.Fatal(err)
+	}
+	deleted, err := db.DeleteNestedBeforeFiltered([]byte{0x02}, 10, func(name string) bool {
+		return len(name) > 0 && name[0] == 0
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if deleted != 1 {
+		t.Fatalf("deleted = %d, want 1 raw row", deleted)
+	}
+	var retained []string
+	if err := db.ViewNestedRanges("device", []string{"\x00r1m\x00temperature"}, []byte{0x00}, []byte{0xff}, func(_ string, key, value []byte) error {
+		retained = append(retained, string(value))
+		return nil
+	}); err != nil || len(retained) != 1 || retained[0] != "old-rollup" {
+		t.Fatalf("rollup row = %v, %v", retained, err)
+	}
+}

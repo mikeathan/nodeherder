@@ -4,37 +4,40 @@ import { RENDER_LIMIT } from './types';
 /**
  * Min, max, mean and last value of a series, or null when it holds no finite number.
  *
- * Computed in a single pass with running values rather than `Math.min(...values)`. The spread form
- * is not merely slower, it is unsafe: passing more than roughly 120,000 arguments exceeds the
- * engine's call stack and throws RangeError. The HTTP contract caps a series at HISTORY_LIMIT
- * today, so that crash was not reachable from the network, but it made correctness a property of
- * the caller rather than of this function — and an exported helper should not have a hidden
- * upper bound on its input.
+ * Raw points count once. Aggregated points carry `count` and true extrema, so a bucket
+ * contributes its full sample weight to the mean and its stored min/max rather than being
+ * treated as one sample. Computed in a single pass with running values rather than
+ * `Math.min(...values)`. The spread form is not merely slower, it is unsafe: passing more
+ * than roughly 120,000 arguments exceeds the engine's call stack and throws RangeError.
  *
- * A single pass also avoids materialising an intermediate array of the values, which for a
- * 10,000-point series halves the allocation this function performs.
+ * A null is a gap, not a zero: counting it would drag the mean down and report a minimum
+ * that never happened. Non-finite numbers are excluded for the same reason.
  */
 export function numericStats(points: HistoryPoint[]) {
   let min = Number.POSITIVE_INFINITY;
   let max = Number.NEGATIVE_INFINITY;
-  let sum = 0;
+  let weightedSum = 0;
   let count = 0;
   let last = 0;
 
   for (const point of points) {
     const value = point.value;
-    // Null is a gap, not a zero: counting it would drag the mean down and report a minimum that
-    // never happened. Non-finite numbers are excluded for the same reason.
     if (typeof value !== 'number' || !Number.isFinite(value)) continue;
-    if (value < min) min = value;
-    if (value > max) max = value;
-    sum += value;
-    count++;
-    last = value;
+    const weight = point.count !== undefined && point.count > 0 ? point.count : 1;
+    if (point.min !== undefined && point.max !== undefined && weight > 1) {
+      min = Math.min(min, point.min);
+      max = Math.max(max, point.max);
+    } else {
+      min = Math.min(min, value);
+      max = Math.max(max, value);
+    }
+    weightedSum += value * weight;
+    count += weight;
+    last = point.last ?? value;
   }
 
   if (count === 0) return null;
-  return { min, max, avg: sum / count, last };
+  return { min, max, avg: weightedSum / count, last };
 }
 
 /** Decimate independent continuous runs: a missing interval can never become a line. */
@@ -125,4 +128,27 @@ function dedupeByTimestamp(points: HistoryPoint[]): HistoryPoint[] {
     }
   }
   return result;
+}
+
+/**
+ * Decimate aggregated buckets while keeping the true global minimum and maximum
+ * represented. Mean-based decimation alone can drop the bucket that owns the band's
+ * extreme; this keeps a bounded chart without hiding the overall range.
+ */
+export function decimateAggregated(points: HistoryPoint[], limit = RENDER_LIMIT): HistoryPoint[] {
+  if (points.length <= limit) return points;
+  const reduced = decimate(points, Math.max(2, limit - 2));
+  const present = new Set(reduced);
+  let minPoint: HistoryPoint | undefined;
+  let maxPoint: HistoryPoint | undefined;
+  for (const point of points) {
+    if (point.min === undefined || point.max === undefined) continue;
+    if (!minPoint || point.min < (minPoint.min ?? Number.POSITIVE_INFINITY)) minPoint = point;
+    if (!maxPoint || point.max > (maxPoint.max ?? Number.NEGATIVE_INFINITY)) maxPoint = point;
+  }
+  for (const point of [minPoint, maxPoint]) {
+    if (point && !present.has(point)) reduced.push(point);
+  }
+  reduced.sort((a, b) => a.timestamp - b.timestamp);
+  return reduced;
 }

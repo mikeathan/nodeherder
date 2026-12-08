@@ -1,5 +1,5 @@
-import type { HistoryPoint, HistoryRequest, HistorySeries } from '@/domain/history/types';
-import { HISTORY_LIMIT } from '@/domain/history/types';
+import type { HistoryPoint, HistoryRequest, HistoryResolution, HistorySeries } from '@/domain/history/types';
+import { HISTORY_LIMIT, resolutionWidth } from '@/domain/history/types';
 
 type RecordValue = Record<string, unknown>;
 function record(value: unknown): RecordValue {
@@ -10,20 +10,48 @@ function array(value: unknown): unknown[] {
   if (!Array.isArray(value)) throw new Error('Invalid history samples');
   return value;
 }
+function finiteNumber(value: unknown, message: string): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) throw new Error(message);
+  return value;
+}
+function optionalNumber(value: unknown, message: string): number | undefined {
+  return value === undefined ? undefined : finiteNumber(value, message);
+}
 function point(value: unknown): HistoryPoint {
   const p = record(value);
   if (typeof p.timestamp !== 'number' || !Number.isFinite(p.timestamp)) throw new Error('Invalid history timestamp');
   const v = p.value;
-  if (v === null || typeof v === 'boolean' || typeof v === 'string') return { timestamp: p.timestamp, value: v };
-  if (typeof v === 'number' && Number.isFinite(v)) return { timestamp: p.timestamp, value: v };
+  const min = optionalNumber(p.min, 'Invalid history minimum');
+  const max = optionalNumber(p.max, 'Invalid history maximum');
+  const last = optionalNumber(p.last, 'Invalid history last value');
+  let count: number | undefined;
+  if (p.count !== undefined) {
+    if (typeof p.count !== 'number' || !Number.isInteger(p.count) || p.count < 0) throw new Error('Invalid history count');
+    count = p.count;
+  }
+  if ((min === undefined) !== (max === undefined)) throw new Error('Incomplete history range');
+  if (min !== undefined && max !== undefined && min > max) throw new Error('Inverted history range');
+  const hasAggregate = min !== undefined || max !== undefined || last !== undefined || count !== undefined;
+  const completeAggregate = min !== undefined && max !== undefined && last !== undefined && count !== undefined && count > 0;
+  if (hasAggregate && !completeAggregate) throw new Error('Incomplete aggregate point');
+  if (v === null || typeof v === 'boolean' || typeof v === 'string') return { timestamp: p.timestamp, value: v, min, max, count, last };
+  if (typeof v === 'number' && Number.isFinite(v)) return { timestamp: p.timestamp, value: v, min, max, count, last };
   throw new Error('Invalid history value');
 }
 function seriesType(value: unknown): HistorySeries['type'] {
   if (value === 'numeric' || value === 'binary' || value === 'enum') return value;
   throw new Error('Unsupported history type');
 }
-function typedPoint(value: unknown, kind: HistorySeries['type']): HistoryPoint {
+function seriesResolution(value: unknown): HistoryResolution {
+  if (value === undefined) return 'raw';
+  if (value === 'raw' || value === '1m' || value === '1h') return value;
+  throw new Error('Unsupported history resolution');
+}
+function typedPoint(value: unknown, kind: HistorySeries['type'], resolution: HistoryResolution): HistoryPoint {
   const result = point(value);
+  const aggregated = result.count !== undefined && result.count > 0;
+  if (aggregated && (kind !== 'numeric' || resolution === 'raw')) throw new Error('Aggregate point outside numeric rollups');
+  if (aggregated && result.value === null) throw new Error('Aggregate point has no mean');
   if (result.value === null) return result;
   const expected = { numeric: 'number', binary: 'boolean', enum: 'string' }[kind];
   if (typeof result.value !== expected) throw new Error('History value does not match its type');
@@ -34,11 +62,14 @@ function series(raw: unknown, unit: unknown, request: HistoryRequest): HistorySe
   if (!request.exposes.includes(String(metadata.name))) throw new Error('Unexpected history expose');
   if (metadata.from !== request.from || metadata.to !== request.to) throw new Error('Unexpected history range');
   const kind = seriesType(metadata.type);
+  const resolution = seriesResolution(metadata.resolution);
   const data = array(metadata.data);
   if (data.length > HISTORY_LIMIT + 1) throw new Error('History response exceeds sample limit');
+  const width = resolutionWidth(resolution);
   const points = data
-    .map((rawPoint) => typedPoint(rawPoint, kind))
-    .filter((p) => p.timestamp >= request.from && p.timestamp <= request.to);
+    .map((rawPoint) => typedPoint(rawPoint, kind, resolution))
+    // A bucket starting just before the requested range still contains in-range samples.
+    .filter((p) => p.timestamp >= request.from - width && p.timestamp <= request.to);
   points.sort((a, b) => a.timestamp - b.timestamp);
   return {
     name: String(metadata.name),
@@ -48,6 +79,7 @@ function series(raw: unknown, unit: unknown, request: HistoryRequest): HistorySe
     to: request.to,
     data: points.slice(0, HISTORY_LIMIT),
     partial: metadata.partial === true || data.length > HISTORY_LIMIT,
+    resolution,
   };
 }
 function group(raw: unknown, request: HistoryRequest): HistorySeries[] {
@@ -78,5 +110,6 @@ export function historyBody(request: HistoryRequest) {
     filters: [],
     limit: HISTORY_LIMIT + 1,
     sortDesc: false,
+    resolution: request.resolution ?? 'auto',
   };
 }

@@ -9,6 +9,38 @@ const stressSampleCount = 10_000;
 const sparseContactOffsetsSeconds = [0, 60, 75, 135, 150, 210, 225, 285, 290];
 type ContactSample = { timestamp: number; value: boolean | null };
 /** Per-test history override: no shared module state, so parallel sharding stays safe. */
+
+/** Per-test aggregate override so the band/label path is exercised without changing the mock hub. */
+async function serveAggregatedHistory(page: Page, expose: string) {
+  await page.route('**/api/metrics/query', async (route) => {
+    const request = route.request().postDataJSON();
+    if (request.deviceIds[0] !== fixtureId || request.exposes.length !== 1 || request.exposes[0] !== expose) {
+      await route.fallback();
+      return;
+    }
+    const from = Date.parse(request.time.from);
+    const to = Date.parse(request.time.to);
+    const width = 3600000;
+    const points = Array.from({ length: Math.max(2, Math.min(24, Math.floor((to - from) / width))) }, (_, index) => ({
+      timestamp: from + index * width,
+      value: 20 + index,
+      min: 15 + index,
+      max: 25 + index,
+      last: 22 + index,
+      count: 3,
+    }));
+    await route.fulfill({
+      json: [{
+        expose,
+        values: [{
+          device_id: fixtureId,
+          unit: '°C',
+          value: { name: expose, type: 'numeric', from, to, partial: false, resolution: '1h', data: points },
+        }],
+      }],
+    });
+  });
+}
 async function serveContactHistory(page: Page, samples: (from: number, to: number) => ContactSample[]) {
   await page.route('**/api/metrics/query', async (route) => {
     const request = route.request().postDataJSON();
@@ -237,6 +269,15 @@ test('full history shares typed numeric, state and repeated-event views', async 
   await history.getByLabel('From', { exact: true }).fill('2026-10-17T10:00');
   await history.getByLabel('To', { exact: true }).fill('2026-10-17T14:00');
   await expect(history.getByRole('heading', { name: 'Recent events' })).toBeVisible();
+});
+
+test('aggregated history renders the labelled mean and range band', async ({ page }) => {
+  await serveAggregatedHistory(page, 'temperature');
+  await signIn(page, `/devicepage/${fixtureId}?tab=history&expose=temperature`);
+  const history = page.getByRole('region', { name: 'Device history' });
+  await expect(history.getByText(/Aggregated 1-hour buckets/)).toBeVisible();
+  await expect(history.getByRole('img', { name: /1-hour buckets, line shows the average/ })).toBeVisible();
+  await expect(history.locator('.nh-history-canvas[data-ready="true"]')).toBeVisible();
 });
 
 test('binary history renders labelled lanes at phone, tablet and desktop widths', async ({ page }, info) => {

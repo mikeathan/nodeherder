@@ -15,16 +15,32 @@ Zoom, pan and reset buttons are under **Chart tools** below the plot on phones, 
 same operations. Zoom only changes the visible portion of the loaded window; it sends no new
 history query or device command. Missing values remain gaps; the end marker is an actual sample.
 
+Long ranges use persisted 1-minute or 1-hour buckets (raw up to 6 hours, 1-minute to 48 hours,
+1-hour beyond) so a 30-day chart stays bounded instead of returning a partial series. Aggregated
+charts draw the bucket average as the line with a minimum–maximum band and label the resolution;
+charts above 5,000 aggregated buckets are decimated while retaining the global extrema, so very
+long explicit 1-minute ranges may reduce intermediate band detail;
+each point also carries its contributing sample count. The newest incomplete bucket is omitted
+until it closes; no missing bucket is drawn as zero. Energy counters use each bucket's last
+reading, because their average is not a counter value.
+
 **Statistics** is available for numeric readings except energy counters. A floating range bar shows
 each day’s minimum–maximum, with an average circle and last-value diamond identified by a legend.
-The measured-value axis fits the readings; the accessible table also reports the sample count.
-Statistics use every loaded raw sample, converted to the displayed unit before aggregation. Edge days are labelled
-partial days. An empty day starting exactly at the selected end is omitted; a real inclusive-end
-sample remains in its own day, labelled “end-boundary sample”. Binary entities keep state durations;
-events retain repeated reports; energy keeps its observed-consumption summary.
+The measured-value range is weighted by the bucket sample counts when history is aggregated; the
+measured-value axis fits the readings and the accessible table reports the sample count. Raw
+samples are converted to the displayed unit before aggregation. Rollup buckets are aggregated in
+native sensor units; their converted mean and extrema are therefore an approximation for
+nonlinear units such as colour-temperature mired → kelvin. Daily statistics assign an aggregate
+bucket to the hub day containing its start; in zones whose UTC offset is not a multiple of the
+bucket width, a bucket crossing midnight is counted with the earlier day. Edge days are labelled
+partial days. An
+empty day starting exactly at the selected end is omitted; a real inclusive-end sample remains in
+its own day, labelled “end-boundary sample”. Binary entities keep state durations; events retain
+repeated reports; energy keeps its observed-consumption summary.
 
-**Export CSV** uses the selected period, including data outside a zoomed view. History exports
-raw `timestamp,value,unit` in native sensor units (stated with the export action); Statistics exports
+**Export CSV** uses the selected period, including data outside a zoomed view. Raw history exports
+`timestamp,value,unit`; aggregated history exports
+`bucket_start,average,min,max,last,samples,unit`; Statistics exports
 `bucket_start,bucket_end,min,average,max,last,samples,unit` in the displayed unit. ISO timestamps
 use UTC (`Z`); missing values have empty cells. Spreadsheet formula-like text is escaped.
 
@@ -55,11 +71,19 @@ treated as expired and removed; they were never queryable.
 Readings now use a per-device, per-expose layout (`metrics/<device>/<expose>/<timestamp>`). On the
 first start after upgrading, the hub copies existing readings to the new layout in the background.
 Queries keep reading the old layout until that copy finishes, and new reports are written to both
-during the copy; this makes an interrupted upgrade safe to restart. Clean shutdown flushes buffered
+during the copy; this makes an interrupted upgrade safe to restart. Numeric history also gains
+1-minute and 1-hour aggregate buckets under reserved per-device names. They are generated in the
+background from completed raw windows, backfilled from retained history, and pruned at the same
+retention cutoff; the system-health snapshot reports `backfilling`, `ready` or `failed`. If the
+rollup layer is unavailable, history falls back to raw readings. Clean shutdown flushes buffered
 reports. If the process is killed, at most the last second of accepted readings can be lost.
 Backups flush buffered reports first, and the system-health snapshot reports the migration as
 `pending`, `complete`, `failed` or `canceled`; a failure keeps the old layout readable and is
-retried on the next start.
+retried on the next start. Rollups expire with the same retention cutoff; the bucket containing
+the cutoff is retained so it can still represent newer raw samples, which means that single
+boundary bucket can include samples already removed from raw storage. An explicit purge is
+stricter: every rollup bucket that starts before the purge cutoff is removed. A history query
+starting before the retained rollup coverage is marked partial and names its covered window.
 
 The old layout is retained for rollback and old-data reads. An older binary can read
 pre-upgrade history but does not see readings written after the new layout completed. Keep the

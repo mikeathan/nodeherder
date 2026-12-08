@@ -2,6 +2,7 @@ package domain
 
 import (
 	"context"
+	"errors"
 	"node-herder/utils"
 	"testing"
 	"time"
@@ -50,5 +51,12 @@ func TestHistoryFailureAndCancellation(t *testing.T) {
 	cancel()
 	if err := h.CheckScan(); err != context.Canceled {
 		t.Fatalf("cancellation: %v", err)
+	}
+}
+
+func TestHistoryBudgetReportsScanBudget(t *testing.T) {
+	budget := &HistoryBudget{Context: context.Background(), Remaining: 0}
+	if err := budget.CheckScan(); !errors.Is(err, ErrHistoryScanBudget) {
+		t.Fatalf("budget error = %v", err)
 	}
 }

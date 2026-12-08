@@ -1,6 +1,6 @@
 import { dailyHistoryStats, statisticsDisplaySeries } from '@/domain/history/stats';
 import type { Expose } from '@/types/device';
-import { decimate } from '@/domain/history/numeric';
+import { decimate, numericStats } from '@/domain/history/numeric';
 import type { HistorySeries } from '@/domain/history/types';
 
 const LONDON = 'Europe/London';
@@ -70,4 +70,73 @@ test('midnight end creates no phantom day but retains real inclusive-end reports
     expect(buckets[1]).toMatchObject({ start: to, last: value, count: value === null ? 0 : 1, partial: true });
     expect(buckets.reduce((sum, b) => sum + b.count, 0)).toBe(value === null ? 1 : 2);
   }
+});
+
+test('statistics keep count-weighted means for aggregated buckets', () => {
+  const from = Date.parse('2026-01-01T00:00:00Z');
+  const series = {
+    ...base,
+    from,
+    to: from + 86400000,
+    resolution: '1m' as const,
+    data: [
+      { timestamp: from + 60000, value: 10, min: 5, max: 15, last: 15, count: 3 },
+      { timestamp: from + 120000, value: 30, min: 30, max: 30, last: 30, count: 1 },
+    ],
+  };
+  expect(dailyHistoryStats(series, LONDON)[0]).toMatchObject({ min: 5, max: 30, avg: 15, last: 30, count: 4 });
+});
+
+test('aggregated nonlinear extrema stay ordered and the bucket last sample is preserved', () => {
+  const series = {
+    ...base,
+    name: 'color_temp',
+    unit: 'mired',
+    resolution: '1m' as const,
+    data: [{ timestamp: 0, value: 300, min: 250, max: 500, last: 500, count: 2 }],
+  };
+  const displayed = statisticsDisplaySeries(series, { name: 'color_temp', unit: 'mired' } as Expose);
+  expect(displayed.data[0]).toMatchObject({ min: 2000, max: 4000, last: 2000 });
+  expect(numericStats(displayed.data)?.last).toBe(2000);
+});
+
+test('aggregated coverage includes the final bucket width for day boundaries', () => {
+  const from = Date.parse('2026-01-01T00:00:00Z'), to = Date.parse('2026-01-02T00:00:00Z');
+  const series = {
+    ...base,
+    from,
+    to,
+    resolution: '1h' as const,
+    data: [{ timestamp: to - 3600000, value: 10, min: 5, max: 15, last: 15, count: 2 }],
+  };
+  expect(dailyHistoryStats(series, LONDON)[0]).toMatchObject({ partial: false });
+});
+
+test('an aggregated bucket overlapping the range start belongs to the first day', () => {
+  const from = Date.parse('2026-01-01T00:30:00Z'), to = Date.parse('2026-01-01T03:00:00Z');
+  const series = {
+    ...base,
+    from,
+    to,
+    resolution: '1h' as const,
+    data: [
+      { timestamp: Date.parse('2026-01-01T00:00:00Z'), value: 10, min: 5, max: 15, last: 15, count: 2 },
+      { timestamp: Date.parse('2026-01-01T01:00:00Z'), value: 20, min: 20, max: 20, last: 20, count: 1 },
+    ],
+  };
+  const buckets = dailyHistoryStats(series, LONDON);
+  expect(buckets[0]).toMatchObject({ min: 5, max: 20, count: 3 });
+});
+
+test('a one-hour bucket crossing hub midnight marks the affected day partial', () => {
+  // Local midnight in India is 18:30Z; this bucket runs 18:00–19:00Z and crosses it.
+  const from = Date.parse('2026-06-01T18:30:00Z'), to = Date.parse('2026-06-02T18:30:00Z');
+  const series = {
+    ...base,
+    from,
+    to,
+    resolution: '1h' as const,
+    data: [{ timestamp: Date.parse('2026-06-02T18:00:00Z'), value: 10, min: 5, max: 15, last: 15, count: 2 }],
+  };
+  expect(dailyHistoryStats(series, 'Asia/Kolkata')[0].partial).toBe(true);
 });

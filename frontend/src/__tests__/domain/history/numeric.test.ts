@@ -1,5 +1,5 @@
 import { decodeHistory } from '@/contracts/history';
-import { numericStats, decimate } from '@/domain/history/numeric';
+import { numericStats, decimate, decimateAggregated } from '@/domain/history/numeric';
 import { RENDER_LIMIT } from '@/domain/history/types';
 
 test('statistics distinguish no values, zero and sparse samples', () => {
@@ -154,3 +154,33 @@ function timeReduction(points: { timestamp: number; value: number | null }[]): n
   }
   return best;
 }
+
+test('aggregate buckets contribute their sample weight and true extrema', () => {
+  expect(
+    numericStats([
+      { timestamp: 0, value: 10, min: 5, max: 15, last: 15, count: 2 },
+      { timestamp: 60_000, value: 30, min: 30, max: 30, last: 30, count: 1 },
+    ])
+  ).toEqual({ min: 5, max: 30, avg: 50 / 3, last: 30 });
+});
+
+test('aggregate points report the newest sample as last, not the bucket mean', () => {
+  expect(
+    numericStats([{ timestamp: 0, value: 10, min: 5, max: 15, last: 14, count: 2 }])
+  ).toEqual({ min: 5, max: 15, avg: 10, last: 14 });
+});
+
+test('aggregate decimation keeps the global band extrema', () => {
+  const points = Array.from({ length: 5000 }, (_, i) => ({
+    timestamp: i,
+    value: 10,
+    min: i === 1234 ? -5 : 5,
+    max: i === 4321 ? 50 : 15,
+    count: 2,
+    last: 10,
+  }));
+  const reduced = decimateAggregated(points, 200);
+  expect(reduced.length).toBeLessThanOrEqual(200);
+  expect(reduced.some((p) => p.min === -5)).toBe(true);
+  expect(reduced.some((p) => p.max === 50)).toBe(true);
+});

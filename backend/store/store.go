@@ -71,6 +71,9 @@ type AppStore interface {
 	PurgeMetricsBefore(cutoff time.Time) error
 	ViewMetrics(device *devices.Device, from time.Time, to time.Time) (*metrics.DeviceMetricsResult, error)
 	QueryDevice(deviceID string, from, to time.Time, filters []metrics.MetricFilter, collectors map[string]metrics.ExposeResult) (*metrics.DeviceMetricsResult, error)
+	RollupThrough() (time.Time, bool)
+	RollupFrom() (time.Time, bool)
+	QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]metrics.ExposeResult) error
 	ResolveFriendlyName(friendlyName string) string
 	RegisterIsDirtyCallback(cb AppStoreDirtyFlagCallback)
 	AppendAssistantMessage(conversationID string, role assistant.Role, content string) error
@@ -213,6 +216,21 @@ func (s *appStore) ViewMetrics(device *devices.Device, from time.Time, to time.T
 
 func (s *appStore) QueryDevice(deviceID string, from, to time.Time, filters []metrics.MetricFilter, collectors map[string]metrics.ExposeResult) (*metrics.DeviceMetricsResult, error) {
 	return s.metrics.QueryDevice(deviceID, from, to, filters, collectors)
+}
+
+// RollupThrough reports the newest persisted history rollup window.
+func (s *appStore) RollupThrough() (time.Time, bool) {
+	return s.metrics.RollupThrough()
+}
+
+// RollupFrom reports the earliest retained history rollup bucket.
+func (s *appStore) RollupFrom() (time.Time, bool) {
+	return s.metrics.RollupFrom()
+}
+
+// QueryRollups scans persisted history rollup buckets for one device.
+func (s *appStore) QueryRollups(deviceID string, from, to time.Time, resolution string, collectors map[string]metrics.ExposeResult) error {
+	return s.metrics.QueryRollups(deviceID, from, to, resolution, collectors)
 }
 
 func (s *appStore) AppConfig() *settings.AppConfigCache {

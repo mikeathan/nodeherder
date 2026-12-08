@@ -19,6 +19,7 @@
     if (snapshot.zigbee2mqtt.state === 'offline') checks.push('Zigbee2MQTT bridge');
     if (snapshot.storage.lowDisk) checks.push('low disk space');
     if (snapshot.storage.lastMetricsPruneError) checks.push('metrics prune');
+    if (snapshot.storage.metricsRollupState === 'failed') checks.push('history rollups');
     if (!snapshot.integrations.available) checks.push('integrations');
     return checks;
   });

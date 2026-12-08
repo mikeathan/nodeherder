@@ -13,3 +13,14 @@ test('statistics schema retains every aggregate and refuses truncated or empty e
   expect(historyExportUnavailable({ ...series, data: [] })).toMatch(/No recorded/);
   expect(() => historyCSV({ ...series, partial: true }, 'history')).toThrow(/partial/);
 });
+
+test('aggregated history exports the bucket average, extrema and sample count', () => {
+  const aggregated: HistorySeries = {
+    ...series,
+    resolution: '1m',
+    data: [{ timestamp: 0, value: 15, min: 5, max: 25, last: 20, count: 4 }],
+  };
+  const csv = historyCSV(aggregated, 'history');
+  expect(csv.split('\r\n')[0]).toBe('bucket_start,average,min,max,last,samples,unit');
+  expect(csv).toContain('1970-01-01T00:00:00.000Z,15,5,25,20,4,°C');
+});

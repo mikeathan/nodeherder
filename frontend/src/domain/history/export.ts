@@ -1,4 +1,5 @@
 import { dailyHistoryStats } from './stats';
+import { isAggregatedHistory } from './types';
 import type { HistorySeries } from './types';
 export type HistoryMode = 'history' | 'statistics';
 export function historyExportUnavailable(series?: HistorySeries): string {
@@ -22,10 +23,14 @@ const cell = (value: unknown) => {
 export function historyCSV(series: HistorySeries, mode: HistoryMode, zone = 'UTC'): string {
   const error = historyExportUnavailable(series);
   if (error) throw new Error(error);
+  const aggregated = isAggregatedHistory(series);
   const rows: unknown[][] = mode === 'statistics'
     ? [['bucket_start', 'bucket_end', 'min', 'average', 'max', 'last', 'samples', 'unit'],
       ...dailyHistoryStats(series, zone).map((b) => [new Date(b.start).toISOString(), new Date(b.end).toISOString(),
         b.min, b.avg, b.max, b.last, b.count, series.unit])]
-    : [['timestamp', 'value', 'unit'], ...series.data.map((p) => [new Date(p.timestamp).toISOString(), p.value, series.unit])];
+    : aggregated
+      ? [['bucket_start', 'average', 'min', 'max', 'last', 'samples', 'unit'],
+        ...series.data.map((p) => [new Date(p.timestamp).toISOString(), p.value, p.min, p.max, p.last, p.count, series.unit])]
+      : [['timestamp', 'value', 'unit'], ...series.data.map((p) => [new Date(p.timestamp).toISOString(), p.value, series.unit])];
   return rows.map((row) => row.map(cell).join(',')).join('\r\n') + '\r\n';
 }
