@@ -95,7 +95,7 @@ test.describe('automations', () => {
     await expect(ui.devices.state(page)).toBeChecked({ checked: false });
   });
 
-  test('list shows hub automations', async ({ page, ws }) => {
+  test('list shows hub automations', { tag: '@smoke' }, async ({ page, ws }) => {
     await signIn(page, ui.automations.path);
     await ws.waitForReceived('automations');
     await expect(ui.automations.row(page, MOCK.presenceAutomation.name)).toBeVisible();

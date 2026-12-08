@@ -21,7 +21,7 @@ async function customInterval(page: Page, label: string, seconds: string) {
 const openHistory = (page: Page) => page.locator('summary').filter({ hasText: /^History recording/ }).click();
 const openAdvanced = (page: Page) => page.locator('summary').filter({ hasText: /^Advanced Command confirmation/ }).click();
 
-test('sensor adjustment is simple, saves native-unit thresholds and resets live independently of history', async ({ page, ws }, testInfo) => {
+test('sensor adjustment is simple, saves native-unit thresholds and resets live independently of history', { tag: '@responsive' }, async ({ page, ws }, testInfo) => {
   await signIn(page, `/devicepage/${MOCK.presenceAutomation.id}?tab=settings`);
   await expect(page.getByRole('heading', { name: 'Dashboard & activity updates', exact: true })).toBeVisible();
   let input = page.getByRole('spinbutton', { name: 'Ignore changes smaller than for target_distance' });
@@ -64,7 +64,7 @@ test('sensor adjustment is simple, saves native-unit thresholds and resets live 
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
 
-test('shared sensor rules and confirmation timing survive reload', async ({ page, ws }) => {
+test('shared sensor rules and confirmation timing survive reload', { tag: '@responsive' }, async ({ page, ws }) => {
   await signIn(page, '/settings?section=device-defaults');
   await openAdvanced(page);
   const timeout = page.getByRole('spinbutton', { name: 'Command confirmation timeout (milliseconds)' });
@@ -88,7 +88,7 @@ test('shared sensor rules and confirmation timing survive reload', async ({ page
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
 
-test('shared category updates and advanced sensor timing save independently of history', async ({ page, ws }, testInfo) => {
+test('shared category updates and advanced sensor timing save independently of history', { tag: '@responsive' }, async ({ page, ws }, testInfo) => {
   await signIn(page, '/settings?section=device-defaults');
   const diagnostics = await customInterval(page, 'Diagnostics updates', '15');
   await expect.poll(() => ws.sentOf('saveDeviceConfigDefaults').at(-1)?.payload.liveIntervalByCategory?.diagnostic?.value).toBe(15000);
@@ -113,7 +113,7 @@ test('shared category updates and advanced sensor timing save independently of h
   await customInterval(page, 'Diagnostics updates', '30');
 });
 
-test('device categories support custom, zero and reset without changing shared defaults or history', async ({ page, ws }, testInfo) => {
+test('device categories support custom, zero and reset without changing shared defaults or history', { tag: '@responsive' }, async ({ page, ws }, testInfo) => {
   if (testInfo.project.name === 'desktop') await page.setViewportSize({ width: 1440, height: 900 });
   await signIn(page, `/devicepage/${MOCK.presenceAutomation.id}?tab=settings`);
   const mode = page.getByRole('combobox', { name: 'Diagnostics updates', exact: true });

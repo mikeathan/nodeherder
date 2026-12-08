@@ -1,7 +1,7 @@
 import { test, expect, signIn } from './support/fixtures';
 
 // Spec 070 US-02: operation failures survive the toast and are readable after reload.
-test('operation failures stay in the inbox and read state persists', async ({ page }) => {
+test('operation failures stay in the inbox and read state persists', { tag: '@smoke' }, async ({ page }) => {
   let send: ((data: string) => void) | undefined;
   await page.routeWebSocket('ws://localhost:4110/ws', (route) => {
     route.connectToServer();
@@ -31,7 +31,7 @@ test('operation failures stay in the inbox and read state persists', async ({ pa
   await expect(reopened.getByText('All caught up')).toBeVisible();
 });
 
-test('the Overview digest dismisses, stays dismissed and returns for a new event', async ({ page }) => {
+test('the Overview digest dismisses, stays dismissed and returns for a new event', { tag: '@smoke' }, async ({ page }) => {
   let send: ((data: string) => void) | undefined;
   await page.routeWebSocket('ws://localhost:4110/ws', (route) => {
     route.connectToServer();

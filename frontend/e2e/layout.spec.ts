@@ -8,7 +8,9 @@ const PATHS = ['/overview', '/groupdashboard', '/devicedashboard', '/devicelist'
 const SETTINGS_SECTIONS = ['appearance', 'device-defaults', 'storage', 'logger', 'mcp', 'assistant'];
 
 test.describe('responsive layout', () => {
-  test('no horizontal overflow on any main screen', async ({ page }) => {
+  test('no horizontal overflow on any main screen', { tag: '@responsive' }, async ({ page }) => {
+    // Broad 18-page sweep: keep it on the PR lane with a longer budget instead of a nightly variant.
+    test.slow();
     await signIn(page);
     for (const path of [...PATHS, ...SETTINGS_SECTIONS.map((id) => `/settings?section=${id}`)]) {
       await page.goto(path);
@@ -22,7 +24,7 @@ test.describe('responsive layout', () => {
   });
 });
 
-test('mobile hamburger keeps all destinations without a bottom bar or reserved strip', async ({ page }) => {
+test('mobile hamburger keeps all destinations without a bottom bar or reserved strip', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/groupdashboard');
   const menu = page.getByRole('button', { name: 'Open navigation', exact: true });

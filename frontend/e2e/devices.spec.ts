@@ -5,7 +5,7 @@ import { ESPHOME_DEVICES_PATH } from '../src/contracts/esphome';
 
 // Spec 007 US-03: device list and device page.
 test.describe('devices', () => {
-  test('device list shows every hub device and opens a device page', async ({ page }) => {
+  test('device list shows every hub device and opens a device page', { tag: '@smoke' }, async ({ page }) => {
     await signIn(page, ui.devices.listPath);
     await expect(ui.devices.listRows(page)).toHaveCount(MOCK.deviceCount);
     await ui.devices.openFromList(page, MOCK.atticSocket.name);
@@ -13,7 +13,7 @@ test.describe('devices', () => {
     await expect(ui.devices.pageTitle(page)).toContainText(MOCK.atticSocket.name);
   });
 
-  test('ESPHome enrollment and management use the existing device flow', async ({ page }) => {
+  test('ESPHome enrollment and management use the existing device flow', { tag: '@smoke' }, async ({ page }) => {
     const requests: { method: string; body?: Record<string, unknown> }[] = [];
     let item: Record<string, unknown> | null = null;
     await page.route(`**/api${ESPHOME_DEVICES_PATH}**`, async (route) => {
@@ -110,7 +110,7 @@ test.describe('devices', () => {
     } finally { releaseFirst(); }
   });
 
-  test('ESPHome entity sections are sorted, searchable and paginated', async ({ page }, info) => {
+  test('ESPHome entity sections are sorted, searchable and paginated', { tag: '@responsive' }, async ({ page }) => {
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const state = await response.json();
@@ -155,13 +155,13 @@ test.describe('devices', () => {
     await configuration.getByLabel('Search device configuration').fill('12');
     await expect(configuration.getByText('config 12', { exact: true })).toBeVisible();
     await expect(configuration.getByText('config 09', { exact: true })).toHaveCount(0);
-    for (const width of info.project.name === 'desktop' ? [1440, 768, 375] : [page.viewportSize()!.width]) {
+    for (const width of [1440, 768, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
     }
   });
 
-  test('device configuration explains known settings without inventing unknown ones', async ({ page }, info) => {
+  test('device configuration explains known settings without inventing unknown ones', { tag: '@responsive' }, async ({ page }) => {
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const state = await response.json();
@@ -202,13 +202,13 @@ test.describe('devices', () => {
     await expect(source).toHaveAttribute('rel', 'noopener noreferrer');
     await expect(configuration.getByRole('button', { name: 'About Mystery Setting' })).toHaveCount(0);
 
-    for (const width of info.project.name === 'desktop' ? [1280, 375] : [page.viewportSize()!.width]) {
+    for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
     }
   });
 
-  test('device configuration resets documented defaults and skips unknown settings', async ({ page }, info) => {
+  test('device configuration resets documented defaults and skips unknown settings', { tag: '@responsive' }, async ({ page }) => {
     const sent: { id: string; name: string; value: unknown }[] = [];
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
@@ -287,16 +287,17 @@ test.describe('devices', () => {
     expect(sent.some((message) => message.name === 'mystery_setting')).toBe(false);
     expect(sent.some((message) => message.name === 'factory_reset_mmwave_sensor')).toBe(false);
 
-    for (const width of info.project.name === 'desktop' ? [1280, 375] : [page.viewportSize()!.width]) {
+    for (const width of [1280, 375]) {
       await page.setViewportSize({ width, height: 900 });
       expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
     }
   });
 
-  test('spatial mappings save and show only current provider reports', async ({ page }, info) => {
+  test('spatial mappings save and show only current provider reports', { tag: '@responsive' }, async ({ page }, info) => {
     // This scenario walks the whole spatial surface — mapping, live view, calibration, the
     // Positions player and the spec 067 playback flows — in one ordered story. Keep it as one
     // intentional walk; spec 080 removed the fixed timer waits that made it slow.
+    test.slow();
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const state = await response.json();
@@ -976,6 +977,8 @@ test.describe('devices', () => {
 });
 
 test('ESPHome polling retains rows and does not erase a save failure', async ({ page }) => {
+  // Measured ~13 s on the old 30 s budget; keep headroom on slower CI runners.
+  test.slow();
   let failLoad = false;
   let reads = 0;
   await page.route(`**/api${ESPHOME_DEVICES_PATH}**`, async (route) => {

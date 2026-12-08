@@ -82,7 +82,9 @@ test('snapshot failure and retry preserve socket truth and content position', as
 });
 
 for (const path of ['/groupdashboard', '/panel']) {
-  test(`actual connection loss on ${path} keeps content stable and opens the header status`, async ({ page }, testInfo) => {
+  test(`actual connection loss on ${path} keeps content stable and opens the header status`, { tag: '@smoke' }, async ({ page }, testInfo) => {
+    // Both reconnect waits are 10 s; give the case room instead of nesting them in a 15 s budget.
+    test.slow();
     let unavailable = false;
     let close!: () => void;
     await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
@@ -127,7 +129,7 @@ for (const path of ['/groupdashboard', '/panel']) {
   });
 }
 
-test('permit countdown survives panel navigation and resets for the next confirmed session', async ({ page }) => {
+test('permit countdown survives panel navigation and resets for the next confirmed session', { tag: '@smoke' }, async ({ page }) => {
   let send!: (active: boolean) => void;
   await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
     socket.connectToServer();

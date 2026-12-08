@@ -1,7 +1,7 @@
 import { test, expect, signIn } from './support/fixtures';
 
 // Spec 072: the mobile All devices lens starts compact; filters expand on demand.
-test('mobile All devices keeps filters collapsed until requested', async ({ page }) => {
+test('mobile All devices keeps filters collapsed until requested', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/groupdashboard?lens=devices');
 
@@ -22,7 +22,7 @@ test('mobile All devices keeps filters collapsed until requested', async ({ page
   await expect(page.locator('#nh-device-filters')).toBeHidden();
 });
 
-test('mobile deep links with active filters open the panel', async ({ page }) => {
+test('mobile deep links with active filters open the panel', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/groupdashboard?lens=devices&status=offline');
   await expect(page.locator('.nh-filter-toggle')).toHaveAttribute('aria-expanded', 'true');

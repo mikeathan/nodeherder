@@ -19,7 +19,11 @@
     "preview": "vite preview",
     "preview:e2e": "vite preview --port 4100 --strictPort",
     "test:e2e": "npm run build:e2e && playwright test",
-    "test:e2e:built": "playwright test"
+    "test:e2e:built": "playwright test",
+    "test:e2e:desktop": "npm run build:e2e && playwright test --project=desktop",
+    "test:e2e:mobile": "npm run build:e2e && playwright test --project=mobile",
+    "test:e2e:changed": "npm run build:e2e && playwright test --only-changed=origin/main",
+    "test:e2e:failed": "npm run build:e2e && playwright test --last-failed"
   },
   "jest": {
     "globalSetup": "<rootDir>/jest.global-setup.cjs",

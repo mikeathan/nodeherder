@@ -27,7 +27,7 @@ test('system health renders the snapshot and the header indicator follows change
   await expect(indicator).toHaveCount(0);
 });
 
-test('system health page is keyboard reachable and reports counters since start', async ({ page, ws }) => {
+test('system health page is keyboard reachable and reports counters since start', { tag: '@responsive' }, async ({ page, ws }) => {
   await signIn(page, '/settings?section=system');
   const refresh = page.getByRole('button', { name: 'Refresh' });
   await refresh.focus();

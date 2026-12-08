@@ -13,19 +13,20 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 | Deployment Tooling (Ubuntu) | Local launcher startup/shutdown/descendant cleanup; generated reporting-defaults drift and generator regressions; CLI scope/failure/dry-run/version regressions and backend storage ownership checks; nginx routing/caching assertions; real Compose merge, required variables, paths/ports/network, healthchecks, pinned images and logging using dummy fixtures |
 | Backend Tests and Build | Go module checksum changes, Linux compilation failures, uncached unit regressions, `go vet` findings, new golangci-lint findings (staticcheck, errcheck, gosec, bodyclose, ineffassign, unused), reachable Go vulnerabilities, and a Go coverage profile |
 | Backend Race Detection | Concurrent accesses exercised by backend tests; not proof that all races are absent |
-| Frontend Tests, Lint and Build | Locked install failures, mock fixture route regressions, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/TypeScript compilation, production bundle failures, and a Jest coverage report |
-| Frontend E2E (desktop/mobile, shard 1/4) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
+| Frontend Tests, Lint and Build | Locked install failures, mock fixture route regressions, HIGH/CRITICAL advisories in shipped npm dependencies, existing ESLint errors, Jest regressions, Vue/TypeScript compilation, production bundle failures, more than five quarantined browser cases, and a Jest coverage report |
+| Frontend E2E (desktop 4 shards, mobile 2 shards) | Broken user flows in a real Chromium at desktop and phone sizes: OAuth sign-in/out, dashboards and device commands, automation save payloads, device pages; UI-created dial toggles also execute through the real Go engine with in-memory MQTT (never real devices) |
 | Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; non-root user and healthcheck metadata; OCI version label; `/healthz`/`/readyz` behaviour without a broker; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
 | Real Stack Smoke | One `compose.yml` project starts Mosquitto, backend and frontend from the built images with dummy config; backend health/readiness, nginx proxy, auth-mode route, broker listener and publish/subscribe round-trip; offline backup → wipe → restore → health/auth probe; no Z2M or household device |
 | Publish (main pushes only) | Multi-arch GHCR push failures for either component; releases the tagged version and `latest` after every verification job succeeds |
 
-Container jobs build/load images on disposable runners and never push them. The
-main-push `tag` job only creates and pushes the git tag. A separate `publish` matrix
+Container jobs build/load images on disposable runners and never push them. Within
+`ci.yml`, the main-push `tag` job only creates and pushes the git tag. A separate `publish` matrix
 job then builds backend and frontend in parallel and pushes
 `ghcr.io/<owner>/nodeherder-{backend,frontend}` for `linux/amd64` and `linux/arm64`
 with SBOM and provenance attestations. Both jobs use the short-lived `GITHUB_TOKEN`
 (`contents: write` for the tag, `packages: write` for the images), not a stored registry
-secret. Image tags are the unprefixed release version (`2.2.0`) while the git tag is
+secret. The separate nightly workflow's failure job has `issues: write` only to report a failed
+slow run. Image tags are the unprefixed release version (`2.2.0`) while the git tag is
 `v2.2.0`. Builder stages run on `$BUILDPLATFORM`, so arm64 compiles natively on the
 amd64 runner; QEMU is installed only for the frontend job, whose nginx stage runs
 `apk upgrade` with target binaries. Smoke containers use `--network none`,
@@ -43,19 +44,53 @@ and `publish` jobs can write, after all checks succeed.
 
 ## E2E elapsed time and isolation
 
-E2E uses eight independent shard jobs: desktop/mobile × shards 1/4.
+E2E uses six independent shard jobs: desktop × 4 and mobile × 2.
 `fullyParallel: true` shards by individual test rather than by file, which keeps the shards
 even. Each shard starts a fresh mock hub, isolated Go automation hub, and prebuilt UI bundle
 server, with one Playwright worker. Keep `workers: 1`: the hubs have mutable shared state, so
-tests in a job run one at a time. Matrix failures do not cancel other partitions. All four
-must pass through the existing `Run Tests` aggregate, on PRs, main and merge groups.
-The same tests, assertions, leak-cycle counts, retries and deadlines remain enabled.
+tests in a job run one at a time. Matrix failures do not cancel other partitions. Every
+partition must pass through the existing `Run Tests` aggregate, on PRs, main and merge groups.
+The desktop project runs every case except deliberate soak (`@slow`) and quarantined
+(`@quarantine`) cases; the mobile project additionally filters to `@responsive`/`@smoke` so it
+does not repeat viewport-independent flows. The short 5-cycle leak check remains on the PR lane;
+the full 50-cycle version runs in the nightly slow lane.
+
+### Browser test tags and the slow lane
+
+- `@responsive` — the case asserts phone/tablet layout, bounding boxes, overflow, safe area,
+  touch, a bottom sheet, the mobile navigation drawer or a narrow control layout. Mobile keeps
+  every one of these; desktop also runs them.
+- `@smoke` — a small core flow that must boot on mobile (sign-in, Home and one device command,
+  device list, settings sections, connection banner, notification inbox, panel rooms, automation
+  list, entity control).
+- `@slow` — deliberate soak work (the 50-cycle dialog leak check). PR and ordinary local runs
+  exclude it; `.github/workflows/e2e-nightly.yml` runs it on a schedule and on
+  `workflow_dispatch`, and comments on or opens one `Nightly E2E failed` issue when it fails.
+- `@quarantine` — a known flake with an issue annotation, an owner and a removal date. PR runs
+  exclude it; the nightly lane runs it on desktop (mobile when it is also `@responsive`/`@smoke`).
+  At most five cases may be quarantined at once.
+
+Ordinary cases that legitimately need more than the 15 s default call `test.slow()` with a
+reason; they stay on the PR lane unless they are deliberate soak loops.
+
+### Nightly slow lane
+
+[`e2e-nightly.yml`](../.github/workflows/e2e-nightly.yml) runs daily at 04:17 UTC and on
+`workflow_dispatch`. It builds the e2e bundle and Go fixture, sets `E2E_INCLUDE_SLOW=1`, and runs
+`--grep '@slow|@quarantine'` on desktop and mobile in one job. It uploads `nightly` with the
+report and timings; a failed test step also uploads `nightly-failure` containing the
+`e2e-report.cjs` summary. The `report-failure` job downloads that summary, comments on the open
+`Nightly E2E failed` issue or opens one, and includes the run URL and failing cases. Run the
+workflow manually from the Actions tab to reproduce; a preflight lists both projects and fails if
+either has no `@slow`/`@quarantine` cases, so a tag change cannot silently empty the lane. Locally:
+`E2E_INCLUDE_SLOW=1 npx playwright test --grep '@slow|@quarantine'` runs both projects. Inspect the
+artifacts before changing the shard totals.
 
 Every shard restores `frontend/node_modules` from an `actions/cache` entry keyed on `.nvmrc`
 and the lockfile, and runs `npm ci` only on a miss. It then builds its own e2e bundle
 (`npm run build:e2e`, a few seconds) and compiles the Go browser fixture, and runs
 `playwright test` directly. Shards do not wait for a prepare job: a shared build job would
-serialize all eight shards behind it and could cost more wall clock than the repeated local
+serialize all six partitions behind it and could cost more wall clock than the repeated local
 build. The cache only removes install time; a miss still works.
 
 Browser tests run against the production-mode bundle served by `vite preview` on port 4100.
@@ -103,6 +138,19 @@ summary: per-shard duration and counts, the 15 slowest tests, flaky tests (passe
 retry) and failures. It is not part of the `Run Tests` gate. Locally:
 `node frontend/tools/quality/e2e-report.cjs frontend/test-results/timings.json`.
 
+### Flake policy
+
+CI keeps `retries: 1` for diagnosis and the summary lists every case that passed on retry. Do
+not hide a repeat failure with more retries or sleeps; fix the determinism or quarantine it.
+
+A quarantined case carries `{ tag: '@quarantine', annotation: { type: 'issue', description:
+'<issue URL>' } }`, names an owner and a removal date in the issue, and is excluded from PR runs
+and included in the nightly lane. At most five cases may be quarantined at once. Enabling
+`failOnFlakyTests` is the next gate once the suite is clean; it is not switched on while known
+flakes remain.
+
+### Measured timings and reproduction
+
 Measured before this change in [PR run 39298242659](https://github.com/mikeathan/nodeherder/actions/runs/39298242659)
 (2026-10-19):
 
@@ -124,13 +172,16 @@ because of apt mirror variance, not test cost. The Playwright container image re
 that step entirely, so a shard is now compile, install dependencies, and about two
 minutes of tests.
 
-The E2E log contains 155 passed cases and nine existing desktop skips for phone-only
-checks. Entity-dialog tests cost about 145s across both viewports, including about
+The pre-096 desktop project (50-cycle included) listed 241 cases (232 passed, nine phone-only
+skips); the 2026-10-19 run quoted above logged 155 passes. The PR-filtered lane also lists 241
+because the 50-cycle case is replaced on the PR lane by the 5-cycle variant. Entity-dialog tests
+cost about 145s across both viewports, including about
 50s for the two 50-cycle leak checks. Spec 080 removed the remaining timer waits:
 confirmation timeouts, the permit countdown and the ESPHome poll use `page.clock`;
 home pushes the device report it needs; layout checks wait for `#nh-content` and the
-absence of `aria-busy` skeletons instead of `networkidle`. The 50-cycle leak checks
-and the long spatial walk keep their deliberate budgets until the slow lane lands.
+absence of `aria-busy` skeletons instead of `networkidle`. Spec 096 keeps a 5-cycle leak
+check on the PR lane, moves the 50-cycle version to the nightly lane, and leaves the long
+spatial walk and geometry sweeps on the PR lane with `test.slow()`.
 Ordinary backend package execution is heaviest in automations
 (21.7s) and controllers (16.3s); some tests use real-time waits. Compilation and
 package scheduling also contribute to job duration.
@@ -138,16 +189,12 @@ package scheduling also contribute to job duration.
 The matching [main run 39299251928](https://github.com/mikeathan/nodeherder/actions/runs/39299251928)
 took 7m15s, with E2E at 6m53s. The earlier main run 39053480876 took 4m22s,
 with E2E at 4m02s; the intervening change expanded entity-dialog/history coverage.
-Main verifies the merged commit with the full suite again, then tags. The current
-adjustment speeds both PR and main runs. Based on the measured file durations, the
-partitions should take roughly 1.5–2 minutes each including setup once the
-Playwright image removes the install step. Four shards per project are used because
-the remaining floor is fixed overhead (about 33s container start plus Go/Node setup)
-and ~30 tests per shard, so more shards buy little while the repository is public and
-run minutes are not billed. Four E2E
-runners add installation/runner overhead and may queue under account concurrency
-limits. Use the run summary's per-shard durations before changing the partition count. Tests execute afresh; existing dependency/build
-caches remain enabled.
+Main verifies the merged commit with the same filtered PR lane, then tags. The current
+adjustment speeds both PR and main runs. Desktop keeps four partitions; mobile now runs
+only `@responsive`/`@smoke` cases. The first run summary decides the wall clock (expect
+~2.5–3 min); E2E-09 is the next lever if it misses 2.5 min. The remaining floor is fixed overhead (about 33s container start plus Go/Node
+setup); use the run summary's per-shard durations before changing the partition count.
+Tests execute afresh; existing dependency/build caches remain enabled.
 
 Reproduce one partition from `frontend/`, using Node from `.nvmrc` and only isolated
 mock servers (do not run these commands concurrently on the same default ports):
@@ -157,13 +204,16 @@ CI=true PLAYWRIGHT_JSON_OUTPUT_FILE=test-results/timings.json \
   npm run test:e2e -- --project=desktop --shard=1/4 --reporter=list,html,json
 ```
 
-Repeat for desktop shards 2–4 and mobile shards 1–4. Locally `npm run test:e2e` builds the
-bundle first; `npm run test:e2e:built` reuses an existing `dist` for repeated runs. See
-[spec 023](../specs/023-ci-and-device-controls/plan.md) for discovery, local execution and
-remaining rollout verification. Sharding follows [Playwright's documented behaviour](https://playwright.dev/docs/test-sharding)
+Repeat for desktop shards 2–4 and mobile shards 1–2
+(`--project=mobile --shard=1/2` or `2/2`). Locally `npm run test:e2e` builds the bundle first;
+`npm run test:e2e:desktop`, `test:e2e:mobile`, `test:e2e:changed` and `test:e2e:failed`
+build once and run the focused subset. `npm run test:e2e:built` reuses an existing `dist` for
+repeated runs. See [spec 023](../specs/023-ci-and-device-controls/plan.md) for discovery, local
+execution and remaining rollout verification. Sharding follows
+[Playwright's documented behaviour](https://playwright.dev/docs/test-sharding)
 with `fullyParallel` (test-level partitions).
 
-Local validation (macOS/Node 24): the unchanged suite passed in 3.7 minutes;
+Before spec 096, local validation (macOS/Node 24): the unchanged suite passed in 3.7 minutes;
 individual fresh-server partitions passed in 54.4s, 51.4s, 66.7s and 54.2s.
 The executed reports cover the same 164 cases exactly once (155 passes, nine
 existing skips). GitHub installation and queue time are excluded from these results.

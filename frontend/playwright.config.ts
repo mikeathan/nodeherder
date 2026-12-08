@@ -16,6 +16,13 @@ process.env.NODEHERDER_E2E_RUN_ID ??= randomUUID();
 // for debugging with E2E_DEV_SERVER=1.
 const devServer = process.env.E2E_DEV_SERVER === '1';
 const hubBinary = process.env.E2E_HUB_BINARY;
+// The PR lane skips deliberate soak and quarantined cases. The nightly slow lane sets
+// E2E_INCLUDE_SLOW=1 and selects them with --grep; ordinary local runs keep the short variants.
+const includeSlow = process.env.E2E_INCLUDE_SLOW === '1';
+const excludeSlow = includeSlow ? undefined : /@slow|@quarantine/;
+// Mobile reruns only viewport-sensitive and core smoke flows; @slow cases join only when they are
+// also @responsive, so a desktop-only quarantine cannot leak into the mobile lane.
+const mobileTags = /@responsive|@smoke/;
 const hubCommand = hubBinary
   ? `${hubBinary} -test.run '^TestAutomationBrowserHub$' -test.timeout=20m`
   : 'go test -count=1 -timeout=20m -run "^TestAutomationBrowserHub$" ./internal';
@@ -38,7 +45,7 @@ export default defineConfig({
   // through. A retry keeps the signal honest: a real defect fails both attempts, and a flake is
   // reported as "flaky" rather than hiding. Reproduce locally by running the file directly.
   retries: CI ? 1 : 0,
-  timeout: 30_000,
+  timeout: 15_000,
   expect: { timeout: 7_000 },
   reporter: CI ? [['list'], ['html', { open: 'never' }]] : 'list',
   use: {
@@ -47,8 +54,17 @@ export default defineConfig({
     screenshot: 'only-on-failure',
   },
   projects: [
-    { name: 'desktop', use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } } },
-    { name: 'mobile', use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } } },
+    {
+      name: 'desktop',
+      grepInvert: excludeSlow,
+      use: { ...devices['Desktop Chrome'], viewport: { width: 1280, height: 800 } },
+    },
+    {
+      name: 'mobile',
+      grep: mobileTags,
+      grepInvert: excludeSlow,
+      use: { ...devices['Pixel 7'], viewport: { width: 390, height: 844 } },
+    },
   ],
   webServer: externalServers
     ? undefined

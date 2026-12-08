@@ -26,6 +26,28 @@ Install dependencies:
 npm ci
 ```
 
+## Browser tests
+
+Playwright drives the built bundle against an isolated Node mock and a Go fixture with in-memory
+MQTT. Never point these commands at a household hub: they toggle synthetic devices and save
+automations.
+
+```bash
+npm run test:e2e:desktop   # full desktop suite except @slow/@quarantine
+npm run test:e2e:mobile    # only @responsive and @smoke cases
+npm run test:e2e:changed   # changed test files since origin/main
+npm run test:e2e:failed    # only cases that failed last time
+npm run test:e2e           # build and run the PR suites (filtered)
+```
+
+`test:e2e:changed` runs the test files changed against `origin/main`; fetch that ref
+first in a fresh clone. `test:e2e:failed` replays failures from the previous run, so it needs a
+prior run with failures to be meaningful.
+The mobile project is a focused layout/touch lane, not a second full run. `@slow` soak checks
+run in the [nightly slow lane](../docs/ci.md#nightly-slow-lane); `@quarantine` cases need an issue,
+an owner and a removal date (see [docs/ci.md](../docs/ci.md#flake-policy)). CI remains the merge
+gate.
+
 ## Environment Configuration
 
 The application uses environment variables for configuration. Two environment files are available:

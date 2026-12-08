@@ -71,7 +71,7 @@ test('usage is read-only, formatted with units and refreshable', async ({ page }
   await expect(page.getByText('Metrics database', { exact: true })).toBeVisible();
 });
 
-test('retention controls are disabled while the hub is disconnected', async ({ page }) => {
+test('retention controls are disabled while the hub is disconnected', { tag: '@responsive' }, async ({ page }) => {
   let disconnected = false;
   let disconnect: (() => Promise<void>) | undefined;
   await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {

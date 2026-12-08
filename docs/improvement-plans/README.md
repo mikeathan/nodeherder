@@ -23,7 +23,7 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
 | 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene |
 | 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092) |
-| 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077) |
+| 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077; E2E-06/07/08/10/11 spec 096, CI timing pending) |
 
 ## Suggested order
 
@@ -36,7 +36,7 @@ lightweight path. Nothing here records approval, ratification or an exception.
    PERF-09, including hub-zone history calendar boundaries, daily buckets, custom ranges, panel/
    spatial/status clocks and chart ticks, plus MCP explicit `from`/`to` ranges. **Done (spec 094):**
    PERF-00, PERF-02, PERF-04, PERF-06 and the PERF-08 level policy. **Implemented (spec 095):**
-   FEAT-08 history rollups (local checks; maintainer review pending). **Next (structural):** DEP-08/DEP-09, E2E-06…E2E-11, DOC-02…DOC-09, CI-07
+   FEAT-08 history rollups (local checks; maintainer review pending). **Next (structural):** DEP-08/DEP-09, E2E-09, DOC-02…DOC-09, CI-07
    release notes.
 5. **Features:** FEAT-01 (health), FEAT-02 (hub settings) and FEAT-08 (history rollups, spec 095) are
    implemented locally; FEAT-03…FEAT-07 and FEAT-09…FEAT-11 remain.

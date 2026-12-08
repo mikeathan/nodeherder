@@ -29,7 +29,7 @@ test('settings rail groups sections and keeps the open one in the URL', async ({
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
 });
 
-test('each section is reachable by URL and exposes exactly one section heading', async ({ page }) => {
+test('each section is reachable by URL and exposes exactly one section heading', { tag: '@smoke' }, async ({ page }) => {
   const sections: [string, string][] = [
     ['appearance', 'Appearance'],
     ['general', 'Hub & MQTT'],
@@ -74,7 +74,7 @@ test('retired and unknown section ids resolve instead of failing', async ({ page
   await expect(page.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible();
 });
 
-test('rail is keyboard operable and scrolls horizontally on a phone', async ({ page }) => {
+test('rail is keyboard operable and scrolls horizontally on a phone', { tag: '@responsive' }, async ({ page }) => {
   await signIn(page, '/settings');
   const rail = page.getByRole('navigation', { name: 'Settings sections' });
   const assistant = rail.getByRole('link', { name: 'Assistant' });

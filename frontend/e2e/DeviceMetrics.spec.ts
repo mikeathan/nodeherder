@@ -233,7 +233,7 @@ test.beforeEach(async ({ page }) => {
   });
 });
 
-test('read-only environmental view has approved chart treatment and no adjustment control', async ({ page }, info) => {
+test('read-only environmental view has approved chart treatment and no adjustment control', { tag: '@responsive' }, async ({ page }, info) => {
   await signIn(page, '/groupdashboard');
   await page.locator(`[data-device="${fixtureId}"][data-expose="temperature"] .nh-tile-body`).click();
   const dialog = page.getByRole('dialog', { name: 'Temperature', exact: true });
@@ -280,7 +280,7 @@ test('aggregated history renders the labelled mean and range band', async ({ pag
   await expect(history.locator('.nh-history-canvas[data-ready="true"]')).toBeVisible();
 });
 
-test('binary history renders labelled lanes at phone, tablet and desktop widths', async ({ page }, info) => {
+test('binary history renders labelled lanes at phone, tablet and desktop widths', { tag: '@responsive' }, async ({ page }, info) => {
   await signIn(page, `/devicepage/${fixtureId}?tab=history&expose=contact`);
   const history = page.getByRole('region', { name: 'Device history' });
   const chart = history.locator('.state-chart');
@@ -345,7 +345,9 @@ test('binary history renders labelled lanes at phone, tablet and desktop widths'
   }
 });
 
-test('binary history aggregates 10,000 samples within the responsive pixel budget', async ({ page, ws }, info) => {
+test('binary history aggregates 10,000 samples within the responsive pixel budget', { tag: '@responsive' }, async ({ page, ws }, info) => {
+  // The 10k-sample stress case is deliberate; keep it on the PR lane with a longer budget.
+  test.slow();
   let served: { from: number; to: number } | null = null;
   await serveContactHistory(page, (from, to) => {
     served = { from, to };
@@ -410,7 +412,7 @@ test('binary history aggregates 10,000 samples within the responsive pixel budge
 });
 
 
-test('binary history focuses recent sparse activity in the same chart without changing the selected range', async ({ page, ws }, info) => {
+test('binary history focuses recent sparse activity in the same chart without changing the selected range', { tag: '@responsive' }, async ({ page, ws }, info) => {
   await serveContactHistory(page, sparseContactSamples);
   let queries = 0;
   page.on('request', (request) => { if (request.url().endsWith('/api/metrics/query')) queries++; });
@@ -477,7 +479,7 @@ test('binary history focuses recent sparse activity in the same chart without ch
   expect(ws.sentOf('deviceSetValue')).toHaveLength(0);
 });
 
-test('history zoom uses mouse, wheel, keyboard and touch without additional requests or commands', async ({ page, ws }, info) => {
+test('history zoom uses mouse, wheel, keyboard and touch without additional requests or commands', { tag: '@responsive' }, async ({ page, ws }, info) => {
   let requests = 0;
   page.on('request', (r) => { if (r.url().endsWith('/api/metrics/query')) requests++; });
   await signIn(page, `/devicepage/${fixtureId}?tab=history&expose=temperature`);
@@ -634,7 +636,7 @@ test('partial history names its coverage, disables export and narrows only on re
   await expect.poll(() => ui.history.selected(page, 'Period')).toBe('Custom');
 });
 
-test('full history stays readable at desktop, tablet and phone widths in both themes', async ({ page }, info) => {
+test('full history stays readable at desktop, tablet and phone widths in both themes', { tag: '@responsive' }, async ({ page }, info) => {
   await signIn(page, `/devicepage/${fixtureId}?tab=history&expose=temperature`);
   const chart = page.locator('[data-history-chart]');
   for (const theme of ['dark', 'light']) {
@@ -657,7 +659,7 @@ test('full history stays readable at desktop, tablet and phone widths in both th
   }
 });
 
-test('desktop history uses a quiet labelled toolbar for many entities and ranges', async ({ page }, info) => {
+test('history toolbar stays quiet for many entities and collapses at phone width', { tag: '@responsive' }, async ({ page }, info) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await signIn(page, `/devicepage/${fixtureId}?tab=history`);
   await ui.history.choose(page, 'Entity', 'Current');
@@ -705,7 +707,7 @@ test('desktop history uses a quiet labelled toolbar for many entities and ranges
   await expect(toolbar.getByRole('button', { name: 'History options', exact: true })).toBeVisible();
 });
 
-test('phone metrics prioritise a large plot with options and chart tools on demand', async ({ page }, info) => {
+test('phone metrics prioritise a large plot with options and chart tools on demand', { tag: '@responsive' }, async ({ page }, info) => {
   await page.setViewportSize({ width: 384, height: 854 });
   await signIn(page, `/devicepage/${fixtureId}?tab=history&expose=color_temp`);
   const history = page.getByRole('region', { name: 'Device history' });
