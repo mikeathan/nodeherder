@@ -14,7 +14,7 @@ Toolchain files supersede older setup versions: [go.mod](../../backend/go.mod),
 | MCP/assistant | `backend/internal/mcp/`, `backend/models/assistant/`, `backend/store/assistant.go` | Resolver/intent/transport/assistant tests |
 | Browser state/network | `frontend/src/{store,contracts,services}/` | `frontend/src/__tests__/` |
 | UI | `frontend/src/{components,composables,router}/`; pure UI logic `frontend/src/domain/`, appearance `frontend/src/theme/`, tokens `frontend/src/assets/styles/` | Jest `frontend/src/__tests__/domain/`, Playwright `frontend/e2e/` |
-| Dev/deployment | Compose/Dockerfiles, `scripts/`, `frontend/tools/server/`, `.github/workflows/ci.yml`, `.github/workflows/e2e-nightly.yml` | Setup/mocks/CI |
+| Dev/deployment | Compose/Dockerfiles, `scripts/`, `frontend/tools/server/`, `docs/setup.md`, `docs/upgrade.md`, native units in `docs/service/`, nginx example in `docs/nginx/`, `.github/workflows/ci.yml`, `.github/workflows/e2e-nightly.yml` | Setup/upgrade/CI |
 
 Braces group directories, not literal paths. Backend layers: models, repositories/
 store, services/controllers, transports. MCP separates transport/server/resources/

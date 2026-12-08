@@ -18,8 +18,8 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | 02 | [Backend correctness](02-backend-correctness.md) | BEC | Concrete bugs: caches, MQTT, shutdown, timezone, status codes (implemented: spec 075) |
 | 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088; PERF-05/07/09 and PERF-08 round-trip spec 092) |
 | 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA (implemented: FEUI-07 spec 092) |
-| 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch (implemented: spec 083–084; DEP-06/07 specs 089–090) |
-| 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases (implemented: CI-01/02, spec 078) |
+| 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch (implemented: spec 083–084; DEP-06/07 specs 089–090; DEP-08/09 spec 098, local checks) |
+| 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases (implemented: CI-01/02 spec 078; CI-07 release notes spec 099) |
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
 | 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene |
 | 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092) |
@@ -36,8 +36,10 @@ lightweight path. Nothing here records approval, ratification or an exception.
    PERF-09, including hub-zone history calendar boundaries, daily buckets, custom ranges, panel/
    spatial/status clocks and chart ticks, plus MCP explicit `from`/`to` ranges. **Done (spec 094):**
    PERF-00, PERF-02, PERF-04, PERF-06 and the PERF-08 level policy. **Implemented (spec 095):**
-   FEAT-08 history rollups (local checks; maintainer review pending). **Next (structural):** DEP-08/DEP-09, E2E-09, DOC-02…DOC-09, CI-07
-   release notes.
+   FEAT-08 history rollups (local checks; maintainer review pending). **Implemented (spec 099):**
+   CI-07 GitHub Release notes (local checks; live run UNRUN). **Implemented (spec 098):**
+   DEP-08/DEP-09 native templates and upgrade runbook (local checks). **Next (structural):**
+   E2E-09, DOC-02…DOC-09.
 5. **Features:** FEAT-01 (health), FEAT-02 (hub settings) and FEAT-08 (history rollups, spec 095) are
    implemented locally; FEAT-03…FEAT-07 and FEAT-09…FEAT-11 remain.
 

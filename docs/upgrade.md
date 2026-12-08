@@ -1,0 +1,229 @@
+# Upgrade runbook
+
+Applies to Compose, published-image and native installs. It owns the upgrade **sequence**
+and rollback decisions; installation detail lives in [setup](setup.md), backup detail in
+[Backup, restore and compaction](setup.md#backup-restore-and-compaction), and native units
+in [native deployment assets](service/README.md).
+
+An upgrade changes running software and sometimes data. Take a backup you have verified
+before changing anything. This runbook does not authorise skipping the repository's
+spec/plan process for a code change.
+
+## 1. Identify the current deployment and version
+
+| Deployment | Current version | Data |
+| --- | --- | --- |
+| Compose local build | image label / sidebar version | `backend/data`, `backend/configs`, Docker volumes |
+| Compose published image | `--image-tag` used at start, image label | same |
+| Native | `/opt/nodeherder/backend/nodeherder` build/sidebar | `/opt/nodeherder/backend/{data,configs}`, `/var/lib/nodeherder` |
+
+```bash
+# Compose
+./scripts/manage-stack.sh status
+docker image inspect nodeherder-frontend:2.2.0 \
+  --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
+
+# Native
+systemctl status nodeherder.target
+journalctl -u nodeherder-backend --no-pager -n 200 | grep 'NodeHerder .* starting' | tail -1
+```
+
+Read the target release notes/PR description. Note whether it contains a MAJOR/minor/patch
+bump, a storage migration, a configuration change, or a Zigbee2MQTT/Mosquitto major. If a
+change is plausibly breaking, treat it as MAJOR until reviewed.
+
+## 2. Back up before upgrading
+
+The backend must be stopped for an offline archive. Archives exclude logs and usually
+managed keyrings; back up the environment files and keys separately.
+
+### Compose
+
+```bash
+# Stops only the backend, writes an archive, restarts it.
+./scripts/manage-stack.sh backup --to backups
+
+# Include the managed integration/device-provider keyrings when encrypted rows must survive.
+./scripts/manage-stack.sh backup --to backups --include-keys
+
+# Verify the archive before relying on it.
+ARCHIVE=$(ls -t backups/nodeherder-*.tar.gz | head -1)
+tar -tzf "$ARCHIVE" | head
+tar -xOzf "$ARCHIVE" manifest.json
+```
+
+Keep `backend/.env*`, the root `.env` and any external `INTEGRATION_KEYRING_FILE` /
+`DEVICE_PROVIDER_KEYRING_FILE` in your own secret backup. External key files are never in
+the archive. If the archive contains managed keys, store it as a secret (mode `0600`) and
+move it to encrypted storage.
+
+### Native
+
+```bash
+sudo install -d -o nodeherder -g nodeherder -m 0750 /var/lib/nodeherder/backups
+sudo systemctl stop nodeherder.target
+sudo -u nodeherder bash -c '
+  set -a; . /etc/nodeherder/nodeherder.env; set +a
+  cd /opt/nodeherder/backend
+  ./nodeherder -backup /var/lib/nodeherder/backups/nodeherder-$(date -u +%Y%m%dT%H%M%SZ).tar.gz
+'
+sudo systemctl start nodeherder.target
+```
+
+Add `--include-keys` once `/var/lib/nodeherder/keys/` exists (it is created on first
+start). The flag requires the configured key directories to exist rather than silently
+omitting them. Copy `/var/lib/nodeherder/keys/` separately if you use an external keyring
+file. Move completed archives off the host; `/var/lib/nodeherder/backups` shares the same
+disk and does not protect against disk failure.
+
+Copy `/etc/nodeherder/nodeherder.env`, `/var/lib/nodeherder/keys/` and the current binary
+and `frontend/dist` to a rollback location. Stop the backend before copying `data/` by hand;
+do not copy a running bbolt file.
+
+## 3. Choose and pin the target
+
+### Published images (recommended when no Go/Node toolchain is needed)
+
+```bash
+./scripts/manage-stack.sh pull all --image-tag 2.2.0 --registry ghcr.io/<owner>
+./scripts/manage-stack.sh start all --image-tag 2.2.0 --registry ghcr.io/<owner>
+```
+
+The image tag drops the git `v` (`v2.2.0` → `2.2.0`). `--image-tag` is valid for `start` and
+`pull` only and implies `--no-build`, so a local build cannot silently replace the release.
+If the package is private, `docker login ghcr.io` first.
+
+### Local-source Compose
+
+```bash
+git fetch --tags
+git checkout v2.2.0
+./scripts/manage-stack.sh rebuild all
+```
+
+`rebuild` pulls/builds first and replaces changed containers. `start` only builds a missing
+image; use `rebuild` after checking out a release.
+
+### Native
+
+```bash
+make build-backend
+make build-frontend
+sudo systemctl stop nodeherder.target
+sudo install -o root -g root -m 0755 backend/nodeherder /opt/nodeherder/backend/nodeherder
+sudo cp -a frontend/dist/. /opt/nodeherder/frontend/dist/
+sudo systemctl start nodeherder.target
+sudo nginx -t && sudo systemctl reload nginx
+```
+
+### Third-party pins (Mosquitto, Zigbee2MQTT, nginx)
+
+Compose pins exact tags in [`compose.yml`](../compose.yml): Mosquitto `2.0.23`,
+Zigbee2MQTT `2.14.4`, nginx `1.31.10-alpine`. Renovate opens PRs for updates; prefer those
+over hand-edits. To bump deliberately:
+
+1. Change only the relevant `image:` tag (one component per change).
+2. `docker compose config -q` and `./scripts/manage-stack.sh validate all`.
+3. Pull and recreate: `./scripts/manage-stack.sh rebuild all` (or `pull` + `rebuild` for the
+   selected scope).
+4. Follow the Zigbee2MQTT notes below for a major bump, not just a tag change.
+
+Do not combine a NodeHerder release with a broker or Zigbee2MQTT major upgrade in one
+window unless you can separate failures during verification.
+
+## 4. Upgrade order
+
+Back up first, then upgrade the backend before the frontend/nginx. A new frontend can call
+routes or payloads that only the new backend provides; a new backend remains compatible with
+the old frontend for the short overlap.
+
+| Deployment | Order |
+| --- | --- |
+| Compose (`all`) | `start`/`rebuild` both; Compose starts Mosquitto → backend → frontend. Verify backend readiness before using the UI. |
+| Compose manual | Backend service first, then the frontend/nginx container. |
+| Native | Stop target, install backend binary + configs, start backend, verify `/readyz`, then copy `frontend/dist` and reload nginx. |
+| Zigbee2MQTT/Mosquitto major | Upgrade separately from the NodeHerder release; verify the broker/Z2M and devices before upgrading NodeHerder. |
+
+Data formats are compatible across released tags; no manual migration is required for a
+normal patch/minor upgrade. A MAJOR release that changes storage or required configuration
+will say so in its release notes and must include a migration/recovery path.
+
+## 5. Zigbee2MQTT major upgrades
+
+Zigbee2MQTT majors occasionally remove or relocate configuration keys. For example,
+`permit_join` was removed from the configuration file in the 2.x line; permit-join is now
+controlled from the Zigbee2MQTT frontend. Upstream may also rename coordinator/advanced
+keys. Treat the upstream release notes as authoritative for the exact version.
+
+```bash
+# Stop only Zigbee2MQTT; keep the broker and backend available for other traffic.
+docker compose --profile core -f compose.yml stop zigbee2mqtt
+
+# Back up the Zigbee network/configuration while it is stopped. Compose reads the root
+# .env itself; load DATA_ROOT in this shell for the tar command.
+set -a; . ./.env; set +a
+mkdir -p backups
+tar -C "${DATA_ROOT}" -czf "backups/zigbee2mqtt-data-$(date -u +%Y%m%dT%H%M%SZ).tar.gz" zigbee2mqtt-data
+
+# Update the koenkk/zigbee2mqtt tag in compose.yml, then:
+docker compose --profile core -f compose.yml pull zigbee2mqtt
+docker compose --profile core -f compose.yml up -d zigbee2mqtt
+docker compose --profile core -f compose.yml logs --tail 100 zigbee2mqtt
+```
+
+After it starts:
+
+- Remove or fix keys the new major rejects (for example a leftover `permit_join`); use the
+  frontend for permit-join and pairing.
+- Keep the MQTT base topic aligned with NodeHerder's saved `mqtt.baseTopic` setting (default
+  `zigbee2mqtt`). A mismatch makes the hub look empty even though Z2M is healthy.
+- Allow time for the network to re-interview devices. Verify several devices and a command,
+  then check automations and history.
+- If the network is damaged, stop Z2M and restore the backed-up `zigbee2mqtt-data`
+  directory before retrying.
+
+## 6. Roll back
+
+Roll back software first; restore data only when a migration or corruption is proven. A
+software rollback with compatible data is faster and avoids losing post-upgrade history.
+
+| Path | Rollback |
+| --- | --- |
+| Published image | `./scripts/manage-stack.sh start all --image-tag PREVIOUS --registry ghcr.io/<owner>` |
+| Local-build Compose | `git checkout PREVIOUS_TAG` (or previous commit) then `./scripts/manage-stack.sh rebuild all` |
+| Compose data | `./scripts/manage-stack.sh restore --from backups/nodeherder-….tar.gz` (stops backend, validates, keeps `.restore-old-*`) |
+| Native software | Reinstall the previous binary and `frontend/dist`, then `sudo systemctl restart nodeherder-backend` and reload nginx |
+| Native data | Stop the target and run `/opt/nodeherder/backend/nodeherder -restore <archive>` with the environment file, or move the previous `data`/`configs` directories back |
+| Zigbee2MQTT | Restore the image tag, then the `zigbee2mqtt-data` backup if the network/config is wrong |
+
+`restore` replaces data and configs; it is destructive after validation. Verify the archive
+and keep the `.restore-old-<timestamp>` directories until the hub is healthy.
+
+## 7. Post-upgrade verification
+
+```bash
+# Compose
+./scripts/manage-stack.sh status
+docker compose --profile core exec backend /backend/nodeherder -healthcheck
+docker compose --profile core -f compose.yml logs --tail 100 backend frontend
+
+# Native
+systemctl status nodeherder.target
+journalctl -u nodeherder-backend -n 100 --no-pager
+curl -fsS http://127.0.0.1:4110/healthz
+curl -fsS http://127.0.0.1:4110/readyz
+```
+
+Then check, in order:
+
+1. Sign-in works (local or Google, matching the deployment's auth mode).
+2. Devices are present/online and a control command reports confirmation.
+3. Live updates over `/ws` appear (and reconnects after a browser refresh).
+4. Automations still load and a manual trigger behaves as expected.
+5. Metrics/history charts show new and retained data; no unexplained gaps.
+6. Integrations and MCP still respond (if enabled).
+7. The sidebar/version label shows the expected release.
+8. Take a fresh backup and only then delete old rollback directories and `.restore-old-*`.
+
+If a check fails, capture `status`/logs, roll back the component, and do not overwrite the
+pre-upgrade backup. Restore data only after identifying what changed.

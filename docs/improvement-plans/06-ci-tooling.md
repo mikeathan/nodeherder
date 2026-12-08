@@ -3,7 +3,8 @@
 Status: Draft (programme plan); CI-01/02 implemented by
 [spec 078](../../specs/078-ci-static-analysis-and-vuln-scan/spec.md); CI-03/04/08 implemented by
 [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); CI-05 and CI-09 already covered
-by the workflow; CI-06 implemented by spec 084; CI-07 image publishing by spec 090 (Release notes remain) | Updated: 2026-12-06
+by the workflow; CI-06 implemented by spec 084; CI-07 image publishing by spec 090 and GitHub
+Release notes by [spec 099](../../specs/099-release-notes/spec.md) | Updated: 2026-12-08
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: CI/tooling (CI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -55,8 +56,12 @@ From [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and [docs/ci.md]
   --wait` with mosquitto + backend + frontend (no Z2M/serial), then: `/healthz`, `/api/auth/mode` through
   nginx, WS upgrade through nginx, publish a synthetic `zigbee2mqtt/bridge/devices` and see it in
   `/api/hubstate` with a service token. Never real devices (NH-05).
-- **CI-07.** On `v*` tag: build/push images (DEP-06), create Release with generated notes grouped by
-  conventional-commit type; maintain `CHANGELOG.md` from releases (DOC-05).
+- **CI-07.** On `main` pushes after `tag` and `publish`: create a GitHub Release for the
+  pushed `vX.Y.Z` using GitHub-generated notes and the tag as the title. Reuse the
+  short-lived `GITHUB_TOKEN` with `contents: write` only on that job; `--verify-tag`
+  prevents the job from creating or moving a tag. Reruns refresh an existing release's
+  title instead of failing. Multi-arch image publishing is in specs 090/091.
+  A generated `CHANGELOG.md` (DOC-05) is not maintained by this job.
 - **CI-08.** `go test -coverprofile`, `jest --coverage`; upload; summary in job output.
 - **CI-09.** Enable `eslint-plugin-vue` recommended + `typescript-eslint` for `src/**/*.{ts,vue}` with a
   warning baseline; promote rules to error over time.
@@ -76,4 +81,4 @@ From [.github/workflows/ci.yml](../../.github/workflows/ci.yml) and [docs/ci.md]
 
 | IDs | Paths | Procedure | Actual result |
 | --- | --- | --- | --- |
-| CI-01…09 | .github/workflows/ci.yml, new config files | Each job observed green on a PR (no first-run on merge, per AGENTS.md); `actionlint` passes; docs/ci.md updated | CI-01/02 done in spec 078: golangci-lint with new-issues baseline, govulncheck, npm audit and Trivy; 31 reachable Go and 4 npm advisories fixed. CI-03 (Renovate, SHA-pinned Actions), CI-04 (gitleaks range scan) and CI-08 (coverage artifacts) done in spec 081. CI-05 already checks every tracked project script; CI-09 already lints TS/Vue. CI-06 is covered by spec 084 real-stack smoke, extended with the spec 089 restore drill. CI-07 image publishing is covered by spec 090; GitHub Release notes remain. |
+| CI-01…09 | .github/workflows/ci.yml, new config files | Each job observed green on a PR (no first-run on merge, per AGENTS.md); `actionlint` passes; docs/ci.md updated | CI-01/02 done in spec 078: golangci-lint with new-issues baseline, govulncheck, npm audit and Trivy; 31 reachable Go and 4 npm advisories fixed. CI-03 (Renovate, SHA-pinned Actions), CI-04 (gitleaks range scan) and CI-08 (coverage artifacts) done in spec 081. CI-05 already checks every tracked project script; CI-09 already lints TS/Vue. CI-06 is covered by spec 084 real-stack smoke, extended with the spec 089 restore drill. CI-07 image publishing is covered by spec 090/091. CI-07 GitHub Release notes are implemented by spec 099: a `release` job after `tag`/`publish`, generated notes, job-scoped `contents: write`, and an idempotent rerun. Local `actionlint`/`git diff --check` pass; the live release run is UNRUN until the next main merge. |

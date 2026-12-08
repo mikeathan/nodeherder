@@ -18,6 +18,7 @@ cancel the other component. Superseded PR runs are cancelled; main runs are not.
 | Container (backend/frontend) | Real Dockerfile/context/build failures on Linux/amd64; backend executable help; non-root user and healthcheck metadata; OCI version label; `/healthz`/`/readyz` behaviour without a broker; nginx config and built index smoke checks; fixed HIGH/CRITICAL OS/library CVEs in the built images |
 | Real Stack Smoke | One `compose.yml` project starts Mosquitto, backend and frontend from the built images with dummy config; backend health/readiness, nginx proxy, auth-mode route, broker listener and publish/subscribe round-trip; offline backup → wipe → restore → health/auth probe; no Z2M or household device |
 | Publish (main pushes only) | Multi-arch GHCR push failures for either component; releases the tagged version and `latest` after every verification job succeeds |
+| GitHub Release (main pushes only) | Missing or failed release creation after a successful tag and image publish; accidental tag creation is prevented by verifying the tag first |
 
 Container jobs build/load images on disposable runners and never push them. Within
 `ci.yml`, the main-push `tag` job only creates and pushes the git tag. A separate `publish` matrix
@@ -39,8 +40,22 @@ Go/Node use repository toolchain files. The backend Dockerfile builder is pinned
 the `go.mod` version and checked by the workflow; frontend builder tags remain declared
 in the Dockerfile.
 Dependency and component-specific image caches reduce repeat cost. Jobs have explicit
-timeouts; verification gets read-only repository permission. Only the main-push `tag`
-and `publish` jobs can write, after all checks succeed.
+timeouts; verification gets read-only repository permission. Only the main-push `tag`,
+`publish` and `release` jobs can write, after all checks succeed.
+
+Once both `publish` entries succeed, the `release` job creates a GitHub Release for
+`vX.Y.Z` with GitHub-generated notes and the tag as its title. It runs only on main
+pushes (`needs: [tag, publish]`) and overrides the workflow permission with
+`contents: write`; no other job gains write access. It uses the short-lived
+`GITHUB_TOKEN` (`GH_TOKEN`/`GH_REPO`), so no release secret is stored. Creation passes
+`gh release create --verify-tag`, which fails if the tag is missing instead of creating
+one; the release job never creates, deletes or moves a tag. The job checks out the run
+commit with tags and resolves the tag from `git tag --points-at HEAD`, so rerunning only
+the release job does not depend on another job's outputs. A rerun is idempotent: if the
+release already exists the job refreshes its title and leaves the notes untouched, so a
+manual note edit is not overwritten. Release notes come from GitHub's commit-based
+generation; a custom `CHANGELOG.md` (DOC-05) is not part of this job. Pre-existing tags
+and tags created outside this workflow get no automatic release.
 
 ## E2E elapsed time and isolation
 
@@ -278,7 +293,10 @@ tag job depends on it. Workflow configuration alone does not enforce merge block
 Maintainers must configure required checks; this change does not alter GitHub settings.
 Do not require `Tag Build` for PRs—it runs only on main pushes. If a publish entry
 fails after the tag exists, re-run the failed jobs; that retries `publish` without
-running the tag script again.
+running the tag script again. `GitHub Release` also runs only on main. If it fails after
+the tag and images succeeded, re-run that job from the run page or with
+`gh run rerun --failed <run-id>`; it refreshes an existing release instead of failing
+on it.
 
 ## Local reproduction and current gaps
 
@@ -309,6 +327,18 @@ From the root: `go run github.com/rhysd/actionlint/cmd/actionlint@v1.7.12`,
 `shellcheck scripts/manage-stack.sh`, and the [stack-manager checks](setup.md#stack-manager).
 Actionlint requires Go 1.25+; CI installs it separately from the application toolchain.
 
+Inspect or retry the release job with the GitHub CLI (repository access required):
+
+```bash
+gh release list --limit 5
+gh release view vX.Y.Z
+gh run list --workflow ci.yml --branch main --limit 1
+gh run rerun --failed <run-id>
+```
+
+The release step writes the release URL to the run summary. A rerun does not repeat the
+tag script, so the tag stays at the original commit.
+
 Baseline verification on 2026-10-01: frontend lint passes with seven warnings,
 9 Jest suites/44 tests pass, and production type-check/build passes. Backend module
 verification, Linux/amd64 cross-compilation, and uncached ordinary tests pass. Backend vet
@@ -333,7 +363,9 @@ without thresholds, and secret scanning covers the change range rather than full
 Lint coverage for existing Go findings is incremental by design; the golangci-lint new-code
 baseline must not be read as a clean bill for untouched files. The real-stack smoke job
 (CI-06) covers backend readiness, nginx proxying, the auth-mode route and an offline
-backup/restore drill; release publishing (CI-07) still needs GitHub Release notes.
+backup/restore drill; release publishing (CI-07) now creates GitHub Release notes in the
+`release` job (spec 099). The live release run is UNRUN here; it is first visible after the
+next main merge.
 Published images prove the two architecture builds, but no arm64 runtime smoke runs in
 CI. SDD acceptance and constitutional review remain manual. See the
 [verification spec](../specs/002-ci-verification/spec.md) for scope/results.

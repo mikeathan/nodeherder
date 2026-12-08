@@ -1,35 +1,104 @@
+# Native nginx site for NodeHerder.
+#
+# Install as /etc/nginx/sites-available/nodeherder and symlink it into sites-enabled.
+# This example serves the built SPA from disk (the static-root choice) and proxies only
+# the API, MCP and WebSocket paths to the backend. There is no separate Node frontend.
+#
+# The application registers `/ws` (not `/ws/`), so the location below intentionally
+# matches both. Change upstream/root/server_name for your host.
+
+# Only send "Upgrade" when the client asked for it; plain HTTP to the WS path must close.
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    ''      close;
+}
+
+upstream nodeherder_backend {
+    server 127.0.0.1:4110;
+    keepalive 16;
+}
+
 server {
     listen 80;
     server_name nodeherder.local;
 
-    # Frontend
+    root /opt/nodeherder/frontend/dist;
+    index index.html;
+
+    gzip on;
+    gzip_vary on;
+    gzip_comp_level 6;
+    gzip_min_length 1024;
+    gzip_proxied any;
+    gzip_types text/plain text/css application/javascript text/javascript application/json application/wasm image/svg+xml;
+
+    # Security headers (spec 075). Locations use `expires` rather than `add_header` so
+    # these remain inherited.
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header Referrer-Policy "same-origin" always;
+
+    # Hashed build output is the only long-cached static content. ^~ outranks the plain
+    # `/` prefix and prevents the API locations from being shadowed.
+    location ^~ /assets/ {
+        try_files $uri =404;
+        access_log off;
+        log_not_found off;
+        expires 1y;
+    }
+
+    # SPA routes fall back to the shell.
     location / {
-        proxy_pass http://localhost:9080;
+        try_files $uri $uri/ /index.html;
+    }
+
+    # The shell must revalidate so a new deployment is picked up without a hard refresh.
+    location = /index.html {
+        expires -1;
+    }
+
+    # Backend API proxy. `^~` prevents any static extension handling from winning for
+    # API paths such as /api/.../icon.svg.
+    location ^~ /api/ {
+        proxy_pass http://nodeherder_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Real-IP $remote_addr;
-
-        # Websocket headers for frontend
-        proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection $http_connection;
+        proxy_set_header X-Forwarded-Proto $scheme;
     }
 
-    # Backend API proxy
-    location /api/ {
-        proxy_pass http://localhost:4110/api/;  
+    # MCP event stream: never buffer or time out a long-lived SSE response.
+    location = /api/mcp/events {
+        proxy_pass http://nodeherder_backend;
+        proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Connection "";
+        proxy_buffering off;
+        proxy_cache off;
+        proxy_read_timeout 1h;
+        proxy_set_header X-Accel-Buffering no;
+        gzip off;
     }
 
-    # Backend websocket proxy
-    location /ws/ {
-        proxy_pass http://localhost:4110/ws/;
+    # Backend WebSocket (/ws). The app uses `/ws`, but this location also covers any
+    # future subpath without changing the route contract.
+    location /ws {
+        proxy_pass http://nodeherder_backend;
         proxy_http_version 1.1;
         proxy_set_header Upgrade $http_upgrade;
-        proxy_set_header Connection "Upgrade";
+        proxy_set_header Connection $connection_upgrade;
         proxy_set_header Host $host;
         proxy_set_header X-Forwarded-For $remote_addr;
         proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 120s;
+        proxy_send_timeout 120s;
     }
+
+    # /healthz and /readyz are deliberately not proxied. Probe loopback on the host:
+    # curl -fsS http://127.0.0.1:4110/readyz
 }

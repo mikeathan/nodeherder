@@ -1,4 +1,9 @@
 [Unit]
-Description=Node-Herder Application Stack
-Requires=nodeherder-backend.service nodeherder-frontend.service
-After=nodeherder-backend.service nodeherder-frontend.service
+Description=NodeHerder application
+Documentation=file:/opt/nodeherder/docs/upgrade.md
+Wants=nodeherder-backend.service
+After=network-online.target nodeherder-backend.service
+AllowIsolate=yes
+
+[Install]
+WantedBy=multi-user.target
