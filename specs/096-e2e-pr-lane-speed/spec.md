@@ -1,6 +1,6 @@
 # Spec: Fast, focused PR browser lane
 
-ID: 096 | Status: Implemented (local + PR CI checks pass; nightly dispatch pending) | Owner: engineering | Updated: 2026-12-08
+ID: 096 | Status: Implemented (local + PR CI checks green; 2.5 min target partial; nightly dispatch pending) | Owner: engineering | Updated: 2026-12-08
 Constitution: 1.0.0 (proposed) | Components: frontend browser-test tooling, CI
 
 Implements the remaining workstreams of improvement plan
@@ -169,7 +169,9 @@ on both projects; 50-cycle `@slow` green on desktop (28.0 s) and mobile (28.7 s)
 lint, `vue-tsc` and build pass; actionlint passes for both workflows; no `waitForTimeout`/`networkidle`
 remain; zero quarantined cases.
 
-PR CI evidence: run [48165075084](https://github.com/mikeathan/nodeherder/actions/runs/48165075084),
-all checks success; E2E jobs 1m40s–2m29s, slowest 2m29s (≤2.5 min), PR #144 mergeable. Unrun: a
+PR CI evidence: run [48165075084](https://github.com/mikeathan/nodeherder/actions/runs/48165075084)
+E2E 1m40s–2m29s (target met); run [48165849443](https://github.com/mikeathan/nodeherder/actions/runs/48165849443)
+E2E 1m52s–2m44s (target missed). All checks green and PR #144 mergeable, but AC-05/NFR-03 are
+PARTIAL because the wall clock is not consistently ≤2.5 min; E2E-09 is the next lever. Unrun: a
 `workflow_dispatch` nightly run. Version: PATCH handled by the post-merge automation (test/CI-only
 change; no `frontend/package.json` bump).

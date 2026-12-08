@@ -23,7 +23,7 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
 | 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene |
 | 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092) |
-| 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077; E2E-06/07/08/10/11 spec 096, CI green; nightly dispatch pending) |
+| 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077; E2E-06/07/08/10/11 spec 096, CI green; 2.5 min target partial; nightly dispatch pending) |
 
 ## Suggested order
 
