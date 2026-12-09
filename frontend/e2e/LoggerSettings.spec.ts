@@ -30,6 +30,9 @@ test('logger is usable by keyboard and blocks edits while disconnected', async (
   });
   await signIn(page, '/settings?section=logger');
   const level = page.getByRole('combobox', { name: 'Minimum level' });
+  await expect(page.getByRole('heading', { level: 2, name: 'Logs & diagnostics' })).toBeVisible();
+  await expect(page.getByRole('button', { name: /Hub: Connected/ })).toBeVisible();
+  await expect(level).toBeEnabled();
   await level.focus();
   await expect(level).toBeFocused();
   // The socket is opened during mount, so a fast machine can reach this point before the
