@@ -71,8 +71,8 @@ in front of it and review the hardening checklist below.
 | `token` | Bearer token required | Bearer token required |
 | `public` | Open | Open |
 
-`MCP_ACCESS=local` admits **any** loopback, RFC1918/ULA or IPv6 link-local client, not
-only the Compose edge subnet. `MCP_ALLOWED_CIDRS` adds further ranges. Behind nginx, the
+`MCP_ACCESS=local` admits **any** loopback, RFC1918/ULA or link-local client, not only the
+Compose edge subnet. `MCP_ALLOWED_CIDRS` adds further ranges. Behind nginx, the
 client address is taken from `TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` headers from
 untrusted peers are ignored. `TRUSTED_PROXY_CIDRS` controls which forwarding headers are
 trusted, not which private clients may use MCP. Set `MCP_ACCESS=token` to require a token

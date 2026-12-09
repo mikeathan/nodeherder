@@ -42,8 +42,8 @@ or otherwise constrained:
 | `/api/mcp*`, `/api/context/devices` | `MCP_ACCESS` (default `local`); token required outside loopback/RFC1918/ULA/link-local |
 | Everything else | Session cookie or bearer token |
 
-`MCP_ACCESS=local` admits any loopback, RFC1918/ULA or IPv6 link-local client, not only
-the Compose edge subnet. `MCP_ACCESS=token` requires a token even on the LAN; `public`
+`MCP_ACCESS=local` admits any loopback, RFC1918/ULA or link-local client, not only the
+Compose edge subnet. `MCP_ACCESS=token` requires a token even on the LAN; `public`
 restores open access. `MCP_ALLOWED_CIDRS` adds trusted ranges. Behind nginx, the client
 address comes from `TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` from untrusted peers is
 ignored. `TRUSTED_PROXY_CIDRS` controls forwarded-header trust, not MCP admission.
@@ -65,9 +65,10 @@ rely on the session cookie's `SameSite=Lax` behaviour. Requests with a bearer to
 not browser-cookie requests and skip the check. The OpenAPI operations that enforce it
 reference the `CsrfHeader` parameter.
 
-Conditional saves (Home layout, Integrations board/instances/definitions/setup) also
-require `If-Match` with the latest `ETag`; a missing header returns `428`. Use the `ETag`
-returned by the matching `GET`.
+Conditional updates to the Home layout and Integrations board/instances/definitions/setup
+state require `If-Match` with the latest `ETag`; a missing header returns `428`. Use the
+`ETag` returned by the matching `GET`. Creating a definition uses `If-None-Match: *`;
+creating a setup uses `target_etag` in the body.
 
 ## Errors and limits
 
@@ -80,7 +81,7 @@ Check the handler if an error media type is not listed. Common statuses:
 | --- | --- |
 | `200` | Success |
 | `201` | Created (ESPHome enrollment, integration setup) |
-| `202` | Accepted; poll `Location`/`Retry-After` (refresh, setup step, operation check, live test) |
+| `202` | Accepted; poll `Location`, and `Retry-After` where sent (refresh, operation checks) |
 | `400` | Invalid body, query or media type |
 | `401` | Missing/invalid session or token |
 | `403` | CSRF/origin refusal, or a policy refusal |
@@ -88,7 +89,7 @@ Check the handler if an error media type is not listed. Common statuses:
 | `412` | A trigger was rejected |
 | `415` | `Content-Type` is not JSON |
 | `428` | Missing `If-Match` on a conditional save |
-| `429` | Rate limit exceeded; check `Retry-After` |
+| `429` | Rate limit or busy operation; check `Retry-After` when present |
 | `503` | Dependency unavailable or not ready |
 
 Known limits: metrics queries 4/s per hub; history purge and storage compaction 1/10 s;
