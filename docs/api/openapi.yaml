@@ -60,7 +60,7 @@ paths:
     post:
       tags: [Auth]
       summary: Start sign-in
-      description: Public. Returns a URL the browser should open (local flow) or redirects for Google.
+      description: Public. Returns a URL the browser should open for both Google and local flows.
       security: []
       responses:
         '200':
@@ -72,8 +72,6 @@ paths:
                 properties:
                   url:
                     type: string
-        '302':
-          description: Redirect to the identity provider
   /api/auth/logout:
     post:
       tags: [Auth]
@@ -1494,13 +1492,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
-          description: Stale `If-Match`, or destination review required/changed
+          description: Stale `If-Match`, create conflict, host file changed, or destination review required/changed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '428':
           description: Missing `If-Match` on an existing definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Configuration directory is missing or unwritable
           content:
             application/json:
               schema:
@@ -1631,6 +1635,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          description: Invalid on-disk definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
           description: Stale `If-Match`, or destination review required/changed
           content:
@@ -1639,6 +1649,12 @@ paths:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '428':
           description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Configuration directory is missing or unwritable
           content:
             application/json:
               schema:
