@@ -31,8 +31,9 @@ Chart.js.
   in arrival order on lanes (spec 005); see the
   [flow guide](../../backend/docs/architecture.md); verify code/tests.
 - `backend/internal/hub.go`: device context/MCP routes are registered as public and gated
-  by `MCP_ACCESS` (default `local`: loopback/private LAN without a token, bearer token
-  elsewhere); the remaining API/WS routes use protected middleware. NH-03 is an obligation,
+  by `MCP_ACCESS` (default `local`: loopback, private (RFC1918/ULA) and IPv6 link-local
+  without a token; bearer token elsewhere); the remaining API/WS routes use protected
+  middleware. NH-03 is an obligation,
   not proof of existing auth coverage. Changes must document actual exposure; hardening
   requires implementation work. See [SECURITY.md](../../SECURITY.md) and the
   [API reference](../api/README.md).

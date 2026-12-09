@@ -39,11 +39,12 @@ or otherwise constrained:
 | --- | --- |
 | `/api/auth/mode`, `/login`, `/logout`, `/callback`, `/offline/start`, `/token` | Public by design; token and PIN failures are rate-limited |
 | `/healthz`, `/readyz` | Public booleans only; no household data |
-| `/api/mcp*`, `/api/context/devices` | `MCP_ACCESS` (default `local`); token required outside loopback/RFC1918/ULA/link-local |
+| `/api/mcp*`, `/api/context/devices` | `MCP_ACCESS` (default `local`); token required outside loopback/RFC1918/ULA/IPv6 link-local |
 | Everything else | Session cookie or bearer token |
 
-`MCP_ACCESS=local` admits any loopback, RFC1918/ULA or link-local client, not only the
-Compose edge subnet. `MCP_ACCESS=token` requires a token even on the LAN; `public`
+`MCP_ACCESS=local` admits any loopback, RFC1918/ULA or IPv6 link-local (`fe80::/10`)
+client, not only the Compose edge subnet. IPv4 link-local (`169.254.0.0/16`) is not
+admitted by this rule. `MCP_ACCESS=token` requires a token even on the LAN; `public`
 restores open access. `MCP_ALLOWED_CIDRS` adds trusted ranges. Behind nginx, the client
 address comes from `TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` from untrusted peers is
 ignored. `TRUSTED_PROXY_CIDRS` controls forwarded-header trust, not MCP admission.

@@ -14,7 +14,7 @@ defaults disabled; the current CLI has no `--mcp` or `--mcp-only` option.
 
 Access follows `MCP_ACCESS` (spec 075):
 
-| `MCP_ACCESS` | Loopback / private LAN caller | Other callers |
+| `MCP_ACCESS` | Loopback / private (RFC1918/ULA) / IPv6 link-local caller | Other callers |
 | --- | --- | --- |
 | `local` (default) | No token needed | `Authorization: Bearer <access_token>` required (401 otherwise) |
 | `token` | Bearer token required | Bearer token required |

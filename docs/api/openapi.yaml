@@ -369,9 +369,9 @@ paths:
       tags: [Devices and metrics]
       summary: Device context for MCP/assistant clients
       description: |
-        Gated by `MCP_ACCESS` (default `local`): loopback/private-LAN callers need no token;
-        other callers need `Authorization: Bearer`. `MCP_ALLOWED_CIDRS` adds trusted ranges.
-        Rate-limited per client.
+        Gated by `MCP_ACCESS` (default `local`): loopback, private (RFC1918/ULA) and IPv6
+        link-local callers need no token; other callers need `Authorization: Bearer`.
+        `MCP_ALLOWED_CIDRS` adds trusted ranges. Rate-limited per client.
       security: []
       responses:
         '200':
@@ -1219,7 +1219,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
+              $ref: '#/components/schemas/IntegrationSetupRequest'
       responses:
         '201':
           description: Setup state in `data`
@@ -1228,6 +1228,30 @@ paths:
               $ref: '#/components/headers/ETag'
             Location:
               $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          description: Invalid input or provider mismatch
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '404':
+          description: Target instance not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `target_etag` or revision conflict
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: '`target_etag` required when `target_instance_id` is supplied'
           content:
             application/json:
               schema:
@@ -1566,7 +1590,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '400':
-          description: Invalid definition or destination review
+          description: Invalid definition or malformed request body
           content:
             application/json:
               schema:
@@ -1578,7 +1602,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
-          description: Stale `If-Match`
+          description: Stale `If-Match`, or destination review required/changed
           content:
             application/json:
               schema:
@@ -1807,6 +1831,17 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    IntegrationSetupRequest:
+      type: object
+      required: [provider_key]
+      properties:
+        provider_key:
+          type: string
+        target_instance_id:
+          type: string
+        target_etag:
+          type: string
+          description: Required when `target_instance_id` is set; a stale value returns 409.
     ReadyStatus:
       type: object
       properties:

@@ -55,7 +55,7 @@ in front of it and review the hardening checklist below.
 | nginx / SPA (`:80`) | `0.0.0.0` | Static shell public; API/WS need a session cookie or bearer token | Serve over HTTPS in any non-trusted network |
 | Backend (`:4110`) | Not published by Compose | Protected middleware; MCP/context policy below | Native runs listen on `:4110`; firewall or bind deliberately |
 | WebSocket `/ws` | Through nginx | Session cookie | Correlated replies are per-socket; shared state is broadcast |
-| MCP `/api/mcp`, `/api/mcp/events` | Through nginx | `MCP_ACCESS` (default `local`) | Loopback/RFC1918/ULA/link-local callers need no token; other callers need a bearer token |
+| MCP `/api/mcp`, `/api/mcp/events` | Through nginx | `MCP_ACCESS` (default `local`) | Loopback/RFC1918/ULA/IPv6 link-local callers need no token; other callers need a bearer token |
 | Device context `/api/context/devices` | Through nginx | Same `MCP_ACCESS` policy | Rate-limited per client |
 | `/healthz`, `/readyz` | Through nginx only if explicitly proxied | Public boolean only | No household data; detail is on `/api/system/health` |
 | Auth endpoints `/api/auth/*` | Through nginx | Public by design | Service-token and local-PIN failures are rate-limited; secrets are compared in constant time |
@@ -65,14 +65,15 @@ in front of it and review the hardening checklist below.
 
 `MCP_ACCESS` values:
 
-| Value | Loopback / RFC1918 / ULA / link-local | Other callers |
+| Value | Loopback / RFC1918 / ULA / IPv6 link-local | Other callers |
 | --- | --- | --- |
 | `local` (default) | No token | Bearer token required |
 | `token` | Bearer token required | Bearer token required |
 | `public` | Open | Open |
 
-`MCP_ACCESS=local` admits **any** loopback, RFC1918/ULA or link-local client, not only the
-Compose edge subnet. `MCP_ALLOWED_CIDRS` adds further ranges. Behind nginx, the
+`MCP_ACCESS=local` admits **any** loopback, RFC1918/ULA or IPv6 link-local
+(`fe80::/10`) client, not only the Compose edge subnet. IPv4 link-local (`169.254.0.0/16`)
+is not admitted by this rule. `MCP_ALLOWED_CIDRS` adds further ranges. Behind nginx, the
 client address is taken from `TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` headers from
 untrusted peers are ignored. `TRUSTED_PROXY_CIDRS` controls which forwarding headers are
 trusted, not which private clients may use MCP. Set `MCP_ACCESS=token` to require a token
