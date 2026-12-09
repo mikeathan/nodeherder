@@ -140,6 +140,9 @@ func (h *webSocketImpl) Diagnostics() BroadcastDiagnostics {
 	}
 }
 
+// NewWebSocket creates a WebSocket hub. It blocks briefly until melody's hub goroutine
+// reports ready and panics if readiness is not reached within five seconds: a hub still
+// marked closed would reject the first client's upgrade with a bad handshake.
 func NewWebSocket() WebSocket {
 	server := melody.New()
 	server.Upgrader.ReadBufferSize = socketBufferSize
