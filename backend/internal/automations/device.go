@@ -165,6 +165,37 @@ func (d *Device) Evaluate(event TriggerEvent) bool {
 	return success
 }
 
+// EvaluateScheduledTrigger runs exactly one trigger by index for a sun
+// timer fire (spec 104, ADR-001). Index-based (not name-based) so two sun
+// triggers sharing an event but differing in offset never cross-fire.
+// The event must be a SunScheduledEvent; failures join like manual runs.
+func (d *Device) EvaluateScheduledTrigger(event TriggerEvent, index int) error {
+	sunEvent, ok := event.(*SunScheduledEvent)
+	if !ok {
+		return fmt.Errorf("scheduled trigger requires a sun event")
+	}
+	if index < 0 || index >= len(d.Triggers) {
+		return fmt.Errorf("scheduled trigger index %d out of range", index)
+	}
+	// Defence in depth: scheduled execution is reserved for sun triggers;
+	// a device trigger must never become timer-executable by index accident.
+	if _, isSun := d.Triggers[index].(*SunTrigger); !isSun {
+		return fmt.Errorf("scheduled trigger index %d is not a sun trigger", index)
+	}
+	ctx := sunEvent.runContext(d.state)
+	return d.Triggers[index].Process(ctx)
+}
+
+// runContext builds the sun run's view over persistent state: host-device
+// exposes as of fire time, never manual.
+func (e *SunScheduledEvent) runContext(state *DeviceContext) AutomationContext {
+	var exposes map[string]*devices.Entity
+	if e.device != nil {
+		exposes = e.device.ExposesSnapshot()
+	}
+	return NewRunContext(state, exposes, false)
+}
+
 // EvaluateTrigger runs every trigger with the given name directly for a manual
 // event, bypassing device selection. It joins action failures and reports an error
 // when the event is not a device event or no trigger matches.

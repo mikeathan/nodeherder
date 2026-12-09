@@ -1,5 +1,11 @@
-import { automationPayload, createActionFromType } from '@/contracts/automations';
-import { Automation, AutomationTriggerAction } from '@/types/automation.type';
+import {
+  automationPayload,
+  createActionFromType,
+  EditableAutomationTrigger,
+  isNotifyAction,
+  isValid,
+} from '@/contracts/automations';
+import { Automation, AutomationNotifyAction, AutomationTrigger, AutomationTriggerAction } from '@/types/automation.type';
 
 describe('automationPayload', () => {
   const recipe = (delay?: AutomationTriggerAction['delay']): Automation => ({
@@ -28,4 +34,40 @@ describe('automationPayload', () => {
       expect(JSON.stringify(automationPayload(a))).toBe(JSON.stringify(a));
     }
   );
+});
+
+describe('notify actions and sun triggers (specs 104–105)', () => {
+  it('creates a notify action with no target device and default priority', () => {
+    const action = createActionFromType('notify');
+    expect(action).toEqual({ id: '', type: 'notify', title: '', message: '', priority: 3 });
+    expect(isNotifyAction(action)).toBe(true);
+    expect(isNotifyAction({ ...action, type: 'trigger' } as never)).toBe(false);
+  });
+
+  it('counts notify actions as valid without a device id', () => {
+    const trigger: AutomationTrigger = {
+      name: 'state',
+      type: 'deviceTrigger',
+      conditions: [],
+      actions: [createActionFromType('notify')],
+    };
+    expect(isValid(trigger)).toBe(true);
+    const deviceAction = { ...(createActionFromType('notify') as AutomationNotifyAction), type: 'trigger' as const };
+    expect(isValid({ ...trigger, actions: [deviceAction as never] })).toBe(false);
+  });
+
+  it('preserves sun fields when wrapping a trigger for editing', () => {
+    const sun: AutomationTrigger = {
+      name: 'dusk',
+      type: 'sun',
+      event: 'dusk',
+      offsetMinutes: -20,
+      conditions: [],
+      actions: [],
+    };
+    const editable = EditableAutomationTrigger.createFrom(sun);
+    expect(editable.type).toBe('sun');
+    expect(editable.event).toBe('dusk');
+    expect(editable.offsetMinutes).toBe(-20);
+  });
 });

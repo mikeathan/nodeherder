@@ -11,9 +11,11 @@ import (
 	"node-herder/internal/deviceproviders"
 	"node-herder/internal/deviceproviders/esphome"
 	"node-herder/internal/fs"
+	"node-herder/internal/hublocation"
 	"node-herder/internal/integrations"
 	mcpserver "node-herder/internal/mcp/server"
 	mcphttp "node-herder/internal/mcp/transport/http"
+	"node-herder/internal/notify"
 
 	metrics "node-herder/internal/metrics/services"
 	"node-herder/internal/mqtt"
@@ -114,6 +116,14 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 		health = systemhealth.NewCollector(systemhealth.Sources{}, "", time.Now())
 	}
 	router.GET("/api/system/health", api.NewSystemHealthHandler(health))
+	// Hub location place search (spec 104) and outbound notifications
+	// (spec 105): protected like every other system route.
+	router.POST("/api/system/hub/location/search", api.NewLocationSearchHandler(ratelimiter.NewWindowRateLimiter(10, time.Minute), hublocation.NewService(nil)))
+	if configuration.notify != nil {
+		router.GET("/api/system/notify/status", api.NewNotifyStatusHandler(configuration.notify))
+		router.POST("/api/system/notify/config", api.NewNotifyConfigHandler(configuration.notify, ratelimiter.NewWindowRateLimiter(10, time.Minute)))
+		router.POST("/api/system/notify/test", api.NewNotifyTestHandler(configuration.notify, ratelimiter.NewWindowRateLimiter(3, time.Minute)))
+	}
 	// Public probes are fixed booleans for container healthchecks. Detail stays on the
 	// authenticated snapshot above (spec 083).
 	router.PublicGET("/healthz", api.NewLivenessHandler())
@@ -201,10 +211,23 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		utils.LogErrorf("Failed to initialize MCP server: %v", err)
 	}
 
-	automationHandlers := automations.DefaultAutomationHandlers(ctx)
+	// Outbound notifications (spec 105): one dispatcher shared by the
+	// automation engine (notify actions), the health watcher below, and
+	// the status/config/test routes. Config reads go through the settings
+	// cache provider, so saves apply live with no restart.
+	notifyDispatcher := notify.NewDispatcher(store.AppConfig().LoadNotifyConfig, utils.NewRealClock())
+	// Sun triggers (spec 104): the handler reads the saved place and
+	// resolves the host device fresh at fire time through the store.
+	automationHandlers := automations.DefaultAutomationHandlers(ctx,
+		automations.WithSunLocationProvider(store.AppConfig().HubLocation),
+		automations.WithSunDeviceLookup(store.FindDeviceById),
+	)
 	controllerOpts := []controllers.HubControllerOption{
 		controllers.WithContext(ctx),
 		controllers.WithAutomationHandlers(automationHandlers),
+		controllers.WithAutomationNotifier(func(nctx context.Context, n automations.Notification) error {
+			return notifyDispatcher.Send(nctx, notify.Message{Title: n.Title, Body: n.Body, Priority: n.Priority})
+		}),
 	}
 	controllerOpts = append(controllerOpts, controllers.WithMCPServer(mcpServer))
 	var spatialRepo *spatialhistory.Store
@@ -215,6 +238,15 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		recorder := spatialhistory.NewRecorder(repo, store.AppConfig().GetDeviceConfigCache().IsMetricsEnabled, utils.NewRealClock())
 		recorder.Start()
 		controllerOpts = append(controllerOpts, controllers.WithSpatialRecorder(recorder))
+	}
+	// One-time recipe migration into DATA_DIR (spec 106): production
+	// composition root only, so test harnesses with temp DATA_DIRs never
+	// ingest a developer checkout's legacy recipes. Never blocks startup;
+	// legacy files remain as the recovery source on failure.
+	if migrated, err := automations.MigrateLegacyAutomations(automations.LegacyAutomationDir, automations.AutomationsDir()); err != nil {
+		utils.LogWarnf("automation recipe migration incomplete (%d copied): %v", migrated, err)
+	} else if migrated > 0 {
+		utils.LogInfof("migrated %d automation recipes into DATA_DIR/automations", migrated)
 	}
 	hub := controllers.RegisterHubController(eventHub, store, mqtt, controllerOpts...)
 	if hub == nil {
@@ -348,12 +380,32 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 			}
 		}
 	}
+	healthSources.Notifications = func() systemhealth.NotificationsTelemetry {
+		status := notifyDispatcher.Status()
+		return systemhealth.NotificationsTelemetry{
+			Configured:      status.Configured,
+			LastError:       status.LastError,
+			LastSentAt:      status.LastSentAt,
+			SentCount:       status.SentCount,
+			SuppressedCount: status.SuppressedCount,
+		}
+	}
 	healthCollector := systemhealth.NewCollector(healthSources, configuration.version, startedAt)
 	healthMonitor := systemhealth.NewMonitor(healthCollector, utils.NewRealClock(), 0, func(snapshot systemhealth.Snapshot) error {
 		return eventHub.Broadcast(ws.SystemHealth, snapshot)
 	})
 	healthMonitor.Start(ctx)
 	context.AfterFunc(ctx, healthMonitor.Wait)
+	// Health-transition alerts (spec 105): polls the same collector the
+	// monitor broadcasts, sends only on component transitions.
+	notifyWatcher := notify.NewWatcher(
+		func() systemhealth.Snapshot { return healthCollector.Snapshot(time.Now()) },
+		notifyDispatcher,
+		store.AppConfig().LoadNotifyConfig,
+		utils.NewRealClock(), 0,
+	)
+	notifyWatcher.Start(ctx)
+	context.AfterFunc(ctx, notifyWatcher.Wait)
 	eventHub.OnLoadSystemHealth(func() (interface{}, error) {
 		return healthCollector.Snapshot(time.Now()), nil
 	})
@@ -363,6 +415,13 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	// snapshots are included by the store (spec 102); bridge inventory is memory-only and
 	// rebuilt from retained MQTT messages, so it stays absent.
 	backupSources := store.BackupSources()
+	// Automation recipes are plain files under DATA_DIR since spec 106;
+	// the directory source expands to data/automations/*.json entries.
+	backupSources = append(backupSources, backup.Source{
+		Name:     "automations",
+		File:     automations.AutomationsDir(),
+		Optional: true,
+	})
 	if spatialRepo != nil {
 		backupSources = append(backupSources, backup.Source{Name: "spatial.db", Snapshotter: spatialRepo})
 	}
@@ -386,6 +445,20 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	// via a shutdown hook ordered before the store close, so an in-flight run
 	// can never snapshot a closing store (spec 103 review).
 	options = append(options, WithBackup(backupService), WithBackupScheduler(backupScheduler))
+	options = append(options, WithNotify(&api.NotifyMaintenance{
+		Config:     store.AppConfig(),
+		Dispatcher: notifyDispatcher,
+		BroadcastConvergence: func() {
+			config, err := store.AppConfig().LoadAppConfig()
+			if err != nil {
+				utils.LogWarnf("broadcast notification settings: %v", err)
+				return
+			}
+			if err := eventHub.Broadcast(ws.AppConfig, config); err != nil {
+				utils.LogWarnf("broadcast notification settings: %v", err)
+			}
+		},
+	}))
 
 	server, err := registerApi(port, eventHub, hub, store, mcpServer, ctx, options...)
 	if err != nil && providerManager != nil {
@@ -450,6 +523,7 @@ type optionsConfig struct {
 	storageUsage    *systemhealth.StorageUsageProvider
 	backup          *backup.Service
 	backupScheduler *backup.Scheduler
+	notify          *api.NotifyMaintenance
 	version         string
 }
 
@@ -472,6 +546,12 @@ func WithBackup(service *backup.Service) Option {
 // status/config routes (spec 103). It may be nil in test routers.
 func WithBackupScheduler(scheduler *backup.Scheduler) Option {
 	return func(c *optionsConfig) { c.backupScheduler = scheduler }
+}
+
+// WithNotify injects the notification maintenance bundle (settings +
+// dispatcher) shared by the status/config/test routes (spec 105).
+func WithNotify(maintenance *api.NotifyMaintenance) Option {
+	return func(c *optionsConfig) { c.notify = maintenance }
 }
 
 // WithVersion sets the backend version reported by system health.

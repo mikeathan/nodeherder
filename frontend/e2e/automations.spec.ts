@@ -101,6 +101,53 @@ test.describe('automations', () => {
     await expect(ui.automations.row(page, MOCK.presenceAutomation.name)).toBeVisible();
   });
 
+  // Spec 104 + 105: WHEN gains a sun choice and THEN a notify action; the
+  // recipe must round-trip through the real Go engine serializer/publish.
+  test('a sun trigger with a notify action saves, summarises and persists', { tag: '@responsive' }, async ({ page, ws }) => {
+    const dial = '0x0000000000000001';
+    await signInAutomationHub(page, ui.editor.path(dial));
+    await ui.editor.removeTrigger(page);
+    await ui.editor.save(page);
+    await ws.waitForReceived('operationSuccess');
+    await ui.automations.open(page, 'Test dial');
+    await page.reload();
+    await ui.editor.addTrigger(page).click();
+    await ui.editor.enabled(page).check();
+    await ui.editor.triggerKind(page).selectOption({ label: 'The sun (sunrise, sunset, dawn or dusk)' });
+    await ui.editor.sunEvent(page).selectOption({ label: 'Sunset' });
+    await ui.editor.sunOffset(page).fill('-30');
+    await expect(ui.editor.summary(page)).toContainText('When the sun sets, 30 minutes earlier');
+
+    await ui.editor.addAction(page).click();
+    await ui.editor.actionType(page).selectOption({ label: 'Send notification' });
+    await ui.editor.notifyTitle(page).fill('Lamp on');
+    await ui.editor.notifyMessage(page).fill('The sunset lamp turned on');
+    await expect(ui.editor.actionDevice(page)).toHaveCount(0);
+    await expect(ui.editor.summary(page)).toContainText('send a notification “Lamp on”');
+
+    const beforeSave = ws.received.length;
+    await ui.editor.save(page);
+    const saved = await ws.waitForSent('saveAutomation', (a) => a.id === dial && a.enabled);
+    expect(saved.payload.triggers).toHaveLength(1);
+    expect(saved.payload.triggers[0]).toMatchObject({ type: 'sun', name: 'sunset', event: 'sunset', offsetMinutes: -30 });
+    expect(saved.payload.triggers[0].actions[0]).toMatchObject({
+      type: 'notify',
+      title: 'Lamp on',
+      message: 'The sunset lamp turned on',
+      priority: 3,
+    });
+    await expect.poll(() => ws.received.slice(beforeSave).filter((f) => f.type === 'operationSuccess' || f.type === 'operationFailed')
+      .map((f) => f.type === 'operationFailed' ? f.payload : f.type)).toEqual(['operationSuccess']);
+
+    // Reopen from the hub: sun WHEN + notify THEN survive the round-trip.
+    await expect(page).toHaveURL(/\/viewer$/);
+    await ui.automations.open(page, 'Test dial');
+    await page.reload();
+    await expect(ui.editor.summary(page)).toContainText('When the sun sets, 30 minutes earlier');
+    await expect(ui.editor.summary(page)).toContainText('send a notification “Lamp on”');
+    await expect(ui.editor.sunOffset(page)).toHaveValue('-30');
+  });
+
   test('saving an unchanged automation round-trips the hub payload', async ({ page, ws }) => {
     await signIn(page, ui.automations.path);
     const list = await ws.waitForReceived('automations');

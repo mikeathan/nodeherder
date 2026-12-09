@@ -44,8 +44,9 @@ lightweight path. Nothing here records approval, ratification or an exception.
    DOC-02…DOC-09; DOC-01 remains deferred to SEC-01/maintainer action.
 5. **Features:** FEAT-01 (health), FEAT-02 (hub settings), FEAT-08 (history rollups, spec 095),
    FEAT-04 (last-known device state, spec 102) and FEAT-05 (backup UI/scheduling/staged restore,
-   spec 103) are implemented locally; FEAT-03 (dropped with SEC-03), FEAT-06, FEAT-07 and
-   FEAT-09…FEAT-11 remain.
+   spec 103) are implemented locally; FEAT-06 (spec 104) and FEAT-07 ntfy-only v1
+   (spec 105), plus the spec-106 recipe-storage move their live testing exposed,
+   are implemented locally; FEAT-03 (dropped with SEC-03) and FEAT-09…FEAT-11 remain.
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.
 

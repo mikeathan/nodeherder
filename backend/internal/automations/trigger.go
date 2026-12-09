@@ -22,11 +22,15 @@ type Trigger interface {
 }
 
 const (
+	// DeviceTriggerType selects automation actions on a device property change.
 	DeviceTriggerType TriggerType = "deviceTrigger"
+	// SunTriggerType starts actions from a computed solar instant (spec 104).
+	SunTriggerType TriggerType = "sun"
 )
 
 var triggerTypeRegistry = map[TriggerType]reflect.Type{
 	DeviceTriggerType: reflect.TypeOf(&DeviceTrigger{}),
+	SunTriggerType:    reflect.TypeOf(&SunTrigger{}),
 }
 
 type DeviceTrigger struct {
@@ -185,7 +189,7 @@ type dependencyOnlyTrigger interface {
 // processDependencyChange evaluates conditions for an update that changed only one
 // of this trigger's condition dependencies, never its primary property.
 //
-// A failing condition cancels pending actions (stopActions), but no action starts.
+// A failing condition cancels pending actions (action.Stop), but no action starts.
 // Starting actions here re-creates the device-control feedback loop fixed in
 // specs/068-automation-feedback-loop-guard: switching a light off darkens the room,
 // the presence+dark trigger then sees only an illuminance change and lights it again.
@@ -197,30 +201,48 @@ func (t *DeviceTrigger) processDependencyChange(ctx AutomationContext) {
 }
 
 func (t *DeviceTrigger) conditionsPermitExecution(ctx AutomationContext) bool {
-	// Retain feedback protection and the existing condition/value-change policy.
-	if len(t.Conditions) == 0 && !ctx.IsManualTrigger() {
-		utils.LogInfof("Blocking device-triggered automation without conditions: %s", t.Name)
+	return conditionsPermitExecution(t.Conditions, t.Actions, t.GetName(), ctx, conditionPolicy{
+		allowWithoutConditions: false,
+		requireValueChange:     true,
+	})
+}
+
+// conditionPolicy carries the two differences between device and sun runs:
+// sun triggers need no conditions (the clock is the primary input) and must
+// not apply the device-trigger value-change guard, because that guard reads
+// automation-written state and would silently block every later fire once a
+// condition matches a value the same automation wrote (spec 104 US-02).
+type conditionPolicy struct {
+	allowWithoutConditions bool
+	requireValueChange     bool
+}
+
+// conditionsPermitExecution is the shared WHEN→IF gate for device and sun
+// triggers: every condition must evaluate true. Device-triggered runs also
+// require a value change and are blocked without conditions unless manual
+// (spec 068-era policy retained for device triggers).
+func conditionsPermitExecution(conditions []Condition, actions []MqttAction, triggerName string, ctx AutomationContext, policy conditionPolicy) bool {
+	if len(conditions) == 0 && !policy.allowWithoutConditions && !ctx.IsManualTrigger() {
+		utils.LogInfof("Blocking device-triggered automation without conditions: %s", triggerName)
 		return false
 	}
-	for _, condition := range t.Conditions {
+	for _, condition := range conditions {
 		if !condition.Evaluate(ctx) {
-			t.stopActions()
+			for _, action := range actions {
+				action.Stop()
+			}
 			return false
 		}
-		if !condition.HasValueChanged(t.GetName(), ctx) {
+		if policy.requireValueChange && !condition.HasValueChanged(triggerName, ctx) {
 			return false
 		}
 	}
 	return true
 }
 
-func (t *DeviceTrigger) stopActions() {
-	for _, action := range t.Actions {
-		action.Stop()
-	}
-}
-
-func (t *DeviceTrigger) executeActions(ctx AutomationContext) error {
+// executeActions runs every action once, joining failures so one bad
+// action never masks another's error (shared by device and sun triggers).
+func (t *BaseTrigger) executeActions(ctx AutomationContext) error {
 	var failures error
 	for i, action := range t.Actions {
 		if err := action.Execute(ctx); err != nil {

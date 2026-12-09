@@ -70,6 +70,8 @@ export function createAppconfig(): AppConfig {
       },
       dashboardGroups: {},
       timezone: '',
+      location: null,
+      notify: { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', healthAlerts: true },
     },
     bridge: {
       permitJoin: false,

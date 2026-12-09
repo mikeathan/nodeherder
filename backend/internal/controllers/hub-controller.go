@@ -68,6 +68,7 @@ type HubController struct {
 	ctx                                      context.Context
 	getDeviceProcessor                       func() *services.DeviceProcessor
 	automationHandlers                       []automations.AutomationHandler
+	automationNotifier                       automations.NotificationSender
 	mcpServer                                mcpserver.MCPStatusProvider
 	presenceEngine                           atomic.Pointer[spatial.Engine]
 	spatialRecorder                          atomic.Pointer[spatialhistory.Recorder]
@@ -82,6 +83,14 @@ func WithContext(ctx context.Context) HubControllerOption {
 func WithAutomationHandlers(handlers []automations.AutomationHandler) HubControllerOption {
 	return func(h *HubController) {
 		h.automationHandlers = handlers
+	}
+}
+
+// WithAutomationNotifier injects the outbound-notification sender the
+// automation engine binds into notify actions at publish (spec 105).
+func WithAutomationNotifier(sender automations.NotificationSender) HubControllerOption {
+	return func(h *HubController) {
+		h.automationNotifier = sender
 	}
 }
 
@@ -113,22 +122,22 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 		responseHandlers:                         map[string]handler{},
 		DeviceAvailabilityTimeoutOverrideInHours: 24,
 		ctx:                                      context.Background(),
-		automationHandlers:                       []automations.AutomationHandler{},
-	}
-
-	h.automationHandlers = []automations.AutomationHandler{
-		automations.NewAutomationScheduler(
-			automations.WithContext(h.ctx),
-			automations.WithAutomationsFuncs(),
-		),
 	}
 
 	for _, option := range options {
 		option(h)
 	}
 
+	// Defaults carry the hub context (so sun timers stop on shutdown). The
+	// production composition root overrides these with a location-backed sun
+	// handler; harnesses without one simply never arm sun triggers. Applied
+	// after options so WithContext is honoured before the handler is built.
+	if len(h.automationHandlers) == 0 {
+		h.automationHandlers = automations.DefaultAutomationHandlers(h.ctx)
+	}
+
 	h.registrar = services.NewHubRegisterService(store, eventHub, 3600) // 3600 - is not used!!!!!!!!!!!!!!!!
-	h.automationEngine = automations.NewEngine(h.automationHandlers, h.registrar, mqtt)
+	h.automationEngine = automations.NewEngine(h.automationHandlers, h.registrar, mqtt, automations.WithNotifier(h.automationNotifier))
 
 	// Messages are routed on one ordered ingress lane, then handled on a lane per
 	// device topic (all bridge topics share one), so each device's messages are
@@ -163,6 +172,15 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 		return nil
 	}
 	return h
+}
+
+// hubLocationsEqual compares two picked places for the reload decision:
+// labels and coordinates must both match (nil means unset on either side).
+func hubLocationsEqual(a, b *settings.HubLocationConfig) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return a.Label == b.Label && a.Latitude == b.Latitude && a.Longitude == b.Longitude
 }
 
 func (h *HubController) registerEventHubEvents() {
@@ -213,13 +231,15 @@ func (h *HubController) registerEventHubEvents() {
 		}
 
 		previousTimezone := appconfig.HubTimezone()
-		cfg, err := appconfig.SaveHubSettings(req.Timezone, req.BaseTopic)
+		previousLocation := appconfig.HubLocation()
+		cfg, err := appconfig.SaveHubSettings(req.Timezone, req.BaseTopic, req.Location)
 		if err != nil {
 			return nil, err
 		}
 		// The scheduler is not a settings Task; rebase its jobs only when the zone
-		// actually changed. A base-topic-only save must not reload every automation.
-		if cfg.Hub.Timezone != previousTimezone {
+		// or the picked hub place changed (sun timers recompute from both).
+		// A base-topic-only save must not reload every automation.
+		if cfg.Hub.Timezone != previousTimezone || !hubLocationsEqual(previousLocation, cfg.Hub.Location) {
 			automations.SetScheduleTimezone(cfg.Hub.Timezone)
 			h.automationEngine.Initialize()
 		}

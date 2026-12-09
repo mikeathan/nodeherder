@@ -2,11 +2,15 @@ package settings
 
 import (
 	"fmt"
+	"math"
+	"net/url"
 	"node-herder/models/bridge"
 	"node-herder/utils"
 	"os"
+	"regexp"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 type DeviceSettings struct {
@@ -208,6 +212,114 @@ func ValidateBackupConfig(config *BackupConfig) error {
 	return nil
 }
 
+// MaxHubLocationLabelRunes bounds the stored place label (an area name such
+// as "Sheffield, England"), keeping settings records and UI labels small.
+const MaxHubLocationLabelRunes = 120
+
+// HubLocationConfig is the picked hub place (spec 104, FEAT-06). Label is the
+// user-visible area name from the place search; Latitude/Longitude are its
+// resolved coordinates, stored for the solar calculator and never entered
+// by the user. A nil section (or, on the save path, an empty label) means
+// no place is set and sun triggers do not arm.
+type HubLocationConfig struct {
+	Label     string  `json:"label"`
+	Latitude  float64 `json:"latitude"`
+	Longitude float64 `json:"longitude"`
+}
+
+// ValidateHubLocation rejects labels or coordinates that cannot describe a
+// real place. An empty (after trimming) label denotes the explicit "clear"
+// value and is valid only together with zero coordinates; a labelled place
+// must carry finite, in-range coordinates.
+func ValidateHubLocation(location *HubLocationConfig) error {
+	if location == nil {
+		return fmt.Errorf("hub location is required")
+	}
+	label := strings.TrimSpace(location.Label)
+	if label == "" {
+		if location.Latitude != 0 || location.Longitude != 0 {
+			return fmt.Errorf("hub location coordinates require a label")
+		}
+		return nil
+	}
+	if utf8.RuneCountInString(label) > MaxHubLocationLabelRunes {
+		return fmt.Errorf("hub location label must be at most %d characters", MaxHubLocationLabelRunes)
+	}
+	if err := validateCoordinates(location.Latitude, location.Longitude); err != nil {
+		return err
+	}
+	return nil
+}
+
+// validateCoordinates checks one resolved place result (also used by the
+// location search service): both values finite and within geographic range.
+func validateCoordinates(latitude, longitude float64) error {
+	if math.IsNaN(latitude) || math.IsInf(latitude, 0) || latitude < -90 || latitude > 90 {
+		return fmt.Errorf("latitude must be between -90 and 90")
+	}
+	if math.IsNaN(longitude) || math.IsInf(longitude, 0) || longitude < -180 || longitude > 180 {
+		return fmt.Errorf("longitude must be between -180 and 180")
+	}
+	return nil
+}
+
+// DefaultNotifyServerURL is the public ntfy server used when the saved
+// configuration names none. Self-hosted servers override it in settings.
+const DefaultNotifyServerURL = "https://ntfy.sh"
+
+// NotifyConfig is the outbound-notification setting (spec 105, FEAT-07).
+// Enabled is off by default so upgrading never starts sending; Topic is the
+// ntfy topic and, in v1 (no token auth), acts as the capability — it is
+// never logged and only rides the authenticated settings surface.
+type NotifyConfig struct {
+	Enabled      bool   `json:"enabled"`
+	ServerURL    string `json:"serverUrl"`
+	Topic        string `json:"topic"`
+	HealthAlerts bool   `json:"healthAlerts"`
+}
+
+// DefaultNotifyConfig returns the disabled-by-default notification setting
+// with health alerts armed (they only send once the channel is enabled).
+func DefaultNotifyConfig() *NotifyConfig {
+	return &NotifyConfig{
+		Enabled:      false,
+		ServerURL:    DefaultNotifyServerURL,
+		Topic:        "",
+		HealthAlerts: true,
+	}
+}
+
+var notifyTopicPattern = regexp.MustCompile(`^[A-Za-z0-9_-]{1,64}$`)
+
+// ValidateNotifyConfig is the save-path gate for notification settings: the
+// server URL must be an absolute http(s) URL without credentials, query or
+// fragment, and an enabled channel must name a valid topic. A disabled
+// channel may carry a partial draft so users can save server URL first.
+func ValidateNotifyConfig(config *NotifyConfig) error {
+	if config == nil {
+		return fmt.Errorf("notify config is required")
+	}
+	serverURL := strings.TrimSpace(config.ServerURL)
+	if serverURL == "" {
+		serverURL = DefaultNotifyServerURL
+	}
+	parsed, err := url.Parse(serverURL)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != "http" && parsed.Scheme != "https") {
+		return fmt.Errorf("notification server URL must be an absolute http or https URL")
+	}
+	if parsed.User != nil || parsed.RawQuery != "" || parsed.Fragment != "" {
+		return fmt.Errorf("notification server URL must not contain credentials, query or fragment")
+	}
+	topic := strings.TrimSpace(config.Topic)
+	if config.Enabled && topic == "" {
+		return fmt.Errorf("notification topic is required when enabled")
+	}
+	if topic != "" && !notifyTopicPattern.MatchString(topic) {
+		return fmt.Errorf("notification topic must be 1-64 letters, digits, '-' or '_'")
+	}
+	return nil
+}
+
 // HubConfig is the persisted hub behaviour shared by every browser. Timezone is an
 // IANA zone name used for schedules and display; an empty value resolves through
 // DefaultHubTimezone for records saved before the field existed.
@@ -218,6 +330,8 @@ type HubConfig struct {
 	MCP             *MCPConfig                 `json:"mcp"`
 	Assistant       *AssistantConfig           `json:"assistant"`
 	Backup          *BackupConfig              `json:"backup,omitempty"`
+	Notify          *NotifyConfig              `json:"notify,omitempty"`
+	Location        *HubLocationConfig         `json:"location,omitempty"`
 	DashboardGroups map[string]*DashboardGroup `json:"dashboardGroups"`
 	Timezone        string                     `json:"timezone,omitempty"`
 }
@@ -268,11 +382,15 @@ func DefaultMQTTConfig() *MQTTConfig {
 	return &MQTTConfig{BaseTopic: baseTopic}
 }
 
-// HubSettings is the saveHubSettings request payload. It carries only the two
-// shared values; the persisted config keeps them under hub.timezone and mqtt.baseTopic.
+// HubSettings is the saveHubSettings request payload. It carries the two
+// shared values plus the picked hub location; the persisted config keeps
+// them under hub.timezone, mqtt.baseTopic and hub.location. A nil Location
+// leaves the stored place unchanged; a present empty-label Location clears
+// it (spec 104).
 type HubSettings struct {
-	Timezone  string `json:"timezone"`
-	BaseTopic string `json:"baseTopic"`
+	Timezone  string             `json:"timezone"`
+	BaseTopic string             `json:"baseTopic"`
+	Location  *HubLocationConfig `json:"location,omitempty"`
 }
 
 // ValidateMQTTBaseTopic rejects values that cannot form a safe single subscription
@@ -316,6 +434,7 @@ func NewHubConfig() *HubConfig {
 		MCP:             DefaultMCPConfig(),
 		Assistant:       DefaultAssistantConfig(),
 		Backup:          DefaultBackupConfig(),
+		Notify:          DefaultNotifyConfig(),
 		DashboardGroups: map[string]*DashboardGroup{},
 		Timezone:        DefaultHubTimezone(),
 	}

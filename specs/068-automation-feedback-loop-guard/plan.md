@@ -176,3 +176,13 @@ Not run (environment-limited or unrelated to this diff):
   it must not be run from a PR branch.
 - Frontend unit/lint/build and Playwright suites were not re-run on 2026-11-25: no frontend
   source changed. The 2026-11-23 rows above are the author's evidence, not the reviewer's.
+
+## Addendum (2026-12-09, spec 104)
+
+Spec 104 added timer-primary sun triggers under this plan's guard: the sun
+handler reuses the `AutomationHandler` publish lifecycle, `SunTrigger`
+never selects on device payloads, and scheduled execution is index-bound
+through `EvaluateScheduledTrigger` (the manual bypass by another name).
+Evidence lives in spec 104's tasks (device-payload tests assert zero
+executions; dependency-index test excludes the event name). No selection
+state or caches were added to the device path.

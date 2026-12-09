@@ -1,4 +1,14 @@
-import { cloneAutomation, describeCondition, describeTrigger, issuesUnder, newAutomation, sameAutomation, validateAutomation } from '@/domain/automation';
+import {
+  cloneAutomation,
+  describeCondition,
+  describeTrigger,
+  issuesUnder,
+  newAutomation,
+  parseSunOffsetDraft,
+  sameAutomation,
+  shouldSyncSunOffsetDraft,
+  validateAutomation,
+} from '@/domain/automation';
 import { Automation, AutomationTrigger } from '@/types/automation.type';
 import { device, expose } from '../helpers/devices';
 
@@ -147,6 +157,85 @@ describe('step actions', () => {
       actions: [{ id: 'lamp', type: 'step', property: 'brightness', data: 0.5, steps: [{ id: 'lamp', property: 'brightness', operator: '+' }, { id: 'pir', property: 'action_time', operator: '*' }] } as never],
     });
     expect(describeTrigger(automation([t]), t, lookup)).toBe('When Hall sensor occupancy changes, if occupancy = Detected, then set Desk lamp brightness to brightness + (action time × 0.5).');
+  });
+});
+
+describe('sun triggers (spec 104)', () => {
+  const sunTrigger = (partial: Partial<AutomationTrigger> = {}): AutomationTrigger => ({
+    name: 'sunset',
+    type: 'sun',
+    event: 'sunset',
+    offsetMinutes: 15,
+    conditions: [],
+    actions: [{ id: 'lamp', type: 'trigger', exposes: [{ name: 'state', data: 'ON' }], publishMode: 'batch' } as never],
+    ...partial,
+  });
+
+  it('summarises the event and offset in plain language', () => {
+    const t = sunTrigger();
+    expect(describeTrigger(automation([t]), t, lookup)).toBe('When the sun sets, 15 minutes later, then set Desk lamp state to On.');
+    expect(describeTrigger(automation([t]), sunTrigger({ event: 'dawn', name: 'dawn', offsetMinutes: -30 }), lookup)).toContain(
+      'When civil dawn begins (first light), 30 minutes earlier, then'
+    );
+    expect(describeTrigger(automation([t]), sunTrigger({ event: 'sunrise', name: 'sunrise', offsetMinutes: 0 }), lookup)).toContain(
+      'When the sun rises, then'
+    );
+  });
+
+  it('validates event and offset without requiring a device property name', () => {
+    expect(validateAutomation(automation([sunTrigger()]), lookup).errors).toEqual([]);
+    const badEvent = validateAutomation(automation([sunTrigger({ event: 'noon' as never })]), lookup);
+    expect(badEvent.errors).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'triggers.0.event' })]));
+    const badOffset = validateAutomation(automation([sunTrigger({ offsetMinutes: 721 })]), lookup);
+    expect(badOffset.errors).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'triggers.0.offsetMinutes' })]));
+    // No conditions on a sun trigger is fine (the timer is the primary input):
+    // no "run by hand only" warning may appear.
+    expect(validateAutomation(automation([sunTrigger()]), lookup).warnings).toEqual([]);
+  });
+});
+
+describe('sun offset draft (spec 104 review N1)', () => {
+  it('parses typed text without coercing incomplete input', () => {
+    expect(parseSunOffsetDraft('-30')).toBe(-30);
+    expect(parseSunOffsetDraft(' 15 ')).toBe(15);
+    expect(parseSunOffsetDraft('')).toBeNaN();
+    expect(parseSunOffsetDraft('-')).toBeNaN();
+    expect(parseSunOffsetDraft('1e')).toBeNaN();
+  });
+
+  it('never overwrites the draft while the user types a non-finite value', () => {
+    // Typing "-" yields NaN; the draft must survive so the minus is kept.
+    expect(shouldSyncSunOffsetDraft('-', Number.NaN)).toBe(false);
+    // A complete "-30" agrees with the parsed value: no rewrite needed.
+    expect(shouldSyncSunOffsetDraft('-30', -30)).toBe(false);
+    // An external change (reload, another tab) does replace the draft.
+    expect(shouldSyncSunOffsetDraft('15', -30)).toBe(true);
+    expect(shouldSyncSunOffsetDraft('15', undefined)).toBe(true);
+  });
+});
+
+describe('notify actions (spec 105)', () => {
+  const notifyTrigger = (action: object): AutomationTrigger =>
+    trigger({ actions: [action] as never });
+
+  it('summarises the notification title as a request, never confirmed delivery', () => {
+    const t = notifyTrigger({ id: '', type: 'notify', title: 'Lamp on', message: 'The lamp turned on', priority: 4 });
+    expect(describeTrigger(automation([t]), t, lookup)).toContain('then send a notification “Lamp on”.');
+  });
+
+  it('validates message, title and priority without a device target', () => {
+    const valid = notifyTrigger({ id: '', type: 'notify', title: '', message: 'Hello', priority: 3 });
+    expect(validateAutomation(automation([valid]), lookup).errors).toEqual([]);
+    // Priority 0 is the hub's unset/default and stays valid (spec 105).
+    const unset = notifyTrigger({ id: '', type: 'notify', title: '', message: 'Hello', priority: 0 });
+    expect(validateAutomation(automation([unset]), lookup).errors).toEqual([]);
+    const empty = validateAutomation(automation([notifyTrigger({ id: '', type: 'notify', title: '', message: '', priority: 3 })]), lookup);
+    expect(empty.errors).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'triggers.0.actions.0.message' })]));
+    const badPriority = validateAutomation(
+      automation([notifyTrigger({ id: '', type: 'notify', title: '', message: 'x', priority: 9 })]),
+      lookup
+    );
+    expect(badPriority.errors).toEqual(expect.arrayContaining([expect.objectContaining({ path: 'triggers.0.actions.0.priority' })]));
   });
 });
 

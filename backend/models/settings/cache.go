@@ -293,6 +293,26 @@ func NewAppConfigCache(store Repository, task []Task) (*AppConfigCache, error) {
 	} else if config.Hub.Backup.RetentionCount < MinBackupRetentionCount || config.Hub.Backup.RetentionCount > MaxBackupRetentionCount {
 		config.Hub.Backup.RetentionCount = DefaultBackupRetentionCount
 	}
+	// Notify backfills disabled for legacy records (spec 105); a manually
+	// broken record (invalid URL/topic) disables instead of failing startup.
+	if config.Hub.Notify == nil {
+		config.Hub.Notify = DefaultNotifyConfig()
+	} else if err := ValidateNotifyConfig(config.Hub.Notify); err != nil {
+		utils.LogWarnf("saved notify config is invalid (%v); disabling notifications", err)
+		config.Hub.Notify = DefaultNotifyConfig()
+	}
+	// Location stays nil for legacy records (unset); a manually broken one
+	// clears instead of failing startup or arming timers on garbage.
+	if config.Hub.Location != nil {
+		if err := ValidateHubLocation(config.Hub.Location); err != nil {
+			utils.LogWarnf("saved hub location is invalid (%v); clearing it", err)
+			config.Hub.Location = nil
+		} else if strings.TrimSpace(config.Hub.Location.Label) == "" {
+			config.Hub.Location = nil
+		} else {
+			config.Hub.Location.Label = strings.TrimSpace(config.Hub.Location.Label)
+		}
+	}
 	if config.MQTT == nil {
 		config.MQTT = DefaultMQTTConfig()
 	} else {
@@ -405,6 +425,8 @@ func cloneHubConfig(hub *HubConfig) *HubConfig {
 	copy.MCP = clonePointer(hub.MCP)
 	copy.Assistant = clonePointer(hub.Assistant)
 	copy.Backup = clonePointer(hub.Backup)
+	copy.Notify = clonePointer(hub.Notify)
+	copy.Location = clonePointer(hub.Location)
 	return &copy
 }
 
@@ -559,10 +581,24 @@ func (s *AppConfigCache) MQTTBaseTopic() string {
 	return baseTopic
 }
 
-// SaveHubSettings persists the timezone and MQTT base topic after validating them.
-// A rejected value leaves the active configuration untouched. The base topic takes
-// effect after a hub restart; the timezone is applied live by the controller.
-func (s *AppConfigCache) SaveHubSettings(timezone, baseTopic string) (*AppConfig, error) {
+// HubLocation returns an owned copy of the picked hub place, or nil when
+// none is set (sun triggers then never arm). The copy is safe to retain.
+func (s *AppConfigCache) HubLocation() *HubLocationConfig {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	if s.appConfig == nil || s.appConfig.Hub == nil || s.appConfig.Hub.Location == nil {
+		return nil
+	}
+	return clonePointer(s.appConfig.Hub.Location)
+}
+
+// SaveHubSettings persists the timezone, MQTT base topic and picked hub
+// location after validating them. A nil location leaves the stored place
+// unchanged; a present location with an empty label clears it. A rejected
+// value leaves the active configuration untouched. The base topic takes
+// effect after a hub restart; the timezone and location are applied live
+// by the controller (engine reload).
+func (s *AppConfigCache) SaveHubSettings(timezone, baseTopic string, location *HubLocationConfig) (*AppConfig, error) {
 	timezone = strings.TrimSpace(timezone)
 	baseTopic = strings.TrimSpace(baseTopic)
 	if timezone == "" {
@@ -574,6 +610,13 @@ func (s *AppConfigCache) SaveHubSettings(timezone, baseTopic string) (*AppConfig
 	if err := ValidateMQTTBaseTopic(baseTopic); err != nil {
 		return nil, err
 	}
+	if location != nil {
+		location = clonePointer(location)
+		location.Label = strings.TrimSpace(location.Label)
+		if err := ValidateHubLocation(location); err != nil {
+			return nil, err
+		}
+	}
 
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
@@ -582,14 +625,61 @@ func (s *AppConfigCache) SaveHubSettings(timezone, baseTopic string) (*AppConfig
 	candidate.Hub = cloneHubConfig(s.appConfig.Hub)
 	candidate.Hub.Timezone = timezone
 	candidate.MQTT = &MQTTConfig{BaseTopic: baseTopic}
+	if location != nil {
+		if location.Label == "" {
+			candidate.Hub.Location = nil
+		} else {
+			candidate.Hub.Location = clonePointer(location)
+		}
+	}
 	if err := s.store.SaveAppConfig(&candidate); err != nil {
 		utils.LogErrorf("save hub settings: %v", err)
 		return nil, fmt.Errorf("hub settings could not be saved")
 	}
 	s.appConfig.Hub.Timezone = timezone
 	s.appConfig.MQTT = candidate.MQTT
+	if location != nil {
+		s.appConfig.Hub.Location = candidate.Hub.Location
+	}
 
 	return s.publicSnapshotLocked(), nil
+}
+
+// SaveNotifyConfig persists notification settings after validation. The
+// in-memory pointer is restored on save failure so readers never observe
+// settings that were not persisted (backup-config pattern).
+func (s *AppConfigCache) SaveNotifyConfig(notifyConfig *NotifyConfig) error {
+	if err := ValidateNotifyConfig(notifyConfig); err != nil {
+		return err
+	}
+	candidate := clonePointer(notifyConfig)
+	candidate.ServerURL = strings.TrimSpace(candidate.ServerURL)
+	if candidate.ServerURL == "" {
+		candidate.ServerURL = DefaultNotifyServerURL
+	}
+	candidate.Topic = strings.TrimSpace(candidate.Topic)
+
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	previous := s.appConfig.Hub.Notify
+	s.appConfig.Hub.Notify = candidate
+	if err := s.store.SaveAppConfig(s.appConfig); err != nil {
+		s.appConfig.Hub.Notify = previous
+		return err
+	}
+	return nil
+}
+
+// LoadNotifyConfig returns an owned copy of the notification settings, or
+// the disabled default when none has been saved yet.
+func (s *AppConfigCache) LoadNotifyConfig() *NotifyConfig {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	if s.appConfig == nil || s.appConfig.Hub == nil || s.appConfig.Hub.Notify == nil {
+		return DefaultNotifyConfig()
+	}
+	return clonePointer(s.appConfig.Hub.Notify)
 }
 
 // HistoryRetention returns the configured metrics retention, falling back to the default.

@@ -33,15 +33,21 @@ const (
 )
 
 const (
-	TriggerAction       ActionType = "trigger"
-	StepAction          ActionType = "step"
+	// TriggerAction sets device exposes to literal values.
+	TriggerAction ActionType = "trigger"
+	// StepAction computes a value from other exposes by steps.
+	StepAction ActionType = "step"
+	// PresetCyclingAction advances a property to its next preset.
 	PresetCyclingAction ActionType = "preset"
+	// NotifyActionType sends an outbound notification (spec 105).
+	NotifyActionType ActionType = "notify"
 )
 
 var actionTypeRegistry = map[ActionType]reflect.Type{
 	TriggerAction:       reflect.TypeOf(MqttTriggerAction{}),
 	StepAction:          reflect.TypeOf(MqttStepAction{}),
 	PresetCyclingAction: reflect.TypeOf(MqttPresetCyclingAction{}),
+	NotifyActionType:    reflect.TypeOf(NotifyAction{}),
 }
 
 type Step struct {

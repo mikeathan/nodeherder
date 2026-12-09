@@ -76,6 +76,18 @@ export interface SystemHealthIntegrations {
   error: string | null;
 }
 
+/** Outbound notification delivery (spec 105); absent on hubs without a dispatcher. */
+export interface SystemHealthNotifications {
+  configured: boolean;
+  /** Bounded category such as `send_failed`; never provider text. */
+  lastError: string | null;
+  lastSentAt: string | null;
+  /** Sends attempted since hub start (spec 105 AC-10). */
+  sentCount: number;
+  /** Identical messages suppressed by the dedupe window. */
+  suppressedCount: number;
+}
+
 export interface SystemHealth {
   status: SystemHealthState;
   generatedAt: string;
@@ -87,4 +99,5 @@ export interface SystemHealth {
   lanes: SystemHealthLanes;
   websocket: SystemHealthWebSocket;
   integrations: SystemHealthIntegrations;
+  notifications?: SystemHealthNotifications;
 }

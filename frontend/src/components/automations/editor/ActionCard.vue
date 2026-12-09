@@ -15,6 +15,7 @@
   import SetValuesAction from './actions/SetValuesAction.vue';
   import StepAction from './actions/StepAction.vue';
   import PresetAction from './actions/PresetAction.vue';
+  import NotifyAction from './actions/NotifyAction.vue';
   import { deviceOptions, ExposeFilter, hasPresets, numericWritable, writable } from './options';
 
   defineProps<{ automationDevice: Device | undefined; path: string; issues: Issue[]; index: number; count: number }>();
@@ -23,10 +24,15 @@
 
   const { devices, findDevice } = useHub();
 
-  const STRATEGIES: Record<ActionType, { label: string; component: unknown; targets: ExposeFilter }> = {
+  const STRATEGIES: Record<
+    ActionType,
+    { label: string; component: unknown; targets: ExposeFilter; hideTarget?: boolean }
+  > = {
     [AutomationActionTypes.Trigger]: { label: 'Set values', component: SetValuesAction, targets: writable },
     [AutomationActionTypes.Step]: { label: 'Change a number by steps', component: StepAction, targets: numericWritable },
     [AutomationActionTypes.PresetCycling]: { label: 'Cycle through presets', component: PresetAction, targets: hasPresets },
+    // Notifications have no target device (spec 105): the device row is hidden.
+    [AutomationActionTypes.Notify]: { label: 'Send notification', component: NotifyAction, targets: writable, hideTarget: true },
   };
   const typeOptions = Object.entries(STRATEGIES).map(([value, s]) => ({ value, label: s.label }));
   const strategy = computed(() => STRATEGIES[action.value.type] ?? STRATEGIES.trigger);
@@ -35,7 +41,10 @@
 
   function setType(type: unknown) {
     if (type === action.value.type) return;
-    action.value = { ...createActionFromType(type as ActionType), id: action.value.id };
+    const created = createActionFromType(type as ActionType);
+    // Device actions keep the chosen device across type changes; notify
+    // actions have no device, so their id must stay empty.
+    action.value = type === AutomationActionTypes.Notify ? created : { ...created, id: action.value.id };
   }
   function setTarget(id: unknown) {
     if (id === action.value.id) return;
@@ -54,10 +63,10 @@
         <UiButton size="sm" variant="ghost" icon="delete" label="Remove action" @click="$emit('remove')" />
       </span>
     </div>
-    <div class="nh-set-row">
+    <div v-if="!strategy.hideTarget" class="nh-set-row">
       <UiSelect :model-value="action.id" :options="targets" :label="`Action ${index + 1} device`" placeholder="Choose a device to control" :invalid="issues.some((i) => i.path === `${path}.id`)" @update:model-value="setTarget" />
     </div>
-    <IssueText :issues="issues" :path="`${path}.id`" />
-    <component :is="strategy.component" v-if="action.id" v-model="action" :target="target" :automation-device="automationDevice" :path="path" :issues="issues" />
+    <IssueText v-if="!strategy.hideTarget" :issues="issues" :path="`${path}.id`" />
+    <component :is="strategy.component" v-if="action.id || strategy.hideTarget" v-model="action" :target="target" :automation-device="automationDevice" :path="path" :issues="issues" />
   </div>
 </template>

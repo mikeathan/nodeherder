@@ -199,6 +199,44 @@ export function registerRoutes(app) {
   app.post('/api/system/backup/restore/validate', (_req, res) => res.json(manifestSummary));
   app.post('/api/system/backup/restore/stage', (_req, res) => res.json({ ...manifestSummary, staged: true }));
   app.delete('/api/system/backup/restore/staged', (_req, res) => res.json({ staged: false }));
+  // Notification stubs (spec 105): stateful config + counters so the settings
+  // section can save, test-send and read status against the mock hub.
+  let notifyConfig = { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', healthAlerts: true };
+  let notifySent = 0;
+  let notifySuppressed = 0;
+  let notifyLastSentAt = null;
+  app.get('/api/system/notify/status', (_req, res) => res.json({
+    configured: notifyConfig.enabled && Boolean(notifyConfig.topic),
+    lastSentAt: notifyLastSentAt,
+    lastError: '',
+    sentCount: notifySent,
+    suppressedCount: notifySuppressed,
+  }));
+  app.post('/api/system/notify/config', (req, res) => {
+    notifyConfig = {
+      enabled: req.body?.enabled ?? false,
+      serverUrl: req.body?.serverUrl || 'https://ntfy.sh',
+      topic: req.body?.topic ?? '',
+      healthAlerts: req.body?.healthAlerts ?? true,
+    };
+    // Mirror the real hub's convergence broadcast so other views/tabs see
+    // the saved channel (review M4).
+    if (hubStatePayload?.config?.hub) hubStatePayload.config.hub.notify = notifyConfig;
+    res.json(notifyConfig);
+  });
+  app.post('/api/system/notify/test', (_req, res) => {
+    if (!notifyConfig.enabled) return res.status(409).json({ error: 'disabled' });
+    if (!notifyConfig.topic) return res.status(409).json({ error: 'not_configured' });
+    // Mirror the hub's 60s dedupe: an immediate repeat transmits nothing.
+    const now = Date.now();
+    if (notifyLastSentAt && now - Date.parse(notifyLastSentAt) < 60_000) {
+      notifySuppressed += 1;
+      return res.json({ sent: false, suppressed: true });
+    }
+    notifySent += 1;
+    notifyLastSentAt = new Date(now).toISOString();
+    return res.json({ sent: true });
+  });
   app.get('/api/hubstate', (req, res) => {
     console.log('hubstate GET request');
     res.json(hubStatePayload);

@@ -63,6 +63,37 @@ test('ignores unknown fields while keeping the canonical shape', () => {
   expect(parsed).not.toHaveProperty('nested');
 });
 
+test('parses the optional notifications section (spec 105) without requiring it', () => {
+  const withNotify = {
+    ...healthFixture(),
+    notifications: {
+      configured: true,
+      lastError: 'send_failed',
+      lastSentAt: '2026-12-09T12:00:00Z',
+      sentCount: 4,
+      suppressedCount: 2,
+    },
+  };
+  expect(parseSystemHealth(withNotify)?.notifications).toEqual({
+    configured: true,
+    lastError: 'send_failed',
+    lastSentAt: '2026-12-09T12:00:00Z',
+    sentCount: 4,
+    suppressedCount: 2,
+  });
+  // Counters default to 0 for hubs that only send the earlier shape.
+  const legacy = parseSystemHealth({
+    ...healthFixture(),
+    notifications: { configured: true, lastError: null, lastSentAt: null },
+  });
+  expect(legacy?.notifications).toMatchObject({ sentCount: 0, suppressedCount: 0 });
+  // Absent or malformed notifications stay absent; the snapshot still parses.
+  expect(parseSystemHealth(healthFixture())?.notifications).toBeUndefined();
+  const malformed = parseSystemHealth({ ...healthFixture(), notifications: { configured: 'yes' } });
+  expect(malformed).not.toBeNull();
+  expect(malformed?.notifications).toBeUndefined();
+});
+
 test('truncates an overlong optional error instead of rejecting the snapshot', () => {
   const base = healthFixture();
   const payload = { ...base, integrations: { ...base.integrations, error: 'x'.repeat(500) } };

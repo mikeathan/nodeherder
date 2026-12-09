@@ -16,7 +16,9 @@ services:
         APP_VERSION: ${APP_VERSION:-}
     restart: unless-stopped
     # The image runs as distroless nonroot. Stated here so the bind-mount ownership
-    # requirement is visible next to the mounts it applies to.
+    # requirement is visible next to the mounts it applies to. The backend no longer
+    # writes under the configs mount (automation recipes live in data/, spec 106),
+    # though the mount itself is not read-only — offline restore needs write access.
     user: "65532:65532"
     logging: *default-logging
     env_file:

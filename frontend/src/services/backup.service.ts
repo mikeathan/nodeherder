@@ -7,6 +7,7 @@
  * cleanup, mirroring services/logs.ts.
  */
 import { fetchWithAuth } from '@/contracts/api';
+import { errorCategory } from '@/services/error-category';
 
 /** Schedule portion of GET /system/backup/status. Times are RFC3339 UTC or null. */
 export type BackupScheduleStatus = {
@@ -85,21 +86,6 @@ function isManifestSummary(value: unknown): value is BackupManifestSummary {
     Array.isArray(value.sources) &&
     value.sources.every((source) => typeof source === 'string')
   );
-}
-
-/**
- * Reads a bounded `{error}` category from a JSON failure body, returning an
- * empty string when the body is not that shape (the download route replies
- * with plain text, for example).
- */
-async function errorCategory(response: Response): Promise<string> {
-  try {
-    const payload: unknown = await response.clone().json();
-    if (isRecord(payload) && typeof payload.error === 'string') return payload.error;
-  } catch {
-    // Plain-text failures fall through to the status-based message.
-  }
-  return '';
 }
 
 /** Builds the user-facing message for a failed backup request. */

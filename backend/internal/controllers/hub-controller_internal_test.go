@@ -370,3 +370,20 @@ func TestHandleDeviceAvailabilityChangedPersistsSnapshot(t *testing.T) {
 		t.Fatalf("persisted last_seen = %q, want availability-change time", loaded.LastSeen)
 	}
 }
+
+func TestHubLocationsEqual(t *testing.T) {
+	place := &settings.HubLocationConfig{Label: "Sheffield, England", Latitude: 53.3811, Longitude: -1.4701}
+	same := &settings.HubLocationConfig{Label: "Sheffield, England", Latitude: 53.3811, Longitude: -1.4701}
+	if !hubLocationsEqual(place, same) || !hubLocationsEqual(nil, nil) {
+		t.Fatal("equal places (and nil/nil) must compare equal")
+	}
+	if hubLocationsEqual(place, nil) || hubLocationsEqual(nil, same) {
+		t.Fatal("set vs unset must differ")
+	}
+	if hubLocationsEqual(place, &settings.HubLocationConfig{Label: "Leeds, England", Latitude: 53.3811, Longitude: -1.4701}) {
+		t.Fatal("different label must differ")
+	}
+	if hubLocationsEqual(place, &settings.HubLocationConfig{Label: place.Label, Latitude: 53.0, Longitude: -1.4701}) {
+		t.Fatal("different coordinates must differ")
+	}
+}

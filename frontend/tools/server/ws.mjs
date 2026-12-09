@@ -227,6 +227,11 @@ export function registerWebsocket(app, server) {
         case 'saveHubSettings':
           appConfig.hub.timezone = obj.payload.timezone;
           appConfig.mqtt = { baseTopic: obj.payload.baseTopic };
+          // Spec 104: echo the picked place (empty label = cleared) so the
+          // settings draft confirmation sees the same shape as the real hub.
+          if (obj.payload.location !== undefined) {
+            appConfig.hub.location = obj.payload.location?.label ? obj.payload.location : null;
+          }
           sendReply(ws, obj, 'appConfig', appConfig);
           break;
         case 'saveAssistantConfig':

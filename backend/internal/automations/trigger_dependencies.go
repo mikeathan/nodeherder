@@ -13,10 +13,23 @@ type triggerDependencies struct {
 func newTriggerDependencies(triggers TriggerList) *triggerDependencies {
 	inputs := &triggerDependencies{names: make(map[string]struct{})}
 	for _, trigger := range triggers {
-		if _, known := trigger.(*DeviceTrigger); !known {
+		switch trigger.(type) {
+		case *DeviceTrigger:
+			inputs.names[trigger.GetName()] = struct{}{}
+			for _, condition := range trigger.GetConditions() {
+				inputs.addCondition(condition)
+			}
+			continue
+		case *SunTrigger:
+			// Timer-primary (spec 104 ADR-001): neither the event name nor
+			// its conditions can ever select actions from a device payload,
+			// so none of them belong in the device index (skipping them also
+			// avoids needless run-context work on those properties).
+			continue
+		default:
 			inputs.fallback = true
+			inputs.names[trigger.GetName()] = struct{}{}
 		}
-		inputs.names[trigger.GetName()] = struct{}{}
 		for _, condition := range trigger.GetConditions() {
 			inputs.addCondition(condition)
 		}

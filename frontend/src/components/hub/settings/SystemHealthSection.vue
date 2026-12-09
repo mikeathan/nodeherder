@@ -245,6 +245,20 @@
           <dd>{{ health.integrations.running }}</dd>
         </dl>
       </UiCard>
+
+      <UiCard v-if="health.notifications" title="Notifications" icon="bell" :heading-level="3">
+        <p v-if="health.notifications.lastError" class="nh-alert is-warn" role="status">
+          <UiIcon name="warn" /><span>Last notification delivery failed ({{ health.notifications.lastError }}).</span>
+        </p>
+        <dl class="nh-kv">
+          <dt>Channel</dt>
+          <dd>{{ health.notifications.configured ? 'Configured' : 'Not configured' }}</dd>
+          <dt>Last sent</dt>
+          <dd>{{ moment(health.notifications.lastSentAt) }}</dd>
+          <dt>Sent / suppressed</dt>
+          <dd>{{ health.notifications.sentCount }} / {{ health.notifications.suppressedCount }}</dd>
+        </dl>
+      </UiCard>
     </template>
   </section>
 </template>

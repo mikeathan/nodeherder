@@ -17,6 +17,7 @@ test('settings rail groups sections and keeps the open one in the URL', async ({
     /Logs & diagnostics/,
     /MCP server/,
     /Assistant/,
+    /Notifications/,
   ]);
 
   await expect(rail.getByRole('link', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page');
@@ -40,6 +41,7 @@ test('each section is reachable by URL and exposes exactly one section heading',
     ['cleanup', 'Data & cleanup'],
     ['mcp', 'MCP server'],
     ['assistant', 'Assistant'],
+    ['notifications', 'Notifications'],
   ];
   for (const [id, heading] of sections) {
     await signIn(page, `/settings?section=${id}`);
@@ -63,6 +65,57 @@ test('hub timezone and base topic save with inline validation', async ({ page })
   await page.getByLabel('Hub timezone').selectOption('Europe/Berlin');
   await page.getByRole('button', { name: 'Save hub settings' }).click();
   await expect(page.getByText(/Hub settings saved/)).toBeVisible();
+});
+
+// Spec 104: pick a place by town/postcode search; coordinates are never typed.
+test('hub location picker searches, picks and saves a place', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/system/hub/location/search', (route) =>
+    route.fulfill({
+      contentType: 'application/json',
+      body: JSON.stringify({ places: [{ label: 'Sheffield, England', latitude: 53.3811, longitude: -1.4701 }] }),
+    })
+  );
+  await signIn(page, '/settings?section=general');
+  await expect(page.getByText('No place saved yet')).toBeVisible();
+
+  // Dirty the timezone first: searching must NOT submit the outer settings
+  // form as a side effect (nested-form regression, review M4).
+  await page.getByLabel('Hub timezone').selectOption('Europe/Berlin');
+  await page.getByLabel('Town or postcode').fill('Sheffield');
+  await page.getByRole('button', { name: 'Search' }).click();
+  await page.getByRole('button', { name: 'Sheffield, England', exact: true }).click();
+  await expect(page.getByText('Sheffield, England')).toBeVisible();
+  await expect(page.getByText(/Hub settings saved/)).toHaveCount(0);
+
+  await page.getByRole('button', { name: 'Save hub settings' }).click();
+  await expect(page.getByText(/Hub settings saved/)).toBeVisible();
+  await expect(page.getByText('Sheffield, England')).toBeVisible();
+
+  // Timezone-only save while a place is stored must still confirm (review H5).
+  await page.getByLabel('Hub timezone').selectOption('Europe/London');
+  await page.getByRole('button', { name: 'Save hub settings' }).click();
+  await expect(page.getByText(/Hub settings saved/)).toBeVisible();
+
+  // Clearing drafts the removal; saving persists it.
+  await page.getByRole('button', { name: 'Remove place' }).click();
+  await expect(page.getByText('No place saved yet')).toBeVisible();
+  await page.getByRole('button', { name: 'Save hub settings' }).click();
+  await expect(page.getByText(/Hub settings saved/)).toBeVisible();
+});
+
+// Spec 105: configure the channel, save, and send a real test via the hub.
+test('notifications section saves config and reports test delivery', { tag: '@responsive' }, async ({ page }) => {
+  await signIn(page, '/settings?section=notifications');
+  await expect(page.getByRole('heading', { level: 2, name: 'Notifications' })).toBeVisible();
+
+  await page.getByRole('switch', { name: 'Send notifications' }).check();
+  await page.getByLabel('Topic').fill('home-alerts-test');
+  await page.getByRole('button', { name: 'Save notifications' }).click();
+  await expect(page.getByText(/Saved\. Send a test/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Send test' }).click();
+  await expect(page.getByText('Test notification sent by the hub.')).toBeVisible();
+  await expect(page.getByText('Configured')).toBeVisible();
 });
 
 test('retired and unknown section ids resolve instead of failing', async ({ page }) => {
@@ -91,7 +144,7 @@ test('rail is keyboard operable and scrolls horizontally on a phone', { tag: '@r
 });
 
 test('no settings section nests a card inside another card', async ({ page }) => {
-  for (const id of ['appearance', 'cleanup', 'device-defaults', 'storage', 'logger', 'mcp', 'assistant']) {
+  for (const id of ['appearance', 'cleanup', 'device-defaults', 'storage', 'logger', 'mcp', 'assistant', 'notifications']) {
     await signIn(page, `/settings?section=${id}`);
     await waitForContentReady(page);
     const nested = await page.evaluate(() => document.querySelectorAll('.nh-card .nh-card').length);

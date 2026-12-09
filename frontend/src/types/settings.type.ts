@@ -10,6 +10,21 @@ export type AppConfig = {
 export type DeviceConfigMap = KeyValuePair<DeviceConfig>;
 export type DashboardGroups = KeyValuePair<DashboardGroup>;
 
+/** Picked hub place (spec 104): label is shown; coordinates are the stored search result. */
+export type HubLocationType = {
+  label: string;
+  latitude: number;
+  longitude: number;
+};
+
+/** Outbound notification channel settings (spec 105); topic rides the authenticated settings surface only. */
+export type NotifyConfigType = {
+  enabled: boolean;
+  serverUrl: string;
+  topic: string;
+  healthAlerts: boolean;
+};
+
 export type HubConfigType = {
   devices: DeviceSettings;
   history: HistorySettingsType;
@@ -19,6 +34,10 @@ export type HubConfigType = {
   dashboardGroups: DashboardGroups;
   /** IANA zone used for schedules and display; empty keeps the browser zone. */
   timezone?: string;
+  /** Picked hub place for sun triggers; absent/null means none set. */
+  location?: HubLocationType | null;
+  /** Outbound notification settings; absent means hub defaults (disabled). */
+  notify?: NotifyConfigType | null;
 };
 
 /** Persisted MQTT topology; the base topic takes effect after a hub restart. */
@@ -26,10 +45,11 @@ export type MQTTConfigType = {
   baseTopic: string;
 };
 
-/** Shared `saveHubSettings` request payload. */
+/** Shared `saveHubSettings` request payload. Location omitted = unchanged; present with empty label = cleared (spec 104). */
 export type HubSettingsType = {
   timezone: string;
   baseTopic: string;
+  location?: HubLocationType | null;
 };
 
 export type HistorySettingsPropsType = keyof HistorySettingsType;

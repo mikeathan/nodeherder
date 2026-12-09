@@ -15,18 +15,23 @@
     buildHubSettings,
     isValidTimezone,
     mqttBaseTopicError,
+    sameHubLocation,
     timezoneOptions,
   } from '@/domain/settings/policy';
   import { DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
-  import type { HubSettingsType } from '@/types/settings.type';
+  import type { HubLocationType, HubSettingsType } from '@/types/settings.type';
   import { useHubTimezone } from '@/composables/useHubTimezone';
+  import HubLocationPicker from './HubLocationPicker.vue';
 
   const offline = computed(() => store.getters['ws/getConnectionStatus'] !== 'connected');
   const { timezone: savedTimezone } = useHubTimezone();
   const savedBaseTopic = computed(() => store.getters['hub/mqttBaseTopic'] as string);
+  const savedLocation = computed(() => store.getters['hub/hubLocation'] as HubLocationType | null);
 
   const timezone = ref(savedTimezone.value);
   const baseTopic = ref(savedBaseTopic.value);
+  /** Tri-state place draft: undefined unchanged, a place picked, null cleared (spec 104). */
+  const pickedLocation = ref<HubLocationType | null | undefined>(undefined);
   const error = ref('');
   const saved = ref(false);
   /** True while the user owns the draft, so an external update must not overwrite it. */
@@ -43,20 +48,52 @@
   });
 
   const baseTopicError = computed(() => (baseTopic.value === savedBaseTopic.value ? null : mqttBaseTopicError(baseTopic.value)));
-  const dirty = computed(() => timezone.value !== savedTimezone.value || baseTopic.value !== savedBaseTopic.value);
+  const dirty = computed(
+    () => timezone.value !== savedTimezone.value || baseTopic.value !== savedBaseTopic.value || pickedLocation.value !== undefined
+  );
   const baseTopicChanged = computed(() => baseTopic.value.trim() !== savedBaseTopic.value);
 
   // Another tab or a reconnect replaces the draft only when the user has not edited it.
   // The confirmation is the hub echoing what was submitted, so the status cannot claim a
   // rejected save was applied.
-  watch([savedTimezone, savedBaseTopic], ([zone, topic]) => {
+  watch([savedTimezone, savedBaseTopic, savedLocation], ([zone, topic, location]) => {
     if (error.value || edited.value) return;
     timezone.value = zone;
     baseTopic.value = topic;
+    pickedLocation.value = undefined;
     const sent = pending.value;
-    saved.value = sent !== null && sent.timezone === zone && sent.baseTopic === topic;
+    // A save that omitted the location leaves the stored place unchanged,
+    // so the echo legitimately carries the existing place (review H5).
+    const locationMatches = sent !== null && (sent.location === undefined || sameHubLocation(sent.location, location));
+    saved.value = sent !== null && sent.timezone === zone && sent.baseTopic === topic && locationMatches;
     if (saved.value) pending.value = null;
   });
+
+  /**
+   * The location to send: undefined = leave unchanged, the empty-label value
+   * = clear, otherwise the picked place (spec 104).
+   */
+  function draftLocationPayload(): HubLocationType | undefined {
+    if (pickedLocation.value === undefined) return undefined;
+    if (pickedLocation.value === null) return { label: '', latitude: 0, longitude: 0 };
+    return pickedLocation.value;
+  }
+
+  /** Picking the saved place is a no-op; it must not dirty the draft (review N4). */
+  function pickLocation(place: HubLocationType) {
+    const next = sameHubLocation(place, savedLocation.value) ? undefined : place;
+    if (next === pickedLocation.value) return;
+    pickedLocation.value = next;
+    edited.value = true;
+    saved.value = false;
+  }
+
+  function clearLocation() {
+    if (pickedLocation.value === null) return;
+    pickedLocation.value = null;
+    edited.value = true;
+    saved.value = false;
+  }
 
   function save() {
     if (!isValidTimezone(timezone.value)) {
@@ -68,8 +105,14 @@
       error.value = topicError;
       return;
     }
-    const next = buildHubSettings(timezone.value, baseTopic.value);
-    if (next.timezone === savedTimezone.value && next.baseTopic === savedBaseTopic.value) return;
+    const locationPayload = draftLocationPayload();
+    const next = buildHubSettings(timezone.value, baseTopic.value, locationPayload);
+    if (
+      next.timezone === savedTimezone.value &&
+      next.baseTopic === savedBaseTopic.value &&
+      (locationPayload === undefined || sameHubLocation(locationPayload, savedLocation.value))
+    )
+      return;
     error.value = '';
     // The draft is exactly what was submitted; the next appConfig broadcast may sync it.
     edited.value = false;
@@ -126,6 +169,18 @@
             :aria-invalid="!!baseTopicError || undefined"
             :aria-describedby="baseTopicError ? 'mqtt-base-topic-err' : 'mqtt-base-topic-help'"
             @input="edited = true; saved = false" />
+        </UiField>
+
+        <UiField
+          label="Home location"
+          for="hub-location-search"
+          help="Pick a town or postcode — sun triggers use it to work out sunrise and sunset. Coordinates are stored by the hub, never typed.">
+          <HubLocationPicker
+            :saved-place="savedLocation"
+            :picked-place="pickedLocation"
+            :disabled="offline"
+            @pick="pickLocation"
+            @clear="clearLocation" />
         </UiField>
 
         <p v-if="baseTopicChanged" class="nh-alert is-warn" role="status">

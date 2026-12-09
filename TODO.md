@@ -23,8 +23,7 @@ The previous list mixed completed work, stale deployment notes and personal test
 that are still valid should be opened as issues and linked to the owning plan/spec:
 
 - TLS/HTTPS out of the box — FEAT-09 (security headers exist; a TLS profile is not implemented).
-- Sun-based automation triggers — FEAT-06.
-- Outbound notifications — FEAT-07.
+- Sun-based automation triggers — done (spec 104); outbound notifications (ntfy v1) — done (spec 105).
 - Prometheus `/metrics` — FEAT-10.
 - Panel kiosk/wake lock — FEAT-11/FEUI-06.
 - HTTP polling devices and non-bridge registration — investigate before opening; the old note is

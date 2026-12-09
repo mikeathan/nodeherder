@@ -3,11 +3,11 @@
    * One trigger as WHEN → IF → THEN (spec 007 AC-10…AC-13), with a plain-language summary,
    * per-field errors and warnings. Collapses to its summary.
    */
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { Device } from '@/types/device';
-  import { Automation, AutomationTrigger, ConditionType } from '@/types/automation.type';
+  import { Automation, AutomationTrigger, ConditionType, SunEventType, SunEventTypes, isSunTrigger } from '@/types/automation.type';
   import { createActionFromType, createConditionFromType } from '@/contracts/automations';
-  import { describeTrigger, Issue, issuesUnder } from '@/domain/automation';
+  import { describeTrigger, Issue, issuesUnder, newSunTrigger, parseSunOffsetDraft, shouldSyncSunOffsetDraft } from '@/domain/automation';
   import { moveItem } from '@/domain/dashboard';
   import { findDevice } from '@/composables/useHub';
   import UiSelect from '@/components/ui/UiSelect.vue';
@@ -41,6 +41,62 @@
   const moveCondition = (from: number, to: number) => (trigger.value.conditions = moveItem(trigger.value.conditions, from, to));
   const addAction = () => trigger.value.actions.push(createActionFromType('trigger'));
   const moveAction = (from: number, to: number) => (trigger.value.actions = moveItem(trigger.value.actions, from, to));
+
+  const triggerKindOptions = [
+    { value: 'deviceTrigger', label: 'A device property changes' },
+    { value: 'sun', label: 'The sun (sunrise, sunset, dawn or dusk)' },
+  ];
+  const sunEventOptions = [
+    { value: 'sunrise', label: 'Sunrise' },
+    { value: 'sunset', label: 'Sunset' },
+    { value: 'dawn', label: 'Dawn (first light)' },
+    { value: 'dusk', label: 'Dusk (last light)' },
+  ];
+
+  /** Switching WHEN kind resets only the WHEN fields; conditions/actions are kept. */
+  function setTriggerKind(kind: unknown) {
+    if (kind === 'sun') {
+      const event = trigger.value.event && SunEventTypes.includes(trigger.value.event) ? trigger.value.event : 'sunset';
+      const fresh = newSunTrigger(event);
+      trigger.value.type = fresh.type;
+      trigger.value.event = fresh.event;
+      trigger.value.name = fresh.name;
+      trigger.value.offsetMinutes = trigger.value.offsetMinutes ?? fresh.offsetMinutes;
+    } else {
+      trigger.value.type = 'deviceTrigger';
+      trigger.value.name = '';
+      delete trigger.value.event;
+      delete trigger.value.offsetMinutes;
+    }
+  }
+
+  function setSunEvent(event: unknown) {
+    const kind = event as SunEventType;
+    trigger.value.event = kind;
+    trigger.value.name = kind;
+  }
+
+  // A string draft is required for negative offsets: binding NaN into a
+  // type=number input makes the browser clear the field while the user is
+  // typing "-" (review H2). The draft keeps the keystrokes; the trigger
+  // carries the parsed value (NaN while incomplete, so validation shows).
+  const offsetDraft = ref(String(trigger.value.offsetMinutes ?? 0));
+  watch(
+    () => trigger.value.offsetMinutes,
+    (value) => {
+      // Never write NaN back into the input (it would sanitize to "" and
+      // wipe a typed "-"); the user's keystrokes own the draft while the
+      // parsed value is non-finite (review N1).
+      if (!shouldSyncSunOffsetDraft(offsetDraft.value, value)) return;
+      offsetDraft.value = value === undefined ? '' : String(value);
+    }
+  );
+
+  function setSunOffset(event: Event) {
+    const raw = (event.target as HTMLInputElement).value;
+    offsetDraft.value = raw;
+    trigger.value.offsetMinutes = parseSunOffsetDraft(raw);
+  }
 </script>
 
 <template>
@@ -64,18 +120,46 @@
         <div class="nh-block-label"><span>When</span></div>
         <div class="nh-block-body">
           <div class="nh-inline">
+            <UiSelect :model-value="trigger.type" :options="triggerKindOptions" label="Trigger starts when" @update:model-value="setTriggerKind" />
+          </div>
+          <div v-if="isSunTrigger(trigger)" class="nh-inline">
+            <span class="nh-src"><UiIcon name="clock" />Sun</span>
+            <UiSelect :model-value="trigger.event ?? 'sunset'" :options="sunEventOptions" label="Sun event" :invalid="errors.some((e) => e.path === `${path}.event`)" @update:model-value="setSunEvent" />
+            <label class="nh-inline">
+              <span class="nh-muted">offset (minutes)</span>
+              <input
+                type="number"
+                class="nh-input"
+                min="-720"
+                max="720"
+                step="1"
+                :value="offsetDraft"
+                aria-label="Offset in minutes from the sun event (negative is before)"
+                :aria-invalid="errors.some((e) => e.path === `${path}.offsetMinutes`) || undefined"
+                @input="setSunOffset" />
+            </label>
+          </div>
+          <p v-if="isSunTrigger(trigger)" class="nh-help">
+            Times are computed on the hub from the place in
+            <RouterLink to="/settings?section=general">Settings → Hub &amp; MQTT</RouterLink>;
+            negative offsets are before the event. A saved place is required for this trigger to fire. It runs as part of this device's automation.
+          </p>
+          <IssueText :issues="errors" :path="`${path}.event`" />
+          <IssueText :issues="errors" :path="`${path}.offsetMinutes`" />
+          <div v-if="!isSunTrigger(trigger)" class="nh-inline">
             <span class="nh-src"><UiIcon name="devices" />{{ automationDevice?.friendly_name ?? automation.friendlyname }}</span>
             <UiSelect v-model="trigger.name" :options="exposeOptions(automationDevice, notConfig, trigger.name)" label="Property that starts this trigger" placeholder="Choose what changes" :invalid="errors.some((e) => e.path === `${path}.name`)" />
             <span class="nh-muted">changes</span>
           </div>
-          <IssueText :issues="errors" :path="`${path}.name`" />
+          <IssueText v-if="!isSunTrigger(trigger)" :issues="errors" :path="`${path}.name`" />
         </div>
       </div>
 
       <div class="nh-block is-if">
         <div class="nh-block-label"><span>If</span></div>
         <div class="nh-block-body">
-          <p v-if="!trigger.conditions.length" class="nh-muted nh-block-note">No conditions. Device-started runs need at least one; it can still be run by hand.</p>
+          <p v-if="!trigger.conditions.length && isSunTrigger(trigger)" class="nh-muted nh-block-note">No conditions. The sun timer starts this trigger by itself.</p>
+          <p v-else-if="!trigger.conditions.length" class="nh-muted nh-block-note">No conditions. Device-started runs need at least one; it can still be run by hand.</p>
           <ConditionRow
             v-for="(c, i) in trigger.conditions"
             :key="i"

@@ -10,10 +10,19 @@ import {
   AutomationCondition,
   AutomationStepAction,
   AutomationTrigger,
+  SunEventType,
+  SunEventTypes,
   isExposeCondition,
+  isSunTrigger,
   isTimeCondition,
 } from '@/types/automation.type';
-import { DeviceAutomation, isPresetCyclingAction, isStepAction, isTriggerAction } from '@/contracts/automations';
+import {
+  DeviceAutomation,
+  isNotifyAction,
+  isPresetCyclingAction,
+  isStepAction,
+  isTriggerAction,
+} from '@/contracts/automations';
 import { exposeDisplayLabel, exposeLabel, formatExposeCommandValue, formatExposeValue } from './exposes';
 
 export type DeviceLookup = (id: string) => Device | undefined;
@@ -74,16 +83,64 @@ export function describeAction(a: AutomationAction, lookup: DeviceLookup): strin
   }
   if (isStepAction(a)) return `set ${target} ${lower(a.property)} to ${stepFormula(a)}`;
   if (isPresetCyclingAction(a)) return `cycle ${target} ${lower(a.property)} presets`;
+  // Notify text is user-authored; describe it as requested, never as confirmed delivery.
+  if (isNotifyAction(a)) return a.title ? `send a notification “${a.title}”` : 'send a notification';
   return 'do something unknown';
 }
+
+/** Plain-language WHEN clause for sun events (spec 104); dawn/dusk are civil twilight. */
+export function describeSunEvent(event: SunEventType | undefined): string {
+  switch (event) {
+    case 'sunrise':
+      return 'the sun rises';
+    case 'sunset':
+      return 'the sun sets';
+    case 'dawn':
+      return 'civil dawn begins (first light)';
+    case 'dusk':
+      return 'civil dusk falls (last light)';
+    default:
+      return 'the sun event';
+  }
+}
+
+/**
+ * Parses the sun-offset draft. Blank text and incomplete input ("-", "1e")
+ * yield NaN so domain validation reports the problem instead of silently
+ * coerced values; a valid entry yields the signed number of minutes.
+ */
+export function parseSunOffsetDraft(raw: string): number {
+  const trimmed = raw.trim();
+  return trimmed === '' ? Number.NaN : Number(trimmed);
+}
+
+/**
+ * Whether an external offset value must replace the user's draft text.
+ * Non-finite values never overwrite it: the user is mid-keystroke (for
+ * example a lone "-"), and writing NaN into a number input clears it.
+ */
+export function shouldSyncSunOffsetDraft(draft: string, value: number | undefined): boolean {
+  if (value === undefined) return true;
+  if (!Number.isFinite(value)) return false;
+  return parseSunOffsetDraft(draft) !== value;
+}
+
+const sunOffsetText = (offset: number | undefined): string => {
+  const minutes = offset ?? 0;
+  if (minutes === 0) return '';
+  const unit = Math.abs(minutes) === 1 ? 'minute' : 'minutes';
+  return minutes > 0 ? `, ${minutes} ${unit} later` : `, ${Math.abs(minutes)} ${unit} earlier`;
+};
 
 /** Sentence summary shown on trigger cards and in the automation list (AC-10). Text only (FE-05). */
 export function describeTrigger(automation: Automation, t: AutomationTrigger | undefined, lookup: DeviceLookup): string {
   if (!t) return 'No triggers yet.';
   const source = lookup(automation.id)?.friendly_name ?? automation.friendlyname;
-  // The hub only accepts device triggers (backend triggerTypeRegistry); running by hand is a
-  // separate request, not a trigger type.
-  const when = `When ${source} ${lower(t.name)} changes`;
+  // Sun triggers select by timer, never by device payload (spec 104 ADR-001);
+  // device triggers keep the property-change summary.
+  const when = isSunTrigger(t)
+    ? `When ${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`
+    : `When ${source} ${lower(t.name)} changes`;
   const ifs = t.conditions.length ? `, if ${t.conditions.map((c) => describeCondition(automation, c, lookup)).join(' and ')}` : '';
   const thens = t.actions.length ? `, then ${t.actions.map((a) => describeAction(a, lookup)).join(', then ')}` : ', then …';
   return `${when}${ifs}${thens}.`;
@@ -99,8 +156,18 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup): Validat
   if (!a.triggers.length) warn('triggers', 'This automation has no triggers, so it never runs.');
   a.triggers.forEach((t, i) => {
     const tp = `triggers.${i}`;
-    if (!t.name) err(`${tp}.name`, 'Choose which property starts this trigger.');
-    if (t.conditions.length === 0) {
+    if (isSunTrigger(t)) {
+      // Sun triggers start from the hub's computed solar instant (spec 104);
+      // no device property is involved, so no property-name requirement.
+      if (!t.event || !SunEventTypes.includes(t.event)) err(`${tp}.event`, 'Choose a sun event.');
+      const offset = t.offsetMinutes ?? 0;
+      if (!Number.isInteger(offset) || offset < -720 || offset > 720) {
+        err(`${tp}.offsetMinutes`, 'Enter an offset between −720 and 720 minutes.');
+      }
+    } else if (!t.name) {
+      err(`${tp}.name`, 'Choose which property starts this trigger.');
+    }
+    if (t.conditions.length === 0 && !isSunTrigger(t)) {
       // backend/internal/automations/trigger.go: device-triggered runs without conditions are blocked
       warn(tp, 'No conditions: the hub only runs this trigger when you run it by hand.');
     }
@@ -117,6 +184,18 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup): Validat
     if (!t.actions.length) err(`${tp}.actions`, 'Add at least one action.');
     t.actions.forEach((x, k) => {
       const ap = `${tp}.actions.${k}`;
+      if (isNotifyAction(x)) {
+        // Notify actions target the hub channel, not a device (spec 105).
+        // Priority 0 is the hub's "unset = default" and stays valid here;
+        // lengths count code points, matching the hub's rune bounds.
+        if (!x.message?.trim()) err(`${ap}.message`, 'Write the notification message.');
+        else if ([...x.message].length > 1000) err(`${ap}.message`, 'Keep the message to 1000 characters or fewer.');
+        if ([...(x.title ?? '')].length > 120) err(`${ap}.title`, 'Keep the title to 120 characters or fewer.');
+        if (!Number.isInteger(x.priority) || x.priority < 0 || x.priority > 5) {
+          err(`${ap}.priority`, 'Choose a priority.');
+        }
+        return;
+      }
       if (!x.id) return err(`${ap}.id`, 'Choose a device to control.');
       const target = lookup(x.id);
       if (!target) err(`${ap}.id`, 'This device no longer exists.');
@@ -158,9 +237,14 @@ export function newAutomation(device: Pick<Device, 'id' | 'friendly_name'>): Aut
   return { ...a, triggers: [newTrigger()] };
 }
 
-/** The hub only accepts device triggers (backend triggerTypeRegistry). */
+/** A new device-property trigger (the hub's original trigger kind). */
 export function newTrigger(): AutomationTrigger {
   return { name: '', type: 'deviceTrigger', conditions: [], actions: [] };
+}
+
+/** A new sun trigger defaulting to sunset (spec 104); name mirrors the event for manual runs. */
+export function newSunTrigger(event: SunEventType = 'sunset'): AutomationTrigger {
+  return { name: event, type: 'sun', event, offsetMinutes: 0, conditions: [], actions: [] };
 }
 
 /** Deep copy through JSON, which is exactly what is sent to the hub. */

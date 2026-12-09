@@ -91,3 +91,17 @@ extensions are not executed on dependency-only updates (safe default).
   triggers may run once. That is pre-existing restart behaviour and not the live loop
   this spec fixes; it is documented in `backend/docs/architecture.md` rather than changed
   here to avoid altering seed/output ordering.
+
+## Addendum (2026-12-09, spec 104): timer-primary sun triggers
+
+Spec 104 adds `SunTrigger` without changing this spec's rule: its
+`AffectedBy` returns `false` for every device payload, so device telemetry
+can never select it (the dependency index likewise excludes its event name
+from primary names). Its only execution paths are the sun handler's timer
+(index-specific scheduled runs, ADR-001 there) and the existing manual-run
+bypass (`EvaluateTrigger`), both through the same condition gate. This is
+the manual-primary analogue the guard already permits, not a widening:
+no device update — primary-property or dependency-only — can start a sun
+trigger's actions. Missed occurrences while the hub is down are never
+replayed. The `specs/104-sun-based-triggers/plan.md` rule check records
+NH-02 evidence; `backend/docs/architecture.md` carries the matching note.
