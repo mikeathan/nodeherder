@@ -59,7 +59,7 @@ sudo chown -R root:root /opt/nodeherder/frontend/dist
 
 # 4. Create the environment file and replace every placeholder/secret.
 # First install only: rerunning the install block must not overwrite a live env file.
-if [ ! -e /etc/nodeherder/nodeherder.env ]; then
+if ! sudo test -e /etc/nodeherder/nodeherder.env; then
   sudo install -o root -g nodeherder -m 0640 \
     docs/service/nodeherder.env.example /etc/nodeherder/nodeherder.env
 fi
