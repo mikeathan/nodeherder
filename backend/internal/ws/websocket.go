@@ -8,7 +8,6 @@ import (
 	"net/url"
 	"node-herder/internal/auth"
 	"node-herder/utils"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -153,13 +152,18 @@ func NewWebSocket() WebSocket {
 	server.Upgrader.CheckOrigin = allowedWebSocketOrigin(utils.GetFrontendAllowedOrigins())
 	// melody.New starts the hub goroutine, which marks the instance open as its first
 	// statement. A request accepted before that step is rejected as closed, so the first
-	// client can receive a bad handshake. Wait for the goroutine to reach its loop; the
-	// bound keeps a pathological scheduler from stalling construction.
-	for attempt := 0; attempt < 1000; attempt++ {
+	// client can receive a bad handshake. Wait on wall clock, not a fixed number of
+	// scheduler yields: under the race detector and a loaded package suite the goroutine
+	// can miss a short spin and leave a freshly constructed socket closed.
+	deadline := time.Now().Add(5 * time.Second)
+	for {
 		if _, err := server.Sessions(); err == nil {
 			break
 		}
-		runtime.Gosched()
+		if time.Now().After(deadline) {
+			panic("ws: melody hub did not become ready within 5s")
+		}
+		time.Sleep(time.Millisecond)
 	}
 	return &webSocketImpl{
 		conn:     server,

@@ -335,6 +335,16 @@ func TestSlowClientDoesNotBlockFanoutAndErrorsStayLocal(t *testing.T) {
 // snapshot from melody.Sessions() then omits it, the response to the client's first request
 // is dropped, and the client waits forever. The fan-out registry is populated in the connect
 // callback, before writePump/readPump, which closes that window.
+// NewWebSocket must not return a hub that still reports closed: the first client would
+// receive a non-101 response before any test assertion can run.
+func TestNewWebSocketStartsOpen(t *testing.T) {
+	socket := NewWebSocket().(*webSocketImpl)
+	t.Cleanup(func() { _ = socket.Close() })
+	if _, err := socket.conn.Sessions(); err != nil {
+		t.Fatalf("new socket reports closed: %v", err)
+	}
+}
+
 func TestFirstRequestResponseIsNotDroppedByRegistration(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
 	socket.Start(func(*melody.Session, []byte) {})
@@ -348,8 +358,15 @@ func TestFirstRequestResponseIsNotDroppedByRegistration(t *testing.T) {
 		_ = socket.Broadcast("state", "response")
 	})
 	server := socketServer(t, socket)
-	conn, _, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if response != nil && response.Body != nil {
+		// The body is empty on success and buffered for diagnostics on failure.
+		_ = response.Body.Close()
+	}
 	if err != nil {
+		if response != nil {
+			t.Fatalf("dial failed: %v (status %s)", err, response.Status)
+		}
 		t.Fatal(err)
 	}
 	defer conn.Close()
