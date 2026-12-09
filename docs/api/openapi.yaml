@@ -1239,7 +1239,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '404':
-          description: Target instance not found
+          description: Provider or target instance not found
           content:
             application/json:
               schema:
@@ -1256,6 +1256,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '429':
+          description: Too many active setups; finish or cancel one first
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/setup/{id}:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -1268,6 +1274,12 @@ paths:
           headers:
             ETag:
               $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '410':
+          description: Setup expired
           content:
             application/json:
               schema:
@@ -1332,6 +1344,12 @@ paths:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '428':
           description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '410':
+          description: Setup expired
           content:
             application/json:
               schema:
@@ -1422,6 +1440,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '410':
+          description: Operation expired
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1452,7 +1476,7 @@ paths:
         content:
           application/json:
             schema:
-              type: object
+              $ref: '#/components/schemas/DefinitionSaveRequest'
       responses:
         '200':
           description: Saved definition in `data`
@@ -1464,7 +1488,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
-          description: Stale `If-Match`
+          description: Stale `If-Match`, or destination review required/changed
           content:
             application/json:
               schema:
@@ -1552,6 +1576,12 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
         - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DefinitionReviewRequest'
       responses:
         '200':
           description: Reloaded
@@ -1560,7 +1590,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
-          description: Stale `If-Match`
+          description: Stale `If-Match`, or destination review required/changed
           content:
             application/json:
               schema:
@@ -1582,6 +1612,12 @@ paths:
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
         - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DefinitionReviewRequest'
       responses:
         '200':
           description: Restored
@@ -1831,6 +1867,44 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    CredentialReview:
+      type: object
+      properties:
+        credential_slot:
+          type: string
+        instance_id:
+          type: string
+        revision:
+          type: integer
+          format: int64
+        credential_revision:
+          type: integer
+          format: int64
+    DestinationReview:
+      type: object
+      properties:
+        origin:
+          type: string
+        credential_origin:
+          type: string
+        reassociate:
+          type: array
+          items:
+            $ref: '#/components/schemas/CredentialReview'
+    DefinitionSaveRequest:
+      type: object
+      properties:
+        yaml:
+          type: string
+        document:
+          type: object
+        destination_review:
+          $ref: '#/components/schemas/DestinationReview'
+    DefinitionReviewRequest:
+      type: object
+      properties:
+        destination_review:
+          $ref: '#/components/schemas/DestinationReview'
     IntegrationSetupRequest:
       type: object
       required: [provider_key]

@@ -90,9 +90,10 @@ Once configured, use the [stack manager](docs/setup.md#stack-manager):
 ```
 
 The Compose stack publishes MQTT and the Zigbee2MQTT UI by default; the backend port is
-internal. Context/MCP routes use `MCP_ACCESS` (default `local`: loopback/private LAN
-without a token, bearer token elsewhere). Keep the deployment behind trusted-network
-access controls and review the [security policy](SECURITY.md) and
+internal. Context/MCP routes use `MCP_ACCESS` (default `local`: loopback, private
+(RFC1918/ULA) and IPv6 link-local without a token; IPv4 link-local is not admitted).
+Keep the deployment behind trusted-network access controls and review the
+[security policy](SECURITY.md) and
 [deployment details](docs/setup.md#deployment-and-access).
 
 ## Development
