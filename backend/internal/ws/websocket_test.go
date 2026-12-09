@@ -359,6 +359,10 @@ func TestFirstRequestResponseIsNotDroppedByRegistration(t *testing.T) {
 	})
 	server := socketServer(t, socket)
 	conn, response, err := websocket.DefaultDialer.Dial("ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	if response != nil && response.Body != nil {
+		// The body is empty on success and buffered for diagnostics on failure.
+		_ = response.Body.Close()
+	}
 	if err != nil {
 		if response != nil {
 			t.Fatalf("dial failed: %v (status %s)", err, response.Status)
