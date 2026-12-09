@@ -4,6 +4,7 @@
   import { Device } from '@/types/device';
   import { RouteName } from '@/types/router';
   import { measurementExposes } from '@/domain/exposes';
+  import { freshnessMode } from '@/domain/devices/freshness';
   import { isKnownTime } from '@/domain/time';
   import { statusOf } from '@/composables/useHub';
   import { deviceIcon } from '@/components/ui/icons';
@@ -45,7 +46,7 @@
     <p v-else class="nh-dcard-none">No live values. Open the device for details.</p>
     <footer class="nh-dcard-foot">
       <DeviceChips :device="device" />
-      <FreshnessLabel :device="device" :mode="status === 'offline' ? 'seen' : 'updated'" class="nh-dcard-seen" />
+      <FreshnessLabel :device="device" :mode="freshnessMode(status)" class="nh-dcard-seen" />
     </footer>
   </article>
 </template>

@@ -196,11 +196,11 @@ func preserveProviderBinaryValues(next, previous *devices.Device) {
 	if next == nil || previous == nil {
 		return
 	}
-	for name, entity := range next.Exposes {
+	for name, entity := range next.ExposesSnapshot() {
 		if entity == nil || entity.Type != bridge.BinaryDataType {
 			continue
 		}
-		oldEntity := previous.Exposes[name]
+		oldEntity, _ := previous.GetExpose(name)
 		if oldEntity == nil || oldEntity.Type != entity.Type {
 			continue
 		}

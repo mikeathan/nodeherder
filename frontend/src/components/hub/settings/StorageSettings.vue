@@ -27,7 +27,20 @@
   import UiSelect from '@/components/ui/UiSelect.vue';
   import UiSettingRow from '@/components/ui/UiSettingRow.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
+  import UiToggle from '@/components/ui/UiToggle.vue';
   import { confirm } from '@/composables/useConfirm';
+  import { useHubTimezone } from '@/composables/useHubTimezone';
+  import {
+    BACKUP_RETENTION_MAX,
+    BACKUP_RETENTION_MIN,
+    discardStagedRestore,
+    downloadBackup,
+    getBackupStatus,
+    saveBackupConfig,
+    stageRestoreArchive,
+    validateRestoreArchive,
+    type BackupStatus,
+  } from '@/services/backup.service';
 
   interface StorageEntry {
     label: string;
@@ -74,6 +87,158 @@
   const compactBusy = ref(false);
   const compactError = ref('');
   const compactMessage = ref('');
+
+  // Backup card state (spec 103). Schedule drafts sync from the status payload
+  // on load; reloads after restore actions keep unsaved drafts untouched.
+  const backupStatus = ref<BackupStatus | null>(null);
+  const backupStatusError = ref('');
+  /** Schedule controls stay locked until a status load has succeeded, so an
+   *  unknown server-side schedule is never silently overwritten (review). */
+  const backupStatusLoaded = ref(false);
+  const downloadBusy = ref(false);
+  const downloadError = ref('');
+  const downloadMessage = ref('');
+  const scheduleEnabled = ref(false);
+  const retentionText = ref('7');
+  const configBusy = ref(false);
+  const configError = ref('');
+  const configMessage = ref('');
+  const restoreFile = ref<File | null>(null);
+  const restoreInput = ref<HTMLInputElement | null>(null);
+  const restoreBusy = ref(false);
+  const restoreError = ref('');
+  const restoreMessage = ref('');
+  const discardBusy = ref(false);
+  const { timezone: hubTimezone } = useHubTimezone();
+
+  /** Formats an RFC3339 UTC instant in the hub timezone for schedule lines. Unparseable values render verbatim rather than throwing. */
+  function formatBackupTime(value: string | null): string {
+    if (!value) return '';
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return value;
+    return new Intl.DateTimeFormat(undefined, {
+      timeZone: hubTimezone.value,
+      dateStyle: 'medium',
+      timeStyle: 'short',
+    }).format(parsed);
+  }
+
+  /** Loads schedule/staged status; optionally syncs the editable drafts from it. */
+  async function loadBackupStatus(syncDrafts = false) {
+    backupStatusError.value = '';
+    try {
+      const status = await getBackupStatus();
+      backupStatus.value = status;
+      backupStatusLoaded.value = true;
+      if (syncDrafts) {
+        scheduleEnabled.value = status.schedule.enabled;
+        retentionText.value = String(status.schedule.retentionCount);
+      }
+    } catch (cause) {
+      backupStatusError.value = (cause as Error).message;
+    }
+  }
+
+  /** Downloads one live backup; busy/unavailable failures stay inline in the card. */
+  async function downloadBackupNow() {
+    downloadBusy.value = true;
+    downloadError.value = '';
+    downloadMessage.value = '';
+    try {
+      const filename = await downloadBackup();
+      downloadMessage.value = `Backup downloaded (${filename}).`;
+    } catch (cause) {
+      downloadError.value = (cause as Error).message;
+    } finally {
+      downloadBusy.value = false;
+    }
+  }
+
+  /** Persists the schedule toggle and retention count after client-side bounds checks. */
+  async function saveSchedule() {
+    // Number inputs bind as numbers at runtime despite the string ref type.
+    const retentionTrimmed = String(retentionText.value).trim();
+    const retentionCount = /^\d+$/.test(retentionTrimmed) ? Number.parseInt(retentionTrimmed, 10) : Number.NaN;
+    if (!Number.isInteger(retentionCount) || retentionCount < BACKUP_RETENTION_MIN || retentionCount > BACKUP_RETENTION_MAX) {
+      configError.value = `Enter a whole number between ${BACKUP_RETENTION_MIN} and ${BACKUP_RETENTION_MAX}.`;
+      configMessage.value = '';
+      return;
+    }
+    configBusy.value = true;
+    configError.value = '';
+    configMessage.value = '';
+    try {
+      const saved = await saveBackupConfig({ enabled: scheduleEnabled.value, retentionCount });
+      scheduleEnabled.value = saved.enabled;
+      retentionText.value = String(saved.retentionCount);
+      configMessage.value = saved.enabled
+        ? `Scheduled backups on — keeping the newest ${saved.retentionCount}.`
+        : 'Scheduled backups off.';
+      await loadBackupStatus();
+    } catch (cause) {
+      configError.value = (cause as Error).message;
+    } finally {
+      configBusy.value = false;
+    }
+  }
+
+  /** Captures the chosen archive file, then clears the input so reselecting fires again. */
+  function onRestoreFileChange(event: Event) {
+    const input = event.target as HTMLInputElement;
+    restoreFile.value = input.files?.[0] ?? null;
+    restoreError.value = '';
+    restoreMessage.value = '';
+    input.value = '';
+  }
+
+  /**
+   * Validates the chosen archive, shows its manifest in a danger confirmation,
+   * then stages it for the next backend start (never applies it live).
+   */
+  async function checkAndStageRestore() {
+    if (!restoreFile.value) return;
+    restoreBusy.value = true;
+    restoreError.value = '';
+    restoreMessage.value = '';
+    try {
+      const summary = await validateRestoreArchive(restoreFile.value);
+      const ok = await confirm({
+        title: 'Restore this backup on the next restart?',
+        message:
+          `Archive created ${formatBackupTime(summary.createdAt)} (hub version ${summary.appVersion}). ` +
+          'When the backend next starts, its databases and configuration replace the current ones; ' +
+          'previous contents are kept in rollback directories. Restart the backend yourself to apply it. ' +
+          'If a restore is already staged, this replaces it.',
+        confirmLabel: 'Stage restore',
+        danger: true,
+      });
+      if (!ok) return;
+      await stageRestoreArchive(restoreFile.value);
+      restoreFile.value = null;
+      restoreMessage.value = 'Restore staged. Restart the backend to apply it, or discard it below.';
+      await loadBackupStatus();
+    } catch (cause) {
+      restoreError.value = (cause as Error).message;
+    } finally {
+      restoreBusy.value = false;
+    }
+  }
+
+  /** Discards the staged restore so the next start performs no restore. */
+  async function discardStaged() {
+    discardBusy.value = true;
+    restoreError.value = '';
+    restoreMessage.value = '';
+    try {
+      await discardStagedRestore();
+      restoreMessage.value = 'Staged restore discarded.';
+      await loadBackupStatus();
+    } catch (cause) {
+      restoreError.value = (cause as Error).message;
+    } finally {
+      discardBusy.value = false;
+    }
+  }
 
   /**
    * Rewrite the metrics database in place and refresh the usage report. Compaction is
@@ -220,7 +385,10 @@
     }
   }
 
-  onMounted(loadUsage);
+  onMounted(() => {
+    void loadUsage();
+    void loadBackupStatus(true);
+  });
   onBeforeUnmount(() => {
     usageRequest?.abort();
     usageRequest = null;
@@ -306,6 +474,106 @@
       <p v-if="compactMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ compactMessage }}</span></p>
     </UiCard>
 
+    <UiCard title="Backup" icon="download" :heading-level="3">
+      <p class="nh-help">
+        Download a snapshot of this hub's databases and configuration, or keep scheduled backups
+        every 24 hours. Restoring happens at the next backend start — the hub never swaps live data.
+      </p>
+      <p v-if="backupStatusError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ backupStatusError }}</span></p>
+      <p v-else-if="backupStatus?.stagedRestore.failedCount" class="nh-alert is-danger" role="alert">
+        <UiIcon name="error" />
+        <span>
+          A staged restore failed at the last startup and was quarantined ({{ backupStatus.stagedRestore.failedCount }}).
+          The hub started on its existing data — see the hub log for details.
+        </span>
+      </p>
+      <p v-if="backupStatus?.stagedRestore.present" class="nh-alert is-warn" role="status">
+        <UiIcon name="warn" />
+        <span>A restore is staged and will apply at the next backend restart. Discard it if you no longer want that.</span>
+      </p>
+
+      <div class="backup-row">
+        <UiButton icon="download" :loading="downloadBusy" :disabled="offline || downloadBusy" @click="downloadBackupNow">
+          Download backup
+        </UiButton>
+      </div>
+      <p v-if="downloadError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ downloadError }}</span></p>
+      <p v-if="downloadMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ downloadMessage }}</span></p>
+
+      <UiSettingRow label="Scheduled backups" help="One backup every 24 hours into the hub data directory." for-id="backup-schedule">
+        <UiToggle v-model="scheduleEnabled" label="Scheduled backups" :disabled="offline || configBusy || !backupStatusLoaded" />
+      </UiSettingRow>
+      <UiSettingRow label="Backups to keep" help="Newest scheduled archives retained; older ones are deleted." for-id="backup-retention">
+        <input
+          id="backup-retention"
+          v-model="retentionText"
+          class="nh-input is-num"
+          type="number"
+          :min="BACKUP_RETENTION_MIN"
+          :max="BACKUP_RETENTION_MAX"
+          step="1"
+          inputmode="numeric"
+          :disabled="offline || configBusy || !backupStatusLoaded || !scheduleEnabled"
+          :aria-invalid="!!configError || undefined" />
+      </UiSettingRow>
+      <div class="backup-row">
+        <UiButton icon="check" :loading="configBusy" :disabled="offline || configBusy || !backupStatusLoaded" @click="saveSchedule">
+          Save schedule
+        </UiButton>
+      </div>
+      <p v-if="configError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ configError }}</span></p>
+      <p v-if="configMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ configMessage }}</span></p>
+      <dl v-if="backupStatus" class="nh-kv">
+        <dt>Scheduled archives</dt>
+        <dd>{{ backupStatus.schedule.scheduledCount }}</dd>
+        <template v-if="backupStatus.schedule.lastRunAt">
+          <dt>Last run</dt>
+          <dd>{{ formatBackupTime(backupStatus.schedule.lastRunAt) }}</dd>
+        </template>
+        <template v-if="backupStatus.schedule.nextRunAt">
+          <dt>Next run</dt>
+          <dd>{{ formatBackupTime(backupStatus.schedule.nextRunAt) }}</dd>
+        </template>
+        <template v-if="backupStatus.schedule.lastError">
+          <dt>Last error</dt>
+          <dd>{{ backupStatus.schedule.lastError }}</dd>
+        </template>
+      </dl>
+
+      <div class="backup-row">
+        <input
+          ref="restoreInput"
+          class="sr-only"
+          type="file"
+          accept=".tar.gz,application/gzip"
+          aria-label="Backup archive file"
+          @change="onRestoreFileChange" />
+        <UiButton icon="import" :disabled="offline || restoreBusy" @click="restoreInput?.click()">
+          Choose backup file
+        </UiButton>
+        <span v-if="restoreFile" class="nh-muted">{{ restoreFile.name }}</span>
+        <UiButton
+          variant="danger"
+          icon="run"
+          :loading="restoreBusy"
+          :disabled="offline || restoreBusy || !restoreFile"
+          @click="checkAndStageRestore">
+          Check and stage restore
+        </UiButton>
+        <UiButton
+          v-if="backupStatus?.stagedRestore.present"
+          variant="ghost"
+          icon="delete"
+          :loading="discardBusy"
+          :disabled="offline || discardBusy"
+          @click="discardStaged">
+          Discard staged restore
+        </UiButton>
+      </div>
+      <p v-if="restoreError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ restoreError }}</span></p>
+      <p v-if="restoreMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ restoreMessage }}</span></p>
+    </UiCard>
+
     <UiCard title="Usage" icon="settingsUsage" :heading-level="3">
       <template #tools>
         <UiButton size="sm" variant="ghost" icon="refresh" :loading="usageLoading" @click="loadUsage">Refresh</UiButton>
@@ -333,3 +601,13 @@
     </UiCard>
   </section>
 </template>
+
+<style scoped>
+  .backup-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: var(--nh-space);
+    margin: var(--nh-space) 0;
+  }
+</style>

@@ -8,8 +8,9 @@
   import { useRoute, useRouter } from 'vue-router';
   import type { LocationQuery } from 'vue-router';
   import { RouteName } from '@/types/router';
-  import { useHub } from '@/composables/useHub';
+  import { statusOf, useHub } from '@/composables/useHub';
   import { DEFAULT_FILTERS, DeviceFilters, DeviceSortKey, filterDevices, sortDevices } from '@/domain/network';
+  import { freshnessMode } from '@/domain/devices/freshness';
   import { deviceIcon } from '@/components/ui/icons';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiEmpty from '@/components/ui/UiEmpty.vue';
@@ -215,7 +216,7 @@
               </RouterLink>
             </td>
             <td class="hide-sm nh-chips-cell" colspan="2"><DeviceChips :device="d" /></td>
-            <td class="hide-sm"><FreshnessLabel :device="d" :mode="d.availability === 'offline' ? 'seen' : 'updated'" /></td>
+            <td class="hide-sm"><FreshnessLabel :device="d" :mode="freshnessMode(statusOf(d))" /></td>
             <td><DeviceStatusChip :device="d" /></td>
             <td class="nh-row-actions"><DeviceActions :device="d" compact /></td>
           </tr>

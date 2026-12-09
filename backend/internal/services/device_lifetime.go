@@ -102,7 +102,9 @@ func (d *DeviceLifetimeService) Seed(payload map[string]interface{}) {
 			continue
 		}
 
-		d.device.Exposes[name].Data.SetValue(value)
+		// Use the locked lookup's entity directly: a concurrent bridge schema
+		// reconciliation (spec 102) may have dropped this expose since.
+		expose.Data.SetValue(value)
 		d.publisher.Prime(expose, value)
 		hasChanges = true
 	}
@@ -310,7 +312,7 @@ func (d *DeviceLifetimeService) attemptToStoreMetrics(payload map[string]interfa
 	// filter to measurement exposes only
 	data := map[string]interface{}{}
 	for name, value := range payload {
-		if expose, ok := d.device.Exposes[name]; ok && d.configCache.GetReportingPolicy(d.device.Id, expose).RecordMetrics {
+		if expose, ok := d.device.GetExpose(name); ok && d.configCache.GetReportingPolicy(d.device.Id, expose).RecordMetrics {
 			data[name] = normalizeMeasurementValue(expose, value)
 		}
 	}

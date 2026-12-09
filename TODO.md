@@ -23,8 +23,6 @@ The previous list mixed completed work, stale deployment notes and personal test
 that are still valid should be opened as issues and linked to the owning plan/spec:
 
 - TLS/HTTPS out of the box — FEAT-09 (security headers exist; a TLS profile is not implemented).
-- Persisted last-known device state — FEAT-04.
-- Backup/restore from the UI and scheduled backups — FEAT-05.
 - Sun-based automation triggers — FEAT-06.
 - Outbound notifications — FEAT-07.
 - Prometheus `/metrics` — FEAT-10.

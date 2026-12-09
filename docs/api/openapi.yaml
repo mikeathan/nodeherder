@@ -281,6 +281,151 @@ paths:
             text/plain:
               schema:
                 type: string
+  /api/system/backup/status:
+    get:
+      tags: [System]
+      summary: Backup schedule and staged-restore status
+      description: Reports scheduled-backup state (enabled, retention, last/next run, last error, archive count) and staged/failed restore presence. No filesystem paths are exposed.
+      responses:
+        '200':
+          description: Backup status
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  schedule:
+                    type: object
+                    properties:
+                      enabled: { type: boolean }
+                      retentionCount: { type: integer }
+                      running: { type: boolean }
+                      lastRunAt: { type: string, format: date-time, nullable: true }
+                      nextRunAt: { type: string, format: date-time, nullable: true }
+                      lastError: { type: string }
+                      scheduledCount: { type: integer }
+                  stagedRestore:
+                    type: object
+                    properties:
+                      present: { type: boolean }
+                      failedCount: { type: integer }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/system/backup/config:
+    post:
+      tags: [System]
+      summary: Save scheduled-backup settings
+      description: Persists the schedule toggle and retention count (1–30) and re-arms the scheduler. Scheduling runs one live backup every 24 hours into DATA_DIR/backups.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [enabled, retentionCount]
+              properties:
+                enabled: { type: boolean }
+                retentionCount: { type: integer, minimum: 1, maximum: 30 }
+      responses:
+        '200':
+          description: Saved settings
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  enabled: { type: boolean }
+                  retentionCount: { type: integer }
+        '400':
+          description: Invalid retention count
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/system/backup/restore/validate:
+    post:
+      tags: [System]
+      summary: Validate a restore archive upload
+      description: Streams the raw gzip archive (max 2 GiB) to a temp file, applies the full restore safety rules without extracting, and returns the manifest summary. Nothing is staged. Key-bearing archives are refused with 409.
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Archive manifest summary
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BackupManifestSummary'
+        '400':
+          description: Invalid archive
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Archive includes managed keyrings
+        '413':
+          description: Archive exceeds the 2 GiB upload limit
+        '429':
+          description: Rate limited
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/system/backup/restore/stage:
+    post:
+      tags: [System]
+      summary: Stage a restore archive for the next backend start
+      description: Validates like the validate route, then atomically stages the archive at DATA_DIR/backups/staged-restore.tar.gz. It applies at the next backend start before any database opens; it never applies live.
+      requestBody:
+        required: true
+        content:
+          application/gzip:
+            schema:
+              type: string
+              format: binary
+      responses:
+        '200':
+          description: Staged archive summary
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/BackupManifestSummary'
+                  - type: object
+                    properties:
+                      staged: { type: boolean }
+        '400':
+          description: Invalid archive
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Archive includes managed keyrings
+        '413':
+          description: Archive exceeds the 2 GiB upload limit
+        '429':
+          description: Rate limited
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/system/backup/restore/staged:
+    delete:
+      tags: [System]
+      summary: Discard a staged restore
+      description: Removes the staged archive so the next start performs no restore. Idempotent.
+      responses:
+        '200':
+          description: Discard result
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  staged: { type: boolean }
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '500':
+          $ref: '#/components/responses/ServerError'
   /api/hubstate:
     get:
       tags: [Hub]
@@ -2116,6 +2261,12 @@ components:
       properties:
         error:
           type: string
+          description: >-
+            Bounded category for clients that branch on it (no paths or internal
+            messages). Categories: invalid_backup_config, backup_config_unavailable,
+            backup_config_save_failed, invalid_archive, key_bearing_archive,
+            archive_too_large, upload_unavailable, stage_failed, discard_failed,
+            too_many_requests. Backup download failures use text/plain instead.
     AuthModeResponse:
       type: object
       required: [mode]
@@ -2288,6 +2439,20 @@ components:
         freed:
           type: integer
           format: int64
+    BackupManifestSummary:
+      type: object
+      properties:
+        archiveVersion:
+          type: integer
+        appVersion:
+          type: string
+        createdAt:
+          type: string
+        includeKeys:
+          type: boolean
+        sources:
+          type: array
+          items: { type: string }
     SystemHealth:
       type: object
       properties:

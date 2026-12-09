@@ -3,11 +3,13 @@ package main
 import (
 	"errors"
 	"fmt"
+	"io"
 	"node-herder/internal/backup"
 	"node-herder/internal/storage/compaction"
 	"node-herder/utils"
 	"os"
 	"path/filepath"
+	"time"
 )
 
 // configRoot is the JSON configuration directory read from the working directory, which
@@ -127,17 +129,170 @@ func syncDirectory(dir string) error {
 	return handle.Sync()
 }
 
+// restoreOptions builds the restore roots shared by the offline CLI restore
+// and the staged boot restore (spec 103), so both replace identical trees.
+func restoreOptions() backup.RestoreOptions {
+	return backup.RestoreOptions{
+		DataDir:    utils.GetDataDir(),
+		ConfigRoot: configRoot(),
+		KeyDirs:    managedKeyDirs(),
+	}
+}
+
+// preserveStagedRestore copies a browser-staged restore archive (spec 103)
+// out of DATA_DIR so a CLI restore's data swap — which moves the whole
+// backups/ tree into the rollback dir — cannot silently destroy it (spec 103
+// AC-13 precedence). It returns the copy path and whether a staged file
+// existed; the caller moves it back afterwards and removes the copy.
+func preserveStagedRestore() (string, bool, error) {
+	stagedPath := backup.StagedRestorePath(utils.GetDataDir())
+	source, err := os.Open(stagedPath)
+	if err != nil {
+		if errors.Is(err, os.ErrNotExist) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	defer func() { _ = source.Close() }()
+
+	copyFile, err := os.CreateTemp("", "nodeherder-staged-preserve-*")
+	if err != nil {
+		return "", false, err
+	}
+	copyPath := copyFile.Name()
+	cleanup := func() {
+		_ = copyFile.Close()
+		_ = os.Remove(copyPath)
+	}
+	if err := copyFile.Chmod(0o600); err != nil {
+		cleanup()
+		return "", false, err
+	}
+	if _, err := io.Copy(copyFile, source); err != nil {
+		cleanup()
+		return "", false, err
+	}
+	if err := copyFile.Sync(); err != nil {
+		cleanup()
+		return "", false, err
+	}
+	if err := copyFile.Close(); err != nil {
+		_ = os.Remove(copyPath)
+		return "", false, err
+	}
+	return copyPath, true, nil
+}
+
+// restorePreservedStaged moves the preserved staged copy back to its boot
+// path, recreating the backups directory the CLI restore swapped away.
+func restorePreservedStaged(copyPath string) error {
+	dataDir := utils.GetDataDir()
+	if err := os.MkdirAll(backup.BackupsDir(dataDir), 0o755); err != nil {
+		return err
+	}
+	return moveFile(copyPath, backup.StagedRestorePath(dataDir))
+}
+
+// moveFile renames src to dst, falling back to copy+rename when they live on
+// different filesystems (the preserve copy sits in the OS temp dir).
+func moveFile(src, dst string) error {
+	if err := os.Rename(src, dst); err == nil {
+		return nil
+	}
+	source, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = source.Close() }()
+	tmp, err := os.CreateTemp(filepath.Dir(dst), ".staged-move-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	cleanup := func() {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+	}
+	if _, err := io.Copy(tmp, source); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		cleanup()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, dst); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	// The destination is in place; failing to remove the source copy is
+	// harmless litter, not a move failure.
+	if err := os.Remove(src); err != nil {
+		utils.LogWarnf("remove preserved staged copy %s after move: %v", src, err)
+	}
+	return nil
+}
+
+// samePath reports whether two filesystem paths resolve to the same location.
+func samePath(a, b string) bool {
+	absA, errA := filepath.Abs(a)
+	absB, errB := filepath.Abs(b)
+	if errA != nil || errB != nil {
+		return false
+	}
+	if resolvedA, err := filepath.EvalSymlinks(absA); err == nil {
+		absA = resolvedA
+	}
+	if resolvedB, err := filepath.EvalSymlinks(absB); err == nil {
+		absB = resolvedB
+	}
+	return absA == absB
+}
+
 // runRestore validates and swaps an archive into the stopped backend's directories.
 func runRestore(path string) int {
 	if path == "" {
 		utils.LogError("restore archive path is required")
 		return 2
 	}
-	result, err := backup.Restore(path, backup.RestoreOptions{
-		DataDir:    utils.GetDataDir(),
-		ConfigRoot: configRoot(),
-		KeyDirs:    managedKeyDirs(),
-	})
+	// Preserve any browser-staged restore across the swap (AC-13): the CLI
+	// restore takes precedence for this boot, the staged file applies at the
+	// next server start. Aborting before Restore keeps data untouched when the
+	// preservation copy cannot be made. Restoring the staged file itself via
+	// CLI applies it now and must not re-apply it at the next boot.
+	hadStaged := false
+	preservedPath := ""
+	keepPreserved := false
+	if samePath(path, backup.StagedRestorePath(utils.GetDataDir())) {
+		utils.LogInfof("CLI restore targets the staged archive itself; it will not be staged again for the next boot.")
+	} else {
+		var err error
+		preservedPath, hadStaged, err = preserveStagedRestore()
+		if err != nil {
+			utils.LogErrorf("preserve staged restore before CLI restore: %v", err)
+			return 1
+		}
+		if hadStaged {
+			defer func() {
+				if !keepPreserved {
+					_ = os.Remove(preservedPath)
+				}
+			}()
+		}
+	}
+	result, err := backup.Restore(path, restoreOptions())
+	if hadStaged {
+		if restoreErr := restorePreservedStaged(preservedPath); restoreErr != nil {
+			keepPreserved = true
+			utils.LogErrorf("restore staged archive after CLI restore failed: %v (preserved copy kept at %s)", restoreErr, preservedPath)
+		} else {
+			_ = os.Remove(preservedPath)
+		}
+	}
 	if err != nil {
 		utils.LogErrorf("restore failed: %v", err)
 		logRestoreRollback(result)
@@ -148,7 +303,53 @@ func runRestore(path string) int {
 		utils.LogInfo("Managed keyrings restored from the archive.")
 	}
 	utils.LogInfof("Restored %s", path)
+	if _, err := os.Stat(backup.StagedRestorePath(utils.GetDataDir())); err == nil {
+		utils.LogWarn("A staged browser restore is still pending and will apply at the next server start.")
+	}
 	return 0
+}
+
+// applyStagedRestore applies a browser-staged restore archive (spec 103) before
+// any database is opened, through the same Restore path as the offline CLI. A
+// failed restore (rolled back cleanly) quarantines the staged file as
+// staged-restore.failed-<timestamp>.tar.gz and startup continues on existing
+// data. It reports fatal=true only when rollback itself failed
+// (backup.ErrRollbackFailed): main then exits before serving mixed data, after
+// the rollback locations above have been logged for manual repair. The offline
+// -restore mode runs instead of the server and takes precedence for that boot;
+// the staged file remains for the next server start.
+func applyStagedRestore() (fatal bool) {
+	dataDir := utils.GetDataDir()
+	stagedPath := backup.StagedRestorePath(dataDir)
+	if _, err := os.Stat(stagedPath); err != nil {
+		return false
+	}
+	utils.LogInfof("Applying staged restore from %s", stagedPath)
+	result, err := backup.Restore(stagedPath, restoreOptions())
+	logRestoreRollback(result)
+	if errors.Is(err, backup.ErrRollbackFailed) {
+		utils.LogErrorf("Staged restore failed and rollback failed: %v. Refusing to start on partially restored data; repair manually from the .restore-old-* directories, then remove or replace %s.", err, stagedPath)
+		return true
+	}
+	if err != nil {
+		failedPath := filepath.Join(backup.BackupsDir(dataDir),
+			backup.StagedRestoreFailedPrefix+time.Now().UTC().Format("20060102T150405.000000000")+".tar.gz")
+		if renameErr := os.Rename(stagedPath, failedPath); renameErr != nil {
+			utils.LogErrorf("staged restore failed: %v (quarantine rename also failed: %v)", err, renameErr)
+			return false
+		}
+		utils.LogErrorf("Staged restore failed: %v. Archive quarantined at %s; starting with existing data.", err, failedPath)
+		return false
+	}
+	// A successful swap moves the whole backups directory into the rollback
+	// tree, so the staged path may already be gone; absence is success here.
+	if _, err := os.Stat(stagedPath); err == nil {
+		if removeErr := os.Remove(stagedPath); removeErr != nil {
+			utils.LogWarnf("remove applied staged restore: %v", removeErr)
+		}
+	}
+	utils.LogInfof("Staged restore applied; previous contents are kept in the rollback directories above.")
+	return false
 }
 
 // logRestoreRollback reports kept directories even when a later swap or ownership step

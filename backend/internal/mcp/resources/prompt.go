@@ -197,7 +197,7 @@ func buildDeviceSummary(devs []*devices.Device) string {
 		b.WriteString(") | exposes: ")
 
 		exposes := make([]string, 0)
-		for _, e := range d.Exposes {
+		for _, e := range d.ExposesSnapshot() {
 			desc := e.Name
 			if e.Unit != "" {
 				desc = fmt.Sprintf("%s (%s)", desc, e.Unit)

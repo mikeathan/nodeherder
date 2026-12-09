@@ -164,6 +164,41 @@ export function registerRoutes(app) {
     metricsRetentionDays: 10,
     positionsRetentionDays: 7,
   }));
+  // Backup maintenance stubs (spec 103): status loads with the Storage section,
+  // so a default disabled schedule keeps unrelated settings tests alert-free.
+  // Browser tests intercept these routes to script busy/staged states.
+  const backupStatus = () => ({
+    schedule: {
+      enabled: false,
+      retentionCount: 7,
+      running: false,
+      lastRunAt: null,
+      nextRunAt: null,
+      lastError: '',
+      scheduledCount: 0,
+    },
+    stagedRestore: { present: false, failedCount: 0 },
+  });
+  app.get('/api/system/backup/status', (_req, res) => res.json(backupStatus()));
+  app.post('/api/system/backup/config', (req, res) => res.json({
+    enabled: req.body?.enabled ?? false,
+    retentionCount: req.body?.retentionCount ?? 7,
+  }));
+  app.get('/api/system/backup', (_req, res) => {
+    res.set('Content-Disposition', 'attachment; filename="nodeherder-backup-mock.tar.gz"');
+    res.set('Content-Type', 'application/gzip');
+    res.send(Buffer.from('mock-archive-bytes'));
+  });
+  const manifestSummary = {
+    archiveVersion: 1,
+    appVersion: 'mock',
+    createdAt: '2026-12-09T00:00:00Z',
+    includeKeys: false,
+    sources: ['settings.db', 'metrics.db'],
+  };
+  app.post('/api/system/backup/restore/validate', (_req, res) => res.json(manifestSummary));
+  app.post('/api/system/backup/restore/stage', (_req, res) => res.json({ ...manifestSummary, staged: true }));
+  app.delete('/api/system/backup/restore/staged', (_req, res) => res.json({ staged: false }));
   app.get('/api/hubstate', (req, res) => {
     console.log('hubstate GET request');
     res.json(hubStatePayload);

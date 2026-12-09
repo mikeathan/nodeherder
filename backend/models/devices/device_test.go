@@ -432,3 +432,138 @@ func TestDeviceConcurrentMarshalAndMetadataUpdates(t *testing.T) {
 	close(start)
 	wg.Wait()
 }
+
+func TestDeviceReconcileExposesPreservesValuesByName(t *testing.T) {
+	device := devices.NewDevice("0x1")
+	old, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+		Type: "numeric", Access: devices.ReadBridgeAccessMode, Name: "temperature", Property: "temperature",
+	}, 21.5)
+	if err != nil {
+		t.Fatalf("create old expose: %v", err)
+	}
+	removed, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+		Type: "numeric", Access: devices.ReadBridgeAccessMode, Name: "humidity", Property: "humidity",
+	}, 40.0)
+	if err != nil {
+		t.Fatalf("create removed expose: %v", err)
+	}
+	device.Exposes["temperature"] = old
+	device.Exposes["humidity"] = removed
+
+	freshTemp, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+		Type: "numeric", Access: devices.ReadBridgeAccessMode, Name: "temperature", Property: "temperature", Unit: "\u00b0F",
+	}, nil)
+	if err != nil {
+		t.Fatalf("create fresh expose: %v", err)
+	}
+	freshPower, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+		Type: "numeric", Access: devices.ReadBridgeAccessMode, Name: "power", Property: "power",
+	}, 3.0)
+	if err != nil {
+		t.Fatalf("create new expose: %v", err)
+	}
+
+	device.ReconcileExposes(map[string]*devices.Entity{
+		"temperature": freshTemp,
+		"power":       freshPower,
+	})
+
+	temperature, ok := device.GetExpose("temperature")
+	if !ok {
+		t.Fatal("retained expose missing after reconcile")
+	}
+	if got := temperature.GetData(); got != 21.5 {
+		t.Fatalf("retained expose value = %v, want preserved 21.5", got)
+	}
+	if temperature.Unit != "\u00b0F" {
+		t.Fatalf("retained expose unit = %q, want fresh schema unit", temperature.Unit)
+	}
+	if _, ok := device.GetExpose("humidity"); ok {
+		t.Fatal("removed expose should be dropped by reconcile")
+	}
+	if power, ok := device.GetExpose("power"); !ok || power.GetData() != 3.0 {
+		t.Fatalf("new expose = %+v, want present with its own value", power)
+	}
+
+	device.ReconcileExposes(nil)
+	if _, ok := device.GetExpose("temperature"); !ok {
+		t.Fatal("empty reconcile must leave the schema untouched")
+	}
+}
+
+func TestDeviceReconcileExposesConcurrentWithReads(t *testing.T) {
+	device := devices.NewDevice("0x1")
+	entity, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+		Type: "numeric", Access: devices.ReadBridgeAccessMode, Name: "temperature", Property: "temperature",
+	}, 21.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device.Exposes["temperature"] = entity
+
+	var wg sync.WaitGroup
+	start := make(chan struct{})
+	for worker := 0; worker < 4; worker++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			for i := 0; i < 200; i++ {
+				if expose, ok := device.GetExpose("temperature"); ok {
+					expose.Data.SetValue(21.5)
+				}
+				_ = device.ExposeNames()
+				_ = device.ExposesSnapshot()
+				_ = device.ExposeCount()
+				if _, err := json.Marshal(device); err != nil {
+					t.Error(err)
+					return
+				}
+			}
+		}()
+	}
+	wg.Add(1)
+	go func() {
+		defer wg.Done()
+		<-start
+		for i := 0; i < 200; i++ {
+			fresh, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+				Type: "numeric", Access: devices.ReadBridgeAccessMode, Name: "temperature", Property: "temperature",
+			}, nil)
+			if err != nil {
+				t.Error(err)
+				return
+			}
+			device.ReconcileExposes(map[string]*devices.Entity{"temperature": fresh})
+		}
+	}()
+	close(start)
+	wg.Wait()
+}
+
+func TestDeviceReconcileExposesTypeChangeDropsValue(t *testing.T) {
+	device := devices.NewDevice("0x1")
+	old, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+		Type: "numeric", Access: devices.ReadBridgeAccessMode, Name: "state", Property: "state",
+	}, 21.5)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device.Exposes["state"] = old
+
+	fresh, err := devices.CreateEntityFromExpose(devices.BridgeExpose{
+		Type: "enum", Access: devices.ReadBridgeAccessMode, Name: "state", Property: "state",
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	device.ReconcileExposes(map[string]*devices.Entity{"state": fresh})
+
+	expose, ok := device.GetExpose("state")
+	if !ok {
+		t.Fatal("state expose missing after reconcile")
+	}
+	if got := expose.GetData(); got != nil {
+		t.Fatalf("type-changed expose value = %v, want nil (not carried across types)", got)
+	}
+}

@@ -361,7 +361,7 @@ func (h *HubController) registerEventHubEvents() {
 			return nil, fmt.Errorf("LoadDeviceMetricsRequest failed. Device %s not found", req.Id)
 		}
 
-		utils.LogDebugf("OnLoadMetrics: device found id=%s friendlyName=%s exposeCount=%d", device.Id, device.GetFriendlyName(), len(device.Exposes))
+		utils.LogDebugf("OnLoadMetrics: device found id=%s friendlyName=%s exposeCount=%d", device.Id, device.GetFriendlyName(), device.ExposeCount())
 
 		from := time.Unix(req.From, 0).UTC()
 		to := time.Unix(req.To, 0).UTC()
@@ -1087,6 +1087,14 @@ func reportDeviceOutputError(id string, err error) {
 func (d *HubController) handleDeviceAvailabilityChanged(p *devices.UpdatePackage) {
 	if err := d.eventHub.Broadcast(ws.DeviceUpdated, p); err != nil {
 		reportDeviceOutputError(p.Id, fmt.Errorf("broadcast availability: %w", err))
+	}
+	// Persist the availability transition through the normal store funnel so the
+	// last-known snapshot (spec 102) records it; failures are reported, never
+	// allowed to change device semantics.
+	if device, err := d.store.FindDeviceById(p.Id); err == nil && device != nil {
+		if storeErr := d.store.StoreDevice(device.GetFriendlyName(), device); storeErr != nil {
+			reportDeviceOutputError(p.Id, fmt.Errorf("store availability change: %w", storeErr))
+		}
 	}
 	// Availability changes do not always persist a device, so invalidate the cached hub-state
 	// fragment explicitly. This is notification-only and does not change device semantics.

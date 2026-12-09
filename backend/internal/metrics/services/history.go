@@ -227,7 +227,7 @@ func historyCollectors(device *devices.Device, req query.MetricsQueryRequest, bu
 	rollups := make(map[string]domain.ExposeResult, len(req.Exposes))
 	raw := make(map[string]domain.ExposeResult, len(req.Exposes))
 	for _, name := range req.Exposes {
-		expose, ok := device.Exposes[name]
+		expose, ok := device.GetExpose(name)
 		if !ok {
 			continue
 		}
@@ -265,9 +265,13 @@ func historyResponses(device *devices.Device, req query.MetricsQueryRequest, res
 		if !ok {
 			continue
 		}
+		unit := ""
+		if expose, ok := device.GetExpose(name); ok && expose != nil {
+			unit = expose.Unit
+		}
 		responses = append(responses, query.MetricsQueryResponse{
 			Expose: name, From: result.from, To: result.to,
-			Values: []query.MetricsQueryDeviceResponse{{DeviceId: device.Id, Unit: device.Exposes[name].Unit, Value: result.collector}},
+			Values: []query.MetricsQueryDeviceResponse{{DeviceId: device.Id, Unit: unit, Value: result.collector}},
 		})
 	}
 	return responses

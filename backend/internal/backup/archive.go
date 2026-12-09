@@ -309,7 +309,7 @@ func Offline(version, dataDir, configRoot string, keyDirs map[string]string) (*A
 	if err := verifyStopped(dataDir); err != nil {
 		return nil, err
 	}
-	entries, err := walkFiles(dataDir, "data", skipRestoreTransients)
+	entries, err := walkFiles(dataDir, "data", skipOfflineDataBackups)
 	if err != nil {
 		return nil, err
 	}
@@ -429,6 +429,19 @@ func walkFiles(root, prefix string, skip func(string) bool) ([]entry, error) {
 func within(root, candidate string) bool {
 	relative, err := filepath.Rel(root, candidate)
 	return err == nil && relative != ".." && !strings.HasPrefix(relative, ".."+string(os.PathSeparator))
+}
+
+// skipOfflineDataBackups excludes the scheduled-backup/staged-restore subtree
+// from offline archives (spec 103 review M2): including it would bloat offline
+// archives by up to retention×backup size and resurrect a staged restore on
+// the restored hub. The live path never walks DATA_DIR (explicit sources), so
+// it is unaffected. Restore transients stay skipped as before.
+func skipOfflineDataBackups(relative string) bool {
+	parts := strings.Split(filepath.ToSlash(relative), "/")
+	if len(parts) > 0 && parts[0] == BackupsDirName {
+		return true
+	}
+	return skipRestoreTransients(relative)
 }
 
 func skipRestoreTransients(relative string) bool {

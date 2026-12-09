@@ -135,7 +135,7 @@ func (s *QueryService) Query(ctx context.Context, req query.MetricsQueryRequest)
 		response := query.MetricsQueryResponse{Expose: name, From: from.UnixMilli(), To: to.UnixMilli(), Values: make([]query.MetricsQueryDeviceResponse, 0, len(found))}
 		exists := false
 		for i, device := range found {
-			expose, ok := device.Exposes[name]
+			expose, ok := device.GetExpose(name)
 			if !ok {
 				continue
 			}
@@ -171,7 +171,7 @@ func queryCollectors(device *devices.Device, req query.MetricsQueryRequest, from
 		if _, exists := collectors[name]; exists {
 			continue
 		}
-		if expose, ok := device.Exposes[name]; ok {
+		if expose, ok := device.GetExpose(name); ok {
 			if result, err := domain.NewExposeResult(name, expose.Type, req.Aggregation, from, to); err == nil {
 				collectors[name] = result
 			}

@@ -12,6 +12,8 @@ import (
 	"strings"
 	"testing"
 
+	"node-herder/models/devices"
+	"node-herder/repository"
 	"node-herder/utils/storage"
 )
 
@@ -236,6 +238,84 @@ func TestServiceRejectsTraversalSourceName(t *testing.T) {
 	}
 }
 
+// TestOfflineExcludesBackupsDir proves scheduled/staged archives under
+// DATA_DIR/backups are never swallowed into offline archives (review M2).
+func TestOfflineExcludesBackupsDir(t *testing.T) {
+	dataDir := t.TempDir()
+	configRoot := t.TempDir()
+	path := filepath.Join(dataDir, "settings.db")
+	db, err := storage.NewBoltKeyValueDatabase(path, "settings")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Set([]byte("k"), []byte("v")); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	backupsDir := filepath.Join(dataDir, "backups")
+	if err := os.MkdirAll(backupsDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"staged-restore.tar.gz", "nodeherder-backup-test.tar.gz"} {
+		if err := os.WriteFile(filepath.Join(backupsDir, name), []byte("archive-bytes"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	archive, err := Offline("test", dataDir, configRoot, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer archive.Close()
+	var buf bytes.Buffer
+	if err := archive.StreamTo(&buf); err != nil {
+		t.Fatal(err)
+	}
+	_, entries := readArchive(t, buf.Bytes())
+	for name := range entries {
+		if strings.HasPrefix(name, "data/backups/") {
+			t.Fatalf("offline archive must exclude backups subtree, found %q", name)
+		}
+	}
+	if _, ok := entries["data/settings.db"]; !ok {
+		t.Fatalf("offline archive missing data/settings.db; entries = %v", keysOf(entries))
+	}
+}
+
+// TestValidateArchiveRejectsTrailingGzipPadding proves the post-tar gzip drain
+// is capped: a padded second member cannot force unbounded decompression.
+func TestValidateArchiveRejectsTrailingGzipPadding(t *testing.T) {
+	valid := writeCustomArchive(t, Manifest{ArchiveVersion: ArchiveVersion},
+		map[string][]byte{"data/settings.db": []byte("db")})
+	raw, err := os.ReadFile(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	buf.Write(raw)
+	padding := gzip.NewWriter(&buf)
+	if _, err := padding.Write(make([]byte, 8192)); err != nil {
+		t.Fatal(err)
+	}
+	if err := padding.Close(); err != nil {
+		t.Fatal(err)
+	}
+	paddedPath := filepath.Join(t.TempDir(), "padded.tar.gz")
+	if err := os.WriteFile(paddedPath, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	previous := maxGzipDrainBytes
+	maxGzipDrainBytes = 1024
+	defer func() { maxGzipDrainBytes = previous }()
+
+	if _, _, err := ValidateArchive(paddedPath); err == nil || !strings.Contains(err.Error(), "exceeds") {
+		t.Fatalf("ValidateArchive(padded) error = %v, want drain-cap rejection", err)
+	}
+}
+
 func TestOfflineSkipsTransientsAndRefusesSymlinkEscape(t *testing.T) {
 	dataDir := t.TempDir()
 	configRoot := t.TempDir()
@@ -412,6 +492,12 @@ func writeCustomArchive(t *testing.T, manifest Manifest, entries map[string][]by
 		t.Fatal(err)
 	}
 	for name, data := range entries {
+		if strings.HasSuffix(name, "/") {
+			if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o755, Typeflag: tar.TypeDir}); err != nil {
+				t.Fatal(err)
+			}
+			continue
+		}
 		if err := tw.WriteHeader(&tar.Header{Name: name, Mode: 0o600, Size: int64(len(data)), Typeflag: tar.TypeReg}); err != nil {
 			t.Fatal(err)
 		}
@@ -469,6 +555,242 @@ func TestRestoreSwapsContentsAndKeepsRollback(t *testing.T) {
 		if len(matches) != 0 {
 			t.Fatalf("staging directory left behind: %v", matches)
 		}
+	}
+}
+
+// TestLiveArchiveIncludesDevicesDBAndRestoresUnknown proves spec 102 AC-10:
+// a live archive carries data/devices.db and restoring it into an empty data
+// dir yields devices the file repo loads as unknown (never online).
+func TestLiveArchiveIncludesDevicesDBAndRestoresUnknown(t *testing.T) {
+	repoDir := t.TempDir()
+	devicesRepo, err := repository.NewFileDeviceRepoFromFile(filepath.Join(repoDir, "devices.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	device, err := devices.CreateNewDevice("0x1", "Kitchen", "mqtt", nil, map[string]interface{}{
+		"id":          "0x1",
+		"temperature": 21.5,
+		"last_seen":   "2026-12-09T10:00:00Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := devicesRepo.Store("0x1", device); err != nil {
+		t.Fatal(err)
+	}
+
+	service := NewService("test", t.TempDir(), Source{Name: "devices.db", Snapshotter: devicesRepo})
+	archive, err := service.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf bytes.Buffer
+	if err := archive.StreamTo(&buf); err != nil {
+		t.Fatal(err)
+	}
+	archive.Close()
+	if err := devicesRepo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	_, entries := readArchive(t, buf.Bytes())
+	if _, ok := entries["data/devices.db"]; !ok {
+		t.Fatalf("archive missing data/devices.db; entries = %v", keysOf(entries))
+	}
+
+	archivePath := filepath.Join(t.TempDir(), "backup.tar.gz")
+	if err := os.WriteFile(archivePath, buf.Bytes(), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dataDir := t.TempDir()
+	if _, err := Restore(archivePath, RestoreOptions{DataDir: dataDir, ConfigRoot: t.TempDir()}); err != nil {
+		t.Fatalf("restore: %v", err)
+	}
+
+	restored, err := repository.NewFileDeviceRepoFromFile(filepath.Join(dataDir, "devices.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = restored.Close() }()
+	loaded, err := restored.FindDevice("0x1")
+	if err != nil {
+		t.Fatalf("restored device not loaded: %v", err)
+	}
+	if loaded.GetAvailability() != devices.UnknownAvailability {
+		t.Fatalf("restored availability = %q, want unknown", loaded.GetAvailability())
+	}
+	expose, ok := loaded.GetExpose("temperature")
+	if !ok || expose.GetData() != 21.5 {
+		t.Fatalf("restored temperature = %v ok=%v, want 21.5", expose, ok)
+	}
+}
+
+func keysOf(entries map[string][]byte) []string {
+	keys := make([]string, 0, len(entries))
+	for name := range entries {
+		keys = append(keys, name)
+	}
+	return keys
+}
+
+// TestSwapContentsReverseRestoresOriginal covers the rollback primitive used
+// when a post-swap restore step fails (spec 103 review M6): swapping forward
+// then swapping the rollback dir back must restore the original tree.
+func TestSwapContentsReverseRestoresOriginal(t *testing.T) {
+	target := t.TempDir()
+	stage := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "old.db"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(stage, "new.db"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	rollback := filepath.Join(t.TempDir(), "rollback")
+
+	if _, err := swapContents(target, stage, rollback); err != nil {
+		t.Fatalf("forward swap: %v", err)
+	}
+	if got := mustReadFile(t, filepath.Join(target, "new.db")); got != "new" {
+		t.Fatalf("after forward swap new.db = %q, want new", got)
+	}
+
+	if _, err := swapContents(target, rollback, stage); err != nil {
+		t.Fatalf("reverse swap: %v", err)
+	}
+	if got := mustReadFile(t, filepath.Join(target, "old.db")); got != "old" {
+		t.Fatalf("after rollback old.db = %q, want original restored", got)
+	}
+	if _, err := os.Stat(filepath.Join(target, "new.db")); !os.IsNotExist(err) {
+		t.Fatalf("rolled-back new.db should be gone from target, stat err = %v", err)
+	}
+}
+
+// TestSwapContentsEmptyStageLeavesTargetUntouched is the round-3 regression:
+// with production topology (staging dir inside the target) an empty stage must
+// report exchanged=false and leave original contents untouched, so Restore
+// never records — and rollback never clears — a root that was never swapped.
+func TestSwapContentsEmptyStageLeavesTargetUntouched(t *testing.T) {
+	target := t.TempDir()
+	if err := os.WriteFile(filepath.Join(target, "hub.json"), []byte("original"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	stage, err := os.MkdirTemp(target, ".restore-staging-")
+	if err != nil {
+		t.Fatal(err)
+	}
+	rollback := filepath.Join(t.TempDir(), "rollback")
+
+	exchanged, err := swapContents(target, stage, rollback)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if exchanged {
+		t.Fatal("empty stage must report exchanged=false")
+	}
+	if got := mustReadFile(t, filepath.Join(target, "hub.json")); got != "original" {
+		t.Fatalf("hub.json = %q, want original untouched", got)
+	}
+	if _, err := os.Stat(rollback); !os.IsNotExist(err) {
+		t.Fatalf("rollback dir should not be created for a no-op swap, stat err = %v", err)
+	}
+}
+
+// TestRollbackSwappedRootsClearsEmptyOriginalRoot covers review New-M1(1):
+// rolling back a swap onto an originally empty root (fresh hub) must clear the
+// restored contents, not no-op on the empty recreated rollback dir.
+func TestRollbackSwappedRootsClearsEmptyOriginalRoot(t *testing.T) {
+	dataTarget := t.TempDir()
+	dataStage := t.TempDir()
+	configTarget := t.TempDir() // originally empty
+	configStage := t.TempDir()
+	dataRollback := filepath.Join(t.TempDir(), "data-rollback")
+	configRollback := filepath.Join(t.TempDir(), "config-rollback")
+
+	if err := os.WriteFile(filepath.Join(dataTarget, "old.db"), []byte("old"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataStage, "new.db"), []byte("new"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(configStage, "hub.json"), []byte("new-config"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := swapContents(dataTarget, dataStage, dataRollback); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := swapContents(configTarget, configStage, configRollback); err != nil {
+		t.Fatal(err)
+	}
+	// Mirror Restore: an unused (empty) rollback dir is removed after swap.
+	_ = os.Remove(configRollback)
+
+	err := rollbackSwappedRoots([]swappedRoot{
+		{target: dataTarget, stage: dataStage, rollback: dataRollback},
+		{target: configTarget, stage: configStage, rollback: configRollback},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := mustReadFile(t, filepath.Join(dataTarget, "old.db")); got != "old" {
+		t.Fatalf("data rollback old.db = %q, want original", got)
+	}
+	if _, err := os.Stat(filepath.Join(dataTarget, "new.db")); !os.IsNotExist(err) {
+		t.Fatalf("data new.db should be rolled back, stat err = %v", err)
+	}
+	entries, err := os.ReadDir(configTarget)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, entry := range entries {
+		if !strings.HasPrefix(entry.Name(), ".restore-") {
+			t.Fatalf("empty original config root still holds restored entry %q after rollback", entry.Name())
+		}
+	}
+}
+
+func TestValidateArchiveSharesRestoreSafetyRules(t *testing.T) {
+	valid := writeCustomArchive(t, Manifest{ArchiveVersion: ArchiveVersion, AppVersion: "3.2.0", CreatedAt: "2026-12-09T00:00:00Z"},
+		map[string][]byte{"data/settings.db": []byte("db")})
+	manifest, hasKeys, err := ValidateArchive(valid)
+	if err != nil {
+		t.Fatalf("ValidateArchive(valid) = %v", err)
+	}
+	if manifest.AppVersion != "3.2.0" || hasKeys {
+		t.Fatalf("manifest = %+v hasKeys = %v, want app version and no keys", manifest, hasKeys)
+	}
+
+	withKeys := writeCustomArchive(t, Manifest{ArchiveVersion: ArchiveVersion, IncludeKeys: true},
+		map[string][]byte{"data/settings.db": []byte("db"), "keys/integration/secret": []byte("k")})
+	manifest, hasKeys, err = ValidateArchive(withKeys)
+	if err != nil {
+		t.Fatalf("ValidateArchive(keyed) = %v", err)
+	}
+	if !manifest.IncludeKeys || !hasKeys {
+		t.Fatalf("manifest = %+v hasKeys = %v, want key-bearing archive detected", manifest, hasKeys)
+	}
+
+	cases := []struct {
+		name     string
+		manifest Manifest
+		entries  map[string][]byte
+		match    string
+	}{
+		{name: "version", manifest: Manifest{ArchiveVersion: ArchiveVersion + 1}, entries: map[string][]byte{"data/a.json": []byte("x")}, match: "unsupported archive version"},
+		{name: "traversal", manifest: Manifest{ArchiveVersion: ArchiveVersion}, entries: map[string][]byte{"data/../escape": []byte("x")}, match: "escapes the archive root"},
+		{name: "no data", manifest: Manifest{ArchiveVersion: ArchiveVersion}, entries: map[string][]byte{"configs/a.json": []byte("x")}, match: "no data/ entries"},
+		{name: "unsupported", manifest: Manifest{ArchiveVersion: ArchiveVersion}, entries: map[string][]byte{"other/a.json": []byte("x")}, match: "unsupported archive entry"},
+		{name: "dir only data", manifest: Manifest{ArchiveVersion: ArchiveVersion}, entries: map[string][]byte{"data/": nil, "configs/a.json": []byte("x")}, match: "no data/ entries"},
+		{name: "root file named data", manifest: Manifest{ArchiveVersion: ArchiveVersion}, entries: map[string][]byte{"data": []byte("x")}, match: "unsupported archive entry"},
+		{name: "root file named configs", manifest: Manifest{ArchiveVersion: ArchiveVersion}, entries: map[string][]byte{"configs": []byte("x"), "data/a.json": []byte("x")}, match: "unsupported archive entry"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			archive := writeCustomArchive(t, tc.manifest, tc.entries)
+			if _, _, err := ValidateArchive(archive); err == nil || !strings.Contains(err.Error(), tc.match) {
+				t.Fatalf("ValidateArchive error = %v, want %q", err, tc.match)
+			}
+		})
 	}
 }
 

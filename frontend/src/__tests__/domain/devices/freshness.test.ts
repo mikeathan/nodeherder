@@ -1,6 +1,7 @@
 import { describe, expect, test } from '@jest/globals';
 import {
   BATTERY_FRESHNESS,
+  freshnessMode,
   freshnessPolicy,
   MAINS_FRESHNESS,
   reportAgeMs,
@@ -42,5 +43,12 @@ describe('reporting freshness', () => {
 
   test('age is the difference between now and the report', () => {
     expect(reportAgeMs(iso(90 * MINUTE), NOW)).toBe(90 * MINUTE);
+  });
+
+  test('only online devices are labelled as updated; unknown restored state is last-seen', () => {
+    expect(freshnessMode('online')).toBe('updated');
+    expect(freshnessMode('unknown')).toBe('seen');
+    expect(freshnessMode('offline')).toBe('seen');
+    expect(freshnessMode('disabled')).toBe('seen');
   });
 });

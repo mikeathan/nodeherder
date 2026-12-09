@@ -15,7 +15,7 @@ test('Home tile footer shows only the report age', async ({ page }) => {
   const meta = tile.locator('.nh-tile-meta');
   await expect(meta).toBeVisible();
   await expect(meta).not.toContainText(/Living room light/i);
-  await expect(meta).toContainText('Last seen');
+  await expect(meta).toContainText('Last known');
   await expect(meta.locator('time')).toBeVisible();
   await expect(meta.locator('svg.nh-ic')).toHaveCount(1);
 });

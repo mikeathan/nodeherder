@@ -158,7 +158,10 @@ func validateHomeSources(proposal, current settings.HomeLayout, devices HomeDevi
 					return homeFailure("invalid_input", "That device value is unavailable.")
 				}
 				device, err := devices.FindDeviceById(card.DeviceID)
-				if err != nil || device == nil || device.Exposes[card.Expose] == nil {
+				if err != nil || device == nil {
+					return homeFailure("invalid_input", "That device value is unavailable.")
+				}
+				if expose, ok := device.GetExpose(card.Expose); !ok || expose == nil {
 					return homeFailure("invalid_input", "That device value is unavailable.")
 				}
 				continue

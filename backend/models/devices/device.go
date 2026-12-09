@@ -332,6 +332,12 @@ func (e *Entity) UnmarshalJSON(data []byte) error {
 	if err := json.Unmarshal(data, (*entityJSON)(e)); err != nil {
 		return err
 	}
+	// A never-reported expose marshals its value as JSON null, which decodes
+	// back to a nil Data pointer. Consumers dereference Data unconditionally
+	// (Seed, reconcile carry), so always restore an allocated holder.
+	if e.Data == nil {
+		e.Data = NewEntityData(nil, e.Name)
+	}
 	if e.Category == bridge.DiagnosticCategory {
 		if _, measurement := measurementWhitelist[e.Name]; measurement {
 			e.Category = bridge.MeasurementCategory
@@ -633,12 +639,82 @@ func (d *Device) SetPowerSource(powerSource string) {
 	d.PowerSource = powerSource
 }
 
+// GetExpose returns the named expose under the device lock. The returned
+// entity is shared; its Data is internally synchronized.
 func (d *Device) GetExpose(name string) (*Entity, bool) {
 	d.mutex.RLock()
 	defer d.mutex.RUnlock()
 
 	expose, ok := d.Exposes[name]
 	return expose, ok
+}
+
+// ExposeCount returns the number of exposes under the device lock.
+func (d *Device) ExposeCount() int {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	return len(d.Exposes)
+}
+
+// ExposesSnapshot returns a copy of the expose map under the device lock.
+// Entities are shared pointers (their Data is synchronized); the map itself is
+// safe to iterate while a schema reconciliation swaps the live map (spec 102).
+func (d *Device) ExposesSnapshot() map[string]*Entity {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	snapshot := make(map[string]*Entity, len(d.Exposes))
+	for name, entity := range d.Exposes {
+		snapshot[name] = entity
+	}
+	return snapshot
+}
+
+// ExposeNames returns the current expose names under the device lock, so
+// callers never iterate the map directly while a schema reconciliation may
+// swap it (spec 102). Order is unspecified.
+func (d *Device) ExposeNames() []string {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	names := make([]string, 0, len(d.Exposes))
+	for name := range d.Exposes {
+		names = append(names, name)
+	}
+	return names
+}
+
+// ReconcileExposes replaces the expose schema with fresh entities (for example
+// from a new bridge definition after restart, spec 102) while preserving each
+// retained expose's live EntityData — value and expected-report state — by
+// name. New exposes start empty; removed exposes are dropped. A nil or empty
+// fresh set, or a nil device, leaves the current schema untouched so a bad
+// definition cannot wipe a working device. Safe for concurrent use.
+func (d *Device) ReconcileExposes(fresh map[string]*Entity) {
+	if d == nil || len(fresh) == 0 {
+		return
+	}
+	d.mutex.Lock()
+	defer d.mutex.Unlock()
+
+	reconciled := make(map[string]*Entity, len(fresh))
+	for name, entity := range fresh {
+		if entity == nil {
+			continue
+		}
+		// Carry the live value only when the expose kind is unchanged; a
+		// type-changed expose starts empty rather than inheriting an
+		// incompatible value (cf. preserveProviderBinaryValues).
+		if old, ok := d.Exposes[name]; ok && old != nil && old.Data != nil && old.Type == entity.Type {
+			entity.Data = old.Data
+		}
+		reconciled[name] = entity
+	}
+	if len(reconciled) == 0 {
+		return
+	}
+	d.Exposes = reconciled
 }
 
 func (d *Device) GetAvailability() AvailabilityType {

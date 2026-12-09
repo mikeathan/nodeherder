@@ -7,7 +7,7 @@
  * tile, list, device page and panel surfaces.
  */
 import type { Device } from '@/types/device';
-import { isBatteryPowered } from './index';
+import { isBatteryPowered, type DeviceStatus } from './index';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -30,6 +30,19 @@ export const BATTERY_FRESHNESS: FreshnessPolicy = { quietAfterMs: 24 * HOUR, sta
 
 /** Freshness bands used by presentation. `unknown` means the timestamp is missing/invalid. */
 export type ReportFreshness = 'fresh' | 'quiet' | 'stale' | 'unknown';
+
+/** FreshnessLabel wording mode: `updated` only for confirmed-live devices. */
+export type FreshnessMode = 'updated' | 'seen';
+
+/**
+ * Label mode for a device status. Anything not `online` — offline, disabled,
+ * or `unknown` (including state restored from disk after a restart, spec 102)
+ * — is reported as last-seen rather than updated, because its values are not
+ * confirmed live in this session.
+ */
+export function freshnessMode(status: DeviceStatus): FreshnessMode {
+  return status === 'online' ? 'updated' : 'seen';
+}
 
 /** Policy for one device based on its reported power source. */
 export function freshnessPolicy(device: Pick<Device, 'power_source'> | undefined): FreshnessPolicy {

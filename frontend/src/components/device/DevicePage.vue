@@ -12,7 +12,7 @@
   import { useDeviceTabs } from '@/composables/device/useDeviceTabs';
   import { isESPHomeDevice } from '@/domain/devices';
   import { DeviceTabIds, deviceCategorySections, deviceTabLabel } from '@/domain/devices/page';
-  import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
+  import { freshnessMode, freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
   import { useNow } from '@/composables/useClock';
   import FreshnessLabel from '@/components/entity/FreshnessLabel.vue';
   import { supportsSpatialMapping } from '@/domain/spatial';
@@ -77,7 +77,7 @@
         v-if="device"
         class="nh-dev-seen"
         :device="device"
-        :mode="status === 'offline' ? 'seen' : 'updated'" />
+        :mode="freshnessMode(status)" />
     </div>
 
     <p v-if="status === 'online' && (freshness === 'quiet' || freshness === 'stale')" class="nh-alert is-warn" role="status">

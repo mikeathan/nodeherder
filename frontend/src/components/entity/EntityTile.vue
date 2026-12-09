@@ -115,7 +115,7 @@
       </span>
       <span v-if="device" class="nh-tile-meta">
         <UiIcon name="clock" class="nh-tile-age-icon" />
-        <span class="sr-only">Last seen </span>
+        <span class="sr-only">Last known </span>
         <FreshnessLabel
           class="nh-tile-age"
           :device="device"

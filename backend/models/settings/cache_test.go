@@ -3,6 +3,7 @@ package settings_test
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"node-herder/mocks"
 	"node-herder/models/bridge"
@@ -11,6 +12,7 @@ import (
 	"node-herder/repository"
 	"node-herder/utils"
 	"os"
+	"path/filepath"
 	"sync"
 	"testing"
 	"time"
@@ -1050,6 +1052,86 @@ func TestSaveHubSettingsValidatesAndPersists(t *testing.T) {
 	}
 	if got := cache.MQTTBaseTopic(); got != "home/zigbee" {
 		t.Fatalf("MQTTBaseTopic() after failure = %q", got)
+	}
+}
+
+// failingSaveRepo wraps a real settings repo and fails AppConfig saves, to
+// prove SaveBackupConfig leaves in-memory state untouched on failure.
+type failingSaveRepo struct {
+	settings.Repository
+	err error
+}
+
+func (r *failingSaveRepo) SaveAppConfig(*settings.AppConfig) error {
+	return r.err
+}
+
+func TestBackupConfigBackfillClampAndCopyIsolation(t *testing.T) {
+	repo, err := repository.NewFileSettingsRepoFromFile(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	// Legacy record without a backup section backfills disabled/default.
+	legacy := settings.NewAppConfig()
+	legacy.Hub.Backup = nil
+	if err := repo.SaveAppConfig(legacy); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := cache.LoadBackupConfig()
+	if loaded.Enabled || loaded.RetentionCount != settings.DefaultBackupRetentionCount {
+		t.Fatalf("backfilled backup config = %+v, want disabled/default", loaded)
+	}
+
+	// Out-of-range retention clamps to the default at load.
+	legacy.Hub.Backup = &settings.BackupConfig{Enabled: true, RetentionCount: 99}
+	if err := repo.SaveAppConfig(legacy); err != nil {
+		t.Fatal(err)
+	}
+	cache, err = settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.LoadBackupConfig(); !got.Enabled || got.RetentionCount != settings.DefaultBackupRetentionCount {
+		t.Fatalf("clamped backup config = %+v, want enabled/default retention", got)
+	}
+
+	// Saves and loads copy: mutating either side never aliases cache state.
+	input := &settings.BackupConfig{Enabled: true, RetentionCount: 3}
+	if err := cache.SaveBackupConfig(input); err != nil {
+		t.Fatal(err)
+	}
+	input.RetentionCount = 30
+	loaded = cache.LoadBackupConfig()
+	loaded.RetentionCount = 28
+	if got := cache.LoadBackupConfig(); got.RetentionCount != 3 {
+		t.Fatalf("aliasing leaked into cache: retention = %d, want 3", got.RetentionCount)
+	}
+}
+
+func TestSaveBackupConfigFailureLeavesMemoryUnchanged(t *testing.T) {
+	repo, err := repository.NewFileSettingsRepoFromFile(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+	cache, err := settings.NewAppConfigCache(&failingSaveRepo{Repository: repo, err: errors.New("disk full")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := cache.SaveBackupConfig(&settings.BackupConfig{Enabled: true, RetentionCount: 5}); err == nil {
+		t.Fatal("save against failing repo should error")
+	}
+	if got := cache.LoadBackupConfig(); got.Enabled || got.RetentionCount != settings.DefaultBackupRetentionCount {
+		t.Fatalf("in-memory backup config after failed save = %+v, want unchanged default", got)
+	}
+	if err := cache.SaveBackupConfig(&settings.BackupConfig{Enabled: true, RetentionCount: 99}); err == nil {
+		t.Fatal("out-of-range retention should be rejected before save")
 	}
 }
 

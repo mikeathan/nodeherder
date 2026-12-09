@@ -147,8 +147,23 @@ tar -xOzf "$ARCHIVE" manifest.json
   unless `--include-keys` is used. External keyring files are never archived.
 - The HTTP endpoint `GET /api/system/backup` streams the same layout without stopping the
   backend; it returns `409` while another backup runs.
+- Settings → Storage → Backup offers the same download, scheduled backups every 24 hours
+  to `DATA_DIR/backups/` (newest N kept, default 7), and restore from file. A browser
+  restore uploads the archive for validation, then stages it; it applies at the next
+  backend start before any database opens — restart the backend yourself (for example
+  `docker compose restart backend` or the systemd unit), then verify sign-in and devices.
+  Discard a staged restore from the same card before restarting to cancel it. A staged
+  archive that fails at startup is quarantined as `staged-restore.failed-<timestamp>.tar.gz`
+  in the backups directory and the hub starts on its existing data. The one fatal case: if a
+  restore fails *after* swapping and its automatic rollback also fails, the backend refuses to
+  start rather than serve mixed old/new data — the boot log names the `.restore-old-*` directories
+  for manual repair; fix or remove the affected directories, then restart. Archives containing
+  managed keyrings are refused by the browser flow; use the offline `-restore` path (with
+  `--include-keys` backups) for key-bearing archives.
 - Restore validates the whole archive before swapping contents and keeps
-  `.restore-old-<timestamp>` directories. Verify the hub, then remove them.
+  `.restore-old-<timestamp>` directories. Verify the hub, then remove them. Note the swap
+  moves the whole `DATA_DIR/backups/` directory into the rollback tree, so scheduled
+  archives from before the restore live under `.restore-old-<timestamp>/backups/`.
 - `compact` stops the backend and rewrites the databases; it needs free space for the
   largest database.
 - Archives are mode `0600` and contain household data (and keys with `--include-keys`).

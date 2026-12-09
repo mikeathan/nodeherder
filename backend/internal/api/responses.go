@@ -35,7 +35,7 @@ func CreateDeviceContextResponse(devices []*devices.Device) *DeviceContextRespon
 func toDeviceContextResponse(device *devices.Device) *DeviceContext {
 	var exposes []*ExposeInfo
 
-	for _, exp := range device.Exposes {
+	for _, exp := range device.ExposesSnapshot() {
 		expInfo, ok := toExposeInfo(exp)
 		if !ok {
 			continue
