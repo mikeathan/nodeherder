@@ -80,6 +80,7 @@ jobs:
         env:
           CI: "true"
           E2E_INCLUDE_SLOW: "1"
+          E2E_WORKERS: "1"
           E2E_HUB_BINARY: ./e2e-hub.test
           PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/timings.json
         # Mobile keeps @responsive/@smoke; the 50-cycle case is both @slow and @responsive.

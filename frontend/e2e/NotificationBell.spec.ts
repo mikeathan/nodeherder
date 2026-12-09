@@ -1,9 +1,9 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 
 // Spec 070 US-02: operation failures survive the toast and are readable after reload.
 test('operation failures stay in the inbox and read state persists', { tag: '@smoke' }, async ({ page }) => {
   let send: ((data: string) => void) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (route) => {
+  await page.routeWebSocket(APP_WS_URL, (route) => {
     route.connectToServer();
     send = (data) => route.send(data);
   });
@@ -33,7 +33,7 @@ test('operation failures stay in the inbox and read state persists', { tag: '@sm
 
 test('the Overview digest dismisses, stays dismissed and returns for a new event', { tag: '@smoke' }, async ({ page }) => {
   let send: ((data: string) => void) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (route) => {
+  await page.routeWebSocket(APP_WS_URL, (route) => {
     route.connectToServer();
     send = (data) => route.send(data);
   });
@@ -61,7 +61,7 @@ test('the Overview digest dismisses, stays dismissed and returns for a new event
 // Spec 074: connection transitions never create inbox rows.
 test('a quick reconnect produces no notification', async ({ page }) => {
   let close: (() => void) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (route) => {
+  await page.routeWebSocket(APP_WS_URL, (route) => {
     route.connectToServer();
     close = () => route.close({ code: 1012 });
   });

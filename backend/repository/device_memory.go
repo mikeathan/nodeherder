@@ -12,6 +12,8 @@ type MemoryDeviceRepo struct {
 	store          map[string]*devices.Device
 	mutex          sync.RWMutex
 	bridgeInfoList []*devices.BridgeInfo
+	bridgeByID     map[string]*devices.BridgeInfo
+	bridgeMutex    sync.RWMutex
 	updated        map[string]bool
 }
 
@@ -20,6 +22,7 @@ func NewMemoryDeviceRepo() devices.Repository {
 		store:          map[string]*devices.Device{},
 		mutex:          sync.RWMutex{},
 		bridgeInfoList: []*devices.BridgeInfo{},
+		bridgeByID:     map[string]*devices.BridgeInfo{},
 		updated:        map[string]bool{},
 	}
 }
@@ -29,20 +32,29 @@ func (s *MemoryDeviceRepo) Close() error {
 }
 
 func (s *MemoryDeviceRepo) StoreBridge(brigeInfo []*devices.BridgeInfo) error {
+	s.bridgeMutex.Lock()
+	defer s.bridgeMutex.Unlock()
 	s.bridgeInfoList = brigeInfo
+	s.bridgeByID = make(map[string]*devices.BridgeInfo, len(brigeInfo))
+	for _, device := range brigeInfo {
+		if device != nil {
+			s.bridgeByID[device.IeeeAddress] = device
+		}
+	}
 	return nil
 }
 
 func (s *MemoryDeviceRepo) AllBridgeInfo() ([]*devices.BridgeInfo, error) {
+	s.bridgeMutex.RLock()
+	defer s.bridgeMutex.RUnlock()
 	return s.bridgeInfoList, nil
 }
 
 func (s *MemoryDeviceRepo) FindBridgeInfo(key string) (*devices.BridgeInfo, error) {
-
-	for _, device := range s.bridgeInfoList {
-		if device.IeeeAddress == key {
-			return device, nil
-		}
+	s.bridgeMutex.RLock()
+	defer s.bridgeMutex.RUnlock()
+	if device, ok := s.bridgeByID[key]; ok {
+		return device, nil
 	}
 	return nil, fmt.Errorf("bridge id %v not found", key)
 }

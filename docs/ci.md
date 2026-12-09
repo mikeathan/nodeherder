@@ -62,14 +62,16 @@ and tags created outside this workflow get no automatic release.
 
 E2E uses six independent shard jobs: desktop × 4 and mobile × 2.
 `fullyParallel: true` shards by individual test rather than by file, which keeps the shards
-even. Each shard starts a fresh mock hub, isolated Go automation hub, and prebuilt UI bundle
-server, with one Playwright worker. Keep `workers: 1`: the hubs have mutable shared state, so
-tests in a job run one at a time. Matrix failures do not cancel other partitions. Every
-partition must pass through the existing `Run Tests` aggregate, on PRs, main and merge groups.
-The desktop project runs every case except deliberate soak (`@slow`) and quarantined
-(`@quarantine`) cases; the mobile project additionally filters to `@responsive`/`@smoke` so it
-does not repeat viewport-independent flows. The short 5-cycle leak check remains on the PR lane;
-the full 50-cycle version runs in the nightly slow lane.
+even. Each job starts a fresh proxy and prebuilt UI bundle server, and every Playwright
+worker owns its own Node mock and isolated Go automation hub. Two workers run per shard by
+default (`E2E_WORKERS` raises or lowers this); the worker cookie lets the proxy on 4110
+route the compiled app's HTTP and WebSocket traffic to that worker. Matrix failures do not
+cancel other partitions. Every partition must pass through the existing `Run Tests`
+aggregate, on PRs, main and merge groups. The desktop project runs every case except
+deliberate soak (`@slow`) and quarantined (`@quarantine`) cases; the mobile project
+additionally filters to `@responsive`/`@smoke` so it does not repeat viewport-independent
+flows. The short 5-cycle leak check remains on the PR lane; the full 50-cycle version runs
+in the nightly slow lane.
 
 ### Browser test tags and the slow lane
 
@@ -92,8 +94,8 @@ reason; they stay on the PR lane unless they are deliberate soak loops.
 ### Nightly slow lane
 
 [`e2e-nightly.yml`](../.github/workflows/e2e-nightly.yml) runs daily at 04:17 UTC and on
-`workflow_dispatch`. It builds the e2e bundle and Go fixture, sets `E2E_INCLUDE_SLOW=1`, and runs
-`--grep '@slow|@quarantine'` on desktop and mobile in one job. It uploads `nightly` with the
+`workflow_dispatch`. It builds the e2e bundle and Go fixture, sets `E2E_INCLUDE_SLOW=1` and
+`E2E_WORKERS=1`, and runs `--grep '@slow|@quarantine'` on desktop and mobile in one job. It uploads `nightly` with the
 report and timings; a failed test step also uploads `nightly-failure` containing the
 `e2e-report.cjs` summary. The `report-failure` job downloads that summary, comments on the open
 `Nightly E2E failed` issue or opens one, and includes the run URL and failing cases. Run the
@@ -122,25 +124,58 @@ must equal the `@playwright/test` version in `frontend/package.json`; a dedicate
 fails with the fix if they drift. Container jobs use `--ipc=host`, as Playwright
 recommends for Chromium.
 
-Playwright manages ports 4100 (UI), 4110 (Node mock), and 4120 (Go fixture).
-The Go toolchain comes from `backend/go.mod`. Each shard compiles the fixture test binary
-(`backend/e2e-hub.test`) and Playwright starts it through `E2E_HUB_BINARY`; a local
-`go test` run needs no prebuild. Fixture startup allows
-300s, so a slow cold build is not reported as a server failure.
-`backend/internal/hub_test.go` skips its long-running fixture unless
-`NODEHERDER_BROWSER_HUB=1`. It binds loopback, uses production auth/WS/routes and
-`testing/hubharness` with synthetic dial/light metadata and in-memory MQTT. Its
-control routes exist only in the test binary and require the normal session cookie.
-Only the relevant page's API/WS traffic is redirected to this fixture; all other
-browser tests retain the Node mock. Two identical dial events must publish native
-TOGGLE commands and receive separate MQTT On/Off confirmations in the UI. These
-fixtures are reset between cases; they never load household automation configs.
+Playwright manages port 4100 (UI), 4110 (routing proxy), and per-worker ports starting at
+4210 (Node mock) and 4220 (Go fixture), stride 20. The proxy reads the page's
+`nh-e2e-worker` cookie and forwards HTTP and WebSocket traffic from the compiled app's
+4110 origin to that worker's mock; `page.request` and `route.fetch()` include the same
+cookie, so they are isolated too. CORS preflight requests are answered by the proxy
+locally because browsers do not attach cookies to them; the real request is worker-routed.
+The Go toolchain comes from `backend/go.mod`.
+`e2e/support/global-setup.ts` compiles the fixture test binary
+(`backend/e2e-hub.test`) once for local runs; CI compiles it per shard and passes
+`E2E_HUB_BINARY`. Each worker starts the binary directly; a local cold `go test` run is the
+fallback. Fixture startup allows 90 s after the prebuild, so a slow machine is not
+reported as a server failure. `backend/internal/hub_test.go` skips its long-running
+fixture unless `NODEHERDER_BROWSER_HUB=1`. It binds loopback on
+`NODEHERDER_E2E_HUB_PORT` and uses production auth/WS/routes and
+`testing/hubharness` with synthetic dial/light metadata and in-memory MQTT. Each worker
+also gets its own temporary `DATA_DIR`/`LOGS_DIR`, so settings and revoked-session files
+are not shared. Its control routes exist only in the test binary; the reset/dial routes
+require the normal session cookie, while the health handshake is public. Only the relevant
+page's API/WS traffic is redirected to this fixture; all other browser tests retain the
+worker's Node mock. Two identical dial events must publish native TOGGLE commands and
+receive separate MQTT On/Off confirmations in the UI. The mock's Home layout is reset
+between cases and the Go fixture resets its automation/dial/light state; neither loads
+household automation configs.
 
-For an externally managed run (`E2E_EXTERNAL_SERVERS=1`), start all three isolated
-servers; start the Go fixture from `backend/` with
-`NODEHERDER_BROWSER_HUB=1 go test -count=1 -timeout=20m -run '^TestAutomationBrowserHub$' ./internal`.
-The fixture uses localhost ports 4100/4120 for auth/origin checks, so keep those
-ports for its automation cases. Stop it with SIGINT/SIGTERM when finished.
+For an externally managed run (`E2E_EXTERNAL_SERVERS=1`), start the UI preview on 4100,
+the Node mock on 4110 and the Go fixture on 4120. External mode uses the Node mock
+directly, not the worker proxy, and runs one worker. Use one run id for all servers and a
+temporary data/log directory for the Go fixture:
+
+```bash
+export NODEHERDER_E2E_RUN_ID=local-external
+export DATA_DIR="$(mktemp -d)" LOGS_DIR="$(mktemp -d)"
+# terminal 1: Node mock on 4110
+(cd frontend && NODEHERDER_MOCK_PORT=4110 NODEHERDER_E2E_RUN_ID="$NODEHERDER_E2E_RUN_ID" npm run test-server)
+# terminal 2: Go fixture on 4120
+(cd backend && NODEHERDER_BROWSER_HUB=1 NODEHERDER_E2E_HUB_PORT=4120 \
+  NODEHERDER_E2E_FRONTEND_ORIGIN=http://localhost:4100 \
+  NODEHERDER_E2E_RUN_ID="$NODEHERDER_E2E_RUN_ID" \
+  DATA_DIR="$DATA_DIR" LOGS_DIR="$LOGS_DIR" \
+  go test -count=1 -timeout=20m -run '^TestAutomationBrowserHub$' ./internal)
+# terminal 3: UI preview on 4100
+(cd frontend && npm run build:e2e && npm run preview:e2e)
+# terminal 4: suite
+cd frontend
+E2E_EXTERNAL_SERVERS=1 NODEHERDER_E2E_RUN_ID="$NODEHERDER_E2E_RUN_ID" \
+  E2E_HUB_API=http://localhost:4110/api \
+  E2E_AUTOMATION_HUB_API=http://localhost:4120/api \
+  npx playwright test --project=desktop
+```
+
+External mode verifies the supplied fixture run ids before any test. Stop the servers
+with SIGINT/SIGTERM when finished.
 
 Each completed partition uploads `playwright-timings-<project>-<shard>` containing
 `timings.json` with per-test durations, including successful runs. Failed partitions
@@ -207,8 +242,9 @@ took 7m15s, with E2E at 6m53s. The earlier main run 39053480876 took 4m22s,
 with E2E at 4m02s; the intervening change expanded entity-dialog/history coverage.
 Main verifies the merged commit with the same filtered PR lane, then tags. The current
 adjustment speeds both PR and main runs. Desktop keeps four partitions; mobile now runs
-only `@responsive`/`@smoke` cases. The first run summary decides the wall clock (expect
-~2.5–3 min); E2E-09 is the next lever if it misses 2.5 min. The remaining floor is fixed overhead (about 33s container start plus Go/Node
+only `@responsive`/`@smoke` cases. E2E-09 adds per-worker servers and two workers per shard;
+the run summary decides whether to raise the worker count or change the partition count.
+The remaining floor is fixed overhead (about 33s container start plus Go/Node
 setup); use the run summary's per-shard durations before changing the partition count.
 Tests execute afresh; existing dependency/build caches remain enabled.
 
@@ -316,7 +352,7 @@ npm ci
 npm audit --omit=dev --audit-level=high
 npm run lint
 npm test -- --ci --runInBand
-node --test tools/server/history.test.mjs tools/server/routes.test.mjs
+node --test tools/server/history.test.mjs tools/server/routes.test.mjs tools/server/proxy.test.mjs
 npm run build -- --mode production
 ```
 

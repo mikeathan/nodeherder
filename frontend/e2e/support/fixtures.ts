@@ -1,11 +1,23 @@
 import { test as base, expect, Page } from '@playwright/test';
+import { spawn, type ChildProcess } from 'node:child_process';
+import { cpSync, existsSync, mkdirSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { APP_ORIGIN, PROXY_PORT, hubPortFor, mockPortFor } from './ports';
 
-export const HUB_API = process.env.E2E_HUB_API ?? 'http://localhost:4110/api';
+export const HUB_API = process.env.E2E_HUB_API ?? `http://localhost:${PROXY_PORT}/api`;
+// The WebSocket origin compiled into the app. It derives from PROXY_PORT; set
+// E2E_APP_WS_URL only when running a custom-built bundle with a different origin.
+export const APP_WS_URL = process.env.E2E_APP_WS_URL ?? `ws://localhost:${PROXY_PORT}/ws`;
+// Worker-scoped: the Go fixture port differs per worker. ES module live bindings mean
+// importers see the value assigned by the worker fixture before their tests run.
+export let AUTOMATION_HUB_API = process.env.E2E_AUTOMATION_HUB_API ?? 'http://localhost:4120/api';
 
 /**
  * Clear state the mock accumulated in earlier specs.
  *
- * The mock server is shared by every browser test in a run, so a triage decision made by one spec
+ * The mock server is shared by every browser test in a worker, so a triage decision made by one spec
  * was still applied in the next — desktop marked a device known and mobile then started without it,
  * which surfaced as an intermittent failure that passed in isolation.
  *
@@ -21,7 +33,7 @@ export async function resetMockState(page: Page): Promise<number> {
 /**
  * Put the Node mock's Home layout back to the fixture.
  *
- * The mock keeps an accepted layout in memory for the whole run, so any test that saves one changes
+ * The mock keeps an accepted layout in memory for the worker's lifetime, so any test that saves one changes
  * what every later test sees. Tests previously restored by hand in a `finally`; two did not, and one
  * of those shipped and failed on CI. Resetting here makes the suite order-independent instead of
  * relying on each test to remember.
@@ -134,37 +146,266 @@ export async function signIn(page: Page, path = '/'): Promise<void> {
   await page.goto(path);
 }
 
-export const AUTOMATION_HUB_API = 'http://localhost:4120/api';
-
 /** Select the isolated Go hub for this page only; the other suites keep the Node mock. */
 export async function signInAutomationHub(page: Page, path: string): Promise<void> {
   await page.route(`${HUB_API}/**`, async (route) => {
     const response = await route.fetch({ url: route.request().url().replace(HUB_API, AUTOMATION_HUB_API) });
     await route.fulfill({ response });
   });
-  await page.addInitScript(() => {
+  const appWs = new URL(APP_WS_URL);
+  const automation = new URL(AUTOMATION_HUB_API);
+  await page.addInitScript(({ appHost, appPort, appPath, automationHost, automationPort }) => {
     const NativeWebSocket = window.WebSocket;
     window.WebSocket = class extends NativeWebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
-        const target = new URL(url);
-        if (target.hostname === 'localhost' && target.port === '4110' && target.pathname === '/ws') target.port = '4120';
+        const target = new URL(url, window.location.href);
+        if (target.hostname === appHost && target.port === appPort && target.pathname === appPath) {
+          target.hostname = automationHost;
+          target.port = automationPort;
+        }
         super(target, protocols);
       }
     };
+  }, {
+    appHost: appWs.hostname,
+    appPort: appWs.port,
+    appPath: appWs.pathname,
+    automationHost: automation.hostname,
+    automationPort: automation.port,
   });
   const login = await page.request.post(`${AUTOMATION_HUB_API}/auth/login`);
   expect(login.ok()).toBeTruthy();
   const { url } = await login.json();
-  await page.goto(url);
-  await expect(page).not.toHaveURL(/auth=success/);
+  const callback = await page.request.get(url);
+  expect(callback.ok()).toBeTruthy();
   const reset = await page.request.post(`${AUTOMATION_HUB_API}/__test/reset`);
   expect(reset.status()).toBe(204);
   await page.goto(path);
 }
 
+type ManagedProcess = { child: ChildProcess; output: () => string; error: () => Error | undefined };
+type WorkerHub = { slot: number };
+type WorkerFixtures = { workerHub: WorkerHub };
+
+const moduleDir = path.dirname(fileURLToPath(import.meta.url));
+const frontendDir = path.resolve(moduleDir, '../..');
+const backendDir = path.resolve(frontendDir, '../backend');
+
+/** Start a child and keep its recent output for a startup failure message. */
+function startProcess(command: string, args: string[], options: { cwd: string; env: NodeJS.ProcessEnv }): ManagedProcess {
+  const child = spawn(command, args, {
+    ...options,
+    // A new process group lets teardown kill the Go test wrapper and its compiled test
+    // binary together. Windows has no equivalent; child.kill remains the fallback there.
+    detached: process.platform !== 'win32',
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  let output = '';
+  let spawnError: Error | undefined;
+  const append = (chunk: Buffer) => {
+    output = (output + chunk.toString()).slice(-8192);
+  };
+  child.stdout?.on('data', append);
+  child.stderr?.on('data', append);
+  child.on('error', (error) => {
+    spawnError = error;
+    output += `\n${error.message}`;
+  });
+  return { child, output: () => output, error: () => spawnError };
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/** Poll a fixture health route until its identity and run id match. */
+async function waitForHealth(
+  url: string,
+  fixture: string,
+  runId: string,
+  timeoutMs: number,
+  process?: ManagedProcess
+): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    const spawnError = process?.error();
+    if (spawnError) {
+      throw new Error(`${fixture} failed to start: ${spawnError.message}\n${process?.output() ?? ''}`);
+    }
+    if (process && (process.child.exitCode !== null || process.child.signalCode)) {
+      throw new Error(`${fixture} exited before becoming ready:\n${process.output()}`);
+    }
+    try {
+      const response = await fetch(url, { signal: AbortSignal.timeout(1_000) });
+      if (response.ok) {
+        const body = (await response.json()) as { fixture?: string; run_id?: string };
+        if (body.fixture === fixture && body.run_id === runId) return;
+        throw new Error(
+          `${fixture} identity mismatch at ${url}: got ${body.fixture ?? 'unknown'}/${body.run_id ?? 'unknown'}, want ${fixture}/${runId}` +
+            (process ? `\n${process.output()}` : '')
+        );
+      }
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('identity mismatch')) throw error;
+      // Server is still starting.
+    }
+    await delay(100);
+  }
+  throw new Error(`timed out waiting for ${fixture} at ${url}${process ? `:\n${process.output()}` : ''}`);
+}
+
+/** Stop a child, escalating to SIGKILL if it ignores SIGTERM. */
+async function stopProcess(process: ManagedProcess): Promise<void> {
+  if (process.child.exitCode !== null || process.child.signalCode) return;
+  await new Promise<void>((resolve) => {
+    const timer = setTimeout(() => {
+      signalProcess(process.child, 'SIGKILL');
+      resolve();
+    }, 5_000);
+    process.child.once('exit', () => {
+      clearTimeout(timer);
+      resolve();
+    });
+    signalProcess(process.child, 'SIGTERM');
+  });
+}
+
+/** Signal the child's process group on POSIX so a `go test` grandchild is included. */
+function signalProcess(child: ChildProcess, signal: NodeJS.Signals): void {
+  if (process.platform !== 'win32' && child.pid) {
+    try {
+      process.kill(-child.pid, signal);
+      return;
+    } catch {
+      // Fall back to the direct child if the group is already gone.
+    }
+  }
+  child.kill(signal);
+}
+
+function startMock(mockPort: number, runId: string): ManagedProcess {
+  return startProcess(process.execPath, [path.join(frontendDir, 'tools/server/index.mjs')], {
+    cwd: frontendDir,
+    env: {
+      ...process.env,
+      NODEHERDER_MOCK_PORT: String(mockPort),
+      NODEHERDER_MOCK_CORS_ORIGIN: APP_ORIGIN,
+      NODEHERDER_E2E_RUN_ID: runId,
+    },
+  });
+}
+
+function startHub(hubPort: number, runId: string, dataDir: string, logsDir: string): ManagedProcess {
+  const configured = process.env.E2E_HUB_BINARY;
+  const configuredBinary = configured
+    ? (path.isAbsolute(configured) ? configured : path.resolve(backendDir, configured))
+    : undefined;
+  if (configuredBinary && !existsSync(configuredBinary)) {
+    throw new Error(`E2E_HUB_BINARY points to a missing file: ${configuredBinary}`);
+  }
+  const defaultBinary = path.join(backendDir, process.platform === 'win32' ? 'e2e-hub.test.exe' : 'e2e-hub.test');
+  const binary = configuredBinary ?? defaultBinary;
+  const useBinary = existsSync(binary);
+  const command = useBinary ? binary : 'go';
+  const args = useBinary
+    ? ['-test.run', '^TestAutomationBrowserHub$', '-test.timeout=20m']
+    : ['test', '-count=1', '-timeout=20m', '-run', '^TestAutomationBrowserHub$', './internal'];
+  return startProcess(command, args, {
+    cwd: backendDir,
+    env: {
+      ...process.env,
+      NODEHERDER_BROWSER_HUB: '1',
+      NODEHERDER_E2E_RUN_ID: runId,
+      NODEHERDER_E2E_HUB_PORT: String(hubPort),
+      NODEHERDER_E2E_FRONTEND_ORIGIN: APP_ORIGIN,
+      DATA_DIR: dataDir,
+      LOGS_DIR: logsDir,
+    },
+  });
+}
+
 type Fixtures = { ws: WsRecorder; routeTeardown: void; homeReset: void };
 
-export const test = base.extend<Fixtures>({
+export const test = base.extend<Fixtures, WorkerFixtures>({
+  /**
+   * Own one Node mock and one Go fixture per worker.
+   *
+   * The built app still targets localhost:4110; the proxy on that port reads the
+   * `nh-e2e-worker` cookie set by the page fixture and forwards to this worker's mock.
+   * The Go fixture port is worker-specific because automation tests talk to it directly.
+   */
+  workerHub: [
+    async ({}, use, workerInfo) => {
+      const runId = process.env.NODEHERDER_E2E_RUN_ID;
+      if (!runId) throw new Error('NODEHERDER_E2E_RUN_ID is required for browser fixtures');
+      if (process.env.E2E_EXTERNAL_SERVERS === '1') {
+        AUTOMATION_HUB_API = process.env.E2E_AUTOMATION_HUB_API ?? AUTOMATION_HUB_API;
+        await waitForHealth(`${HUB_API}/__test/health`, 'nodeherder-node-browser', runId, 15_000);
+        await waitForHealth(`${AUTOMATION_HUB_API}/__test/health`, 'nodeherder-go-browser', runId, 15_000);
+        await use({ slot: 0 });
+        return;
+      }
+
+      const workerIndex = workerInfo.parallelIndex;
+      const mockPort = mockPortFor(workerIndex);
+      const hubPort = hubPortFor(workerIndex);
+      const workerData = path.join(tmpdir(), 'nodeherder-e2e', runId, String(hubPort));
+      const logsDir = path.join(workerData, 'logs');
+      await waitForHealth(`http://localhost:${PROXY_PORT}/__proxy/health`, 'nodeherder-e2e-proxy', runId, 5_000);
+      mkdirSync(logsDir, { recursive: true });
+      let mock: ManagedProcess | undefined;
+      let hub: ManagedProcess | undefined;
+      let killOnExit: (() => void) | undefined;
+      let killOnSignal: (() => void) | undefined;
+      try {
+        mock = startMock(mockPort, runId);
+        hub = startHub(hubPort, runId, workerData, logsDir);
+        killOnExit = () => {
+          if (mock) signalProcess(mock.child, 'SIGKILL');
+          if (hub) signalProcess(hub.child, 'SIGKILL');
+        };
+        killOnSignal = () => {
+          killOnExit?.();
+          process.exit(1);
+        };
+        process.once('exit', killOnExit);
+        process.once('SIGINT', killOnSignal);
+        process.once('SIGTERM', killOnSignal);
+        await waitForHealth(`http://localhost:${mockPort}/api/__test/health`, 'nodeherder-node-browser', runId, 30_000, mock);
+        await waitForHealth(`http://localhost:${hubPort}/api/__test/health`, 'nodeherder-go-browser', runId, 90_000, hub);
+        AUTOMATION_HUB_API = `http://localhost:${hubPort}/api`;
+        await use({ slot: workerIndex });
+      } finally {
+        if (killOnExit) process.off('exit', killOnExit);
+        if (killOnSignal) {
+          process.off('SIGINT', killOnSignal);
+          process.off('SIGTERM', killOnSignal);
+        }
+        await Promise.all([mock && stopProcess(mock), hub && stopProcess(hub)]);
+        // Keep the fixture logs available to Playwright's failure artifacts before the
+        // temporary data directory is removed.
+        try {
+          const artifacts = path.resolve(frontendDir, 'test-results', `worker-${workerIndex}`);
+          mkdirSync(artifacts, { recursive: true });
+          cpSync(logsDir, path.join(artifacts, 'logs'), { recursive: true });
+        } catch {
+          // Diagnostics are best effort; never mask the test result.
+        }
+        rmSync(workerData, { recursive: true, force: true });
+      }
+    },
+    { scope: 'worker' },
+  ],
+  /**
+   * Carry the worker identity to the proxy. `page.request` and `route.fetch()` include
+   * context cookies, so one rule covers the browser and every test helper.
+   */
+  page: async ({ page, workerHub }, use) => {
+    await page.context().addCookies([
+      { name: 'nh-e2e-worker', value: String(workerHub.slot), url: `http://localhost:${PROXY_PORT}`, httpOnly: true, sameSite: 'Lax' },
+    ]);
+    await use(page);
+  },
   ws: async ({ page }, use) => {
     await use(new WsRecorder(page));
   },
@@ -189,7 +430,7 @@ export const test = base.extend<Fixtures>({
    * Return the mock's Home layout to the fixture after every test.
    *
    * Cheap (one local request) and it removes a whole class of cross-test coupling: the mock keeps
-   * an accepted layout for the entire run, so a test that saved one used to decide what the next
+   * an accepted layout for the worker's lifetime, so a test that saved one used to decide what the next
    * test saw. Hand-written `finally` restores could not cover that, because forgetting one is
    * invisible until it fails somewhere unrelated. Suites that use the Go hub are unaffected —
    * this route only exists on the mock.

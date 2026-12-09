@@ -1,6 +1,6 @@
 # Plan: Performance and optimisation
 
-Status: Draft; PERF-01 implemented by [spec 076](../../specs/076-correlated-ws-replies/spec.md); PERF-03 by [spec 088](../../specs/088-metrics-prune-and-compaction/spec.md); PERF-05/07/09 and the PERF-08 round-trip by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); PERF-00/02/04/06 and the PERF-08 level policy by [spec 094](../../specs/094-performance-foundation/spec.md) (rollups deferred to FEAT-08) | Updated: 2026-12-07
+Status: Implemented (local checks; specs 076/088/092/094/095/101) | Updated: 2026-12-09
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Performance (PERF)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -75,7 +75,7 @@ of samples lost on power cut. Target: fsyncs/minute reduced by ≥10× at 50 rep
 
 **PERF-03.** Per device bucket: cursor from `First()` while timestamp < cutoff, delete, stop at the first
 newer key; commit every K deletions (e.g. 10 000) to bound transaction size and writer-lock time.
-Add "Compact database" (offline copy via `bbolt.Compact` into a temp file, fsync, atomic rename,
+Add "Compact database" (online copy via `bbolt.Compact` into a temp file, fsync, atomic rename,
 reopen) to Storage settings (admin, confirmation per FE-04/NH-06) and `manage-stack.sh compact`.
 
 **PERF-04.** Serve devices from the in-memory repository snapshot and marshal per device lazily:
@@ -130,9 +130,9 @@ composable-level `computed`; load only used font weights; review route chunks wi
 | --- | --- | --- | --- |
 | PERF-00 | internal/metrics/storage, internal/api, internal/ws | `go test -bench` baselines recorded in each spec | PASS by spec 094: Store/QueryRange/Prune/HubStateHandler/Broadcast benchmarks and health counters; v1 comparison recorded |
 | PERF-01 | internal/ws, frontend/src/store/modules/ws, tools/server/ws.mjs | `eventhub_test.go`: two sessions, reply only to requester; `src/__tests__/store/modules/ws/index.test.ts`; full desktop/mobile e2e | PASS by spec 076: targeted replies, correlated failures, bounded pending registry, full suites |
-| PERF-02/03 | utils/storage, internal/metrics/storage, store/tasks.go | `key-value_test.go`: batch durability on Close, prune early exit, chunk commits; `metrics_test.go` | PERF-03 PASS by spec 088; PERF-02 PASS by spec 094: bounded buffer, flush on Close, read-your-writes, purge drops pending, async failure counter |
+| PERF-02/03 | utils/storage, internal/metrics/storage, store/tasks.go | `key-value_test.go`: batch durability on Close, prune early exit, chunk commits; `metrics_test.go` | PERF-03 PASS by spec 088; PERF-02 PASS by spec 094: bounded buffer, flush on Close, read-your-writes, purge drops pending, async failure counter; online metrics compaction PASS by spec 101: snapshot-drain gate, close/swap/reopen, protected route and Storage action |
 | PERF-04 | internal/api, store | `routes_test.go` invalidation per device/config; benchmark | PASS by spec 094: per-device fragment cache, revisions/tombstones, config revision, TTL fence, byte equality and race tests |
-| PERF-05 | internal/mqtt | `mqtt_test.go` with fake client: one subscribe, filtering | PASS by spec 092: one `<baseTopic>/#` subscription, unknown/echo filtering, race suite |
+| PERF-05 | internal/mqtt | `mqtt_test.go` with fake client: one subscribe, filtering | PASS by spec 092: one `<baseTopic>/#` subscription, unknown/echo filtering, race suite; PASS by spec 101: registry-backed `TopicAuthority`, removed/renamed names rejected, no accepted-name map |
 | PERF-06 | internal/metrics | migration fixture from v1 file, dual-read, rollup correctness | PASS by spec 094 for per-expose v2, binary keys, compact values, dual-write migration, retained v1 and prune; rollups implemented by spec 095 |
 | PERF-07/08/09 | internal/api, utils/logger.go, frontend | existing route/logger tests; bundle report before/after | PASS by spec 092 for middleware/getters/bundle review; PERF-08 level policy and analyzer PASS by spec 094 |
 
@@ -141,11 +141,15 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full de
 
 ## Debt, risks, exceptions
 
-- PERF-03 was implemented as an offline `-compact`/manager action, not the Storage-settings
-  button in the design above; online compaction needs a shared lifecycle lock and is deferred.
-- PERF-05 now opens one `<baseTopic>/#` subscription with an in-memory accepted-name map, so bridge
-  handlers and mocks stay bounded; deriving names from the controller registry is a follow-up. A
-  base-topic change needs a hub restart.
+- PERF-03 was implemented as an offline `-compact`/manager action in spec 088; spec 101 adds
+  online compaction for `metrics.db` through a snapshot-drain gate and a Storage
+  settings action. The other six databases still use the offline path; extending the
+  lifecycle to every owner is a follow-up.
+- PERF-05 now opens one `<baseTopic>/#` subscription and resolves device names from the
+  controller store through `mqtt.TopicAuthority` (spec 101). Removed and renamed names
+  follow the next `bridge/devices` refresh, matching the previous AddTopic latency; the
+  previous in-memory accepted-name map is gone. A base-topic change still needs a hub
+  restart.
 - PERF-02 buffers writes for up to one second; an unclean shutdown can lose that window. Clean
   shutdown and backups flush, overflow drops are logged, and failures and migration state are
   counted/exposed in health. v1 is retained for rollback but older binaries cannot read

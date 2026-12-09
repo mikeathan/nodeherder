@@ -12,8 +12,8 @@ async function signInConnections(page: Page) {
   const response = await page.request.post(`${AUTOMATION_HUB_API}/auth/login`);
   expect(response.ok()).toBeTruthy();
   const { url } = await response.json();
-  await page.goto(url);
-  await expect(page).not.toHaveURL(/auth=success/);
+  const callback = await page.request.get(url);
+  expect(callback.ok()).toBeTruthy();
   expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/connections/reset`)).status()).toBe(204);
   await page.goto('/integrations');
   await expect(page.getByRole('heading', { name: 'Integrations', exact: true })).toBeVisible();
@@ -280,7 +280,7 @@ test('integration settings preserve saved results when renamed or disabled', asy
 
 test('an expired login during catalog loading returns to sign in', async ({ page }) => {
   await signInConnections(page);
-  await page.context().clearCookies();
+  await page.context().clearCookies({ name: 'session' });
   await page.route('**/api/integrations/**', (route) =>
     route.fulfill({
       status: 401,
@@ -298,7 +298,7 @@ test('an expired editor session discards private drafts without a leave confirma
   await ui.integrations.configure(page, 'Bin collections', 'WhenIsBins');
   await page.getByRole('textbox', { name: 'Display name', exact: true }).fill('Unsaved editor draft');
   // Expire the session in both the real feature API and the separate shell auth fixture.
-  await page.context().clearCookies();
+  await page.context().clearCookies({ name: 'session' });
   await page.route('**/api/integrations/**', (route) =>
     route.fulfill({
       status: 401,

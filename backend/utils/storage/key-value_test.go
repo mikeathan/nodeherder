@@ -690,3 +690,267 @@ func TestBoltKeyValueDatabase_DeleteNestedBeforeFilteredSkipsBuckets(t *testing.
 		t.Fatalf("rollup row = %v, %v", retained, err)
 	}
 }
+
+func TestBoltKeyValueDatabase_CompactReclaimsSpaceAndPreservesData(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "compact.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+
+	payload := bytes.Repeat([]byte("x"), 1024)
+	for i := 0; i < 2_000; i++ {
+		key := []byte(fmt.Sprintf("key-%04d", i))
+		if err := db.Set(key, payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 1_999; i++ {
+		if err := db.DeleteKey([]byte(fmt.Sprintf("key-%04d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	result, err := db.Compact()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.After >= result.Before {
+		t.Fatalf("compaction did not shrink the file: %d -> %d", result.Before, result.After)
+	}
+	value, err := db.Get([]byte("key-1999"))
+	if err != nil || !bytes.Equal(value, payload) {
+		t.Fatalf("retained value = %d bytes, %v", len(value), err)
+	}
+	if err := db.Set([]byte("after-compact"), []byte("ok")); err != nil {
+		t.Fatalf("write after compaction: %v", err)
+	}
+	if value, err := db.Get([]byte("after-compact")); err != nil || string(value) != "ok" {
+		t.Fatalf("read after compaction = %q, %v", value, err)
+	}
+}
+
+// waitForCompactingGate proves a compaction goroutine reached the snapshot gate before
+// the test makes its negative assertion.
+func waitForCompactingGate(t *testing.T, db *BoltKeyValueDatabase) {
+	t.Helper()
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		db.snapshotMu.Lock()
+		compacting := db.compacting
+		db.snapshotMu.Unlock()
+		if compacting {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("compaction did not reach the snapshot gate")
+		}
+		time.Sleep(time.Millisecond)
+	}
+}
+
+func TestBoltKeyValueDatabase_CompactWaitsForSnapshot(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "compact-snapshot.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Set([]byte("key"), []byte("value")); err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := db.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, compactErr := db.Compact()
+		done <- compactErr
+	}()
+	waitForCompactingGate(t, db.(*BoltKeyValueDatabase))
+	select {
+	case err := <-done:
+		t.Fatalf("compaction completed while a snapshot was open: %v", err)
+	case <-time.After(50 * time.Millisecond):
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("compaction did not resume after the snapshot closed")
+	}
+}
+
+func TestBoltKeyValueDatabase_CompactDoesNotBlockReadsWhileSnapshotOpen(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "compact-progress.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Set([]byte("key"), []byte("value")); err != nil {
+		t.Fatal(err)
+	}
+	// Grow the file and free pages before the snapshot so the concurrent write below does
+	// not need bbolt's mmap growth path, which itself waits for read transactions.
+	payload := bytes.Repeat([]byte("x"), 1024)
+	for i := 0; i < 500; i++ {
+		if err := db.Set([]byte(fmt.Sprintf("grow-%03d", i)), payload); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i := 0; i < 500; i++ {
+		if err := db.DeleteKey([]byte(fmt.Sprintf("grow-%03d", i))); err != nil {
+			t.Fatal(err)
+		}
+	}
+	snapshot, err := db.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() {
+		_, compactErr := db.Compact()
+		done <- compactErr
+	}()
+	// Compact must wait for the snapshot without making ordinary reads/writes queue behind
+	// a writer-preferring lock.
+	waitForCompactingGate(t, db.(*BoltKeyValueDatabase))
+	read := make(chan error, 1)
+	go func() {
+		_, getErr := db.Get([]byte("key"))
+		read <- getErr
+	}()
+	select {
+	case err := <-read:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("read blocked while compaction waited for a snapshot")
+	}
+	write := make(chan error, 1)
+	go func() { write <- db.Set([]byte("key"), []byte("during-wait")) }()
+	select {
+	case err := <-write:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(500 * time.Millisecond):
+		t.Fatal("write blocked while compaction waited for a snapshot")
+	}
+
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatal(err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("compaction did not resume after the snapshot closed")
+	}
+}
+
+func TestBoltKeyValueDatabase_CompactReturnsBusyForStalledSnapshot(t *testing.T) {
+	oldWait := compactSnapshotWait
+	compactSnapshotWait = 20 * time.Millisecond
+	defer func() { compactSnapshotWait = oldWait }()
+
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "compact-busy.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	snapshot, err := db.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Compact(); !errors.Is(err, ErrDatabaseBusy) {
+		t.Fatalf("Compact with a stalled snapshot = %v, want %v", err, ErrDatabaseBusy)
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Compact(); err != nil {
+		t.Fatalf("Compact after the snapshot closed: %v", err)
+	}
+}
+
+func TestBoltKeyValueDatabase_ReopensUnavailableHandle(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "reopen.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	boltDB := db.(*BoltKeyValueDatabase)
+	boltDB.mu.Lock()
+	if err := boltDB.db.Close(); err != nil {
+		boltDB.mu.Unlock()
+		t.Fatal(err)
+	}
+	boltDB.db = nil
+	boltDB.mu.Unlock()
+
+	if err := db.Set([]byte("key"), []byte("value")); err != nil {
+		t.Fatalf("operation did not reopen the unavailable handle: %v", err)
+	}
+	if value, err := db.Get([]byte("key")); err != nil || string(value) != "value" {
+		t.Fatalf("read after lazy reopen = %q, %v", value, err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestBoltKeyValueDatabase_CloseReturnsBusyForStalledSnapshot(t *testing.T) {
+	oldWait := closeSnapshotWait
+	closeSnapshotWait = 20 * time.Millisecond
+	defer func() { closeSnapshotWait = oldWait }()
+
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "close-busy.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := db.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); !errors.Is(err, ErrDatabaseBusy) {
+		t.Fatalf("Close with a stalled snapshot = %v, want %v", err, ErrDatabaseBusy)
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatalf("Close after the snapshot closed: %v", err)
+	}
+}
+
+func TestBoltKeyValueDatabase_OperationsAfterCloseAreRejected(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "closed.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.Set([]byte("key"), []byte("value")); !errors.Is(err, errDatabaseClosed) {
+		t.Fatalf("Set after Close = %v, want %v", err, errDatabaseClosed)
+	}
+	if _, err := db.Get([]byte("key")); !errors.Is(err, errDatabaseClosed) {
+		t.Fatalf("Get after Close = %v, want %v", err, errDatabaseClosed)
+	}
+	if _, err := db.Snapshot(); !errors.Is(err, errDatabaseClosed) {
+		t.Fatalf("Snapshot after Close = %v, want %v", err, errDatabaseClosed)
+	}
+	if _, err := db.Compact(); !errors.Is(err, errDatabaseClosed) {
+		t.Fatalf("Compact after Close = %v, want %v", err, errDatabaseClosed)
+	}
+}

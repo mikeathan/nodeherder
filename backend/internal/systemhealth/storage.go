@@ -45,6 +45,14 @@ func NewStorageUsageProvider(dataDir, logsDir string, metricsRetentionDays func(
 	}
 }
 
+// Invalidate forces the next Usage call to walk the directories again. Maintenance
+// actions call it after changing a database file so the UI does not show a stale size.
+func (p *StorageUsageProvider) Invalidate() {
+	p.mu.Lock()
+	p.cachedAt = time.Time{}
+	p.mu.Unlock()
+}
+
 // Usage returns the cached filesystem report, refreshing it after the cache
 // window. One caller performs the walk while others wait for the same result.
 func (p *StorageUsageProvider) Usage() StorageUsage {

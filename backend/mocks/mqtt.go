@@ -39,7 +39,6 @@ func (m *MockToggleMqttClient) Publish(topic string, payload interface{}) {
 	}
 }
 
-
 func (m *MockToggleMqttClient) handleCommand(baseTopic string, payload interface{}) {
 	resp := m.resolveResponse(baseTopic, payload)
 
@@ -97,16 +96,6 @@ func (m *MockToggleMqttClient) Connect() error {
 
 func (m *MockToggleMqttClient) WithMessageHandler(messageHandler func(client mqtt.Client, msg mqtt.Message)) {
 	fmt.Println("Mock WithMessageHandler")
-}
-
-func (m *MockToggleMqttClient) AddTopic(topic string) error {
-	fmt.Println("Mock ConfigureTopic")
-	return nil
-}
-
-func (m *MockToggleMqttClient) RemoveTopic(topic string) error {
-	fmt.Println("Mock RemoveTopic")
-	return nil
 }
 
 func (m *MockToggleMqttClient) Disconnect() {

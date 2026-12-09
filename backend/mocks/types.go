@@ -284,16 +284,6 @@ func (m *MockMqttClient) WithMessageHandler(messageHandler func(client mqtt.Clie
 	fmt.Println("Mock WithMessageHandler")
 }
 
-func (m *MockMqttClient) AddTopic(topic string) error {
-	fmt.Println("Mock ConfigureTopic")
-	return nil
-}
-
-func (m *MockMqttClient) RemoveTopic(topic string) error {
-	fmt.Println("Mock RemoveTopic")
-	return nil
-}
-
 func (m *MockMqttClient) Disconnect() {
 	fmt.Println("Mock Disconnect")
 }
@@ -720,6 +710,11 @@ func (s *NopMetricsRepo) Snapshot() (storage.Snapshot, error) {
 	return storage.Snapshot{Size: 0, WriteTo: func(w io.Writer) (int64, error) { return 0, nil }, Close: func() error { return nil }}, nil
 }
 
+// Compact reports no work in the mock repository.
+func (s *NopMetricsRepo) Compact() (storage.CompactionResult, error) {
+	return storage.CompactionResult{}, nil
+}
+
 func (s *NopMetricsRepo) Store(id string, data map[string]any) error {
 	fmt.Println("Mocked Store")
 	s.invokeStoreHandler()(id, data)
@@ -895,6 +890,16 @@ func NewMockAppStoreFromDevicesRepo(devicesRepo devices.Repository) store.AppSto
 
 func (s *NopAppStore) MetricsMaintenance() metrics.MaintenanceStatus {
 	return metrics.MaintenanceStatus{}
+}
+
+// HasDeviceFriendlyName reports no registered devices in the mock store.
+func (s *NopAppStore) HasDeviceFriendlyName(string) bool {
+	return false
+}
+
+// CompactMetrics reports no work in the mock store.
+func (s *NopAppStore) CompactMetrics() (storage.CompactionResult, error) {
+	return storage.CompactionResult{}, nil
 }
 
 func (s *NopAppStore) RegisterIsDirtyCallback(cb store.AppStoreDirtyFlagCallback) {

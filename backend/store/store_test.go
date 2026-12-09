@@ -115,6 +115,122 @@ func TestProviderRenameReleasesOldName(t *testing.T) {
 	}
 }
 
+func TestHasDeviceFriendlyNameTracksRenameRemovalAndProviders(t *testing.T) {
+	app, err := store.NewAppStore(repository.NewMemoryDeviceRepo(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge := func(name string, active bool) []*devices.BridgeInfo {
+		return []*devices.BridgeInfo{{IeeeAddress: "0x0000000000000001", FriendlyName: name, Type: "EndDevice", Disabled: !active}}
+	}
+	if err := app.StoreBridgeInfoList(bridge("Lamp", true)); err != nil {
+		t.Fatal(err)
+	}
+	device := devices.NewDevice("0x0000000000000001")
+	device.FriendlyName = "Lamp"
+	if err := app.StoreDevice(device.FriendlyName, device); err != nil {
+		t.Fatal(err)
+	}
+	if !app.HasDeviceFriendlyName("Lamp") {
+		t.Fatal("registered device was not accepted")
+	}
+	if err := app.StoreBridgeInfoList(bridge("Reading lamp", true)); err != nil {
+		t.Fatal(err)
+	}
+	if app.HasDeviceFriendlyName("Lamp") {
+		t.Fatal("stale renamed alias was accepted after bridge refresh")
+	}
+	if !app.HasDeviceFriendlyName("Reading lamp") {
+		t.Fatal("new bridge name was not accepted before the stored device caught up")
+	}
+	device.FriendlyName = "Reading lamp"
+	if err := app.StoreDevice(device.FriendlyName, device); err != nil {
+		t.Fatal(err)
+	}
+	if app.HasDeviceFriendlyName("Lamp") {
+		t.Fatal("stale renamed alias was accepted")
+	}
+	if !app.HasDeviceFriendlyName("Reading lamp") {
+		t.Fatal("new name was not accepted")
+	}
+	provider := devices.NewDevice("provider-uuid")
+	provider.Provider = "esphome"
+	provider.FriendlyName = "Provider lamp"
+	if err := app.StoreDevice(provider.FriendlyName, provider); err != nil {
+		t.Fatal(err)
+	}
+	if app.HasDeviceFriendlyName("Provider lamp") {
+		t.Fatal("provider-only name was accepted as an MQTT topic")
+	}
+	if err := app.RemoveDeviceById(app.ResolveFriendlyName("Reading lamp")); err != nil {
+		t.Fatal(err)
+	}
+	// Removal becomes authoritative with the next bridge refresh, matching the old
+	// AddTopic removal latency.
+	if err := app.StoreBridgeInfoList(nil); err != nil {
+		t.Fatal(err)
+	}
+	if app.HasDeviceFriendlyName("Reading lamp") {
+		t.Fatal("removed device was still accepted")
+	}
+}
+
+func TestHasDeviceFriendlyNameAcceptsActiveBridgeWithoutStoredDevice(t *testing.T) {
+	app, err := store.NewAppStore(repository.NewMemoryDeviceRepo(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.StoreBridgeInfoList([]*devices.BridgeInfo{{
+		IeeeAddress:  "0x0000000000000002",
+		FriendlyName: "No exposes",
+		Type:         "EndDevice",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if !app.HasDeviceFriendlyName("No exposes") {
+		t.Fatal("active bridge device without exposes was rejected")
+	}
+	if err := app.StoreBridgeInfoList([]*devices.BridgeInfo{{
+		IeeeAddress:  "0x0000000000000002",
+		FriendlyName: "Disabled device",
+		Type:         "EndDevice",
+		Disabled:     true,
+	}}); err != nil {
+		t.Fatal(err)
+	}
+	if app.HasDeviceFriendlyName("Disabled device") {
+		t.Fatal("disabled bridge device was accepted")
+	}
+}
+
+func TestHasDeviceFriendlyNameConcurrentWithBridgeRefresh(t *testing.T) {
+	app, err := store.NewAppStore(repository.NewMemoryDeviceRepo(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bridge := func() []*devices.BridgeInfo {
+		return []*devices.BridgeInfo{{IeeeAddress: "0x0000000000000003", FriendlyName: "Lamp", Type: "EndDevice"}}
+	}
+	if err := app.StoreBridgeInfoList(bridge()); err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 50; i++ {
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			_ = app.HasDeviceFriendlyName("Lamp")
+		}()
+		go func() {
+			defer wg.Done()
+			if err := app.StoreBridgeInfoList(bridge()); err != nil {
+				t.Error(err)
+			}
+		}()
+	}
+	wg.Wait()
+}
+
 func TestDirtyCallbackRegistrationConcurrentWithDeviceWrites(t *testing.T) {
 	app, err := store.NewAppStore(&mocks.NopRepository{}, nil, nil, nil)
 	if err != nil {

@@ -1,4 +1,5 @@
 import { test, expect, signIn, HUB_API, lazyModuleMatcher } from './support/fixtures';
+import { APP_ORIGIN } from './support/ports';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 
@@ -57,7 +58,7 @@ test.describe('sign in', () => {
     await page.route(`${HUB_API}/auth/login`, (route) => route.fulfill({ json: { url: `${HUB_API}/auth/offline/start` } }));
     await page.route(`${HUB_API}/auth/offline/start`, async (route) => {
       await page.context().addCookies([{ name: 'session', value: 'mock-local', url: HUB_API, httpOnly: true, sameSite: 'Lax', expires: Date.now() / 1000 + 86400 }]);
-      await route.fulfill({ status: 302, headers: { location: 'http://localhost:4100/?auth=success' } });
+      await route.fulfill({ status: 302, headers: { location: `${APP_ORIGIN}/?auth=success` } });
     });
     await page.goto('/');
     const local = page.getByRole('button', { name: 'Continue on local network' });
@@ -82,11 +83,11 @@ test.describe('sign in', () => {
       const pin = new URLSearchParams(request.postData() ?? '').get('pin') ?? '';
       posted.push(pin);
       if (pin !== '2468') {
-        await route.fulfill({ status: 303, headers: { location: 'http://localhost:4100/?auth=pin-invalid' } });
+        await route.fulfill({ status: 303, headers: { location: `${APP_ORIGIN}/?auth=pin-invalid` } });
         return;
       }
       await page.context().addCookies([{ name: 'session', value: 'mock-local', url: HUB_API, httpOnly: true, sameSite: 'Lax', expires: Date.now() / 1000 + 86400 }]);
-      await route.fulfill({ status: 302, headers: { location: 'http://localhost:4100/?auth=success' } });
+      await route.fulfill({ status: 302, headers: { location: `${APP_ORIGIN}/?auth=success` } });
     });
     await page.goto('/');
     const pin = page.getByLabel('Hub PIN');

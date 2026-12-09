@@ -1,4 +1,4 @@
-import { test, expect, signIn, lazyModuleMatcher } from './support/fixtures';
+import { test, expect, signIn, lazyModuleMatcher, APP_WS_URL } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 
@@ -244,7 +244,7 @@ test('room keyboard focus follows selection and modal controls never change room
 test('panel disconnect status leaves the dock usable in narrow and short viewports', { tag: '@responsive' }, async ({ page }, testInfo) => {
   let disconnected = false;
   let disconnect: (() => Promise<void>) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     if (disconnected) { void socket.close(); return; }
     socket.connectToServer(); disconnect = () => socket.close();
   });

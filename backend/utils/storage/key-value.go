@@ -7,6 +7,7 @@ import (
 	"io"
 	"node-herder/utils"
 	"path/filepath"
+	"sync"
 	"time"
 
 	bolt "go.etcd.io/bbolt"
@@ -107,12 +108,53 @@ type KeyValueDatabase interface {
 	// next transaction restarts at the oldest remaining key. A key exactly at a cutoff
 	// timestamp sorts after a cutoff prefix and is retained.
 	DeleteBefore(cutoff []byte, chunkSize int) (int, error)
+
+	// Compact rewrites the open database file so freed pages leave the file. It blocks
+	// new snapshots and waits a bounded interval for open ones, then closes the handle,
+	// atomically replaces the file and reopens the same path. Ordinary reads and writes
+	// continue while it waits; only the swap takes the exclusive lock. It returns
+	// ErrDatabaseBusy if snapshots do not drain. Failures before the rename leave the
+	// original file readable; the database is reopened before the error is returned.
+	Compact() (CompactionResult, error)
 }
 
 type BoltKeyValueDatabase struct {
 	db         *bolt.DB
 	rootBucket string
+	filename   string
+
+	// mu is a lifecycle barrier, not a transaction lock: ordinary reads and writes share
+	// RLock and rely on bbolt for concurrency, while Close and Compact take the exclusive
+	// lock for the file swap.
+	mu     sync.RWMutex
+	closed bool
+
+	// lifecycleMu serialises Close and Compact. Snapshot admission uses snapshotMu so a
+	// compaction can wait for open snapshots without making ordinary readers queue behind
+	// a writer-preferring RWMutex.
+	lifecycleMu   sync.Mutex
+	snapshotMu    sync.Mutex
+	snapshots     int
+	snapshotsDone chan struct{}
+	compacting    bool
 }
+
+// ErrDatabaseBusy reports a maintenance operation that could not drain open snapshots in
+// its bounded window, or a snapshot requested while a file swap is in progress.
+var ErrDatabaseBusy = errors.New("database is busy")
+
+// compactSnapshotWait bounds how long Compact waits for open snapshots. Tests may shorten
+// it; production keeps it long enough for a normal backup stream to finish.
+var compactSnapshotWait = 30 * time.Second
+
+// closeSnapshotWait bounds how long Close waits for open snapshots.
+var closeSnapshotWait = 5 * time.Second
+
+// errDatabaseClosed reports an operation attempted after Close.
+var errDatabaseClosed = errors.New("database is closed")
+
+// errDatabaseUnavailable reports an operation after a failed reopen or a closed handle.
+var errDatabaseUnavailable = errors.New("database is unavailable")
 
 func NewBoltKeyValueDatabase(filename string, bucketName string) (KeyValueDatabase, error) {
 
@@ -135,9 +177,10 @@ func NewBoltKeyValueDatabase(filename string, bucketName string) (KeyValueDataba
 	kv := &BoltKeyValueDatabase{
 		db:         db,
 		rootBucket: bucketName,
+		filename:   filename,
 	}
 
-	err = kv.init(bucketName)
+	err = kv.initLocked(bucketName)
 	if err != nil {
 		utils.LogErrorf("error initialising keyvalue database %v", err.Error())
 		_ = db.Close()
@@ -147,8 +190,9 @@ func NewBoltKeyValueDatabase(filename string, bucketName string) (KeyValueDataba
 	return kv, nil
 }
 
-func (b *BoltKeyValueDatabase) init(bucketName string) error {
-
+// initLocked creates the root bucket. The caller owns the database handle and, after
+// construction, b.mu.
+func (b *BoltKeyValueDatabase) initLocked(bucketName string) error {
 	tx, err := b.db.Begin(true)
 	if err != nil {
 		return err
@@ -158,25 +202,267 @@ func (b *BoltKeyValueDatabase) init(bucketName string) error {
 	if _, err := tx.CreateBucketIfNotExists([]byte(bucketName)); err != nil {
 		return err
 	}
-	err = tx.Commit()
-	if err != nil {
-		return err
-	}
+	return tx.Commit()
+}
 
+// openLocked opens filename and recreates the root bucket. It is used after a
+// compaction swap and by the constructor before the database is shared.
+func (b *BoltKeyValueDatabase) openLocked() error {
+	return b.openLockedWithTimeout(time.Second)
+}
+
+// openLockedWithTimeout opens filename with a bounded bbolt lock wait.
+func (b *BoltKeyValueDatabase) openLockedWithTimeout(timeout time.Duration) error {
+	db, err := bolt.Open(b.filename, 0600, &bolt.Options{Timeout: timeout})
+	if err != nil {
+		b.db = nil
+		return fmt.Errorf("reopen %s: %w", b.filename, err)
+	}
+	b.db = db
+	if err := b.initLocked(b.rootBucket); err != nil {
+		_ = db.Close()
+		b.db = nil
+		return fmt.Errorf("reinitialise %s: %w", b.filename, err)
+	}
 	return nil
 }
 
-func (b *BoltKeyValueDatabase) Close() error {
-	err := b.db.Close()
-	if err != nil {
+// withRead runs fn under the shared lifecycle lock. Callbacks must not call another
+// database method: the read lock is not reentrant with a waiting writer.
+func (b *BoltKeyValueDatabase) withRead(fn func(*bolt.DB) error) error {
+	if err := b.ensureAvailable(); err != nil {
 		return err
 	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.closed {
+		return errDatabaseClosed
+	}
+	if b.db == nil {
+		return errDatabaseUnavailable
+	}
+	return fn(b.db)
+}
+
+// withWrite runs fn under the shared lifecycle lock. It does not serialise ordinary
+// writers; bbolt owns transaction concurrency. Compact and Close take the exclusive lock.
+func (b *BoltKeyValueDatabase) withWrite(fn func(*bolt.DB) error) error {
+	if err := b.ensureAvailable(); err != nil {
+		return err
+	}
+	b.mu.RLock()
+	defer b.mu.RUnlock()
+	if b.closed {
+		return errDatabaseClosed
+	}
+	if b.db == nil {
+		return errDatabaseUnavailable
+	}
+	return fn(b.db)
+}
+
+// openLockedWithRetry gives a transient bbolt lock a short window to clear after a swap.
+// Five 200 ms attempts plus short sleeps keep the exclusive pause around one second.
+// The caller holds mu, so ordinary operations are paused only on this recovery path.
+func (b *BoltKeyValueDatabase) openLockedWithRetry(attempts int) error {
+	var err error
+	for i := 0; i < attempts; i++ {
+		if err = b.openLockedWithTimeout(200 * time.Millisecond); err == nil {
+			return nil
+		}
+		if i+1 < attempts {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	return err
+}
+
+// ensureAvailable lazily reopens a handle left nil by a failed post-swap reopen. It does
+// not run while Compact/Close own lifecycleMu; a normal operation that loses the race sees
+// the closed/unavailable state on its next lock acquisition.
+func (b *BoltKeyValueDatabase) ensureAvailable() error {
+	b.mu.RLock()
+	available := b.db != nil
+	closed := b.closed
+	b.mu.RUnlock()
+	if closed {
+		return errDatabaseClosed
+	}
+	if available {
+		return nil
+	}
+	b.lifecycleMu.Lock()
+	defer b.lifecycleMu.Unlock()
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return errDatabaseClosed
+	}
+	if b.db != nil {
+		return nil
+	}
+	return b.openLockedWithTimeout(200 * time.Millisecond)
+}
+
+// update runs one write transaction under the lifecycle read lock.
+func (b *BoltKeyValueDatabase) update(fn func(*bolt.Tx) error) error {
+	return b.withWrite(func(db *bolt.DB) error { return db.Update(fn) })
+}
+
+// view runs one read transaction under the lifecycle read lock.
+func (b *BoltKeyValueDatabase) view(fn func(*bolt.Tx) error) error {
+	return b.withRead(func(db *bolt.DB) error { return db.View(fn) })
+}
+
+// acquireSnapshot admits one read snapshot unless a file swap is in progress. The caller
+// must call releaseSnapshot when the snapshot closes.
+func (b *BoltKeyValueDatabase) acquireSnapshot() error {
+	b.snapshotMu.Lock()
+	defer b.snapshotMu.Unlock()
+	if b.compacting {
+		return ErrDatabaseBusy
+	}
+	b.snapshots++
+	if b.snapshots == 1 {
+		b.snapshotsDone = make(chan struct{})
+	}
 	return nil
+}
+
+// releaseSnapshot drops one snapshot and closes the drain channel when none remain.
+func (b *BoltKeyValueDatabase) releaseSnapshot() {
+	b.snapshotMu.Lock()
+	defer b.snapshotMu.Unlock()
+	if b.snapshots == 0 {
+		return
+	}
+	b.snapshots--
+	if b.snapshots == 0 && b.snapshotsDone != nil {
+		close(b.snapshotsDone)
+		b.snapshotsDone = nil
+	}
+}
+
+// beginExclusive blocks new snapshots and waits for existing ones to drain. Ordinary reads
+// and writes keep running while it waits; only the subsequent mu.Lock pauses them for the
+// swap. It returns ErrDatabaseBusy when the snapshots outlive timeout.
+func (b *BoltKeyValueDatabase) beginExclusive(timeout time.Duration) error {
+	b.snapshotMu.Lock()
+	if b.compacting {
+		b.snapshotMu.Unlock()
+		return ErrDatabaseBusy
+	}
+	b.compacting = true
+	done := b.snapshotsDone
+	b.snapshotMu.Unlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-time.After(timeout):
+		b.snapshotMu.Lock()
+		b.compacting = false
+		b.snapshotMu.Unlock()
+		return ErrDatabaseBusy
+	}
+}
+
+// endExclusive admits snapshots again after a swap or close.
+func (b *BoltKeyValueDatabase) endExclusive() {
+	b.snapshotMu.Lock()
+	b.compacting = false
+	b.snapshotMu.Unlock()
+}
+
+// Close releases the file. It is idempotent and waits a bounded time for open snapshots.
+func (b *BoltKeyValueDatabase) Close() error {
+	b.lifecycleMu.Lock()
+	defer b.lifecycleMu.Unlock()
+	b.mu.RLock()
+	closed := b.closed
+	b.mu.RUnlock()
+	if closed {
+		return nil
+	}
+	if err := b.beginExclusive(closeSnapshotWait); err != nil {
+		return err
+	}
+	defer b.endExclusive()
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return nil
+	}
+	if b.db == nil {
+		b.closed = true
+		return nil
+	}
+	err := b.db.Close()
+	if err != nil {
+		// Keep the handle and the open state so a later Close/Compact can retry instead
+		// of losing the only reference while the file may still be locked.
+		return err
+	}
+	b.closed = true
+	b.db = nil
+	return nil
+}
+
+// Compact closes the database, rewrites its file and reopens it. It blocks new snapshots
+// and waits for open ones without pausing ordinary reads and writes; only the close/swap/
+// reopen takes the exclusive lock. A failed rewrite reopens the original before returning.
+func (b *BoltKeyValueDatabase) Compact() (CompactionResult, error) {
+	b.lifecycleMu.Lock()
+	defer b.lifecycleMu.Unlock()
+	b.mu.RLock()
+	closed := b.closed
+	b.mu.RUnlock()
+	if closed {
+		return CompactionResult{}, errDatabaseClosed
+	}
+	if err := b.beginExclusive(compactSnapshotWait); err != nil {
+		return CompactionResult{}, err
+	}
+	defer b.endExclusive()
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.closed {
+		return CompactionResult{}, errDatabaseClosed
+	}
+	if b.db == nil {
+		// A previous swap reopened the file but the transient lock outlived its retry
+		// window. Try once more so an admin can recover without restarting the hub.
+		if err := b.openLockedWithRetry(5); err != nil {
+			return CompactionResult{}, fmt.Errorf("reopen %s before compaction: %w", b.filename, err)
+		}
+	}
+	if err := b.db.Close(); err != nil {
+		b.db = nil
+		return CompactionResult{}, fmt.Errorf("close %s for compaction: %w", b.filename, err)
+	}
+	b.db = nil
+
+	result, compactErr := CompactFile(b.filename)
+	reopenErr := b.openLockedWithRetry(5)
+	if compactErr != nil {
+		if reopenErr != nil {
+			return CompactionResult{}, errors.Join(compactErr, reopenErr)
+		}
+		return CompactionResult{}, compactErr
+	}
+	if reopenErr != nil {
+		return CompactionResult{}, reopenErr
+	}
+	return result, nil
 }
 
 func (b *BoltKeyValueDatabase) Set(key, value []byte) error {
 
-	return b.db.Update(func(tx *bolt.Tx) error {
+	return b.update(func(tx *bolt.Tx) error {
 
 		bucket, err := tx.CreateBucketIfNotExists([]byte(b.rootBucket))
 		if err != nil {
@@ -188,7 +474,7 @@ func (b *BoltKeyValueDatabase) Set(key, value []byte) error {
 }
 
 func (b *BoltKeyValueDatabase) SetBatch(bucketName string, data map[string]any, callback func(key string, value any) ([]byte, []byte, error)) error {
-	return b.db.Update(func(tx *bolt.Tx) error {
+	return b.update(func(tx *bolt.Tx) error {
 
 		bucket, err := b.createChildBucket(tx, bucketName)
 		if err != nil {
@@ -218,7 +504,7 @@ func (b *BoltKeyValueDatabase) WriteBatch(entries []BatchEntry) error {
 	if len(entries) == 0 {
 		return nil
 	}
-	return b.db.Update(func(tx *bolt.Tx) error {
+	return b.update(func(tx *bolt.Tx) error {
 		for _, entry := range entries {
 			if len(entry.Key) == 0 {
 				return errors.New("batch entry key is required")
@@ -244,7 +530,7 @@ func (b *BoltKeyValueDatabase) WriteBatch(entries []BatchEntry) error {
 // ViewBucketNames lists immediate child buckets of the root bucket. Root values such as
 // the metrics layout marker are not bucket names and are skipped.
 func (b *BoltKeyValueDatabase) ViewBucketNames(callback func(name string) error) error {
-	return b.db.View(func(tx *bolt.Tx) error {
+	return b.view(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(b.rootBucket))
 		if root == nil {
 			return nil
@@ -263,7 +549,7 @@ func (b *BoltKeyValueDatabase) ViewBucketNames(callback func(name string) error)
 // A missing device bucket is ErrBucketNotFound; individual missing sub-buckets are
 // skipped so a device with no readings for a requested expose yields an empty result.
 func (b *BoltKeyValueDatabase) ViewNestedRanges(bucketName string, subBucketNames []string, from, to []byte, callback func(subBucket string, key, value []byte) error) error {
-	return b.db.View(func(tx *bolt.Tx) error {
+	return b.view(func(tx *bolt.Tx) error {
 		bucket, err := b.openChildBucket(tx, bucketName)
 		if err != nil {
 			return err
@@ -290,7 +576,7 @@ func (b *BoltKeyValueDatabase) ViewNestedRanges(bucketName string, subBucketName
 // ViewNestedBucketNames lists immediate nested bucket names under bucketName. Root
 // values are skipped; callers see only real sub-buckets.
 func (b *BoltKeyValueDatabase) ViewNestedBucketNames(bucketName string, callback func(name string) error) error {
-	return b.db.View(func(tx *bolt.Tx) error {
+	return b.view(func(tx *bolt.Tx) error {
 		bucket, err := b.openChildBucket(tx, bucketName)
 		if errors.Is(err, berrors.ErrBucketNotFound) {
 			return nil
@@ -310,7 +596,7 @@ func (b *BoltKeyValueDatabase) ViewNestedBucketNames(bucketName string, callback
 // ViewNestedFirstKeys lists each immediate nested bucket with its first key in one
 // snapshot. Keys are copied because bbolt bytes are borrowed; an empty bucket reports nil.
 func (b *BoltKeyValueDatabase) ViewNestedFirstKeys(bucketName string, callback func(name string, key []byte) error) error {
-	return b.db.View(func(tx *bolt.Tx) error {
+	return b.view(func(tx *bolt.Tx) error {
 		bucket, err := b.openChildBucket(tx, bucketName)
 		if errors.Is(err, berrors.ErrBucketNotFound) {
 			return nil
@@ -364,7 +650,7 @@ func (b *BoltKeyValueDatabase) DeleteNestedBeforeFiltered(cutoff []byte, chunkSi
 
 func (b *BoltKeyValueDatabase) deleteNestedChunk(cutoff []byte, chunkSize int, skip func(name string) bool) (int, error) {
 	removed := 0
-	err := b.db.Update(func(tx *bolt.Tx) error {
+	err := b.update(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(b.rootBucket))
 		if root == nil {
 			return berrors.ErrBucketNotFound
@@ -420,7 +706,7 @@ func (b *BoltKeyValueDatabase) deleteNestedChunk(cutoff []byte, chunkSize int, s
 
 func (b *BoltKeyValueDatabase) Get(key []byte) ([]byte, error) {
 	var value []byte
-	err := b.db.View(func(tx *bolt.Tx) error {
+	err := b.view(func(tx *bolt.Tx) error {
 
 		bucket := tx.Bucket([]byte(b.rootBucket))
 		if bucket == nil {
@@ -436,7 +722,7 @@ func (b *BoltKeyValueDatabase) Get(key []byte) ([]byte, error) {
 }
 
 func (b *BoltKeyValueDatabase) DeleteKey(key []byte) error {
-	return b.db.Update(func(tx *bolt.Tx) error {
+	return b.update(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte(b.rootBucket))
 		if bucket == nil {
 			return bolt.ErrBucketNotFound
@@ -446,7 +732,7 @@ func (b *BoltKeyValueDatabase) DeleteKey(key []byte) error {
 }
 
 func (b *BoltKeyValueDatabase) GetAll(callback func(key, value []byte) error) error {
-	return b.db.View(func(tx *bolt.Tx) error {
+	return b.view(func(tx *bolt.Tx) error {
 		bucket := tx.Bucket([]byte(b.rootBucket))
 		if bucket == nil {
 			return nil
@@ -461,7 +747,7 @@ func (b *BoltKeyValueDatabase) GetAll(callback func(key, value []byte) error) er
 }
 
 func (b *BoltKeyValueDatabase) ViewInRange(bucketName string, from, to []byte, callback func(key, value []byte) error) error {
-	return b.db.View(func(tx *bolt.Tx) error {
+	return b.view(func(tx *bolt.Tx) error {
 		bucket, err := b.openChildBucket(tx, bucketName)
 		if err != nil {
 			return err
@@ -487,7 +773,7 @@ func (b *BoltKeyValueDatabase) ViewInRange(bucketName string, from, to []byte, c
 
 func (b *BoltKeyValueDatabase) HasDataInRange(bucketName string, from, to []byte) (bool, error) {
 	var result bool
-	err := b.db.View(func(tx *bolt.Tx) error {
+	err := b.view(func(tx *bolt.Tx) error {
 
 		bucket, err := b.openChildBucket(tx, bucketName)
 		if err != nil {
@@ -514,7 +800,7 @@ func (b *BoltKeyValueDatabase) HasDataInRange(bucketName string, from, to []byte
 // Prune owns one write transaction. Predicates must not start another database
 // operation; returning an error rolls back every deletion in this pass.
 func (b *BoltKeyValueDatabase) Prune(callback func(key []byte) (bool, error)) error {
-	return b.db.Update(func(tx *bolt.Tx) error {
+	return b.update(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(b.rootBucket))
 		if root == nil {
 			return bolt.ErrBucketNotFound
@@ -577,7 +863,7 @@ func (b *BoltKeyValueDatabase) DeleteBefore(cutoff []byte, chunkSize int) (int, 
 // the batches already deleted.
 func (b *BoltKeyValueDatabase) deleteChunk(cutoff []byte, chunkSize int) (int, error) {
 	removed := 0
-	err := b.db.Update(func(tx *bolt.Tx) error {
+	err := b.update(func(tx *bolt.Tx) error {
 		root := tx.Bucket([]byte(b.rootBucket))
 		if root == nil {
 			return berrors.ErrBucketNotFound
@@ -617,10 +903,30 @@ func (b *BoltKeyValueDatabase) deleteChunk(cutoff []byte, chunkSize int) (int, e
 }
 
 // Snapshot opens a read transaction and returns its exact streamed size. The transaction
-// stays open until Snapshot.Close, so files are not compacted or renamed while it is used.
+// stays open until Snapshot.Close; it is admitted through the snapshot gate so Compact can
+// drain it without blocking ordinary readers. A swap in progress returns ErrDatabaseBusy.
 func (b *BoltKeyValueDatabase) Snapshot() (Snapshot, error) {
+	if err := b.ensureAvailable(); err != nil {
+		return Snapshot{}, err
+	}
+	if err := b.acquireSnapshot(); err != nil {
+		return Snapshot{}, err
+	}
+	b.mu.RLock()
+	if b.closed {
+		b.mu.RUnlock()
+		b.releaseSnapshot()
+		return Snapshot{}, errDatabaseClosed
+	}
+	if b.db == nil {
+		b.mu.RUnlock()
+		b.releaseSnapshot()
+		return Snapshot{}, errDatabaseUnavailable
+	}
 	tx, err := b.db.Begin(false)
 	if err != nil {
+		b.mu.RUnlock()
+		b.releaseSnapshot()
 		return Snapshot{}, err
 	}
 	size := tx.Size()
@@ -630,7 +936,10 @@ func (b *BoltKeyValueDatabase) Snapshot() (Snapshot, error) {
 			return nil
 		}
 		closed = true
-		return tx.Rollback()
+		err := tx.Rollback()
+		b.mu.RUnlock()
+		b.releaseSnapshot()
+		return err
 	}
 	return Snapshot{
 		Size: size,

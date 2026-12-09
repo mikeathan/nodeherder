@@ -29,8 +29,9 @@ npm ci
 ## Browser tests
 
 Playwright drives the built bundle against an isolated Node mock and a Go fixture with in-memory
-MQTT. Never point these commands at a household hub: they toggle synthetic devices and save
-automations.
+MQTT. Each Playwright worker owns its own mock and Go fixture; a loopback proxy on 4110 routes the
+compiled app's traffic by worker cookie. Never point these commands at a household hub: they toggle
+synthetic devices and save automations. Set `E2E_WORKERS=4` to run four isolated workers.
 
 ```bash
 npm run test:e2e:desktop   # full desktop suite except @slow/@quarantine

@@ -898,19 +898,19 @@ func (m *HubController) responseHandler(id string) handler {
 			switch id {
 
 			case "bridge/response/device/rename":
-				var h = newBridgeDeviceRenameResponseHandler(m.eventHub, m.mqtt)
+				var h = newBridgeDeviceRenameResponseHandler(m.eventHub)
 				m.responseHandlers[id] = h
 			case "bridge/response/device/remove":
 				var h = newBridgeDeviceRemoveResponseHandler(m.removeDevice, m.eventHub)
 				m.responseHandlers[id] = h
 			case "bridge/response/device/interview":
-				var h = newBridgeDeviceInterviewResponseHandler(m.eventHub, m.mqtt)
+				var h = newBridgeDeviceInterviewResponseHandler(m.eventHub)
 				m.responseHandlers[id] = h
 			case "bridge/response/permit_join":
-				var h = newBridgePermitJoinResponseHandler(m.eventHub, m.mqtt)
+				var h = newBridgePermitJoinResponseHandler(m.eventHub)
 				m.responseHandlers[id] = h
 			case "bridge/devices":
-				var h = newBridgeConfigurationHandler(m.registrar, m.automationEngine, m.mqtt, m.eventHub)
+				var h = newBridgeConfigurationHandler(m.registrar, m.automationEngine, m.eventHub)
 				m.responseHandlers[id] = h
 			case "bridge/logging":
 				var h = newBridgeLoggingHandler(m.eventHub)

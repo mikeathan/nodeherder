@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 
 // Spec 059 US-03: labelled logger controls that save the complete settings object.
 test('logger toggle and level save complete settings', async ({ page, ws }) => {
@@ -24,7 +24,7 @@ test('logger toggle and level save complete settings', async ({ page, ws }) => {
 test('logger is usable by keyboard and blocks edits while disconnected', async ({ page }) => {
   let disconnected = false;
   let disconnect: (() => Promise<void>) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     if (disconnected) { void socket.close(); return; }
     socket.connectToServer(); disconnect = () => socket.close();
   });

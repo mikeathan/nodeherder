@@ -1,5 +1,5 @@
 import type { Page, WebSocketRoute } from '@playwright/test';
-import { test, expect, signIn, dragBetween } from './support/fixtures';
+import { test, expect, signIn, dragBetween, APP_WS_URL } from './support/fixtures';
 import { MOCK } from './support/mock';
 
 // Home Devices lens (formerly DeviceDashboard): card presentation and mixed-state grid regressions.
@@ -10,7 +10,7 @@ async function cardFixture(page: Page) {
   const commands: Command[] = [];
   let unknown = false;
   let connection: WebSocketRoute;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     connection = socket;
     socket.onMessage((raw) => {
       const frame = JSON.parse(String(raw));

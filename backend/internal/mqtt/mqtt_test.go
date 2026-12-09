@@ -77,13 +77,47 @@ func publishFunc(closeChan chan bool, client mqttlib.Client, topic string, messa
 
 }
 
-func newFakeMqttService(t *testing.T) (mqtt.MqttClient, *mocks.FakePahoClient) {
+// testAuthority is the MQTT handler's device allow-list in tests. Production uses the
+// controller store; this keeps filtering tests independent of a database.
+type testAuthority struct {
+	mu    sync.RWMutex
+	names map[string]struct{}
+}
+
+func newTestAuthority() *testAuthority {
+	return &testAuthority{names: map[string]struct{}{}}
+}
+
+func (a *testAuthority) IsKnownTopic(name string) bool {
+	a.mu.RLock()
+	defer a.mu.RUnlock()
+	_, known := a.names[name]
+	return known
+}
+
+func (a *testAuthority) add(name string) {
+	a.mu.Lock()
+	a.names[name] = struct{}{}
+	a.mu.Unlock()
+}
+
+func (a *testAuthority) remove(name string) {
+	a.mu.Lock()
+	delete(a.names, name)
+	a.mu.Unlock()
+}
+
+func newFakeMqttService(t *testing.T) (mqtt.MqttClient, *mocks.FakePahoClient, *testAuthority) {
 	t.Helper()
 	var paho *mocks.FakePahoClient
-	client := mqtt.NewMqttClient(mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
-		paho = mocks.NewFakePahoClient(options)
-		return paho
-	}))
+	authority := newTestAuthority()
+	client := mqtt.NewMqttClient(
+		mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
+			paho = mocks.NewFakePahoClient(options)
+			return paho
+		}),
+		mqtt.WithTopicAuthority(authority),
+	)
 	if err := client.Connect(); err != nil {
 		t.Fatal(err)
 	}
@@ -94,14 +128,12 @@ func newFakeMqttService(t *testing.T) (mqtt.MqttClient, *mocks.FakePahoClient) {
 	case <-time.After(5 * time.Second):
 		t.Fatal("timed out waiting for the wildcard subscription")
 	}
-	return client, paho
+	return client, paho, authority
 }
 
-func TestRemoveTopicStopsAcceptingTheTopic(t *testing.T) {
-	client, paho := newFakeMqttService(t)
-	if err := client.AddTopic("fixture"); err != nil {
-		t.Fatal(err)
-	}
+func TestAuthorityRemovalStopsAcceptingTheTopic(t *testing.T) {
+	client, paho, authority := newFakeMqttService(t)
+	authority.add("fixture")
 	received := make(chan string, 2)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
 	paho.Deliver("zigbee2mqtt/fixture", []byte(`{}`))
@@ -114,12 +146,8 @@ func TestRemoveTopicStopsAcceptingTheTopic(t *testing.T) {
 		t.Fatal("known topic did not reach the handler")
 	}
 
-	if err := client.RemoveTopic("fixture"); err != nil {
-		t.Fatal(err)
-	}
-	if err := client.AddTopic("marker"); err != nil {
-		t.Fatal(err)
-	}
+	authority.remove("fixture")
+	authority.add("marker")
 	// The ordered router delivers the removed topic (if it leaked) before the marker,
 	// so the marker is a deterministic barrier instead of a sleep.
 	paho.Deliver("zigbee2mqtt/fixture", []byte(`{}`))
@@ -133,10 +161,8 @@ func TestRemoveTopicStopsAcceptingTheTopic(t *testing.T) {
 }
 
 func TestInboundTopicStripsOnlyTheBasePrefix(t *testing.T) {
-	client, paho := newFakeMqttService(t)
-	if err := client.AddTopic("garage/zigbee2mqtt/sensor"); err != nil {
-		t.Fatal(err)
-	}
+	client, paho, authority := newFakeMqttService(t)
+	authority.add("garage/zigbee2mqtt/sensor")
 	received := make(chan string, 1)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
 
@@ -152,11 +178,9 @@ func TestInboundTopicStripsOnlyTheBasePrefix(t *testing.T) {
 }
 
 func TestWildcardDropsEchoesAndUnknownTopics(t *testing.T) {
-	client, paho := newFakeMqttService(t)
+	client, paho, authority := newFakeMqttService(t)
 	for _, topic := range []string{"known", "marker"} {
-		if err := client.AddTopic(topic); err != nil {
-			t.Fatal(err)
-		}
+		authority.add(topic)
 	}
 	received := make(chan string, 8)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
@@ -178,12 +202,14 @@ func TestWildcardDropsEchoesAndUnknownTopics(t *testing.T) {
 
 func TestBaseTopicOptionChangesSubscriptionAndMapping(t *testing.T) {
 	var paho *mocks.FakePahoClient
+	authority := newTestAuthority()
 	client := mqtt.NewMqttClient(
 		mqtt.WithBaseTopic("home/zigbee"),
 		mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
 			paho = mocks.NewFakePahoClient(options)
 			return paho
 		}),
+		mqtt.WithTopicAuthority(authority),
 	)
 	if err := client.Connect(); err != nil {
 		t.Fatal(err)
@@ -198,9 +224,7 @@ func TestBaseTopicOptionChangesSubscriptionAndMapping(t *testing.T) {
 		t.Fatalf("subscriptions %v lack home/zigbee/#", paho.Subscribed())
 	}
 	for _, topic := range []string{"lamp", "marker"} {
-		if err := client.AddTopic(topic); err != nil {
-			t.Fatal(err)
-		}
+		authority.add(topic)
 	}
 	received := make(chan string, 2)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
@@ -289,25 +313,48 @@ func TestConnectRejectsTLSWithCleartextBroker(t *testing.T) {
 	}
 }
 
-func TestRemoveTopicLeavesOtherClientsBridgeTopics(t *testing.T) {
-	client, _ := newFakeMqttService(t)
-	if err := client.RemoveTopic("bridge/devices"); err != nil {
+func TestNilAuthorityAcceptsOnlyBridgeTopics(t *testing.T) {
+	var paho *mocks.FakePahoClient
+	client := mqtt.NewMqttClient(mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
+		paho = mocks.NewFakePahoClient(options)
+		return paho
+	}))
+	if err := client.Connect(); err != nil {
 		t.Fatal(err)
 	}
-	other, _ := newFakeMqttService(t)
-	known, ok := other.(interface{ KnowsTopic(string) bool })
+	t.Cleanup(func() { paho.Disconnect(250) })
+	known, ok := client.(interface{ KnowsTopic(string) bool })
 	if !ok {
 		t.Fatal("client does not expose KnowsTopic")
 	}
 	if !known.KnowsTopic("bridge/devices") {
-		t.Fatal("a new client does not accept bridge/devices")
+		t.Fatal("nil authority rejected a bridge topic")
+	}
+	if known.KnowsTopic("device") {
+		t.Fatal("nil authority accepted a device topic")
 	}
 }
 
-// A topic added while another goroutine reconnects is recorded under the mutex and
-// remains accepted; the wildcard subscription is independent of the topic set.
-func TestAddTopicDuringReconnectIsRaceFreeAndKept(t *testing.T) {
-	client, paho := newFakeMqttService(t)
+func TestEmptyAuthorityAcceptsOnlyBridgeTopics(t *testing.T) {
+	client, _, _ := newFakeMqttService(t)
+	known, ok := client.(interface{ KnowsTopic(string) bool })
+	if !ok {
+		t.Fatal("client does not expose KnowsTopic")
+	}
+	for _, topic := range []string{"bridge/devices", "bridge/state", "bridge/response/permit_join"} {
+		if !known.KnowsTopic(topic) {
+			t.Fatalf("bridge topic %q was not accepted", topic)
+		}
+	}
+	if known.KnowsTopic("fixture-device") {
+		t.Fatal("a device topic was accepted without an authority")
+	}
+}
+
+// A registry update while another goroutine reconnects is visible immediately and does
+// not race the wildcard subscription.
+func TestAuthorityUpdatesDuringReconnectAreRaceFree(t *testing.T) {
+	client, paho, authority := newFakeMqttService(t)
 	go func() {
 		for range paho.Subscriptions() {
 		}
@@ -317,9 +364,7 @@ func TestAddTopicDuringReconnectIsRaceFreeAndKept(t *testing.T) {
 		wg.Add(1)
 		go func(i int) {
 			defer wg.Done()
-			if err := client.AddTopic(fmt.Sprintf("device-%d", i)); err != nil {
-				t.Error(err)
-			}
+			authority.add(fmt.Sprintf("device-%d", i))
 		}(i)
 	}
 	// A reconnect runs OnConnect again, which reopens the single wildcard subscription.
@@ -340,14 +385,12 @@ func TestAddTopicDuringReconnectIsRaceFreeAndKept(t *testing.T) {
 	}
 }
 
-// A topic added while disconnected is accepted after the next connect; the broker
-// still sees only the wildcard subscription.
-func TestAddTopicWhileDisconnectedIsAcceptedOnConnect(t *testing.T) {
-	client, paho := newFakeMqttService(t)
+// A registry entry added while disconnected is accepted after the next connect; the
+// broker still sees only the wildcard subscription.
+func TestAuthorityEntryWhileDisconnectedIsAcceptedOnConnect(t *testing.T) {
+	client, paho, authority := newFakeMqttService(t)
 	paho.Disconnect(250)
-	if err := client.AddTopic("late-device"); err != nil {
-		t.Fatalf("AddTopic while disconnected = %v, want nil", err)
-	}
+	authority.add("late-device")
 	if slices.Contains(paho.Subscribed(), "zigbee2mqtt/late-device") {
 		t.Fatal("per-device subscription was created")
 	}
@@ -463,10 +506,8 @@ func waitForTopic(t *testing.T, received <-chan string, want string) {
 }
 
 func TestStatusTracksBridgeStateAndConnectionLoss(t *testing.T) {
-	client, paho := newFakeMqttService(t)
-	if err := client.AddTopic("marker"); err != nil {
-		t.Fatal(err)
-	}
+	client, paho, authority := newFakeMqttService(t)
+	authority.add("marker")
 	received := make(chan string, 16)
 	client.OnMessageHandler(func(topic string, _ []byte) { received <- topic })
 

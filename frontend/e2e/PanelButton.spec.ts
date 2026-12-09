@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 import { MOCK } from './support/mock';
 
 test('panel card opens details without a command and keeps confirmed power state', async ({ page }) => {
@@ -13,7 +13,7 @@ test('panel card opens details without a command and keeps confirmed power state
     light.exposes.brightness.data = 184;
     await route.fulfill({ response, json: body });
   });
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     socket.onMessage((raw) => {
       const frame = JSON.parse(String(raw));
       if (frame.type === 'deviceSetValue') commands.push(frame.payload);

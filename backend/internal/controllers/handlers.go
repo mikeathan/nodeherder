@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"node-herder/internal/automations"
-	"node-herder/internal/mqtt"
 	"node-herder/internal/services"
 	"node-herder/internal/ws"
 	"node-herder/models/devices"
@@ -29,18 +28,16 @@ func newBridgeHash() *bridgeHash {
 
 type bridgeConfigurationHandler struct {
 	ws               ws.EventHub
-	mqtt             mqtt.MqttClient
 	registrar        *services.HubRegisterService
 	automationEngine automations.Engine
 	bridgeHash       *bridgeHash
 }
 
-func newBridgeConfigurationHandler(registrar *services.HubRegisterService, engine automations.Engine, mqtt mqtt.MqttClient, ws ws.EventHub) *bridgeConfigurationHandler {
+func newBridgeConfigurationHandler(registrar *services.HubRegisterService, engine automations.Engine, ws ws.EventHub) *bridgeConfigurationHandler {
 	return &bridgeConfigurationHandler{
 		registrar:        registrar,
 		automationEngine: engine,
 		ws:               ws,
-		mqtt:             mqtt,
 		bridgeHash:       newBridgeHash()}
 }
 
@@ -81,13 +78,6 @@ func (b *bridgeConfigurationHandler) ProcessPayload(id string, connType string, 
 		dh := utils.HashData(bytes)
 		if dh != b.bridgeHash.deviceMap[device.IeeeAddress] {
 			updatedDeviceMap[device.IeeeAddress] = dh
-		}
-
-		// TODO:
-		// do we need to unsubsribe from removed/renamed topic
-		err := b.mqtt.AddTopic(device.FriendlyName)
-		if err != nil {
-			utils.LogErrorf("error %s conffgure topic %s", device.FriendlyName, err.Error())
 		}
 	}
 
@@ -143,11 +133,10 @@ func (b *bridgeDeviceRemoveResponseHandler) ProcessPayload(id string, connType s
 type bridgeDeviceInterviewResponseHandler struct {
 	topic string
 	ws    ws.EventHub
-	mqtt  mqtt.MqttClient
 }
 
-func newBridgeDeviceInterviewResponseHandler(ws ws.EventHub, mqtt mqtt.MqttClient) *bridgeDeviceInterviewResponseHandler {
-	return &bridgeDeviceInterviewResponseHandler{topic: "bridge/response/device/interview", ws: ws, mqtt: mqtt}
+func newBridgeDeviceInterviewResponseHandler(ws ws.EventHub) *bridgeDeviceInterviewResponseHandler {
+	return &bridgeDeviceInterviewResponseHandler{topic: "bridge/response/device/interview", ws: ws}
 }
 
 func (b *bridgeDeviceInterviewResponseHandler) ProcessPayload(id string, connType string, payload []byte) error {
@@ -170,12 +159,11 @@ func (b *bridgeDeviceInterviewResponseHandler) ProcessPayload(id string, connTyp
 type bridgePermitJoinResponseHandler struct {
 	topic string
 	ws    ws.EventHub
-	mqtt  mqtt.MqttClient
 }
 
-func newBridgePermitJoinResponseHandler(ws ws.EventHub, mqtt mqtt.MqttClient) *bridgePermitJoinResponseHandler {
+func newBridgePermitJoinResponseHandler(ws ws.EventHub) *bridgePermitJoinResponseHandler {
 
-	return &bridgePermitJoinResponseHandler{topic: "bridge/response/permit_join", ws: ws, mqtt: mqtt}
+	return &bridgePermitJoinResponseHandler{topic: "bridge/response/permit_join", ws: ws}
 }
 
 func (b *bridgePermitJoinResponseHandler) ProcessPayload(id string, connType string, payload []byte) error {
@@ -203,11 +191,10 @@ func (b *bridgePermitJoinResponseHandler) ProcessPayload(id string, connType str
 type bridgeDeviceRenameResponseHandler struct {
 	topic string
 	ws    ws.EventHub
-	mqtt  mqtt.MqttClient
 }
 
-func newBridgeDeviceRenameResponseHandler(ws ws.EventHub, mqtt mqtt.MqttClient) *bridgeDeviceRenameResponseHandler {
-	return &bridgeDeviceRenameResponseHandler{topic: "bridge/response/device/rename", ws: ws, mqtt: mqtt}
+func newBridgeDeviceRenameResponseHandler(ws ws.EventHub) *bridgeDeviceRenameResponseHandler {
+	return &bridgeDeviceRenameResponseHandler{topic: "bridge/response/device/rename", ws: ws}
 }
 
 type BridgeResponse struct {
@@ -245,9 +232,6 @@ func (b *bridgeDeviceRenameResponseHandler) ProcessPayload(id string, connType s
 	}
 	if resp.Data.From == "" || resp.Data.To == "" {
 		return fmt.Errorf("%s: missing rename from or to", b.topic)
-	}
-	if err := b.mqtt.RemoveTopic(resp.Data.From); err != nil {
-		return fmt.Errorf("%s: remove old topic: %w", b.topic, err)
 	}
 	if err := b.ws.EmitDevice(resp.Data.To); err != nil {
 		return fmt.Errorf("%s: emit renamed device: %w", b.topic, err)

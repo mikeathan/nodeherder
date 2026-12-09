@@ -38,8 +38,6 @@ type commandRecorder struct {
 }
 
 func (c *commandRecorder) Connect() error                        { return nil }
-func (c *commandRecorder) AddTopic(string) error                 { return nil }
-func (c *commandRecorder) RemoveTopic(string) error              { return nil }
 func (c *commandRecorder) Disconnect()                           {}
 func (c *commandRecorder) OnMessageHandler(func(string, []byte)) {}
 func (c *commandRecorder) Status() mqtt.Status                   { return mqtt.Status{Connected: true} }

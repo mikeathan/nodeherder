@@ -12,6 +12,7 @@ import (
 	"node-herder/models/settings"
 	"node-herder/repository"
 	"node-herder/utils"
+	"node-herder/utils/storage"
 	"path/filepath"
 	"sort"
 	"sync"
@@ -57,6 +58,11 @@ type AppStore interface {
 	FindDeviceByIds(ids []string) ([]*devices.Device, error)
 	AllDevices() ([]*devices.Device, error)
 
+	// HasDeviceFriendlyName reports whether name is the current friendly name of a
+	// stored device. It rejects removed devices, stale mapper aliases and provider-only
+	// names, so the MQTT wildcard handler can use it as a topic authority.
+	HasDeviceFriendlyName(name string) bool
+
 	LoadHubState() (*hub.HubState, error)
 	AppConfig() *settings.AppConfigCache
 
@@ -69,6 +75,8 @@ type AppStore interface {
 	MetricsMaintenance() metrics.MaintenanceStatus
 	// PurgeMetricsBefore deletes readings strictly before cutoff. Device/config state is untouched.
 	PurgeMetricsBefore(cutoff time.Time) error
+	// CompactMetrics rewrites the metrics database file and reports its size before/after.
+	CompactMetrics() (storage.CompactionResult, error)
 	ViewMetrics(device *devices.Device, from time.Time, to time.Time) (*metrics.DeviceMetricsResult, error)
 	QueryDevice(deviceID string, from, to time.Time, filters []metrics.MetricFilter, collectors map[string]metrics.ExposeResult) (*metrics.DeviceMetricsResult, error)
 	RollupThrough() (time.Time, bool)
@@ -97,6 +105,11 @@ type appStore struct {
 	revisionMu      sync.Mutex
 	deviceRevisions map[string]uint64
 	configRevision  uint64
+
+	// authorityMu makes a bridge-list/mapper refresh atomic with the MQTT topic
+	// authority check, so a message cannot observe the new bridge list with a stale mapper
+	// (or vice versa).
+	authorityMu sync.RWMutex
 }
 
 func NewAppStore(devices devices.Repository, metrics metrics.Repository, config *settings.AppConfigCache, assistantRepo assistant.Repository) (AppStore, error) {
@@ -201,6 +214,14 @@ func (s *appStore) MetricsMaintenance() metrics.MaintenanceStatus {
 
 func (s *appStore) PurgeMetricsBefore(cutoff time.Time) error {
 	return s.metrics.DeleteBefore(cutoff)
+}
+
+// CompactMetrics rewrites the metrics database file and reports its size before/after.
+func (s *appStore) CompactMetrics() (storage.CompactionResult, error) {
+	if s.metrics == nil {
+		return storage.CompactionResult{}, errors.New("metrics storage is unavailable")
+	}
+	return s.metrics.Compact()
 }
 
 func (s *appStore) ViewMetrics(device *devices.Device, from time.Time, to time.Time) (*metrics.DeviceMetricsResult, error) {
@@ -356,6 +377,8 @@ func (s *appStore) storeDevice(friendlyName string, device *devices.Device) erro
 }
 
 func (s *appStore) StoreBridgeInfoList(bridgeInfoList []*devices.BridgeInfo) error {
+	s.authorityMu.Lock()
+	defer s.authorityMu.Unlock()
 	err := s.devices.StoreBridge(bridgeInfoList)
 	if err != nil {
 		return err
@@ -370,6 +393,29 @@ func (s *appStore) FindDeviceByFriendlyName(friendlyName string) (*devices.Devic
 	id := s.ResolveFriendlyName(friendlyName)
 
 	return s.FindDeviceById(id)
+}
+
+// HasDeviceFriendlyName reports whether name is the current friendly name of a stored
+// Zigbee2MQTT device or an active bridge device. The mapper can retain a removed or
+// renamed alias, so the current device or bridge record is checked rather than trusting
+// the mapping alone. Provider devices are rejected because they are not MQTT topics.
+func (s *appStore) HasDeviceFriendlyName(name string) bool {
+	s.authorityMu.RLock()
+	defer s.authorityMu.RUnlock()
+	id, ok := s.deviceIdMapper.LookupFriendlyName(name)
+	if !ok {
+		return false
+	}
+	// A bridge record is the current Zigbee2MQTT truth and also covers active devices
+	// that were not stored because they have no exposes. Fall back to the stored device
+	// for non-bridge entries.
+	if bridge, err := s.devices.FindBridgeInfo(id); err == nil && bridge != nil {
+		return bridge.IsActive() && bridge.FriendlyName == name
+	}
+	if device, err := s.devices.FindDevice(id); err == nil && device != nil {
+		return device.Provider == "" && device.GetFriendlyName() == name
+	}
+	return false
 }
 
 func (s *appStore) FindDeviceById(id string) (*devices.Device, error) {
