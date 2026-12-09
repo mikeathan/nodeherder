@@ -1533,9 +1533,21 @@ paths:
       summary: Validate a definition
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DefinitionValidateRequest'
       responses:
         '200':
           description: Validation result in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          description: Invalid YAML or form document
           content:
             application/json:
               schema:
@@ -1550,6 +1562,12 @@ paths:
       description: Returns 202 when `mode` is `live`; otherwise 200.
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DefinitionTestRequest'
       responses:
         '200':
           description: Test result in `data`
@@ -1562,6 +1580,24 @@ paths:
           headers:
             Location:
               $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          description: Invalid YAML or sample
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Destination review required/changed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '429':
+          description: Test capacity busy
           content:
             application/json:
               schema:
@@ -1893,11 +1929,34 @@ components:
             $ref: '#/components/schemas/CredentialReview'
     DefinitionSaveRequest:
       type: object
+      required: [yaml]
+      properties:
+        yaml:
+          type: string
+        destination_review:
+          $ref: '#/components/schemas/DestinationReview'
+    DefinitionValidateRequest:
+      type: object
       properties:
         yaml:
           type: string
         document:
           type: object
+      oneOf:
+        - required: [yaml]
+        - required: [document]
+    DefinitionTestRequest:
+      type: object
+      required: [yaml]
+      properties:
+        yaml:
+          type: string
+        instance_id:
+          type: string
+        mode:
+          type: string
+          enum: [offline, live]
+        sample: {}
         destination_review:
           $ref: '#/components/schemas/DestinationReview'
     DefinitionReviewRequest:

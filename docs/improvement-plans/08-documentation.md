@@ -75,7 +75,7 @@ Actual results (2026-12-09, local):
   and rewrote `TODO.md` as a backlog pointer without personal data.
 - Archived the external-integrations research note under `docs/archive/` and updated
   every reference.
-- `docs/api/openapi.yaml` parses as YAML (56 paths, 70 operations, 29 schemas) and every
+- `docs/api/openapi.yaml` parses as YAML (56 paths, 70 operations, 31 schemas) and every
   internal `$ref` resolves. `npx @redocly/cli lint docs/api/openapi.yaml` reports a valid
   description with warnings only (mostly missing `operationId`/4xx responses); no
   OpenAPI linter is wired into CI yet.

@@ -86,7 +86,7 @@ Check the handler if an error media type is not listed. Common statuses:
 | `400` | Invalid body, query or media type |
 | `401` | Missing/invalid session or token |
 | `403` | CSRF/origin refusal, or a policy refusal |
-| `409` | Busy, stale `If-Match`/`target_etag`, destination review, or an already-configured endpoint |
+| `409` | Busy (backup/compaction), stale `If-Match`/`target_etag`, destination review, or an already-configured endpoint |
 | `410` | Setup or operation expired |
 | `412` | A trigger was rejected |
 | `415` | `Content-Type` is not JSON |
