@@ -65,10 +65,10 @@ Build the backend binary:
 go build -o ./nodeherder .
 ```
 
-Or use the makefile from the project root:
+Or use the make target from the project root:
 
 ```bash
-make build_backend
+make build-backend
 ```
 
 ## Running
@@ -81,10 +81,10 @@ Run the backend with default settings:
 ./nodeherder
 ```
 
-Or use the makefile:
+Or use the make target:
 
 ```bash
-make run_backend
+make run-backend
 ```
 
 To build and run the backend together with the frontend in one terminal, run

@@ -1,6 +1,6 @@
 # Plan: Deployment
 
-Status: Draft; DEP-01…05 implemented by specs 083–084; DEP-06 by [spec 090](../../specs/090-published-images/spec.md); DEP-07 by [spec 089](../../specs/089-backup-and-restore/spec.md) | Updated: 2026-12-06
+Status: Draft; DEP-01…05 implemented by specs 083–084; DEP-06 by [spec 090](../../specs/090-published-images/spec.md); DEP-07 by [spec 089](../../specs/089-backup-and-restore/spec.md); DEP-08/09 by [spec 098](../../specs/098-native-deployment-templates/spec.md) (local checks; merge review pending) | Updated: 2026-12-08
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Deployment (DEP)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -9,7 +9,7 @@ Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (propos
 Reproducible, least-privilege, observable deployments that work on amd64 and arm64 hosts, with
 backup/restore and fewer moving parts in the stack manager.
 
-## Current behaviour (verified)
+## Current behaviour (verified 2026-12-03 baseline)
 
 - Backend image: `golang:1.26` builder while `go.mod` pins Go 1.26.11 (CI reads go.mod);
   runtime `gcr.io/distroless/static-debian12` as root since spec 078 (was `base-debian12`; the
@@ -28,9 +28,10 @@ backup/restore and fewer moving parts in the stack manager.
   `Connection "Upgrade"` hard-coded; no SSE-specific buffering settings; no security headers (SEC-08).
 - CI builds amd64 images and never publishes; hosts build locally via `manage-stack.sh rebuild`.
 - No backup/restore for `backend/data` (bbolt) and `backend/configs`.
-- Stale native assets: `docs/service/*` hard-code a personal home path and the old `node-herder` name;
-  `docs/nginx/nodeherder_config` proxies `/ws/` while the app uses `/ws`; `makefile` removes `./nodeherder`
-  at the repo root instead of `backend/nodeherder` and uses `npm install` ([makefile:9](../../makefile)).
+- Stale native assets (resolved by spec 098): `docs/service/*` previously hard-coded a personal
+  home path and the old `node-herder` name; `docs/nginx/nodeherder_config` proxied `/ws/` while
+  the app uses `/ws`; `makefile` removed `./nodeherder` at the repo root instead of
+  `backend/nodeherder` and used `npm install` ([makefile](../../makefile)).
 - `setup-backend.sh` defects: see BEC-07.
 
 ## Workstreams
@@ -87,12 +88,16 @@ Restore validates the archive and version before swapping contents, keeps rollba
 directories, and restores managed keyrings only with `--include-keys` (NH-03). Archive
 rotation and a browser restore action remain open. Restore drill is in the CI smoke job.
 
-**DEP-08.** Templated systemd units (`User=nodeherder`, `WorkingDirectory=/opt/nodeherder`,
-`EnvironmentFile=`, `ProtectSystem=strict`, `ReadWritePaths=`), nginx example matching `/ws`. Makefile:
-fix paths, `npm ci`, or replace with documented `scripts/dev.mjs`/`manage-stack.sh` usage and delete.
+**DEP-08.** Native assets in [docs/service/](../service/README.md): a hardened backend unit for user `nodeherder`,
+`WorkingDirectory=/opt/nodeherder/backend`, `EnvironmentFile=/etc/nodeherder/nodeherder.env`,
+`ProtectSystem=strict`, `StateDirectory=nodeherder` and `ReadWritePaths=` for data/logs/configs, plus
+`nodeherder.target`. nginx serves `frontend/dist` and proxies `/api/`, `/api/mcp/events` and
+`/ws` to `127.0.0.1:4110`. The Makefile keeps development targets (`build`, `dev`, `test`,
+`lint`, `clean`) and never replaces `manage-stack.sh` for deployment.
 
-**DEP-09.** Runbook: pre-upgrade backup, pinned-image bump procedure, Z2M major upgrade notes
-(config keys removed, e.g. `permit_join`), rollback by tag.
+**DEP-09.** The [upgrade runbook](../upgrade.md): pre-upgrade backup (compose/native, keyrings), pinned-image
+bump, backend-before-frontend order, Z2M major upgrade notes (config keys removed, e.g.
+`permit_join`), rollback by tag/image/binary, and post-upgrade verification.
 
 ## Constitution check
 
@@ -111,7 +116,7 @@ fix paths, `npm ci`, or replace with documented `scripts/dev.mjs`/`manage-stack.
 
 - Nonroot image requires host directory ownership change → release note + stack-manager check (MINOR with warning; MAJOR if enforced).
 - Compose consolidation: container names kept (`nodeherder-backend` etc.) so logs/status commands keep working.
-- Rollback: previous tag images (DEP-06) + previous compose files; data formats unchanged.
+- Rollback: previous tag images (DEP-06) + previous compose files; this deployment change does not alter storage. A rollback across the 3.0.0 metrics migration still requires the matching pre-upgrade backup.
 
 ## Traceability and verification
 
@@ -123,4 +128,4 @@ fix paths, `npm ci`, or replace with documented `scripts/dev.mjs`/`manage-stack.
 | DEP-05 | frontend/config/nginx.conf | `nginx -t`; curl header/route assertions in smoke stack | PASS by spec 083 |
 | DEP-06 | .github/workflows | tag dry-run on a fork or `workflow_dispatch`; arm64 QEMU smoke | PASS by spec 090 for multi-arch publish/pull mode; UNRUN: first main-push publish, arm64 runtime smoke |
 | DEP-07 | internal/backup, internal/api/system_backup.go, manage-stack.sh | backup → wipe → restore drill in CI smoke (TST-06) | PASS by spec 089 locally; UNRUN: the new CI drill |
-| DEP-08/09 | docs/service, docs/nginx, makefile, docs | review; `systemd-analyze verify` on templates | pending |
+| DEP-08/09 | docs/service, docs/nginx, makefile, docs/upgrade.md | review; `systemd-analyze verify` on templates; `nginx -t`; `make -n`; link/anchor checks | PASS (local) by [spec 098](../../specs/098-native-deployment-templates/plan.md): units parse (staged verify exit 0), nginx test successful with a non-root wrapper, all Make targets dry-run and `make build-backend` pass, `git diff --check` and local links clean. UNRUN: target-host install/sandbox, root `nginx -t`/reload, live Z2M major and Compose/native upgrade drill. |

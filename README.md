@@ -131,6 +131,8 @@ for implementation planning. Constitutions are proposed for maintainer adoption.
 | Need | Start here |
 | --- | --- |
 | Installation, configuration, deployment, troubleshooting | [Setup](docs/setup.md) |
+| Upgrading, rolling back, Zigbee2MQTT majors | [Upgrade runbook](docs/upgrade.md) |
+| Native systemd/nginx templates | [Native deployment](docs/service/README.md) |
 | Metrics API, MCP, assistant integration | [Integrations](docs/integrations.md) |
 | Code layout and important behavior | [Repository map](docs/sdd/repository-map.md) |
 | Device update pipeline | [Architecture](backend/docs/architecture.md) |

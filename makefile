@@ -1,37 +1,54 @@
-.PHONY: all build build_backend build_frontend run_backend run_frontend run clean
+# Development convenience targets. Deployment uses scripts/manage-stack.sh, the Compose
+# project, or the native templates in docs/service/; see docs/setup.md.
+SHELL := /bin/sh
 
-# Default target
+.PHONY: all build build-backend build-frontend dev run-backend run-frontend test test-backend test-frontend lint clean help
+
 all: build
 
-# Backend
-build_backend:
-	@echo "Cleaning previous backend binary"
-	@rm -f ./nodeherder
-	@echo "Building node-herder backend"
-	@cd backend && go build -o ./nodeherder .
-	
-run_backend: build_backend
-	@echo "Running backend"
-	@cd backend && ./nodeherder
+help:
+	@echo "Targets:"
+	@echo "  build           Build backend/nodeherder and frontend/dist"
+	@echo "  build-backend   Build the Go backend binary"
+	@echo "  build-frontend  npm ci and build the SPA"
+	@echo "  dev             Run backend and Vite together (scripts/dev.mjs)"
+	@echo "  run-backend     Build then run the backend from backend/"
+	@echo "  run-frontend    Serve the built SPA through frontend/npm start"
+	@echo "  test            Run backend and frontend unit tests"
+	@echo "  test-backend    Run Go tests"
+	@echo "  test-frontend   Run Jest"
+	@echo "  lint            go vet and frontend eslint"
+	@echo "  clean           Remove backend/nodeherder and frontend/dist"
 
-# Frontend
-build_frontend:
-	@echo "Cleaning previous frontend dist"
-	@rm -rf ./frontend/dist
-	@echo "Installing frontend dependencies and building"
-	@cd frontend && npm install && npm run build
+build: build-backend build-frontend
 
-run_frontend:
-	@echo "Running frontend in production mode"
-	@cd frontend && npm start
+build-backend:
+	cd backend && CGO_ENABLED=0 go build -o nodeherder .
 
-build: build_backend build_frontend
+build-frontend:
+	cd frontend && npm ci && npm run build
 
-# run:
-# 	@echo "Starting backend and frontend in the background"
-# 	@parallel ::: "$(MAKE) run_backend" "$(MAKE) run_frontend"
+dev:
+	node scripts/dev.mjs
+
+run-backend: build-backend
+	cd backend && ./nodeherder
+
+run-frontend: build-frontend
+	cd frontend && npm start
+
+test: test-backend test-frontend
+
+test-backend:
+	cd backend && go test ./...
+
+test-frontend:
+	cd frontend && npm test -- --runInBand
+
+lint:
+	cd backend && go vet ./...
+	cd frontend && npm run lint
 
 clean:
-	@echo "Removing built artifacts"
-	@rm -f ./backend/nodeherder
-	@rm -rf ./frontend/dist
+	rm -f backend/nodeherder
+	rm -rf frontend/dist

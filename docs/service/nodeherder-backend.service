@@ -1,16 +1,59 @@
 [Unit]
-Description=Node-Herder Backend Service
+Description=NodeHerder backend
+Documentation=file:/opt/nodeherder/docs/upgrade.md
 Wants=network-online.target
 After=network-online.target
 PartOf=nodeherder.target
 
 [Service]
-User=mikeathan
-WorkingDirectory=/home/mikeathan/dev/node-herder/backend
-Environment=APP_ENV=production
-ExecStart=/home/mikeathan/dev/node-herder/backend/nodeherder
-Restart=always
-RestartSec=5
+Type=simple
+User=nodeherder
+Group=nodeherder
+WorkingDirectory=/opt/nodeherder/backend
+EnvironmentFile=/etc/nodeherder/nodeherder.env
+# Binds :4110. Restrict inbound 4110 to loopback (nginx is local) with the host firewall;
+# see docs/service/README.md.
+ExecStart=/opt/nodeherder/backend/nodeherder -port 4110
+
+# Restart on crashes, but not after an operator-requested stop.
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=30s
+
+# journald captures stdout/stderr; the application's own LOGS_DIR files remain available.
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=nodeherder
+# Keep newly created data/log files private to the service user and group.
+UMask=0027
+
+# Runtime layout. DATA_DIR, LOGS_DIR, CONFIGS_DIR and both keyring directories in the
+# environment file point under these paths. StateDirectory is created and owned by the
+# service user.
+StateDirectory=nodeherder
+StateDirectoryMode=0700
+ReadWritePaths=/opt/nodeherder/backend/data /opt/nodeherder/backend/logs /opt/nodeherder/backend/configs
+
+# Hardening: the backend needs the network, its configuration and its own state.
+NoNewPrivileges=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectSystem=strict
+ProtectHome=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+CapabilityBoundingSet=
 
 [Install]
 WantedBy=nodeherder.target

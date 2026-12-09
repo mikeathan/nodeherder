@@ -60,7 +60,8 @@ It uses a temporary `alpine:3.24` helper, touches only `backend/data`,
 instead of changing ownership silently.
 
 Docker Desktop usually remaps bind-mount permissions, so the manager skips the Linux UID check.
-`backend/configs` is read by the process; persistent writes go to `backend/data`.
+In the container layout, `backend/configs` is read by the process; persistent runtime data
+goes to `backend/data`.
 
 Existing keyring volumes were created root-owned before the non-root image. On Linux,
 fix them once so integrations and device providers can write their managed keys:
@@ -334,7 +335,10 @@ make the package public) before pulling.
 `--registry` may be replaced by `NODEHERDER_IMAGE_REGISTRY`. `--image-tag` is valid for
 `start` and `pull` only; those actions set both image names and pass `--no-build`, so a local
 build cannot silently replace the release. `rebuild` remains the local-source path. Roll back
-by running `pull`/`start` with the previous tag; data formats are compatible.
+by running `pull`/`start` with the previous tag; data formats are compatible except across
+the 3.0.0 metrics migration, which needs the matching pre-upgrade backup. For the full
+backup → upgrade → verify → rollback sequence, including Zigbee2MQTT majors, use the
+[upgrade runbook](upgrade.md).
 
 Mocked CLI tests run without Docker/devices: `node --test scripts/manage-stack.test.cjs`.
 Real configuration checks use temporary dummy env files and an unreachable daemon:
@@ -392,6 +396,10 @@ From the repository root, run:
 MQTT_URL=tcp://localhost:1883 node scripts/dev.mjs
 ```
 
+`make dev` runs the same launcher from the repository root. `make build` builds
+`backend/nodeherder` and `frontend/dist`; `make help` lists the other development targets.
+Deployment still uses `manage-stack.sh` or the native templates.
+
 The launcher builds `backend/nodeherder`, starts it from `backend/`, and runs Vite
 from `frontend/` in the same terminal. It uses existing environment files and exported
 variables; `APP_ENV` defaults to `development`. Omit the `MQTT_URL` override if your
@@ -431,9 +439,9 @@ Alternatively, use `./scripts/manage-stack.sh rebuild frontend` from the reposit
 
 It serves nginx on host port 80 and proxies `/api/` and `/ws` to `backend:4110` on the
 Compose edge network. Vite variables are embedded at build time; changing
-container environment alone does not update them. For native static serving,
-`npm run build`, then `npm start`, which requires `.env.production` and uses
-`PORT` (default 9080); it has no nginx API proxy.
+container environment alone does not update them. For a Node preview rather than the native nginx template, `npm run build` then `npm start`,
+which requires `.env.production` and uses `PORT` (default 9080); it has no nginx API proxy.
+The supported native layout is in [`docs/service/`](service/README.md).
 
 ## Panel navigation
 
@@ -488,12 +496,14 @@ inputs. Presence events, discrete states and command confirmations remain immedi
 
 ## Native systemd examples
 
-[`docs/service/`](service/info) contains native backend/frontend units, not Compose
-management. Adapt their hardcoded `/home/mikeathan/dev/node-herder` paths and user,
-and build/install native dependencies first. The older single-service example uses
-backend port 9080, unlike the current 4110 default. Do not run native units and
-containers against the same ports or databases. The stack manager does not manage
-systemd units.
+[`docs/service/`](service/README.md) contains a native backend unit, environment example
+and target for `/opt/nodeherder`, user `nodeherder` and `EnvironmentFile=/etc/nodeherder/nodeherder.env`.
+It is not Compose management: nginx serves the built SPA from `/opt/nodeherder/frontend/dist`,
+and the unit runs the backend as an unprivileged service with `ProtectSystem=strict` and
+write access only to its data/log/config/state directories. Follow the install steps in
+[`docs/service/README.md`](service/README.md). Do not run native units and containers
+against the same ports or databases. The stack manager does not manage systemd units.
+Upgrade native and Compose installs with the [upgrade runbook](upgrade.md).
 
 ## Deployment and access
 
@@ -537,8 +547,14 @@ restart (the UI says so). If `MQTT_TLS_*` is set, the broker URL must use `ssl:/
 Keep secrets out of git, browser variables, and shared logs. Do not assume every
 environment filename is ignored: inspect the diff before committing.
 
-### Upgrade notes (specs 083/084, 088–090, 092)
+### Upgrade notes (specs 083/084, 088–090, 092, 094/095)
 
+The [upgrade runbook](upgrade.md) owns the ordered backup/upgrade/rollback procedure. These
+notes list the changes an upgrade from an older release must account for.
+
+- Spec 094/095 add metrics storage v2 and long-range rollups. Downgrading across the 3.0.0
+  storage migration cannot see post-migration readings; restore the matching pre-upgrade
+  backup instead. See [retention, storage and backup](history.md#retention-storage-and-backup).
 - Spec 092 adds saved `hub.timezone` and `mqtt.baseTopic`. Existing records resolve
   `HUB_TIMEZONE`/`TZ` and `MQTT_BASE_TOPIC` on first start and are rewritten on the next
   save. Changing the base topic needs a hub restart.
