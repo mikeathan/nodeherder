@@ -1480,7 +1480,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          description: Configuration storage unavailable
+          description: Configuration storage unavailable or service shutting down
           content:
             application/json:
               schema:
@@ -1553,7 +1553,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
-          description: Stale `If-Match`, or the definition is still used by an instance, setup or operation
+          description: 'Stale `If-Match`, or the definition is still used by an instance, setup or operation (`error.code: definition_in_use`)'
           content:
             application/json:
               schema:
@@ -1565,7 +1565,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          description: Configuration storage unavailable
+          description: Configuration storage unavailable or service shutting down
           content:
             application/json:
               schema:
@@ -1594,6 +1594,12 @@ paths:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '400':
           description: Invalid YAML or form document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Integrations unavailable, service shutting down, or storage unavailable
           content:
             application/json:
               schema:
@@ -1648,6 +1654,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Integrations unavailable, service shutting down, or storage unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}/reload:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1693,7 +1705,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          description: Configuration directory or provider file unavailable, service shutting down, or the change could not be activated; inspect `error.code`/`retry_action`
+          description: Configuration directory or provider file unavailable, or service shutting down; inspect `error.code`
           content:
             application/json:
               schema:
@@ -1750,7 +1762,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          description: Configuration storage unavailable, service shutting down, or the change could not be activated; inspect `error.code`/`retry_action`
+          description: Configuration directory or provider file unavailable, service shutting down, or the change could not be activated; inspect `error.code`/`retry_action`
           content:
             application/json:
               schema:
@@ -1794,7 +1806,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          description: Configuration storage unavailable
+          description: Configuration storage unavailable or service shutting down
           content:
             application/json:
               schema:
