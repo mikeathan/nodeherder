@@ -1,6 +1,6 @@
 # Spec: WebSocket startup readiness
 
-ID: 100 | Status: Implemented (local checks) | Owner: engineering | Updated: 2026-12-09
+ID: 100 | Status: Implemented (local checks; PR and main CI green) | Owner: engineering | Updated: 2026-12-09
 Constitution: 1.0.0 (proposed) | Components: backend
 
 ## Problem, scope, exclusions
