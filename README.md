@@ -13,8 +13,8 @@
 <p align="center">
   <a href="#getting-started">Get started</a> ·
   <a href="docs/setup.md">Setup guide</a> ·
-  <a href="docs/integrations.md">API &amp; MCP</a> ·
-  <a href="docs/sdd/README.md">Contributing</a>
+  <a href="docs/api/README.md">API &amp; MCP</a> ·
+  <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 
 NodeHerder connects a Go backend and Vue/TypeScript frontend to MQTT and Zigbee2MQTT.
@@ -89,9 +89,12 @@ Once configured, use the [stack manager](docs/setup.md#stack-manager):
 ./scripts/manage-stack.sh logs backend --tail 50
 ```
 
-The Compose stack publishes backend, MQTT, and Zigbee2MQTT ports. Context/MCP routes
-are currently public, and a local offline sign-in route exists. Keep deployment behind
-trusted-network access controls; see [deployment details](docs/setup.md#deployment-and-access).
+The Compose stack publishes MQTT and the Zigbee2MQTT UI by default; the backend port is
+internal. Context/MCP routes use `MCP_ACCESS` (default `local`: loopback, private
+(RFC1918/ULA) and IPv6 link-local without a token; IPv4 link-local is not admitted).
+Keep the deployment behind trusted-network access controls and review the
+[security policy](SECURITY.md) and
+[deployment details](docs/setup.md#deployment-and-access).
 
 ## Development
 
@@ -130,12 +133,17 @@ for implementation planning. Constitutions are proposed for maintainer adoption.
 
 | Need | Start here |
 | --- | --- |
-| Installation, configuration, deployment, troubleshooting | [Setup](docs/setup.md) |
+| Installation, configuration, deployment | [Setup](docs/setup.md) |
+| Day-to-day health, logs, backups and incidents | [Operations runbook](docs/operations.md) |
 | Upgrading, rolling back, Zigbee2MQTT majors | [Upgrade runbook](docs/upgrade.md) |
 | Native systemd/nginx templates | [Native deployment](docs/service/README.md) |
+| HTTP/WebSocket contracts | [API reference](docs/api/README.md) |
 | Metrics API, MCP, assistant integration | [Integrations](docs/integrations.md) |
+| Security model and reporting | [Security policy](SECURITY.md) |
 | Code layout and important behavior | [Repository map](docs/sdd/repository-map.md) |
 | Device update pipeline | [Architecture](backend/docs/architecture.md) |
-| Development policy and templates | [SDD](docs/sdd/README.md) · [Constitution](.specify/memory/constitution.md) |
+| Development policy, tests and PRs | [Contributing](CONTRIBUTING.md) · [SDD](docs/sdd/README.md) · [Constitution](.specify/memory/constitution.md) |
+| Spec status and history | [Spec index](specs/README.md) |
+| Release notes | [Changelog](CHANGELOG.md) |
 | Agent instructions and scoped rules | [AGENTS.md](AGENTS.md) |
 | Backlog | [TODO.md](TODO.md) |

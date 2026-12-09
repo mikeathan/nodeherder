@@ -1,5 +1,7 @@
 # Native deployment assets
 
+Day-to-day health, logs, backup and incident response: [operations runbook](../operations.md).
+
 These files describe a native (non-container) Linux install for an operator. They are
 examples, not an installer: copy them, replace `nodeherder.local`/URLs with your values,
 and keep secrets out of the repository. Compose remains the default deployment; see

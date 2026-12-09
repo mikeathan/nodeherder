@@ -197,7 +197,7 @@ records the alternatives.
 **Critical constraint:** never create a device or entity per observed identity. That
 would push strangers' MACs into the device registry, into metrics, and out through
 `/api/context/devices` to MCP. Aggregate only. This is the same reasoning
-`docs/external-integrations-investigation.md` §1.3 applies to add-ons.
+`docs/archive/external-integrations-investigation.md` §1.3 applies to add-ons.
 
 ### 3.7 Aggregation and broadcast
 

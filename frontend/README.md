@@ -10,8 +10,8 @@ This is the frontend application for NodeHerder, a home automation and IoT devic
 - **PrimeVue** - UI component library
 - **Vuex** - State management
 - **Vue Router** - Client-side routing
-- **ApexCharts** - Interactive charts and visualizations
-- **Bootstrap** - CSS framework
+- **Chart.js** - Interactive charts and visualizations
+- **PrimeFlex** - Utility CSS (with PrimeVue themes and components)
 
 ## Prerequisites
 
@@ -62,6 +62,7 @@ Key environment variables:
 
 Set local overrides in `.env.development.local`/`.env.production.local`.
 Vite embeds these values at build time. Docker lifecycle/nginx details: [setup guide](../docs/setup.md).
+HTTP and WebSocket contracts: [API reference](../docs/api/README.md).
 
 ## Development
 
@@ -159,20 +160,26 @@ npm start
 ```
 frontend/
 ├── src/
-│   ├── components/     # Vue components
-│   ├── views/          # Page components
-│   ├── store/          # Vuex store modules
+│   ├── components/     # Shell, device, automation, settings and panel UI
+│   ├── composables/    # Reusable Vue composition functions
+│   ├── contracts/      # Validated WS/HTTP payload contracts
+│   ├── domain/         # Pure domain logic (history, settings, dashboard)
+│   ├── integrations/   # Integration-specific UI helpers
+│   ├── modules/        # Feature modules
 │   ├── router/         # Vue Router configuration
-│   ├── services/       # API services
+│   ├── services/       # API and auth services
+│   ├── store/          # Vuex store modules
+│   ├── theme/          # Design tokens and appearance
 │   ├── types/          # TypeScript type definitions
 │   ├── utils/          # Utility functions
-│   ├── assets/         # Static assets
-│   ├── configs/        # Configuration files
+│   ├── views/          # Page components
 │   ├── App.vue         # Root component
 │   └── main.ts         # Application entry point
+├── e2e/                # Playwright specs and fixtures
 ├── public/             # Public static assets
-├── scripts/            # Build and development scripts
-├── tools/              # Development tools (test server, etc.)
+├── scripts/            # Build/start scripts
+├── tools/              # Mock server and development tools
+├── config/             # nginx configuration for the container image
 └── package.json        # Project dependencies and scripts
 ```
 
@@ -217,11 +224,16 @@ npm install
 
 ## Contributing
 
-When contributing to the frontend:
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the repository workflow. For frontend
+changes:
+
 1. Run linting before committing: `npm run lint:fix`
 2. Ensure types are correct: `npm run type-check`
 3. Format your code: `npm run format`
-4. Run tests if applicable: `npm test`
+4. Run tests: `npm test -- --runInBand`
+5. Run the affected browser specs (`npm run test:e2e:desktop`, plus
+   `npm run test:e2e:mobile` for layout/touch work)
+6. Follow the [frontend constitution](CONSTITUTION.md) and Vue/TypeScript rules
 
 Resource limits, session cleanup and MCP compatibility: [runtime behavior](../docs/runtime-reliability.md).
 

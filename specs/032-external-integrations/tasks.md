@@ -223,7 +223,7 @@ renderers or dashboard persistence changes. These IDs remain reserved and are no
   Depends: T022 for the release milestone. Done: real reviewer decisions, compatibility/restore
   evidence and deployment docs; no invented approvals or constitutional ratification.
 - [x] T024 — Before any commit/handoff, verify all local planning links/artifacts are included;
-  paths: this directory and referenced docs/external-integrations-investigation.md; gate: NH-04/05.
+  paths: this directory and referenced docs/archive/external-integrations-investigation.md; gate: NH-04/05.
   Depends: none for planning, T023 for release. Done: no link depends on an omitted untracked file;
   preserve the other report or replace its link with an agreed durable reference.
 

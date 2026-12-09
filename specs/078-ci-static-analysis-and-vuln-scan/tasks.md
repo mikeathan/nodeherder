@@ -31,7 +31,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   distroless/static with embedded tzdata, frontend runtime upgrades Alpine packages; containers
   job green on PR #130.
 - [x] T009 — Update `docs/ci.md` and stale Go-version notes; IDs: AC-09; paths: `docs/ci.md`,
-  `docs/external-integrations-investigation.md`, `backend/third_party/esphome_api/NODEHERDER.md`;
+  `docs/archive/external-integrations-investigation.md`, `backend/third_party/esphome_api/NODEHERDER.md`;
   done: review.
 - [x] T010 — Update plan 06 status and the improvement-plan index; IDs: AC-09; paths:
   `docs/improvement-plans/06-ci-tooling.md`, `docs/improvement-plans/README.md`; done: review.

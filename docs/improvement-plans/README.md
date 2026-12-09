@@ -21,7 +21,7 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch (implemented: spec 083–084; DEP-06/07 specs 089–090; DEP-08/09 spec 098, local checks; review pending) |
 | 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases (implemented: CI-01/02 spec 078; CI-07 release notes spec 099, live run UNRUN) |
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
-| 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene |
+| 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene (implemented locally: DOC-02…DOC-09; TODO issue creation and DOC-01 deferred) |
 | 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092) |
 | 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077; E2E-06/07/08/10/11 spec 096; E2E-09 spec 101, local checks) |
 
@@ -40,8 +40,8 @@ lightweight path. Nothing here records approval, ratification or an exception.
    CI-07 GitHub Release notes (local checks; live run UNRUN). **Implemented (spec 098):**
    DEP-08/DEP-09 native templates and upgrade runbook (local checks). **Implemented (spec 101):**
    E2E-09 per-worker isolation, online metrics compaction and the registry-backed MQTT
-   authority (local checks; first two-worker CI run pending). **Next (structural):**
-   DOC-02…DOC-09.
+   authority (local checks; first two-worker CI run pending). **Done (docs, local checks):**
+   DOC-02…DOC-09; DOC-01 remains deferred to SEC-01/maintainer action.
 5. **Features:** FEAT-01 (health), FEAT-02 (hub settings) and FEAT-08 (history rollups, spec 095) are
    implemented locally; FEAT-03…FEAT-07 and FEAT-09…FEAT-11 remain.
 

@@ -1,125 +1,36 @@
-# NodeHerder TODO
+# NodeHerder backlog
 
-## 🚀 High Priority
+The actionable backlog lives in [GitHub Issues](https://github.com/mikeathan/nodeherder/issues).
+This file is a pointer, not a second task list: an item should have one owner, one status and one
+discussion thread.
 
-### Backend
+Do not put credentials, tokens, LAN addresses, device dumps or household identifiers here or in an
+issue. Security reports follow [SECURITY.md](SECURITY.md).
 
-- [ ] Add support for HTTPS and websocket TLS
-- [ ] HTTP polling devices support
-- [ ] Add more websocket operation responses (success/error)
-- [ ] Test automation loading - configureAction for sanitizing numeric type data
-- [ ] Backup automations functionality
-- [ ] Device lifetime optimization: check if automations or metrics is enabled before sending event
-- [ ] MQTT: Exit after timeout if can't connect
-- [ ] RemoveDevice Handler - add context request to emit updated deviceList
-- [ ] API rate limiter
-- [ ] Cache with expiration
+## Where to look
 
-### Frontend
+| Need | Start here |
+| --- | --- |
+| Open bugs and accepted work | [GitHub Issues](https://github.com/mikeathan/nodeherder/issues) |
+| Programme-level remaining work | [Improvement plans](docs/improvement-plans/README.md) |
+| Spec status and history | [Spec index](specs/README.md) |
+| Release notes | [GitHub Releases](https://github.com/mikeathan/nodeherder/releases) |
+| Security reports | [SECURITY.md](SECURITY.md) |
 
-- [ ] Add functionality to enable/disable a trigger
-- [ ] Add log window in frontend
-- [ ] Update frontend store in dashboard groups websocket response for rename/delete (handle unsuccessful requests)
-- [ ] Apply same store update pattern to other websocket requests
-- [ ] Automation viewer - enable/disable doesn't save update
-- [ ] Handle timerange enum colours
-- [ ] Create device card view with sensor data and editor/options view
+## Triage notes
 
-### Features
+The previous list mixed completed work, stale deployment notes and personal test commands. Items
+that are still valid should be opened as issues and linked to the owning plan/spec:
 
-- [ ] Deploy to Docker
+- TLS/HTTPS out of the box — FEAT-09 (security headers exist; a TLS profile is not implemented).
+- Persisted last-known device state — FEAT-04.
+- Backup/restore from the UI and scheduled backups — FEAT-05.
+- Sun-based automation triggers — FEAT-06.
+- Outbound notifications — FEAT-07.
+- Prometheus `/metrics` — FEAT-10.
+- Panel kiosk/wake lock — FEAT-11/FEUI-06.
+- HTTP polling devices and non-bridge registration — investigate before opening; the old note is
+  unverified against the current controller/provider paths.
+- Any remaining frontend/UI work — [plan 04](docs/improvement-plans/04-frontend-ui.md).
 
----
-
-## 🐛 Known Bugs
-
-### Non-Bridge Device Registration
-
-When new non-bridge device joins, ID is built on registration which prevents immediate storage in metrics. Need to:
-
-- Store device ID after registration
-- Test if device info persists in store after server restart
-
----
-
-## 💡 Future Improvements
-
-### Backend
-
-- [ ] Add type in device.expose for HTTP data
-- [ ] Add refresh functionality to ping MQTT devices on server start (wake devices)
-- [ ] Review: Do we need to unsubscribe from removed/renamed topics?
-- [ ] Test new logic in RegisterBridge
-- [ ] Review: Device config defaults can't override existing device config overrides (decide if needed)
-- [ ] Non-bridge devices (HTTP) - needs investigation/testing
-- [ ] Check for disabled items in bridge - add if online
-
-### Frontend
-
-- [ ] Add type in device.expose for HTTP data?
-- [ ] Tabs - lazy load tab on click (deferred)
-- [ ] Toggle for live data (future consideration)
-- [ ] Store response in metrics store? (needs architecture review)
-
-### Metrics
-
-- [ ] Consider sampling data for large datasets
-- [ ] Index entries using bolt.Bucket.CreateIndex
-
-### Logging
-
-- [ ] Send MQTT message to enable log type from bridge for zigbee2mqtt event logs
-- [ ] Add download log file functionality in UI
-
----
-
-## ✅ Completed
-
-### Backend
-
-- [x] Add build makefile
-- [x] Add remove/force remove/block functionality
-- [x] Add configure exposes device functionality
-- [x] Add Auth0
-- [x] Device disabled feature
-- [x] Use device type to identify if diagnostic, feature or expose
-- [x] Error reporting
-- [x] Metrics repo - keep for X days
-
-### Frontend
-
-- [x] Add app settings in main page
-- [x] Add navigation for pages - use Vuetify and redesign layout
-- [x] Send multiple messages in one MQTT request for same device
-- [x] Update icons to match Home Assistant
-- [x] Add device list for devices not shown in dashboard
-- [x] Add device groups to be shown in dashboard
-- [x] Create defaults for device settings to avoid repetition
-- [x] Manage dialogs via event messages
-- [x] Add expose selection dialog with multiple selection
-- [x] Remove non-measurement exposes from metrics
-- [x] Automation schedule - disable/enable button according to scheduler for Manual Trigger
-- [x] Device settings component
-- [x] Test metrics graph with mocked data in test server
-- [x] Metrics results include from/to property for date range
-- [x] Device config overrides - fix save on first create
-
-### Features
-
-- [x] Add groups (living room with grouped devices)
-
----
-
-## 🧪 Test Commands
-
-````bash
-```bash
-# Test collect endpoint
-curl -X POST http://192.168.50.69:4100/api/collect \
-  -H 'Content-Type: application/json' \
-  -d '{"label":"weather node 1","temperature":45.6,"Timestamp":"2023-03-19T19:57:28.961193655Z"}'
-````
-
-```
-
-```
+Completed items belong in git history and the [spec index](specs/README.md), not in this file.

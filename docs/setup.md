@@ -1,6 +1,6 @@
 # Setup and deployment
 
-[Project overview](../README.md) · [API/MCP examples](integrations.md)
+[Project overview](../README.md) · [Operations runbook](operations.md) · [API reference](api/README.md) · [API/MCP examples](integrations.md)
 
 ## Requirements
 
@@ -516,8 +516,9 @@ Upgrade native and Compose installs with the [upgrade runbook](upgrade.md).
 | Container frontend | 80 | HTTP/nginx |
 
 Use HTTPS/WSS and appropriate reverse-proxy/firewall controls for deployment.
-Device context and MCP routes are open to loopback and private-LAN callers and need a
-bearer token from anywhere else (`MCP_ACCESS`, see [integrations](integrations.md#mcp));
+Device context and MCP routes are open to loopback, private (RFC1918/ULA) and IPv6
+link-local callers and need a bearer token from anywhere else (`MCP_ACCESS`, see
+[integrations](integrations.md#mcp));
 protected APIs accept session cookies or bearer tokens. Local sign-in can be narrowed with
 `LOCAL_SIGNIN_CIDRS` and protected with `LOCAL_SIGNIN_PIN` (the login page then asks for it).
 `OFFLINE_STRICT_LOCAL=false` alone does not establish an internet-safe deployment.

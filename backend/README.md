@@ -7,8 +7,8 @@ This is the backend server for NodeHerder, a home automation and IoT device mana
 - **Go** - Toolchain declared in [go.mod](go.mod)
 - **MQTT** - Message protocol for IoT device communication
 - **WebSocket** - Real-time bidirectional communication
-- **BoltDB** - Embedded key-value database for metrics and state
-- **Gorilla WebSocket** - WebSocket implementation
+- **bbolt** - Embedded key-value database for metrics, settings and history
+- **Melody/Gorilla WebSocket** - WebSocket transport
 - **Logrus** - Structured logging
 
 ## Prerequisites
@@ -97,29 +97,46 @@ for prerequisites, environment configuration, and lifecycle details.
 The backend accepts several command-line arguments:
 
 - `-port` - HTTP server port (default: `4110`)
-- `-buildType` - Client build type for serving static files
 - `-logLevel` - Logging level: `debug`, `info`, `warn`, `error` (default: `info`)
+- `-healthcheck` - Probe the local `/readyz` endpoint and exit non-zero when not ready
+- `-backup PATH` / `-restore PATH` - Offline archive operations; stop the backend first
+- `-include-keys` - Include managed keyring volumes in an offline backup
+- `-compact` - Compact the databases offline and exit
+- `-buildType` - Deprecated and ignored; accepted only for existing service definitions
 
 Example:
 
 ```bash
 ./nodeherder -port 4110 -logLevel debug
+./nodeherder -healthcheck -port 4110
 ```
 
-## API Endpoints
+## API endpoints
 
-The backend provides REST API endpoints for:
+The full HTTP and WebSocket contract is in the [API reference](../docs/api/README.md) and
+[`docs/api/openapi.yaml`](../docs/api/openapi.yaml). The handlers under `internal/api`,
+`internal/auth` and `internal/mcp` remain authoritative.
 
-- Device management (list, add, remove, configure)
-- Dashboard groups management
-- Automation rules
-- Metrics collection and retrieval
-- Device status and control
-- System health, storage usage, and the authenticated backup archive (`GET /api/system/backup`)
+Route groups:
+
+- Authentication (`/api/auth/*`) and service tokens.
+- Hub state, Home layout, dashboard groups and settings.
+- Device context, metrics query/history, spatial and observation history.
+- Automations and manual triggers.
+- Assistant conversation history and the external assistant proxy.
+- Log archive listing/load/delete.
+- System health, readiness, storage, compaction and backup.
+- ESPHome enrollment/discovery and the Integrations catalog/setup/operations routes.
+- MCP JSON-RPC and SSE (`/api/mcp`, `/api/mcp/events`), gated by `MCP_ACCESS`.
+
+Most routes require a session cookie or a service bearer token. MCP/device-context routes
+use `MCP_ACCESS` (default `local`) instead. See the
+[security policy](../SECURITY.md) for the exposure model.
 
 ### WebSocket
 
-Real-time updates are provided via WebSocket at `/ws` endpoint.
+Real-time updates are provided at `/ws`. The [WebSocket event catalogue](../docs/api/websocket-events.md)
+lists request/response types, correlation and payloads.
 
 ### HTTP Data Collection
 
@@ -145,27 +162,33 @@ The backend persists multi-conversation chat history for the assistant. Messages
 ```
 backend/
 ├── internal/
-│   ├── api/           # HTTP API handlers
-│   ├── mcp/           # MCP server, resources and metric queries
-│   ├── controllers/   # Business logic controllers
-│   ├── services/      # Service layer
-│   ├── mqtt/          # MQTT client and handlers
-│   ├── ws/            # WebSocket handlers
-│   ├── automations/   # Automation engine
-│   ├── fs/            # File system operations
-│   ├── ratelimiter/   # API rate limiting
-│   └── hub.go         # Main hub/server
-├── models/            # Data models
-│   └── assistant/     # Assistant domain types
-├── repository/        # Data access layer
-├── store/             # State management
-├── utils/             # Utility functions
-├── testing/           # Test utilities and mocks
-├── mocks/             # Mock implementations
-├── configs/           # Configuration files
-├── go.mod             # Go module definition
-├── go.sum             # Go dependencies checksums
-└── main.go            # Application entry point
+│   ├── api/             # HTTP handlers, router, health/backup/log routes
+│   ├── auth/            # Sessions, JWT, service tokens, local sign-in
+│   ├── automations/     # Automation engine, triggers and scheduler
+│   ├── backup/          # Offline/online archive service
+│   ├── controllers/     # Hub controller and device lifecycle
+│   ├── deviceproviders/ # ESPHome and provider enrollment
+│   ├── fs/              # Log-directory file operations
+│   ├── integrations/    # Integration runtime, definitions and scheduler
+│   ├── mcp/             # MCP server, resources, tools and transports
+│   ├── metrics/         # Metrics query, storage and rollups
+│   ├── mqtt/            # MQTT client, topic authority and handlers
+│   ├── observations/    # Wireless observation and summary storage
+│   ├── ratelimiter/     # Bounded/per-client rate limiting
+│   ├── spatialhistory/  # Spatial history storage and queries
+│   ├── systemhealth/    # Health collector and storage usage
+│   ├── ws/              # WebSocket hub and event handlers
+│   └── hub.go           # Wiring and route registration
+├── models/              # Domain models (devices, settings, assistant, ...)
+├── repository/          # Data access layer
+├── store/               # Application state and database ownership
+├── utils/               # Utilities, logging, storage and environment
+├── testing/             # Test utilities and hub harness
+├── mocks/               # Mock implementations
+├── configs/             # Shipped automation/integration configuration
+├── docs/                # Backend architecture notes
+├── go.mod               # Go module definition
+└── main.go              # Application entry point
 ```
 
 ## Key Features
@@ -201,11 +224,15 @@ go test ./internal/api
 
 ## Database
 
-The backend uses BoltDB, an embedded key-value database, for storing:
+The backend uses bbolt, an embedded key-value database, for storing:
 
-- Device metrics (`metrics.db`)
+- Metrics and long-range rollups (`metrics.db`)
 - Application settings (`settings.db`)
 - Assistant chat history (`assistant.db`)
+- Spatial history (`spatial.db`)
+- Observation summaries (`observation-summaries.db`)
+- Integrations (`integrations.db`) and device-provider enrollments (`device-providers/`)
+- Revoked sessions (`revoked-sessions.json`, hashes and expiry only)
 
 Database files are stored in the directory specified by `DATA_DIR` (default: `data`).
 Back up and restore all of `DATA_DIR` and `configs` with
@@ -301,13 +328,14 @@ go mod download
 
 ## Contributing
 
-When contributing to the backend:
+See [CONTRIBUTING.md](../CONTRIBUTING.md) for the repository workflow. For backend
+changes:
 
 1. Format your code: `go fmt ./...`
 2. Run tests: `go test ./...`
-3. Ensure all tests pass
-4. Follow Go best practices and idioms
-5. Add tests for new functionality
+3. Run `go vet ./...`, `golangci-lint run` and `govulncheck ./...`
+4. Follow the [backend constitution](CONSTITUTION.md) and Go engineering rules
+5. Add regressions to the owning source file's companion `_test.go`
 
 ## Performance
 

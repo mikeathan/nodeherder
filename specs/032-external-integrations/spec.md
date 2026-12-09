@@ -47,7 +47,7 @@ no general integration catalog, configuration flow, credential store or refresh 
 
 This spec records the requested outcomes, independently of the execution architecture. The
 [investigation and implementation plan](plan.md) reviews the existing
-[DeepSeek report](../../docs/external-integrations-investigation.md), compares alternatives,
+[DeepSeek report](../../docs/archive/external-integrations-investigation.md), compares alternatives,
 and proposes a staged design. [Tasks](tasks.md), the
 [wire contract](contracts/waste_schedule.v1.md), and the
 [execution/security contract](contracts/execution-and-security.md), and

@@ -111,9 +111,10 @@ rolling back. No deployment settings were guessed or applied here.
 
 ## MCP/context access
 
-Spec 075 replaced the earlier deferral: MCP and device-context routes stay open to loopback
-and private-LAN callers and require a bearer token from other addresses (`MCP_ACCESS`, see
-[integrations](integrations.md#mcp)). `MCP_ACCESS=public` restores the previous open access.
+Spec 075 replaced the earlier deferral: MCP and device-context routes stay open to loopback,
+private (RFC1918/ULA) and IPv6 link-local callers and require a bearer token from other
+addresses (`MCP_ACCESS`, see [integrations](integrations.md#mcp)). `MCP_ACCESS=public`
+restores the previous open access.
 The constitutions remain proposed; this document claims no ratification or approved exception.
 
 ## Node serving dependency
