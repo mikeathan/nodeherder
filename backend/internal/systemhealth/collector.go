@@ -61,15 +61,26 @@ type IntegrationsTelemetry struct {
 	Capacity   int
 }
 
+// NotificationsTelemetry mirrors the notify dispatcher's operator status
+// without this package importing the delivery domain.
+type NotificationsTelemetry struct {
+	Configured      bool
+	LastError       string
+	LastSentAt      *time.Time
+	SentCount       uint64
+	SuppressedCount uint64
+}
+
 // Sources supplies read-only observations. Nil functions are treated as
 // unavailable and produce unknown/zero sections; they are never called.
 type Sources struct {
-	MQTT         func() MQTTTelemetry
-	Storage      func() StorageUsage
-	Maintenance  func() MaintenanceTelemetry
-	Lanes        func() LanesStatus
-	WebSocket    func() WebSocketStatus
-	Integrations func() IntegrationsTelemetry
+	MQTT          func() MQTTTelemetry
+	Storage       func() StorageUsage
+	Maintenance   func() MaintenanceTelemetry
+	Lanes         func() LanesStatus
+	WebSocket     func() WebSocketStatus
+	Integrations  func() IntegrationsTelemetry
+	Notifications func() NotificationsTelemetry
 }
 
 // Collector derives one snapshot from injected sources. It owns no goroutines
@@ -128,6 +139,23 @@ func (c *Collector) Snapshot(now time.Time) Snapshot {
 		Lanes:         lanes,
 		WebSocket:     websocket,
 		Integrations:  integrations,
+		Notifications: c.notifications(),
+	}
+}
+
+// notifications reads the optional delivery-telemetry source. A nil source
+// omits the section entirely (older wiring/tests keep the exact old shape).
+func (c *Collector) notifications() *NotificationsStatus {
+	if c.sources.Notifications == nil {
+		return nil
+	}
+	telemetry := c.sources.Notifications()
+	return &NotificationsStatus{
+		Configured:      telemetry.Configured,
+		LastError:       telemetry.LastError,
+		LastSentAt:      telemetry.LastSentAt,
+		SentCount:       telemetry.SentCount,
+		SuppressedCount: telemetry.SuppressedCount,
 	}
 }
 
@@ -271,8 +299,9 @@ func (c *Collector) integrations() IntegrationsStatus {
 }
 
 // signature returns the fields that change what an operator needs to see. It
-// excludes uptime, generated time, sizes, queue depth and informational
-// process-lifetime counters; reconnects is included because it marks a link transition.
+// excludes uptime, generated time, sizes and queue depth; reconnects marks a
+// link transition, and the notification delivery counters are included so the
+// health UI reflects delivery activity (spec 105 AC-10).
 func (s Snapshot) signature() string {
 	pruneAt := ""
 	if s.Storage.LastMetricsPruneAt != nil {
@@ -286,8 +315,21 @@ func (s Snapshot) signature() string {
 	if s.Storage.MetricsRollupThrough != nil {
 		rollupThrough = s.Storage.MetricsRollupThrough.UTC().Format(time.RFC3339Nano)
 	}
+	notifyConfigured := false
+	notifyError := ""
+	notifySentAt := ""
+	var notifySent, notifySuppressed uint64
+	if s.Notifications != nil {
+		notifyConfigured = s.Notifications.Configured
+		notifyError = s.Notifications.LastError
+		notifySent = s.Notifications.SentCount
+		notifySuppressed = s.Notifications.SuppressedCount
+		if s.Notifications.LastSentAt != nil {
+			notifySentAt = s.Notifications.LastSentAt.UTC().Format(time.RFC3339Nano)
+		}
+	}
 	return fmt.Sprintf(
-		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%s|%s|%s|%s|%s|%d|%s|%t|%s|%s",
+		"%s|%s|%d|%s|%s|%s|%s|%s|%t|%s|%s|%s|%s|%s|%s|%s|%d|%s|%t|%s|%s|%t|%s|%s|%d|%d",
 		s.Status,
 		s.MQTT.Status,
 		s.MQTT.Reconnects,
@@ -309,6 +351,11 @@ func (s Snapshot) signature() string {
 		s.Integrations.Available,
 		s.Integrations.Error,
 		s.Version,
+		notifyConfigured,
+		notifyError,
+		notifySentAt,
+		notifySent,
+		notifySuppressed,
 	)
 }
 

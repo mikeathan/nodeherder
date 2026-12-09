@@ -5,6 +5,7 @@ import type {
   SystemHealthIntegrations,
   SystemHealthLanes,
   SystemHealthMQTT,
+  SystemHealthNotifications,
   SystemHealthState,
   SystemHealthStorage,
   SystemHealthStorageEntry,
@@ -166,6 +167,19 @@ function parseIntegrations(value: unknown): SystemHealthIntegrations | null {
   };
 }
 
+/** Optional notifications section (spec 105): absent/invalid stays absent, never blanks the snapshot. */
+function parseNotifications(value: unknown): SystemHealthNotifications | undefined {
+  const source = record(value);
+  if (!source || typeof source.configured !== 'boolean') return undefined;
+  return {
+    configured: source.configured,
+    lastError: optionalText(source.lastError),
+    lastSentAt: timestamp(source.lastSentAt),
+    sentCount: counter(source.sentCount) ?? 0,
+    suppressedCount: counter(source.suppressedCount) ?? 0,
+  };
+}
+
 /**
  * Validates an untrusted WS/HTTP health payload before it reaches view state.
  * Returns null for a malformed snapshot; optional timestamps and errors become
@@ -187,5 +201,17 @@ export function parseSystemHealth(value: unknown): SystemHealth | null {
   if (!status || !generatedAt || uptimeSeconds === null || !version || !mqtt || !zigbee2mqtt || !storage || !lanes || !websocket || !integrations) {
     return null;
   }
-  return { status, generatedAt, uptimeSeconds, version, mqtt, zigbee2mqtt, storage, lanes, websocket, integrations };
+  return {
+    status,
+    generatedAt,
+    uptimeSeconds,
+    version,
+    mqtt,
+    zigbee2mqtt,
+    storage,
+    lanes,
+    websocket,
+    integrations,
+    notifications: parseNotifications(source.notifications),
+  };
 }

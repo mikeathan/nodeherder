@@ -228,6 +228,21 @@ func buildEntries(sources []Source) ([]entry, []string, error) {
 				continue
 			}
 		}
+		// Directory sources (spec 106: DATA_DIR/automations recipes) expand
+		// to one entry per file under data/<name>/, reusing the configs
+		// walk semantics (handles pinned at Prepare time, rename-safe).
+		if source.Snapshotter == nil && source.File != "" {
+			if info, err := os.Stat(source.File); err == nil && info.IsDir() {
+				dirEntries, err := walkFiles(source.File, "data/"+name, skipAutomationTransients)
+				if err != nil {
+					closeEntries(entries)
+					return nil, nil, err
+				}
+				entries = append(entries, dirEntries...)
+				names = append(names, source.Name)
+				continue
+			}
+		}
 		item, err := openSource(source, "data/"+name)
 		if err != nil {
 			closeEntries(entries)
@@ -439,6 +454,22 @@ func within(root, candidate string) bool {
 func skipOfflineDataBackups(relative string) bool {
 	parts := strings.Split(filepath.ToSlash(relative), "/")
 	if len(parts) > 0 && parts[0] == BackupsDirName {
+		return true
+	}
+	// Offline walks the whole data tree, including automations/ — apply the
+	// live path's atomic-write temp skip there too (spec 106).
+	if strings.HasPrefix(filepath.Base(relative), ".automation-") {
+		return true
+	}
+	return skipRestoreTransients(relative)
+}
+
+// skipAutomationTransients skips atomic-write temp files inside the
+// automations directory while keeping real recipes and the migration
+// marker (whose presence stops legacy re-migration after a restore).
+func skipAutomationTransients(relative string) bool {
+	base := filepath.Base(relative)
+	if strings.HasPrefix(base, ".automation-") {
 		return true
 	}
 	return skipRestoreTransients(relative)

@@ -129,6 +129,12 @@ plan. One known exception: the first `Seed` report after a device lane is create
 whole snapshot, so its primary keys read as changed; this is pre-existing restart behaviour,
 not a live update path. The deferred manual-override option (Option B) needs its own spec.
 
+Sun triggers (spec 104) are the timer-primary analogue, not an exception to widen by
+analogy: `SunTrigger.AffectedBy` is always false, so no device payload can select one; only
+the sun handler's computed timer (or a manual run) executes it, through the same condition
+gate. Automation recipes persist under `$DATA_DIR/automations` (spec 106), inside the single
+deployment-gated writable root.
+
 ### WebSocket fan-out
 
 `ws.WebSocket.Broadcast` is the single fan-out owner. It marshals once, enforces

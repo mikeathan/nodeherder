@@ -269,6 +269,10 @@ See [Local and proxy settings](setup.md#local-and-proxy-settings) and
    this for you.
 2. A permission error means the data directory is not owned by UID 65532 on Linux; run
    `./scripts/manage-stack.sh rebuild all --fix-ownership` or the printed `chown`.
+   (Automation recipes save under `data/automations`, inside that same gated
+   mount since spec 106 — a permission failure there in older versions came
+   from the legacy `backend/configs/automations` location, which no longer
+   needs ownership repair.)
 3. A database that failed to open at startup is absent from the archive; repair storage
    before relying on that backup.
 
@@ -298,6 +302,28 @@ The native backend and the frontend mock both default to 4110; run one at a time
 Vite dev server uses 4100 and auto-selects the next free port unless `strictPort` is
 configured; the E2E preview is strict on 4100. Check host ports 80, 1883 and 8089 for
 other services.
+
+### Notifications not arriving
+
+Settings → Notifications → **Send test** performs one real delivery through the
+hub, so its result is authoritative: a hub error is reused in the UI, and
+“duplicate suppressed” means an identical test was already sent within the
+last minute. Common causes:
+
+- **Channel not enabled or no topic** — the hub refuses to send and says so;
+  nothing is transmitted while disabled.
+- **Topic is wrong** — mobile/desktop clients must subscribe to the *exact*
+  topic string. Topics are case-sensitive and limited to letters, digits,
+  `-` and `_` (1–64 characters).
+- **Public ntfy.sh caveat** — the topic is the only capability in v1 (there is
+  no token auth yet). On the public server, anyone who guesses the topic can
+  read it: use a long random topic or self-host, and never reuse a household
+  name as the topic. The hub never logs the topic or provider response bodies.
+- **Firewall/DNS** — the backend (not the browser) makes the outbound HTTPS
+  request; a hub without egress cannot deliver. Delivery failures appear in
+  Settings → System health as the bounded category `send_failed`.
+- **Health alerts off** — automation “Send notification” actions still work;
+  only automatic health transition alerts are muted.
 
 ## Native installs
 

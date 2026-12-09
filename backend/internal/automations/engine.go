@@ -14,10 +14,6 @@ import (
 	"sync/atomic"
 )
 
-const (
-	automationDir = "configs/automations"
-)
-
 var ErrAutomationUpdateInProgress = errors.New("automation update already in progress")
 
 type Engine interface { // TODO: might need to move it to Models????
@@ -33,11 +29,23 @@ type Engine interface { // TODO: might need to move it to Models????
 	WithStorage(storage storage.Storage[Automation])
 }
 
+// EngineOption customises engine construction (functional options keep
+// the existing positional constructor compatible for current callers).
+type EngineOption func(*AutomationEngine)
+
+// WithNotifier injects the outbound-notification sender bound into every
+// published NotifyAction (spec 105). Nil leaves notify actions unbound —
+// their execution then fails loudly instead of dropping messages silently.
+func WithNotifier(sender NotificationSender) EngineOption {
+	return func(e *AutomationEngine) { e.notifier = sender }
+}
+
 type AutomationEngine struct {
 	mqttClient mqtt.MqttClient
 	registrar  services.DeviceRegistrar
 	storage    storage.Storage[Automation]
 	handlers   []AutomationHandler
+	notifier   NotificationSender
 	// Storage owns recipes; ready is the single source for published runtime reads.
 	readyMu  sync.RWMutex
 	ready    map[string]Automation
@@ -46,18 +54,26 @@ type AutomationEngine struct {
 	reloadPending atomic.Bool
 }
 
-func NewEngine(handlerFactory []AutomationHandler, registrar services.DeviceRegistrar, mqtt mqtt.MqttClient) *AutomationEngine {
+// NewEngine builds the automation engine over the DATA_DIR recipe store
+// (spec 106). Options inject publish-time concerns such as the outbound
+// notification sender; without WithNotifier, notify actions stay unbound
+// and fail loudly when executed rather than dropping messages silently.
+func NewEngine(handlerFactory []AutomationHandler, registrar services.DeviceRegistrar, mqtt mqtt.MqttClient, opts ...EngineOption) *AutomationEngine {
 
 	serializer := NewAutomationSerialiser()
-	storage := storage.NewJsonDiskStorage(automationDir, nil, serializer.Unmarshal)
+	storage := storage.NewJsonDiskStorage(AutomationsDir(), nil, serializer.Unmarshal)
 
-	return &AutomationEngine{
+	engine := &AutomationEngine{
 		mqttClient: mqtt,
 		registrar:  registrar,
 		storage:    storage,
 		handlers:   handlerFactory,
 		ready:      make(map[string]Automation),
 	}
+	for _, opt := range opts {
+		opt(engine)
+	}
+	return engine
 
 }
 
@@ -260,6 +276,9 @@ func (a *AutomationEngine) publishAutomation(automation Automation, persist bool
 		}
 		return err
 	}
+	// Bind outbound notifications onto this exact generation (post-clone,
+	// post-Configure): notify actions carry no sender through JSON.
+	bindNotifier(automation, a.notifier)
 	id := automation.GetId()
 	return a.changeHandlers(automation, func() error {
 		if persist {

@@ -8,6 +8,8 @@ import {
   AutomationAction,
   AutomationStepAction,
   AutomationPresetCyclingAction,
+  AutomationNotifyAction,
+  SunEventType,
   AutomationActionTypes,
   ActionType,
   ConditionType,
@@ -64,6 +66,8 @@ export class EditableAutomationTrigger implements AutomationTrigger {
   type: TriggerType;
   conditions: AutomationTriggerConditions;
   actions: AutomationAction[];
+  event?: SunEventType;
+  offsetMinutes?: number;
 
   static create(): AutomationTrigger {
     const trigger = {} as EditableAutomationTrigger;
@@ -87,6 +91,8 @@ export class EditableAutomationTrigger implements AutomationTrigger {
     this.conditions = trigger.conditions;
     this.actions = trigger.actions;
     this.type = trigger.type;
+    this.event = trigger.event;
+    this.offsetMinutes = trigger.offsetMinutes;
   }
 }
 
@@ -100,6 +106,11 @@ export function isPresetCyclingAction(action: AutomationAction | null): action i
 
 export function isStepAction(action: AutomationAction | null): action is AutomationStepAction {
   return action?.type === AutomationActionTypes.Step;
+}
+
+/** Notify actions carry no target device (spec 105); id stays empty. */
+export function isNotifyAction(action: AutomationAction | null): action is AutomationNotifyAction {
+  return action?.type === AutomationActionTypes.Notify;
 }
 
 export function findActionExposes(action: AutomationAction): string[] {
@@ -174,11 +185,22 @@ export function createActionFromType(type: ActionType): AutomationAction {
         type: type,
         property: '',
       } as AutomationPresetCyclingAction;
+    case AutomationActionTypes.Notify:
+      return {
+        id: '',
+        type: type,
+        title: '',
+        message: '',
+        priority: 3,
+      } as AutomationNotifyAction;
   }
 }
 
 export function isValid(trigger: AutomationTrigger): boolean {
-  const r = trigger.name != '' && trigger.actions.length > 0 && trigger.actions.every((action) => action.id != '');
+  const r =
+    trigger.name != '' &&
+    trigger.actions.length > 0 &&
+    trigger.actions.every((action) => action.id != '' || isNotifyAction(action));
 
   return r;
 }

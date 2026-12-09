@@ -55,3 +55,30 @@ paths, and external `--connections` keyring files (never chowned automatically).
 - Q2 — Helper image: `alpine:3.24` used only when the flag is requested; no new runtime
   service. If unavailable, report the manual commands.
 - Q3 — External keys: never touched; operator owns those paths.
+
+## Follow-up addendum (2026-12-09): configs/automations recipe directory
+
+Found during specs 104–105 work from a live report (“automations don't work;
+enable/disable errors in the UI”): this spec's repair/check covered
+`backend/data` and `backend/logs`, but the single-Compose stack also mounts
+`./backend/configs` read-write, and automation recipes persist to
+`configs/automations/*.json` (`JsonDiskStorage`). With that directory owned
+by the host user (mode 775), UID 65532 gets `permission denied` creating the
+atomic-write temp file, so **every** automation save fails — toggles,
+enable/disable schedules and action edits included — while reads/loads at
+startup still work, which made the breakage look like the automations
+themselves. Reproduced directly: `docker run --user 65532:65532 -v
+backend/configs:/backend/configs alpine touch configs/automations/probe`
+→ `Permission denied`; after chown → succeeds.
+
+Correction (supersedes the first-response chown expansion made the same
+day): expanding this spec's allowlist to `configs/automations` was rejected
+as whack-a-mole — the next writable path would break identically. The
+structural fix is [spec 106](../106-automation-storage-data-dir/spec.md):
+recipes move under `$DATA_DIR/automations` (inside the mount this spec
+already gates), with a one-time copy-not-move migration from the legacy
+`configs/automations`. The script/docs/compose ownership model therefore
+stays exactly as this spec defined it (data + logs); affected installations
+recover by deploying spec 106 (migration is read-only against the legacy
+directory), or immediately by chowning `backend/configs/automations` to
+65532 as a stopgap on pre-106 builds.

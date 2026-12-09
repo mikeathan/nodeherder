@@ -196,6 +196,55 @@ func TestServiceWritesManifestSnapshotsAndConfig(t *testing.T) {
 	}
 }
 
+// Spec 106: automation recipes live under DATA_DIR/automations and ride live
+// backups as data/automations/*.json entries (marker kept, temp files skipped).
+func TestServiceIncludesAutomationsDirectorySource(t *testing.T) {
+	automationsDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(automationsDir, "dial.json"), []byte(`{"id":"dial"}`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(automationsDir, ".migrated"), nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(automationsDir, ".automation-123.tmp"), []byte("partial"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	_, snapshotter := createSourceDB(t)
+	service := NewService("test", t.TempDir(),
+		Source{Name: "settings.db", Snapshotter: snapshotter},
+		Source{Name: "automations", File: automationsDir, Optional: true},
+	)
+	archive, err := service.Prepare()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var raw bytes.Buffer
+	if err := archive.StreamTo(&raw); err != nil {
+		t.Fatal(err)
+	}
+	archive.Close()
+
+	manifest, entries := readArchive(t, raw.Bytes())
+	if string(entries["data/automations/dial.json"]) != `{"id":"dial"}` {
+		t.Fatalf("automations entry = %q (entries %v)", entries["data/automations/dial.json"], keysOf(entries))
+	}
+	if _, ok := entries["data/automations/.migrated"]; !ok {
+		t.Fatalf("migration marker missing from backup (entries %v)", keysOf(entries))
+	}
+	if _, ok := entries["data/automations/.automation-123.tmp"]; ok {
+		t.Fatal("atomic-write temp file leaked into backup")
+	}
+	found := false
+	for _, source := range manifest.Sources {
+		if source == "automations" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("manifest sources = %v, want automations listed", manifest.Sources)
+	}
+}
+
 func TestServiceIsBusyUntilClosed(t *testing.T) {
 	_, snapshotter := createSourceDB(t)
 	service := NewService("test", t.TempDir(), Source{Name: "settings.db", Snapshotter: snapshotter})

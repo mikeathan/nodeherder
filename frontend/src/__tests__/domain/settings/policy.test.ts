@@ -11,6 +11,7 @@ import {
   mqttBaseTopicError,
   parseRetentionInterval,
   retentionValues,
+  sameHubLocation,
   withAssistantUrl,
   withLoggerSetting,
   withRetentionField,
@@ -103,4 +104,19 @@ test('hub settings validate timezone and base topic before saving', () => {
     timezone: 'Europe/Berlin',
     baseTopic: 'home/zigbee',
   });
+
+  const place = { label: 'Sheffield, England', latitude: 53.3811, longitude: -1.4701 };
+  expect(buildHubSettings('Europe/Berlin', 'home/zigbee', place)).toEqual({
+    timezone: 'Europe/Berlin',
+    baseTopic: 'home/zigbee',
+    location: place,
+  });
+  expect(buildHubSettings('Europe/Berlin', 'home/zigbee', { label: '', latitude: 0, longitude: 0 }).location?.label).toBe('');
+
+  // sameHubLocation collapses unset representations (null/undefined/clear sentinel).
+  expect(sameHubLocation(null, undefined)).toBe(true);
+  expect(sameHubLocation({ label: '', latitude: 0, longitude: 0 }, null)).toBe(true);
+  expect(sameHubLocation(place, { ...place })).toBe(true);
+  expect(sameHubLocation(place, { ...place, latitude: 53.0 })).toBe(false);
+  expect(sameHubLocation(place, null)).toBe(false);
 });

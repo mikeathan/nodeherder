@@ -8,6 +8,7 @@
 import type {
   AssistantSettingsType,
   HistorySettingsType,
+  HubLocationType,
   HubSettingsType,
   LoggerSettingsType,
 } from '@/types/settings.type';
@@ -104,9 +105,29 @@ export function timezoneOptions(): { value: string; label: string }[] {
   return zones.map((zone) => ({ value: zone, label: zone.replaceAll('_', ' ') }));
 }
 
-/** Build the save payload from the two controls; always returns a new object. */
-export function buildHubSettings(timezone: string, baseTopic: string): HubSettingsType {
-  return { timezone: timezone.trim(), baseTopic: baseTopic.trim() };
+/**
+ * Build the save payload from the controls; always returns a new object.
+ * `location` is included only when the caller passes it (undefined = leave
+ * the saved place unchanged; an empty-label value clears it, spec 104).
+ */
+export function buildHubSettings(timezone: string, baseTopic: string, location?: HubLocationType | null): HubSettingsType {
+  const payload: HubSettingsType = { timezone: timezone.trim(), baseTopic: baseTopic.trim() };
+  if (location !== undefined) payload.location = location;
+  return payload;
+}
+
+/**
+ * Compares two hub places for save confirmation. Null, undefined and the
+ * empty-label clear sentinel all mean "no place set" and compare equal;
+ * otherwise label and both coordinates must match exactly.
+ */
+export function sameHubLocation(a?: HubLocationType | null, b?: HubLocationType | null): boolean {
+  const known = (value?: HubLocationType | null): HubLocationType | null =>
+    value && value.label.trim() !== '' ? value : null;
+  const left = known(a);
+  const right = known(b);
+  if (left === null || right === null) return left === right;
+  return left.label === right.label && left.latitude === right.latitude && left.longitude === right.longitude;
 }
 
 const UNIT_SECONDS: Readonly<Record<TimeUnit, number>> = {

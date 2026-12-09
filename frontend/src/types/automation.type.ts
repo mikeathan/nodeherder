@@ -12,14 +12,20 @@ export type NumericOperator = '+' | '-' | '*';
 export type TriggerType = ValueOf<typeof TriggerTypes>;
 export const TriggerTypes = {
   DeviceTrigger: 'deviceTrigger',
+  SunTrigger: 'sun',
   ManualTrigger: 'manualTrigger',
 } as const;
+
+/** Daily solar instants a sun trigger can start from (spec 104); dawn/dusk are civil twilight. */
+export type SunEventType = 'sunrise' | 'sunset' | 'dawn' | 'dusk';
+export const SunEventTypes: readonly SunEventType[] = ['sunrise', 'sunset', 'dawn', 'dusk'] as const;
 
 // Actions
 export type TriggerAction = 'trigger';
 export type StepAction = 'step';
 export type PresetCyclingAction = 'preset';
-export type ActionType = TriggerAction | StepAction | PresetCyclingAction;
+export type NotifyActionType = 'notify';
+export type ActionType = TriggerAction | StepAction | PresetCyclingAction | NotifyActionType;
 
 export const PublishModes = {
   Batch: 'batch',
@@ -30,6 +36,7 @@ export const AutomationActionTypes = {
   Trigger: 'trigger',
   Step: 'step',
   PresetCycling: 'preset',
+  Notify: 'notify',
 } as const;
 
 // Operations
@@ -81,7 +88,14 @@ export type AutomationTrigger = {
   type: TriggerType;
   conditions: AutomationTriggerConditions;
   actions: AutomationActions;
+  /** Sun triggers only (spec 104): which solar instant starts the trigger. */
+  event?: SunEventType;
+  /** Sun triggers only: signed minutes from the event instant, ±720. */
+  offsetMinutes?: number;
 };
+
+/** Sun triggers select by timer, never by device payload (spec 104 ADR-001). */
+export const isSunTrigger = (trigger: AutomationTrigger): boolean => trigger.type === TriggerTypes.SunTrigger;
 
 export type ExposeCondition = {
   type: ConditionType;
@@ -131,4 +145,12 @@ export type AutomationPresetCyclingAction = AutomationBaseAction & {
   property: string;
 };
 
-export type AutomationAction = AutomationTriggerAction | AutomationStepAction | AutomationPresetCyclingAction;
+/** Outbound notification (spec 105): hub-configured channel, no target device; id stays empty. */
+export type AutomationNotifyAction = AutomationBaseAction & {
+  title: string;
+  message: string;
+  /** ntfy priority 1 (min) … 5 (max); 3 is default. */
+  priority: number;
+};
+
+export type AutomationAction = AutomationTriggerAction | AutomationStepAction | AutomationPresetCyclingAction | AutomationNotifyAction;

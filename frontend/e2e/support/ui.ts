@@ -147,6 +147,12 @@ export const ui = {
       await page.getByRole('dialog', { name: 'Delete trigger 1?' }).getByRole('button', { name: 'Delete trigger', exact: true }).click();
     },
     when: (page: Page) => page.getByRole('combobox', { name: 'Property that starts this trigger', exact: true }),
+    triggerKind: (page: Page) => page.getByRole('combobox', { name: 'Trigger starts when', exact: true }),
+    sunEvent: (page: Page) => page.getByRole('combobox', { name: 'Sun event', exact: true }),
+    sunOffset: (page: Page) => page.getByLabel(/Offset in minutes/),
+    actionType: (page: Page, index = 1) => page.getByRole('combobox', { name: `Action ${index} type`, exact: true }),
+    notifyTitle: (page: Page) => page.getByLabel(/Notification title/),
+    notifyMessage: (page: Page) => page.getByLabel('Message', { exact: true }),
     addCondition: (page: Page) => page.getByRole('button', { name: 'Value condition', exact: true }),
     conditionProperty: (page: Page) => page.getByRole('combobox', { name: 'Property', exact: true }),
     compareWith: (page: Page) => page.getByRole('combobox', { name: 'Compare with', exact: true }),

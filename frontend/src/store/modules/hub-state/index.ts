@@ -10,7 +10,9 @@ import type {
   DashboardGroups,
   DeviceConfig,
   HistorySettingsType,
+  HubLocationType,
   HubSettingsType,
+  NotifyConfigType,
   AssistantSettingsType,
   LoggerSettingsType,
   MCPStatusType,
@@ -31,6 +33,10 @@ export const appConfigMutations: MutationTree<Pick<HubStateModuleState, 'appConf
   },
   setAppConfig(state, config: AppConfig) {
     state.appConfig = config;
+  },
+  /** Applies one saved notification projection without waiting for a broadcast. */
+  setNotifyConfig(state, config: NotifyConfigType) {
+    state.appConfig.hub.notify = config;
   },
   setDeviceDefaults(state, defaults: DeviceConfig) {
     state.appConfig.hub.devices.defaults = defaults;
@@ -129,6 +135,11 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     logger: (state) => (): LoggerSettingsType => state.appConfig.hub.logger,
     /** IANA display zone; empty means the view falls back to the browser zone. */
     timezone: (state): string => state.appConfig.hub?.timezone ?? '',
+    /** Picked hub place for sun triggers (spec 104); null when unset. */
+    hubLocation: (state): HubLocationType | null => state.appConfig.hub?.location ?? null,
+    /** Outbound notification settings (spec 105); disabled defaults when absent. */
+    notifyConfig: (state): NotifyConfigType =>
+      state.appConfig.hub?.notify ?? { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', healthAlerts: true },
     /** Zigbee2MQTT topic prefix shown in settings. */
     mqttBaseTopic: (state): string => state.appConfig.mqtt?.baseTopic ?? DEFAULT_MQTT_BASE_TOPIC,
     bridge: (state) => (): BridgeSettingsType => state.appConfig.bridge,

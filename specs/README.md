@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 101 spec directories on 2026-12-09.
+Generated from 104 spec directories on 2026-12-09.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -111,6 +111,9 @@ Generated from 101 spec directories on 2026-12-09.
 | 101 | [Per-worker browser isolation and performance follow-ups](101-perf-followups-and-e2e-isolation/spec.md) | Implemented (local checks; first two-worker CI run pending) |
 | 102 | [Persisted last-known device state](102-last-known-device-state/spec.md) | Implemented (local checks; maintainer review pending) |
 | 103 | [Backup download, scheduled backups and staged restore in the UI](103-backup-ui-and-scheduling/spec.md) | Implemented (local checks; maintainer review pending) |
+| 104 | [Sun-based automation triggers with a place-picked hub location](104-sun-based-triggers/spec.md) | Implemented (local checks; maintainer review pending) |
+| 105 | [Outbound notifications (ntfy) from automations and system health](105-outbound-notifications/spec.md) | Implemented (local checks; maintainer review pending) |
+| 106 | [Automation recipes move under DATA_DIR (single writable root)](106-automation-storage-data-dir/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

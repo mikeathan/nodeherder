@@ -221,6 +221,111 @@ paths:
                 $ref: '#/components/schemas/SystemHealth'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/system/hub/location/search:
+    post:
+      tags: [System]
+      summary: Search towns / UK postcodes for the hub place picker (spec 104)
+      description: Protected and rate-limited (10/min). Resolves server-side against Open-Meteo geocoding or postcodes.io; failures return one bounded category and never echo upstream detail.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [query]
+              properties:
+                query:
+                  type: string
+                  minLength: 2
+                  maxLength: 80
+      responses:
+        '200':
+          description: Matching places (label + coordinates)
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [places]
+                properties:
+                  places:
+                    type: array
+                    maxItems: 8
+                    items:
+                      $ref: '#/components/schemas/HubPlace'
+        '400':
+          description: Invalid query (`invalid_query`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          description: Location search unavailable (`location_search_unavailable`)
+        '503':
+          description: Location search unavailable (`location_search_unavailable`)
+  /api/system/notify/status:
+    get:
+      tags: [System]
+      summary: Notification delivery status (spec 105)
+      description: Counters and the bounded last-error category only — never the topic or provider detail.
+      responses:
+        '200':
+          description: Delivery status
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotifyStatus'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: Notifications unavailable (`notify_unavailable`)
+  /api/system/notify/config:
+    post:
+      tags: [System]
+      summary: Save notification channel settings (spec 105)
+      description: Rate-limited (10/min). Returns the saved projection.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/NotifyConfig'
+      responses:
+        '200':
+          description: Saved configuration
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NotifyConfig'
+        '400':
+          description: Invalid configuration (`invalid_notify_config`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Configuration could not be saved (`notify_config_save_failed`)
+        '503':
+          description: Configuration unavailable (`notify_config_unavailable`)
+  /api/system/notify/test:
+    post:
+      tags: [System]
+      summary: Send one real test notification (spec 105)
+      description: Rate-limited (3/min). One bounded attempt through the configured channel.
+      responses:
+        '200':
+          description: Delivered (`{"sent":true}`), or dedupe-suppressed (`{"sent":false,"suppressed":true}` — nothing transmitted)
+        '400':
+          description: Invalid test request (`invalid_notify_test`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '409':
+          description: Disabled or not configured (`disabled` / `not_configured`)
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '502':
+          description: Delivery failed (`send_failed`)
+        '503':
+          description: Notifications unavailable (`notify_unavailable`)
   /api/system/storage:
     get:
       tags: [System]
@@ -2453,6 +2558,46 @@ components:
         sources:
           type: array
           items: { type: string }
+    HubPlace:
+      type: object
+      required: [label, latitude, longitude]
+      properties:
+        label:
+          type: string
+        latitude:
+          type: number
+        longitude:
+          type: number
+    NotifyConfig:
+      type: object
+      required: [enabled, serverUrl, topic, healthAlerts]
+      properties:
+        enabled:
+          type: boolean
+        serverUrl:
+          type: string
+        topic:
+          type: string
+        healthAlerts:
+          type: boolean
+    NotifyStatus:
+      type: object
+      required: [configured, sentCount, suppressedCount]
+      properties:
+        configured:
+          type: boolean
+        lastSentAt:
+          type: string
+          format: date-time
+          nullable: true
+        lastError:
+          type: string
+        sentCount:
+          type: integer
+          format: int64
+        suppressedCount:
+          type: integer
+          format: int64
     SystemHealth:
       type: object
       properties:
@@ -2478,6 +2623,8 @@ components:
           type: object
         integrations:
           type: object
+        notifications:
+          $ref: '#/components/schemas/NotifyStatus'
     DeviceContextResponse:
       type: object
       properties:

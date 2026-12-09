@@ -30,7 +30,8 @@ export type SettingsSectionId =
   | 'storage'
   | 'logger'
   | 'mcp'
-  | 'assistant';
+  | 'assistant'
+  | 'notifications';
 
 export interface SettingsSection {
   id: SettingsSectionId;
@@ -104,6 +105,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: SETTINGS_GROUPS.hub,
     icon: 'settingsAssistant',
     content: defineAsyncComponent(() => import('@/components/hub/settings/AssistantSettings.vue')),
+  },
+  {
+    id: 'notifications',
+    title: 'Notifications',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'bell',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/NotificationsSettings.vue')),
   },
 ] as const;
 

@@ -79,12 +79,17 @@ type AutomationScheduler struct {
 	clock          utils.Clock
 }
 
-func DefaultAutomationHandlers(ctx context.Context) []AutomationHandler {
+// DefaultAutomationHandlers returns the production handler set: the
+// enable/disable scheduler plus the sun timer handler (spec 104). Sun
+// options let hub wiring inject the settings-backed location provider and
+// device lookup; without them the sun handler simply never arms.
+func DefaultAutomationHandlers(ctx context.Context, sunOpts ...func(*SunTriggerHandler)) []AutomationHandler {
 	return []AutomationHandler{
 		NewAutomationScheduler(
 			WithContext(ctx),
 			WithAutomationsFuncs(),
 		),
+		NewSunTriggerHandler(append([]func(*SunTriggerHandler){WithSunContext(ctx)}, sunOpts...)...),
 	}
 }
 

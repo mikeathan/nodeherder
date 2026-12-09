@@ -48,6 +48,9 @@ type Snapshot struct {
 	Lanes         LanesStatus        `json:"lanes"`
 	WebSocket     WebSocketStatus    `json:"websocket"`
 	Integrations  IntegrationsStatus `json:"integrations"`
+	// Notifications is omitted until a dispatcher is wired (spec 105);
+	// when present it carries only bounded delivery categories.
+	Notifications *NotificationsStatus `json:"notifications,omitempty"`
 }
 
 // MQTTStatus describes the broker link and message activity. Reconnects counts
@@ -131,6 +134,18 @@ type WebSocketStatus struct {
 	ClientDrops     uint64 `json:"clientDrops"`
 	DroppedFrames   uint64 `json:"droppedFrames"`
 	OversizedFrames uint64 `json:"oversizedFrames"`
+}
+
+// NotificationsStatus reports outbound-notification delivery state
+// (spec 105). LastError is a bounded category ("send_failed") or empty;
+// it never carries provider text, URLs or topics. Informational only: a
+// failed notification channel does not degrade aggregate hub status.
+type NotificationsStatus struct {
+	Configured      bool       `json:"configured"`
+	LastError       string     `json:"lastError,omitempty"`
+	LastSentAt      *time.Time `json:"lastSentAt,omitempty"`
+	SentCount       uint64     `json:"sentCount"`
+	SuppressedCount uint64     `json:"suppressedCount"`
 }
 
 // IntegrationsStatus reports local runtime availability and scheduler depth.

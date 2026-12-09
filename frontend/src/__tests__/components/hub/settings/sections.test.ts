@@ -17,6 +17,7 @@ test('sections use stable literal ids in rail order', () => {
     'logger',
     'mcp',
     'assistant',
+    'notifications',
   ]);
 });
 
@@ -31,7 +32,16 @@ test('appearance is browser scoped and hub sections are grouped after it', () =>
   const groups = groupSettingsSections();
   expect(groups.map((group) => group.label)).toEqual([SETTINGS_GROUP_LABELS.browser, SETTINGS_GROUP_LABELS.hub]);
   expect(groups[0].sections.map((section) => section.id)).toEqual(['appearance', 'cleanup']);
-  expect(groups[1].sections.map((section) => section.id)).toEqual(['general', 'device-defaults', 'system', 'storage', 'logger', 'mcp', 'assistant']);
+  expect(groups[1].sections.map((section) => section.id)).toEqual([
+    'general',
+    'device-defaults',
+    'system',
+    'storage',
+    'logger',
+    'mcp',
+    'assistant',
+    'notifications',
+  ]);
 });
 
 test('retired ids resolve to their replacements while system is a real section', () => {

@@ -1026,7 +1026,7 @@ func TestSaveHubSettingsValidatesAndPersists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	snapshot, err := cache.SaveHubSettings("Europe/Berlin", "home/zigbee")
+	snapshot, err := cache.SaveHubSettings("Europe/Berlin", "home/zigbee", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -1040,10 +1040,10 @@ func TestSaveHubSettingsValidatesAndPersists(t *testing.T) {
 		t.Fatalf("MQTTBaseTopic() = %q", got)
 	}
 
-	if _, err := cache.SaveHubSettings("Not/AZone", "home/zigbee"); err == nil {
+	if _, err := cache.SaveHubSettings("Not/AZone", "home/zigbee", nil); err == nil {
 		t.Fatal("invalid timezone was accepted")
 	}
-	if _, err := cache.SaveHubSettings("Europe/Berlin", "home/#"); err == nil {
+	if _, err := cache.SaveHubSettings("Europe/Berlin", "home/#", nil); err == nil {
 		t.Fatal("wildcard base topic was accepted")
 	}
 	// A rejected save keeps the previous values active.
@@ -1052,6 +1052,116 @@ func TestSaveHubSettingsValidatesAndPersists(t *testing.T) {
 	}
 	if got := cache.MQTTBaseTopic(); got != "home/zigbee" {
 		t.Fatalf("MQTTBaseTopic() after failure = %q", got)
+	}
+}
+
+func TestSaveHubSettingsLocationLifecycle(t *testing.T) {
+	cache, err := settings.NewAppConfigCache(&mocks.NopSettingsrepo{}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.HubLocation(); got != nil {
+		t.Fatalf("HubLocation() before any save = %+v, want nil", got)
+	}
+
+	place := &settings.HubLocationConfig{Label: " Sheffield, England ", Latitude: 53.3811, Longitude: -1.4701}
+	snapshot, err := cache.SaveHubSettings("Europe/London", "zigbee2mqtt", place)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if snapshot.Hub.Location == nil || snapshot.Hub.Location.Label != "Sheffield, England" {
+		t.Fatalf("snapshot location = %+v, want trimmed label", snapshot.Hub.Location)
+	}
+	place.Label = "mutated"
+	if got := cache.HubLocation(); got == nil || got.Label != "Sheffield, England" {
+		t.Fatalf("HubLocation() aliased caller input: %+v", got)
+	}
+
+	// nil location leaves the stored place unchanged on a timezone-only save.
+	if _, err := cache.SaveHubSettings("Europe/Berlin", "zigbee2mqtt", nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.HubLocation(); got == nil || got.Label != "Sheffield, England" {
+		t.Fatalf("HubLocation() after nil-location save = %+v, want unchanged", got)
+	}
+
+	// Invalid coordinates reject the whole save, timezone included.
+	bad := &settings.HubLocationConfig{Label: "Nowhere", Latitude: 91, Longitude: 0}
+	if _, err := cache.SaveHubSettings("America/New_York", "zigbee2mqtt", bad); err == nil {
+		t.Fatal("out-of-range latitude was accepted")
+	}
+	if got := cache.HubTimezone(); got != "Europe/Berlin" {
+		t.Fatalf("HubTimezone() after rejected save = %q, want untouched Europe/Berlin", got)
+	}
+	if got := cache.HubLocation(); got == nil || got.Label != "Sheffield, England" {
+		t.Fatalf("HubLocation() after rejected save = %+v, want untouched", got)
+	}
+
+	// An empty label clears the place.
+	if _, err := cache.SaveHubSettings("Europe/Berlin", "zigbee2mqtt", &settings.HubLocationConfig{}); err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.HubLocation(); got != nil {
+		t.Fatalf("HubLocation() after clear = %+v, want nil", got)
+	}
+}
+
+func TestNotifyConfigDefaultsValidationAndFailureRestore(t *testing.T) {
+	repo, err := repository.NewFileSettingsRepoFromFile(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	// Legacy record without a notify section backfills disabled/default.
+	legacy := settings.NewAppConfig()
+	legacy.Hub.Notify = nil
+	if err := repo.SaveAppConfig(legacy); err != nil {
+		t.Fatal(err)
+	}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	loaded := cache.LoadNotifyConfig()
+	if loaded.Enabled || loaded.ServerURL != settings.DefaultNotifyServerURL || !loaded.HealthAlerts {
+		t.Fatalf("backfilled notify config = %+v, want disabled/default/health-on", loaded)
+	}
+
+	valid := &settings.NotifyConfig{Enabled: true, ServerURL: "https://ntfy.example.com", Topic: "home-alerts_1", HealthAlerts: false}
+	if err := cache.SaveNotifyConfig(valid); err != nil {
+		t.Fatal(err)
+	}
+	valid.Topic = "mutated-topic"
+	if got := cache.LoadNotifyConfig(); !got.Enabled || got.Topic != "home-alerts_1" || got.HealthAlerts {
+		t.Fatalf("notify config after save = %+v, want saved values unaliased", got)
+	}
+
+	invalid := []*settings.NotifyConfig{
+		{Enabled: true, ServerURL: "https://ntfy.example.com", Topic: ""},
+		{Enabled: true, ServerURL: "ftp://ntfy.example.com", Topic: "ok-topic"},
+		{Enabled: true, ServerURL: "https://user:pw@ntfy.example.com", Topic: "ok-topic"},
+		{Enabled: false, ServerURL: "https://ntfy.example.com", Topic: "bad topic!"},
+	}
+	for _, config := range invalid {
+		if err := cache.SaveNotifyConfig(config); err == nil {
+			t.Fatalf("invalid notify config accepted: %+v", config)
+		}
+	}
+	if got := cache.LoadNotifyConfig(); got.Topic != "home-alerts_1" {
+		t.Fatalf("notify config after rejected saves = %+v, want untouched", got)
+	}
+
+	// A failing repository leaves the in-memory config untouched.
+	failing, err := settings.NewAppConfigCache(&failingSaveRepo{Repository: repo, err: errors.New("disk full")}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := failing.SaveNotifyConfig(&settings.NotifyConfig{Enabled: true, Topic: "other-topic"}); err == nil {
+		t.Fatal("save against failing repo should error")
+	}
+	if got := failing.LoadNotifyConfig(); got.Topic != "home-alerts_1" {
+		t.Fatalf("in-memory notify config after failed save = %+v, want unchanged", got)
 	}
 }
 
@@ -1132,6 +1242,35 @@ func TestSaveBackupConfigFailureLeavesMemoryUnchanged(t *testing.T) {
 	}
 	if err := cache.SaveBackupConfig(&settings.BackupConfig{Enabled: true, RetentionCount: 99}); err == nil {
 		t.Fatal("out-of-range retention should be rejected before save")
+	}
+}
+
+func TestLoadClearsInvalidLocationAndDisablesInvalidNotify(t *testing.T) {
+	repo, err := repository.NewFileSettingsRepoFromFile(filepath.Join(t.TempDir(), "settings.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	// Hand-broken record (bypasses save validation): out-of-range location
+	// coordinates and an enabled notify config with an invalid topic.
+	broken := settings.NewAppConfig()
+	broken.Hub.Location = &settings.HubLocationConfig{Label: "Nowhere", Latitude: 999, Longitude: 0}
+	broken.Hub.Notify = &settings.NotifyConfig{Enabled: true, ServerURL: "not a url", Topic: "bad topic!", HealthAlerts: true}
+	if err := repo.SaveAppConfig(broken); err != nil {
+		t.Fatal(err)
+	}
+
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cache.HubLocation(); got != nil {
+		t.Fatalf("HubLocation() after load of invalid record = %+v, want cleared nil", got)
+	}
+	notify := cache.LoadNotifyConfig()
+	if notify.Enabled || notify.ServerURL != settings.DefaultNotifyServerURL {
+		t.Fatalf("LoadNotifyConfig() after invalid record = %+v, want disabled default", notify)
 	}
 }
 

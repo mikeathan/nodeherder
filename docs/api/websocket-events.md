@@ -39,7 +39,7 @@ Source of truth: `backend/internal/ws/eventhub.go` and `frontend/src/store/modul
 | `bridgePermitJoin` | `{ permitJoin, maxTimeAllowed: { value, unit } }` | No success ack | `bridgeConfig` follows; `unit` is normally `seconds` |
 | `saveLoggerConfig` | `{ enableRemoteLogger, level }` | `operationSuccess` or `operationFailed` | |
 | `saveHistoryConfig` | `{ sleepTimeout, expireAt }` | `operationSuccess` or `operationFailed` | Time intervals use the shared `{ value, unit }` shape |
-| `saveHubSettings` | `{ timezone, baseTopic }` | `appConfig` (broadcast) or `operationFailed` | Shared settings converge every tab; a base-topic change needs a restart |
+| `saveHubSettings` | `{ timezone, baseTopic, location? }` — `location` is the picked hub place `{label, latitude, longitude}` (spec 104); omit to leave unchanged, empty label clears | `appConfig` (broadcast) or `operationFailed` | Shared settings converge every tab; a base-topic change needs a restart; timezone/location changes reload automations live |
 | `saveAssistantConfig` | `{ url }` | `operationSuccess` or `operationFailed` | |
 | `saveDeviceConfigOverride` | Device config object, optionally with `requestId` | `deviceConfigSaveResult` (correlated) or `operationSuccess` | With `requestId`, the result is targeted to the requesting tab and carries `requestId`/`deviceId` |
 | `deleteDeviceConfigOverride` | `{ id }` | `operationSuccess` or `operationFailed` | |

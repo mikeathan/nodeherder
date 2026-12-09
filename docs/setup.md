@@ -37,6 +37,16 @@ Zigbee2MQTT's MQTT/serial configuration. Existing Zigbee2MQTT configuration is b
 up before patching. The script regenerates credentials on every run and prints the
 password; avoid sharing its output. Restart affected services after credential changes.
 
+## Notifications (optional)
+
+Settings → Notifications configures one ntfy channel used by automation
+“Send notification” actions and system-health alerts. Use the public
+`https://ntfy.sh` server or your own; subscribe to the same topic in the ntfy
+app. On public servers the topic acts as the secret — prefer a long random
+topic. Nothing is transmitted until the channel is enabled and saved, and
+delivery failures stay visible in System health (see the
+[notifications runbook](operations.md#notifications-not-arriving)).
+
 ## Container user and health
 
 The backend image runs as the distroless `nonroot` user (UID/GID 65532). On Linux the
@@ -46,6 +56,12 @@ directories and stops with this command when ownership differs:
 ```bash
 sudo chown -R 65532:65532 backend/data backend/logs
 ```
+
+Automation recipes are stored under `backend/data/automations` (spec 106), inside
+the gated data mount. On the first start of the version that moved them, recipes
+still found in the legacy `backend/configs/automations` are copied across once
+data/automations is empty; the legacy files are left untouched, so downgrading
+still reads them (stale after later edits in the new location).
 
 For a release upgrade, the manager can perform that bounded repair and the managed
 keyring volume repair explicitly:

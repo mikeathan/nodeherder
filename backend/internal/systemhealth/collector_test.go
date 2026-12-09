@@ -314,3 +314,37 @@ func TestRollupProgressChangesHealthSignature(t *testing.T) {
 		t.Fatal("rollup watermark did not change the health signature")
 	}
 }
+
+func TestSnapshotNotificationsSectionAndSignature(t *testing.T) {
+	now := time.Date(2026, 12, 5, 12, 0, 0, 0, time.UTC)
+	sources := healthySources(now)
+	lastSent := now.Add(-time.Minute)
+	sources.Notifications = func() NotificationsTelemetry {
+		return NotificationsTelemetry{Configured: true, LastError: "send_failed", LastSentAt: &lastSent}
+	}
+	snapshot := NewCollector(sources, "1", now).Snapshot(now)
+	if snapshot.Notifications == nil {
+		t.Fatal("notifications section missing when source is wired")
+	}
+	if !snapshot.Notifications.Configured || snapshot.Notifications.LastError != "send_failed" {
+		t.Fatalf("notifications = %+v", snapshot.Notifications)
+	}
+	if snapshot.Status != StateOK {
+		t.Fatalf("notification failures must stay informational, aggregate = %s", snapshot.Status)
+	}
+
+	// Without a source the section is omitted entirely (old shape).
+	plain := NewCollector(healthySources(now), "1", now).Snapshot(now)
+	if plain.Notifications != nil {
+		t.Fatalf("notifications = %+v, want nil without a source", plain.Notifications)
+	}
+
+	// A changed last-error category changes the broadcast signature.
+	sources.Notifications = func() NotificationsTelemetry {
+		return NotificationsTelemetry{Configured: true, LastError: "", LastSentAt: &lastSent}
+	}
+	changed := NewCollector(sources, "1", now).Snapshot(now)
+	if snapshot.signature() == changed.signature() {
+		t.Fatal("notification error change did not change the signature")
+	}
+}
