@@ -47,7 +47,7 @@ func notifyHarness(t *testing.T, ntfyStatus int) (*NotifyMaintenance, *fakeNotif
 			status = http.StatusOK
 		}
 		w.WriteHeader(status)
-		fmt.Fprint(w, `{}`)
+		_, _ = fmt.Fprint(w, `{}`)
 	}))
 	t.Cleanup(server.Close)
 

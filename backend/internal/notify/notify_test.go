@@ -75,7 +75,7 @@ func (f *fakeNtfy) handler() http.Handler {
 			status = http.StatusOK
 		}
 		w.WriteHeader(status)
-		fmt.Fprint(w, `{"id":"abc"}`)
+		_, _ = fmt.Fprint(w, `{"id":"abc"}`)
 	})
 }
 

@@ -30,7 +30,7 @@ func TestSearchGeocodingTown(t *testing.T) {
 			t.Errorf("name query = %q, want Sheffield", got)
 		}
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"results":[
+		_, _ = fmt.Fprint(w, `{"results":[
 			{"name":"Sheffield","admin1":"England","country":"United Kingdom","latitude":53.3811,"longitude":-1.4701},
 			{"name":"Sheffield","admin1":"England","country":"United Kingdom","latitude":999,"longitude":0},
 			{"name":"Sheffield Lake","admin1":"Ohio","country":"United States","latitude":41.4,"longitude":-82.1}
@@ -54,7 +54,7 @@ func TestSearchPostcode(t *testing.T) {
 		if r.URL.Path != "/postcodes/S81AA" {
 			t.Errorf("path = %s, want compact postcode lookup", r.URL.Path)
 		}
-		fmt.Fprint(w, `{"status":200,"result":{"postcode":"S8 1AA","latitude":53.35,"longitude":-1.47,"admin_district":"Sheffield","country":"England"}}`)
+		_, _ = fmt.Fprint(w, `{"status":200,"result":{"postcode":"S8 1AA","latitude":53.35,"longitude":-1.47,"admin_district":"Sheffield","country":"England"}}`)
 	}))
 
 	places, err := service.Search(context.Background(), "s8 1aa")
@@ -93,7 +93,7 @@ func TestSearchRejectsShortAndLongQueries(t *testing.T) {
 func TestSearchUpstreamFailureIsError(t *testing.T) {
 	service := fakeService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		fmt.Fprint(w, `{"error":"provider secret detail"}`)
+		_, _ = fmt.Fprint(w, `{"error":"provider secret detail"}`)
 	}))
 	_, err := service.Search(context.Background(), "Sheffield")
 	if err == nil {
@@ -114,7 +114,7 @@ func TestSearchDropsOverlongLabelsAndCapsResults(t *testing.T) {
 		results += fmt.Sprintf(`{"name":"Town%d","admin1":"Region","country":"Land","latitude":50,"longitude":0}`, i)
 	}
 	service := fakeService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprintf(w, `{"results":[{"name":%q,"admin1":"Region","country":"Land","latitude":50,"longitude":0},%s]}`, longName, results)
+		_, _ = fmt.Fprintf(w, `{"results":[{"name":%q,"admin1":"Region","country":"Land","latitude":50,"longitude":0},%s]}`, longName, results)
 	}))
 
 	places, err := service.Search(context.Background(), "Town")
@@ -133,7 +133,7 @@ func TestSearchDropsOverlongLabelsAndCapsResults(t *testing.T) {
 
 func TestSearchMalformedJSONIsError(t *testing.T) {
 	service := fakeService(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		fmt.Fprint(w, `not json`)
+		_, _ = fmt.Fprint(w, `not json`)
 	}))
 	if _, err := service.Search(context.Background(), "Sheffield"); err == nil {
 		t.Fatal("expected decode error")
