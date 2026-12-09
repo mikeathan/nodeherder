@@ -55,25 +55,28 @@ in front of it and review the hardening checklist below.
 | nginx / SPA (`:80`) | `0.0.0.0` | Static shell public; API/WS need a session cookie or bearer token | Serve over HTTPS in any non-trusted network |
 | Backend (`:4110`) | Not published by Compose | Protected middleware; MCP/context policy below | Native runs listen on `:4110`; firewall or bind deliberately |
 | WebSocket `/ws` | Through nginx | Session cookie | Correlated replies are per-socket; shared state is broadcast |
-| MCP `/api/mcp`, `/api/mcp/events` | Through nginx | `MCP_ACCESS` (default `local`) | Local/private callers need no token; other callers need a bearer token |
+| MCP `/api/mcp`, `/api/mcp/events` | Through nginx | `MCP_ACCESS` (default `local`) | Loopback/RFC1918/ULA/link-local callers need no token; other callers need a bearer token |
 | Device context `/api/context/devices` | Through nginx | Same `MCP_ACCESS` policy | Rate-limited per client |
 | `/healthz`, `/readyz` | Through nginx only if explicitly proxied | Public boolean only | No household data; detail is on `/api/system/health` |
-| Auth endpoints `/api/auth/*` | Through nginx | Public by design | Login/token paths are rate-limited; secrets are compared in constant time |
+| Auth endpoints `/api/auth/*` | Through nginx | Public by design | Service-token and local-PIN failures are rate-limited; secrets are compared in constant time |
 | MQTT (`:1883`) | `0.0.0.0` | Broker username/password | Set `MQTT_BIND_ADDRESS=127.0.0.1` or firewall if no LAN MQTT clients |
 | Zigbee2MQTT UI (`:8089`) | `0.0.0.0` | Zigbee2MQTT frontend settings | Set `Z2M_BIND_ADDRESS=127.0.0.1` or firewall; set a Z2M auth token |
 | Backup `GET /api/system/backup` | Through nginx | Session or bearer token | Archive contains household data; move it to encrypted storage |
 
 `MCP_ACCESS` values:
 
-| Value | Loopback / private LAN | Other callers |
+| Value | Loopback / RFC1918 / ULA / link-local | Other callers |
 | --- | --- | --- |
 | `local` (default) | No token | Bearer token required |
 | `token` | Bearer token required | Bearer token required |
 | `public` | Open | Open |
 
-`MCP_ALLOWED_CIDRS` adds ranges treated as local. Behind nginx, the client address is
-taken from `TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` headers from untrusted peers
-are ignored. The default Compose edge subnet is trusted, not all private ranges.
+`MCP_ACCESS=local` admits **any** loopback, RFC1918/ULA or IPv6 link-local client, not
+only the Compose edge subnet. `MCP_ALLOWED_CIDRS` adds further ranges. Behind nginx, the
+client address is taken from `TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` headers from
+untrusted peers are ignored. `TRUSTED_PROXY_CIDRS` controls which forwarding headers are
+trusted, not which private clients may use MCP. Set `MCP_ACCESS=token` to require a token
+from private clients too.
 
 ## Authentication modes
 
@@ -91,9 +94,11 @@ are ignored. The default Compose edge subnet is trusted, not all private ranges.
 - **JWT checks**: HS256 only, issuer pinned, 30-second leeway, short-secret startup
   warning. Use a random secret of at least 32 bytes.
 
-Protected mutations sent with a session cookie also require
-`X-NodeHerder-Request: 1` and an allowed `Origin`; this is the CSRF boundary. Bearer-token
-clients do not send browser cookies and are not subject to that check.
+The Home, ESPHome and Integrations mutation handlers require
+`X-NodeHerder-Request: 1` and an allowed `Origin` when a session cookie is present. Other
+cookie-authenticated mutations rely on the session cookie's `SameSite=Lax` behaviour
+rather than that header check. Bearer-token clients do not send browser cookies and are
+not subject to either check.
 
 ## Hardening checklist
 

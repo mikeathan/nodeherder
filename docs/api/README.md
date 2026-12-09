@@ -39,12 +39,14 @@ or otherwise constrained:
 | --- | --- |
 | `/api/auth/mode`, `/login`, `/logout`, `/callback`, `/offline/start`, `/token` | Public by design; token and PIN failures are rate-limited |
 | `/healthz`, `/readyz` | Public booleans only; no household data |
-| `/api/mcp*`, `/api/context/devices` | `MCP_ACCESS` (default `local`); token required outside loopback/private LAN |
+| `/api/mcp*`, `/api/context/devices` | `MCP_ACCESS` (default `local`); token required outside loopback/RFC1918/ULA/link-local |
 | Everything else | Session cookie or bearer token |
 
-`MCP_ACCESS=token` requires a token even on the LAN; `public` restores open access.
-`MCP_ALLOWED_CIDRS` adds trusted ranges. Behind nginx, the client address comes from
-`TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` from untrusted peers is ignored.
+`MCP_ACCESS=local` admits any loopback, RFC1918/ULA or IPv6 link-local client, not only
+the Compose edge subnet. `MCP_ACCESS=token` requires a token even on the LAN; `public`
+restores open access. `MCP_ALLOWED_CIDRS` adds trusted ranges. Behind nginx, the client
+address comes from `TRUSTED_PROXY_CIDRS`; forged `X-Forwarded-For` from untrusted peers is
+ignored. `TRUSTED_PROXY_CIDRS` controls forwarded-header trust, not MCP admission.
 
 Roles/scopes were descoped (spec 075 ADR-001): a service token and a signed-in user have
 the same access today. Do not treat a service token as read-only.
@@ -58,23 +60,34 @@ Origin: https://your-nodeherder-host
 X-NodeHerder-Request: 1
 ```
 
-Requests with a bearer token are not browser-cookie requests and skip that check. The
-OpenAPI operations that enforce it reference the `CsrfHeader` parameter. When in doubt,
-send the header on any cookie-authenticated mutation.
+Only those three handler groups enforce the header; other cookie-authenticated mutations
+rely on the session cookie's `SameSite=Lax` behaviour. Requests with a bearer token are
+not browser-cookie requests and skip the check. The OpenAPI operations that enforce it
+reference the `CsrfHeader` parameter.
+
+Conditional saves (Home layout, Integrations board/instances/definitions/setup) also
+require `If-Match` with the latest `ETag`; a missing header returns `428`. Use the `ETag`
+returned by the matching `GET`.
 
 ## Errors and limits
 
-Most handlers return JSON errors as `{"error": "..."}`. Some streaming or file handlers
-use plain text or a binary body; the OpenAPI operation says which. Common statuses:
+Most handlers return JSON errors as `{"error": "..."}`. Integrations/ESPHome use
+`{"data": ..., "error": {"code", "message", ...}}`. Some handlers use plain text (backup,
+history purge, log file) or a binary body; operations declare `text/plain` where known.
+Check the handler if an error media type is not listed. Common statuses:
 
 | Status | Meaning |
 | --- | --- |
+| `200` | Success |
+| `201` | Created (ESPHome enrollment, integration setup) |
+| `202` | Accepted; poll `Location`/`Retry-After` (refresh, setup step, operation check, live test) |
 | `400` | Invalid body, query or media type |
 | `401` | Missing/invalid session or token |
 | `403` | CSRF/origin refusal, or a policy refusal |
-| `409` | Busy (backup/compaction) or stale `If-Match` |
+| `409` | Busy (backup/compaction), stale `If-Match`, or an already-configured endpoint |
 | `412` | A trigger was rejected |
 | `415` | `Content-Type` is not JSON |
+| `428` | Missing `If-Match` on a conditional save |
 | `429` | Rate limit exceeded; check `Retry-After` |
 | `503` | Dependency unavailable or not ready |
 
@@ -105,7 +118,8 @@ See the [event catalogue](websocket-events.md) for request/response types and pa
 
 ## Validating this reference
 
-The YAML is parsed in review; there is no CI linter yet. A local check:
+A local Redocly lint currently reports a valid description with warnings only (mostly
+missing `operationId`/4xx responses); no OpenAPI linter is wired into CI yet. Run:
 
 ```bash
 npx --yes @redocly/cli lint docs/api/openapi.yaml

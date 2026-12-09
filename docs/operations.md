@@ -279,9 +279,10 @@ docker image inspect nodeherder-frontend:X.Y.Z \
 
 ### Port conflict
 
-The native backend and the frontend mock both default to 4110; run one at a time. Vite
-fails rather than choosing another port if 4100 is occupied. Check host port 80, 1883 and
-8089 for other services.
+The native backend and the frontend mock both default to 4110; run one at a time. The
+Vite dev server uses 4100 and auto-selects the next free port unless `strictPort` is
+configured; the E2E preview is strict on 4100. Check host ports 80, 1883 and 8089 for
+other services.
 
 ## Native installs
 

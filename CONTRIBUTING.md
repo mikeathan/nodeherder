@@ -99,6 +99,8 @@ in-memory MQTT; see [docs/ci.md](docs/ci.md).
 ## Conduct and licensing
 
 No separate code of conduct or contributor licence agreement is recorded in this
-repository, and no `LICENSE` file is present in this checkout; ask the repository owner
-before redistributing. Be respectful, keep discussions technical, and do not publish
-another person's household data or credentials.
+repository, and no project-level `LICENSE` file is present in this checkout. The vendored
+ESPHome API code carries its own license at
+[`backend/third_party/esphome_api/LICENSE`](backend/third_party/esphome_api/LICENSE).
+Ask the repository owner before redistributing. Be respectful, keep discussions technical,
+and do not publish another person's household data or credentials.

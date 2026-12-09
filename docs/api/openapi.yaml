@@ -22,9 +22,6 @@ info:
   contact:
     name: NodeHerder maintainers
     url: https://github.com/mikeathan/nodeherder
-  license:
-    name: Repository licence
-    url: https://github.com/mikeathan/nodeherder
 servers:
   - url: http://localhost:4110
     description: Native backend
@@ -207,7 +204,11 @@ paths:
         '200':
           description: Ready
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          description: Not ready
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadyStatus'
   /api/system/health:
     get:
       tags: [System]
@@ -240,8 +241,6 @@ paths:
       tags: [System]
       summary: Compact the metrics database online
       description: Rate-limited to one request per 10 seconds. Returns 409 when the database is busy.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '200':
           description: Compaction result
@@ -274,8 +273,16 @@ paths:
                 format: binary
         '409':
           description: A backup is already running
+          content:
+            text/plain:
+              schema:
+                type: string
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          description: Backup is temporarily unavailable
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/hubstate:
     get:
       tags: [Hub]
@@ -304,6 +311,9 @@ paths:
       responses:
         '200':
           description: Home layout envelope
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
@@ -311,9 +321,10 @@ paths:
     put:
       tags: [Hub]
       summary: Save the Home layout
-      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin.'
+      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin. `If-Match` is required.'
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -323,14 +334,21 @@ paths:
       responses:
         '200':
           description: Saved layout envelope
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/HomeLayoutEnvelope'
-        '409':
-          description: Stale `If-Match`/ETag
         '403':
           description: CSRF/origin check failed
+        '409':
+          description: Stale `If-Match`/ETag
+        '428':
+          description: Missing `If-Match`
+        '503':
+          description: Home storage unavailable
   /ws:
     get:
       tags: [WebSocket]
@@ -496,9 +514,7 @@ paths:
     post:
       tags: [Devices and metrics]
       summary: Delete history older than an explicit cutoff
-      description: Destructive. Rate-limited to one request per 10 seconds. The cutoff must be RFC3339 and not in the future.
-      parameters:
-        - $ref: '#/components/parameters/CsrfHeader'
+      description: Destructive. Rate-limited to one request per 10 seconds. The cutoff must be RFC3339 and not in the future. Errors are plain text.
       requestBody:
         required: true
         content:
@@ -514,8 +530,28 @@ paths:
                 $ref: '#/components/schemas/PurgeMetricsResponse'
         '400':
           description: Invalid cutoff
+          content:
+            text/plain:
+              schema:
+                type: string
+        '415':
+          description: Content-Type is not JSON
+          content:
+            text/plain:
+              schema:
+                type: string
         '429':
-          $ref: '#/components/responses/TooManyRequests'
+          description: Too many purge requests
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Purge failed
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/automation/trigger:
     post:
       tags: [Automations]
@@ -578,9 +614,12 @@ paths:
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: object
+                type: object
+                properties:
+                  conversations:
+                    type: array
+                    items:
+                      type: object
   /api/assistant/history/{id}:
     parameters:
       - $ref: '#/components/parameters/ConversationId'
@@ -594,14 +633,22 @@ paths:
             application/json:
               schema:
                 type: object
+        '404':
+          description: Conversation not found
     delete:
       tags: [Assistant]
       summary: Delete one conversation
       responses:
         '200':
           description: Deleted
-        '404':
-          description: Conversation not found
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
   /api/listlogs:
     get:
       tags: [Logs]
@@ -655,19 +702,39 @@ paths:
                     type: string
         '400':
           description: Invalid file/action
+          content:
+            text/plain:
+              schema:
+                type: string
+        '415':
+          description: Content-Type is not JSON
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Log file could not be read or deleted
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/esphome/devices:
     get:
       tags: [ESPHome]
       summary: List ESPHome enrollments
       responses:
         '200':
-          description: Enrollments
+          description: Enrollments in `data`
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  $ref: '#/components/schemas/ESPHomeEnrollment'
+                $ref: '#/components/schemas/ConnectionListEnvelope'
+        '503':
+          description: Device-provider storage unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     post:
       tags: [ESPHome]
       summary: Create an ESPHome enrollment
@@ -678,12 +745,38 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ESPHomeEnrollment'
+              $ref: '#/components/schemas/ESPHomeInput'
       responses:
-        '200':
-          description: Created enrollment
+        '201':
+          description: Created enrollment in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
         '403':
           description: CSRF/origin check failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Endpoint already configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Device-provider storage unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/esphome/devices/{id}:
     parameters:
       - $ref: '#/components/parameters/ESPHomeId'
@@ -697,10 +790,26 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ESPHomeEnrollment'
+              $ref: '#/components/schemas/ESPHomeInput'
       responses:
         '200':
-          description: Updated enrollment
+          description: Updated enrollment in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          description: Invalid input
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '404':
+          description: Enrollment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     delete:
       tags: [ESPHome]
       summary: Delete an ESPHome enrollment
@@ -708,7 +817,17 @@ paths:
         - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '200':
-          description: Deleted
+          description: Removed in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '404':
+          description: Enrollment not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/esphome/discover:
     post:
       tags: [ESPHome]
@@ -718,33 +837,43 @@ paths:
         - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '200':
-          description: Discovery candidates
+          description: Discovery candidates in `data`
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: object
+                $ref: '#/components/schemas/ConnectionListEnvelope'
         '409':
           description: A scan is already running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          $ref: '#/components/responses/ServiceUnavailable'
+          description: Discovery unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/board:
     get:
       tags: [Integrations]
       summary: Load the Integrations board
       responses:
         '200':
-          description: Board entries
+          description: Board entries in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
-                type: object
+                $ref: '#/components/schemas/ConnectionEnvelope'
     put:
       tags: [Integrations]
       summary: Save the Integrations board
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -753,20 +882,37 @@ paths:
               type: object
       responses:
         '200':
-          description: Saved board
+          description: Saved board in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
           description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/catalog:
     get:
       tags: [Integrations]
       summary: List integration providers and definitions
       responses:
         '200':
-          description: Catalog
+          description: Catalog in `data`
           content:
             application/json:
               schema:
-                type: object
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/reload:
     post:
       tags: [Integrations]
@@ -776,19 +922,21 @@ paths:
       responses:
         '200':
           description: Reloaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances:
     get:
       tags: [Integrations]
       summary: List configured integration instances
       responses:
         '200':
-          description: Instances
+          description: Instances in `data`
           content:
             application/json:
               schema:
-                type: array
-                items:
-                  type: object
+                $ref: '#/components/schemas/ConnectionListEnvelope'
     post:
       tags: [Integrations]
       summary: Add an instance that needs no setup input
@@ -802,7 +950,11 @@ paths:
               type: object
       responses:
         '200':
-          description: Created instance
+          description: Created instance in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances/{id}:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -811,16 +963,20 @@ paths:
       summary: Load one integration instance
       responses:
         '200':
-          description: Instance
+          description: Instance in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
-                type: object
+                $ref: '#/components/schemas/ConnectionEnvelope'
     put:
       tags: [Integrations]
       summary: Update an integration instance
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -829,15 +985,51 @@ paths:
               type: object
       responses:
         '200':
-          description: Updated instance
+          description: Updated instance in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     delete:
       tags: [Integrations]
       summary: Delete an integration instance
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
-          description: Deleted
+          description: Deleted in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances/{id}/resources:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -846,11 +1038,11 @@ paths:
       summary: List resources for an instance
       responses:
         '200':
-          description: Resources
+          description: Resources in `data`
           content:
             application/json:
               schema:
-                type: object
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances/{id}/schedule:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -859,6 +1051,7 @@ paths:
       summary: Update an instance refresh schedule
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -867,7 +1060,26 @@ paths:
               type: object
       responses:
         '200':
-          description: Updated schedule
+          description: Updated schedule in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances/{id}/refresh:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -876,9 +1088,31 @@ paths:
       summary: Refresh an instance now
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
-        '200':
-          description: Refresh accepted
+        '202':
+          description: Refresh accepted; poll the operation
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances/{id}/check-status:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -887,9 +1121,31 @@ paths:
       summary: Check an instance operation status
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
-        '200':
-          description: Status
+        '202':
+          description: Check accepted; poll the operation
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances/{id}/credentials/{slot}:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -899,6 +1155,7 @@ paths:
       summary: Set an instance credential
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -908,14 +1165,47 @@ paths:
       responses:
         '200':
           description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     delete:
       tags: [Integrations]
       summary: Delete an instance credential
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/setup:
     post:
       tags: [Integrations]
@@ -929,8 +1219,17 @@ paths:
             schema:
               type: object
       responses:
-        '200':
-          description: Setup state
+        '201':
+          description: Setup state in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/Location'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/setup/{id}:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -939,15 +1238,39 @@ paths:
       summary: Load a setup flow
       responses:
         '200':
-          description: Setup state
+          description: Setup state in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     delete:
       tags: [Integrations]
       summary: Cancel a setup flow
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Cancelled
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/setup/{id}/step:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -956,6 +1279,7 @@ paths:
       summary: Submit a setup step
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -963,8 +1287,31 @@ paths:
             schema:
               type: object
       responses:
-        '200':
-          description: Next setup state
+        '202':
+          description: Step accepted; poll the operation
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/setup/{id}/credentials/{slot}:
     parameters:
       - $ref: '#/components/parameters/IntegrationId'
@@ -974,6 +1321,7 @@ paths:
       summary: Set a credential during setup
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       requestBody:
         required: true
         content:
@@ -983,6 +1331,22 @@ paths:
       responses:
         '200':
           description: Stored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/operations/{id}:
     parameters:
       - $ref: '#/components/parameters/OperationId'
@@ -991,7 +1355,16 @@ paths:
       summary: Load an integration operation
       responses:
         '200':
-          description: Operation
+          description: Operation in `data`
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/operations/{id}/check-status:
     parameters:
       - $ref: '#/components/parameters/OperationId'
@@ -1000,9 +1373,31 @@ paths:
       summary: Check an integration operation
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
-        '200':
-          description: Operation status
+        '202':
+          description: Check accepted; poll the operation
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1012,12 +1407,22 @@ paths:
       summary: Load a provider definition
       responses:
         '200':
-          description: Definition
+          description: Definition in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     put:
       tags: [Integrations]
       summary: Save a provider definition
+      description: 'Send `If-Match` with the current ETag, or `If-None-Match: *` to create a new definition.'
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatchOptional'
+        - $ref: '#/components/parameters/IfNoneMatchCreate'
       requestBody:
         required: true
         content:
@@ -1026,15 +1431,51 @@ paths:
               type: object
       responses:
         '200':
-          description: Saved definition
+          description: Saved definition in `data`
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match` on an existing definition
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     delete:
       tags: [Integrations]
       summary: Delete a provider definition
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Deleted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}/validate:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1046,7 +1487,11 @@ paths:
         - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '200':
-          description: Validation result
+          description: Validation result in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}/test:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1054,11 +1499,27 @@ paths:
     post:
       tags: [Integrations]
       summary: Test a definition
+      description: Returns 202 when `mode` is `live`; otherwise 200.
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
       responses:
         '200':
-          description: Test result
+          description: Test result in `data`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '202':
+          description: Live test accepted; poll the operation
+          headers:
+            Location:
+              $ref: '#/components/headers/Location'
+            Retry-After:
+              $ref: '#/components/headers/RetryAfter'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}/reload:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1068,9 +1529,26 @@ paths:
       summary: Reload one definition
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Reloaded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}/restore:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1080,9 +1558,26 @@ paths:
       summary: Restore the shipped definition
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Restored
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/definitions/{type}/{provider}/shipped-reviewed:
     parameters:
       - $ref: '#/components/parameters/DefinitionType'
@@ -1092,9 +1587,26 @@ paths:
       summary: Record review of the shipped definition
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
       responses:
         '200':
           description: Recorded
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '409':
+          description: Stale `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '428':
+          description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/mcp:
     post:
       tags: [MCP]
@@ -1178,6 +1690,27 @@ components:
       schema:
         type: string
         const: '1'
+    IfMatch:
+      name: If-Match
+      in: header
+      required: true
+      description: ETag from the latest GET. A missing header returns 428.
+      schema:
+        type: string
+    IfMatchOptional:
+      name: If-Match
+      in: header
+      required: false
+      description: 'ETag from the latest GET. Required for updates; send `If-None-Match: *` instead to create.'
+      schema:
+        type: string
+    IfNoneMatchCreate:
+      name: If-None-Match
+      in: header
+      required: false
+      description: Send `*` to create a definition when no current ETag exists.
+      schema:
+        type: string
     ConversationId:
       name: id
       in: path
@@ -1220,6 +1753,19 @@ components:
       required: true
       schema:
         type: string
+  headers:
+    ETag:
+      description: Current revision for optimistic concurrency.
+      schema:
+        type: string
+    Location:
+      description: URL of the asynchronous operation.
+      schema:
+        type: string
+    RetryAfter:
+      description: When the client may retry.
+      schema:
+        type: string
   responses:
     Unauthorized:
       description: Missing or invalid session/token
@@ -1250,6 +1796,50 @@ components:
           schema:
             $ref: '#/components/schemas/Error'
   schemas:
+    ReadyStatus:
+      type: object
+      properties:
+        status:
+          type: string
+          enum: [ok, degraded, unknown]
+    ConnectionFailure:
+      type: object
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        retry_at:
+          type: string
+          format: date-time
+        retry_action:
+          type: string
+        content_hash:
+          type: string
+        active_hash:
+          type: string
+        field_errors:
+          type: array
+          items:
+            type: object
+    ConnectionEnvelope:
+      type: object
+      properties:
+        data: {}
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/ConnectionFailure'
+            - type: 'null'
+    ConnectionListEnvelope:
+      type: object
+      properties:
+        data:
+          type: array
+          items: {}
+        error:
+          oneOf:
+            - $ref: '#/components/schemas/ConnectionFailure'
+            - type: 'null'
     Error:
       type: object
       properties:
@@ -1480,10 +2070,33 @@ components:
       properties:
         id:
           type: string
+          format: uuid
+        provider:
+          type: string
         name:
           type: string
-        host:
+        address:
           type: string
         port:
           type: integer
-      additionalProperties: true
+        status:
+          type: string
+        diagnostic:
+          type: string
+        reconnections:
+          type: integer
+          format: int64
+    ESPHomeInput:
+      type: object
+      required: [name, address, port]
+      properties:
+        name:
+          type: string
+          maxLength: 256
+        address:
+          type: string
+        port:
+          type: integer
+        encryption_key:
+          type: string
+          description: Optional 32-byte ESPHome key; write-only.

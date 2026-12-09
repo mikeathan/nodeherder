@@ -24,12 +24,12 @@ Source of truth: `backend/internal/ws/eventhub.go` and `frontend/src/store/modul
 | Type | Payload | Expected reply | Notes |
 | --- | --- | --- | --- |
 | `loadAutomations` | `{}` | `automations` | Full automation list |
-| `loadMetrics` | `{ id, expose?, from, to }` | `metrics` or `operationFailed` | `from`/`to` are Unix milliseconds; metrics queries are bounded by the hub |
+| `loadMetrics` | `{ id, expose?, from, to }` | `metrics` or `operationFailed` | `from`/`to` are Unix seconds (the handler calls `time.Unix`); metrics queries are bounded by the hub |
 | `loadAppConfig` | `{}` | `appConfig` or `operationFailed` | Supported; the shell normally loads the snapshot over HTTP |
 | `loadDashboardGroups` | `{}` | `dashboardGroups` or `operationFailed` | Full group map |
 | `loadMCPStatus` | `{}` | `mcpStatus` or `operationFailed` | Also emitted automatically on connect |
 | `loadSystemHealth` | `{}` | `systemHealth` or `operationFailed` | Also emitted automatically on connect |
-| `saveAutomation` | Automation object | `operationSuccess` or `operationFailed` | Broadcast state follows as `automations`/`automationUpdated` where applicable |
+| `saveAutomation` | Automation object | `operationSuccess` or `operationFailed` | Acknowledged only; the caller updates its local state |
 | `deleteAutomation` | `{ id }` | `automations` or `operationFailed` | Broadcast result: every tab converges |
 | `deleteAutomationTrigger` | `{ automationId, triggerName }` | `automationUpdated` or `operationFailed` | Broadcast result |
 | `deviceSetValue` | `{ id, name, value }` | No success ack | Confirmation arrives as `deviceUpdated`; a publish failure becomes `operationFailed` |
@@ -53,6 +53,7 @@ Source of truth: `backend/internal/ws/eventhub.go` and `frontend/src/store/modul
 | `restartMCP` | `{}` | `mcpStatus` (broadcast) | |
 | `stopMCP` | `{}` | `mcpStatus` (broadcast) | |
 | `startMCP` | `{}` | `mcpStatus` (broadcast) | |
+| `enableRemoteLogger` | `{ enabled }` | No reply | Emitted by the console store; the current hub switch has no case and ignores it (the console toggle is a no-op at the hub) |
 
 Unknown types are logged locally and ignored. Malformed JSON is ignored; it does not
 produce a reply.

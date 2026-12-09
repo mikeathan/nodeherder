@@ -15,8 +15,9 @@ and contributors need. Mostly NH-01 lightweight-path work.
   that is now protected.
 - [docs/sdd/repository-map.md:22](../sdd/repository-map.md) listed ApexCharts; the app uses
   chart.js (fixed 2026-12-09).
-- [docs/ci.md](../ci.md) said E2E uses file-level shards with `fullyParallel: false`; the config uses
-  `fullyParallel: true` and per-test sharding ([frontend/playwright.config.ts](../../frontend/playwright.config.ts)).
+- [docs/ci.md](../ci.md) already describes the current `fullyParallel: true` test-level
+  sharding ([frontend/playwright.config.ts](../../frontend/playwright.config.ts)); the older
+  file-level wording was corrected before this change.
 - Stray/personal files: `binary-chart-review.html` (root, 50 KB), `docs/notes`, `docs/auth/jwt`,
   `docs/mqtt/info`, `docs/*.json` device dumps (see SEC-01);
   `docs/archive/external-integrations-investigation.md` (54 KB research note).
@@ -62,8 +63,9 @@ and contributors need. Mostly NH-01 lightweight-path work.
 
 ## Verification
 
-Link checker passes; reviewers confirm accuracy against code (README examples may lag — verify
-contracts in code, per AGENTS.md).
+Link checker: a local relative-link/anchor check passed; a full automated checker is
+UNRUN. Reviewers confirm accuracy against code (README examples may lag — verify contracts
+in code, per AGENTS.md).
 
 Actual results (2026-12-09, local):
 
@@ -73,11 +75,12 @@ Actual results (2026-12-09, local):
   and rewrote `TODO.md` as a backlog pointer without personal data.
 - Archived the external-integrations research note under `docs/archive/` and updated
   every reference.
-- `docs/api/openapi.yaml` parses as YAML (56 paths, 70 operations, 17 schemas) and every
-  internal `$ref` resolves. The YAML was checked with PyYAML; a Redocly/OpenAPI linter is
-  still UNRUN because no linter is wired into CI yet.
-- No automated link checker is configured. Links were reviewed by inspection; a full
-  `lychee`/`markdown-link-check` run is UNRUN.
+- `docs/api/openapi.yaml` parses as YAML (56 paths, 70 operations, 22 schemas) and every
+  internal `$ref` resolves. `npx @redocly/cli lint docs/api/openapi.yaml` reports a valid
+  description with warnings only (mostly missing `operationId`/4xx responses); no
+  OpenAPI linter is wired into CI yet.
+- A local relative-link/anchor check passed. No automated link checker is configured in
+  CI; a full `lychee`/`markdown-link-check` run is UNRUN.
 - `git diff --check` is clean.
 - Maintainer accuracy/review of the API and security matrices is pending; this record
   does not claim approval.
@@ -87,7 +90,7 @@ Actual results (2026-12-09, local):
 | Workstream | Result |
 | --- | --- |
 | DOC-01 | Deferred: `docs/notes`, `docs/auth/jwt` and `docs/mqtt/info` are already absent (SEC-01/spec 075), but `binary-chart-review.html` and the `docs/*.json` device dumps remain. Replacing dumps with synthetic fixtures still needs SEC-01/maintainer review and was not part of this batch. |
-| DOC-02 | Repository map fixed (Chart.js, docs paths, MCP access); `TODO.md` rewritten as a backlog pointer; `ci.md` already matched the current E2E config. Opening the remaining valid TODO items as GitHub issues is a maintainer action (no GitHub CLI/auth in this environment). |
+| DOC-02 | Repository map fixed (Chart.js, docs paths, MCP access); `TODO.md` rewritten as a backlog pointer; `ci.md` already matched the current E2E config. Opening the remaining valid TODO items as GitHub issues is a maintainer action (no `gh` CLI in this environment). |
 | DOC-03 | `docs/operations.md` added and linked from setup/upgrade/service docs. |
 | DOC-04 | `SECURITY.md` added with exposure matrix, auth modes, reporting and hardening checklist. |
 | DOC-05 | `CONTRIBUTING.md` added; `CHANGELOG.md` points to GitHub Releases (the release job remains authoritative). |
