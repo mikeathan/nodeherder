@@ -205,13 +205,8 @@ func (b *BoltKeyValueDatabase) initLocked(bucketName string) error {
 	return tx.Commit()
 }
 
-// openLocked opens filename and recreates the root bucket. It is used after a
-// compaction swap and by the constructor before the database is shared.
-func (b *BoltKeyValueDatabase) openLocked() error {
-	return b.openLockedWithTimeout(time.Second)
-}
-
-// openLockedWithTimeout opens filename with a bounded bbolt lock wait.
+// openLockedWithTimeout opens filename with a bounded bbolt lock wait and recreates the
+// root bucket. It is used after a compaction swap and by lazy recovery.
 func (b *BoltKeyValueDatabase) openLockedWithTimeout(timeout time.Duration) error {
 	db, err := bolt.Open(b.filename, 0600, &bolt.Options{Timeout: timeout})
 	if err != nil {
