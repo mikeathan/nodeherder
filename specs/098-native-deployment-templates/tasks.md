@@ -26,4 +26,4 @@ Remaining review items (not tasks completed by this change):
 
 - Host install/runtime verification of the systemd sandbox and nginx reload (UNRUN).
 - A real Zigbee2MQTT major upgrade / rollback drill (UNRUN; runbook only).
-- CI link checking remains DOC-02/CI-07 follow-up.
+- CI link checking remains a DOC-02 follow-up.

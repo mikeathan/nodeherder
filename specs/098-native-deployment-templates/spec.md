@@ -12,7 +12,7 @@ behavior changes.
 
 Native (non-container) deployment guidance in the repository is stale and unsafe to copy:
 
-- `docs/service/*` hard-code `/home/mikeathan/dev/node-herder` and user `mikeathan`, use the
+- `docs/service/*` hard-code a personal home path and user name, use the
   old `node-herder` name, run a personal `npm start` frontend, and include both a
   `nodeherder.service` and `nodeherder-backend.service` for the same job (the former on the
   obsolete port 9080). None use an environment file, a dedicated service user, hardening,
@@ -161,10 +161,10 @@ nginx example preserves existing route/auth behavior.
 - Q2 — Should the Makefile be deleted? Decision: keep a small development Makefile. Existing
   backend docs referenced it and the corrected targets are cheap, testable with `make -n`,
   and do not overlap deployment (`manage-stack.sh`/systemd).
-- Q3 — Are the hardening directives safe for this process? Assumption: the backend is a
-  static Go binary with CGO disabled, listens on an unprivileged port, and only writes
-  `DATA_DIR`, `LOGS_DIR` and the state keyring directory. `PrivateDevices`, empty
-  `CapabilityBoundingSet` and `MemoryDenyWriteExecute` are therefore acceptable. Validate on
-  the target host if a future backend dependency changes this.
+- Q3 — Are the hardening directives safe for this process? Assumption: `make build-backend`
+  produces a static Go binary with `CGO_ENABLED=0`; it listens on an unprivileged port and only
+  writes `DATA_DIR`, `LOGS_DIR`, `CONFIGS_DIR` and the state keyring directory. `PrivateDevices`,
+  empty `CapabilityBoundingSet` and `MemoryDenyWriteExecute` are therefore acceptable. Validate
+  on the target host if a future backend dependency changes this.
 - Q4 — Does the runbook duplicate setup? Decision: it links to setup/backup/stack-manager
   sections for detail and owns only the upgrade sequence and rollback decisions.

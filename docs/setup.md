@@ -334,7 +334,8 @@ make the package public) before pulling.
 `--registry` may be replaced by `NODEHERDER_IMAGE_REGISTRY`. `--image-tag` is valid for
 `start` and `pull` only; those actions set both image names and pass `--no-build`, so a local
 build cannot silently replace the release. `rebuild` remains the local-source path. Roll back
-by running `pull`/`start` with the previous tag; data formats are compatible. For the full
+by running `pull`/`start` with the previous tag; data formats are compatible except across
+the 3.0.0 metrics migration, which needs the matching pre-upgrade backup. For the full
 backup → upgrade → verify → rollback sequence, including Zigbee2MQTT majors, use the
 [upgrade runbook](upgrade.md).
 
@@ -437,9 +438,9 @@ Alternatively, use `./scripts/manage-stack.sh rebuild frontend` from the reposit
 
 It serves nginx on host port 80 and proxies `/api/` and `/ws` to `backend:4110` on the
 Compose edge network. Vite variables are embedded at build time; changing
-container environment alone does not update them. For native static serving,
-`npm run build`, then `npm start`, which requires `.env.production` and uses
-`PORT` (default 9080); it has no nginx API proxy.
+container environment alone does not update them. For a Node preview rather than the native nginx template, `npm run build` then `npm start`,
+which requires `.env.production` and uses `PORT` (default 9080); it has no nginx API proxy.
+The supported native layout is in [`docs/service/`](service/README.md).
 
 ## Panel navigation
 
@@ -545,11 +546,14 @@ restart (the UI says so). If `MQTT_TLS_*` is set, the broker URL must use `ssl:/
 Keep secrets out of git, browser variables, and shared logs. Do not assume every
 environment filename is ignored: inspect the diff before committing.
 
-### Upgrade notes (specs 083/084, 088–090, 092)
+### Upgrade notes (specs 083/084, 088–090, 092, 094/095)
 
 The [upgrade runbook](upgrade.md) owns the ordered backup/upgrade/rollback procedure. These
 notes list the changes an upgrade from an older release must account for.
 
+- Spec 094/095 add metrics storage v2 and long-range rollups. Downgrading across the 3.0.0
+  storage migration cannot see post-migration readings; restore the matching pre-upgrade
+  backup instead. See [retention, storage and backup](history.md#retention-storage-and-backup).
 - Spec 092 adds saved `hub.timezone` and `mqtt.baseTopic`. Existing records resolve
   `HUB_TIMEZONE`/`TZ` and `MQTT_BASE_TOPIC` on first start and are rewritten on the next
   save. Changing the base topic needs a hub restart.

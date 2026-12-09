@@ -20,8 +20,7 @@ spec/plan process for a code change.
 ```bash
 # Compose
 ./scripts/manage-stack.sh status
-docker image inspect nodeherder-frontend:2.2.0 \
-  --format '{{index .Config.Labels "org.opencontainers.image.version"}}'
+docker image ls --format '{{.Repository}}:{{.Tag}}' | grep nodeherder
 
 # Native
 systemctl status nodeherder.target
@@ -47,7 +46,8 @@ managed keyrings; back up the environment files and keys separately.
 ./scripts/manage-stack.sh backup --to backups --include-keys
 
 # Verify the archive before relying on it.
-ARCHIVE=$(ls -t backups/nodeherder-*.tar.gz | head -1)
+ARCHIVE=$(ls -t backups/nodeherder-*.tar.gz 2>/dev/null | head -1)
+test -n "$ARCHIVE" || { echo "no backup archive found" >&2; exit 1; }
 tar -tzf "$ARCHIVE" | head
 tar -xOzf "$ARCHIVE" manifest.json
 ```
@@ -72,21 +72,29 @@ sudo systemctl start nodeherder.target
 
 Add `--include-keys` once `/var/lib/nodeherder/keys/` exists (it is created on first
 start). The flag requires the configured key directories to exist rather than silently
-omitting them. Copy `/var/lib/nodeherder/keys/` separately if you use an external keyring
-file. Move completed archives off the host; `/var/lib/nodeherder/backups` shares the same
-disk and does not protect against disk failure.
+omitting them. Copy the external key file (not the managed directory) separately if you use
+`INTEGRATION_KEYRING_FILE`/`DEVICE_PROVIDER_KEYRING_FILE`. Move completed archives off the host;
+`/var/lib/nodeherder/backups` shares the same disk and does not protect against disk failure.
 
-Copy `/etc/nodeherder/nodeherder.env`, `/var/lib/nodeherder/keys/` and the current binary
-and `frontend/dist` to a rollback location. Stop the backend before copying `data/` by hand;
-do not copy a running bbolt file.
+Verify the native archive before relying on it:
+
+```bash
+tar -tzf /var/lib/nodeherder/backups/nodeherder-*.tar.gz | head
+tar -xOzf /var/lib/nodeherder/backups/nodeherder-*.tar.gz manifest.json
+```
+
+Copy `/etc/nodeherder/nodeherder.env`, `/var/lib/nodeherder/keys/`, any configured
+external keyring files (`INTEGRATION_KEYRING_FILE`/`DEVICE_PROVIDER_KEYRING_FILE`), and the
+current binary and `frontend/dist` to a rollback location. Stop the backend before copying
+`data/` by hand; do not copy a running bbolt file.
 
 ## 3. Choose and pin the target
 
 ### Published images (recommended when no Go/Node toolchain is needed)
 
 ```bash
-./scripts/manage-stack.sh pull all --image-tag 2.2.0 --registry ghcr.io/<owner>
-./scripts/manage-stack.sh start all --image-tag 2.2.0 --registry ghcr.io/<owner>
+./scripts/manage-stack.sh pull all --image-tag 2.2.0 --registry 'ghcr.io/<owner>'
+./scripts/manage-stack.sh start all --image-tag 2.2.0 --registry 'ghcr.io/<owner>'
 ```
 
 The image tag drops the git `v` (`v2.2.0` → `2.2.0`). `--image-tag` is valid for `start` and
@@ -107,25 +115,31 @@ image; use `rebuild` after checking out a release.
 ### Native
 
 ```bash
+git fetch --tags
+git checkout vX.Y.Z
 make build-backend
 make build-frontend
 sudo systemctl stop nodeherder.target
 sudo install -o root -g root -m 0755 backend/nodeherder /opt/nodeherder/backend/nodeherder
-sudo cp -a frontend/dist/. /opt/nodeherder/frontend/dist/
+# Only when this release changes bundled definitions:
+# sudo cp -a backend/configs/. /opt/nodeherder/backend/configs/
+# sudo chown -R nodeherder:nodeherder /opt/nodeherder/backend/configs
 sudo systemctl start nodeherder.target
+curl -fsS http://127.0.0.1:4110/readyz
+sudo cp -a frontend/dist/. /opt/nodeherder/frontend/dist/
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
 ### Third-party pins (Mosquitto, Zigbee2MQTT, nginx)
 
-Compose pins exact tags in [`compose.yml`](../compose.yml): Mosquitto `2.0.23`,
-Zigbee2MQTT `2.14.4`, nginx `1.31.10-alpine`. Renovate opens PRs for updates; prefer those
-over hand-edits. To bump deliberately:
+[`compose.yml`](../compose.yml) pins Mosquitto `2.0.23` and Zigbee2MQTT `2.14.4`;
+[`frontend/Dockerfile`](../frontend/Dockerfile) pins nginx `1.31.10-alpine`. Renovate opens
+PRs for updates; prefer those over hand-edits. To bump deliberately:
 
-1. Change only the relevant `image:` tag (one component per change).
+1. Change only the relevant image tag or Dockerfile base (one component per change).
 2. `docker compose config -q` and `./scripts/manage-stack.sh validate all`.
-3. Pull and recreate: `./scripts/manage-stack.sh rebuild all` (or `pull` + `rebuild` for the
-   selected scope).
+3. Pull and recreate: `./scripts/manage-stack.sh rebuild all` (`rebuild` pulls/builds; use a
+   scope for one component).
 4. Follow the Zigbee2MQTT notes below for a major bump, not just a tag change.
 
 Do not combine a NodeHerder release with a broker or Zigbee2MQTT major upgrade in one
@@ -139,14 +153,17 @@ the old frontend for the short overlap.
 
 | Deployment | Order |
 | --- | --- |
-| Compose (`all`) | `start`/`rebuild` both; Compose starts Mosquitto → backend → frontend. Verify backend readiness before using the UI. |
+| Compose (`all`) | Mosquitto starts first; backend and frontend start in parallel (frontend has no `depends_on`). To enforce backend-first, run `./scripts/manage-stack.sh rebuild backend`, verify `/readyz`, then `./scripts/manage-stack.sh rebuild frontend`. |
 | Compose manual | Backend service first, then the frontend/nginx container. |
 | Native | Stop target, install backend binary + configs, start backend, verify `/readyz`, then copy `frontend/dist` and reload nginx. |
 | Zigbee2MQTT/Mosquitto major | Upgrade separately from the NodeHerder release; verify the broker/Z2M and devices before upgrading NodeHerder. |
 
-Data formats are compatible across released tags; no manual migration is required for a
-normal patch/minor upgrade. A MAJOR release that changes storage or required configuration
-will say so in its release notes and must include a migration/recovery path.
+Data formats are compatible across released tags except across the metrics storage v2
+migration (spec 094, released 3.0.0). An older binary can read pre-migration data but cannot
+see post-migration readings, so a rollback across that boundary is only lossless by
+restoring the matching pre-upgrade backup. Release notes identify such a migration; normal
+patch/minor upgrades do not need manual migration. See
+[retention, storage and backup](history.md#retention-storage-and-backup).
 
 ## 5. Zigbee2MQTT major upgrades
 
@@ -189,12 +206,24 @@ software rollback with compatible data is faster and avoids losing post-upgrade 
 
 | Path | Rollback |
 | --- | --- |
-| Published image | `./scripts/manage-stack.sh start all --image-tag PREVIOUS --registry ghcr.io/<owner>` |
+| Published image | `./scripts/manage-stack.sh start all --image-tag PREVIOUS --registry 'ghcr.io/<owner>'` |
 | Local-build Compose | `git checkout PREVIOUS_TAG` (or previous commit) then `./scripts/manage-stack.sh rebuild all` |
 | Compose data | `./scripts/manage-stack.sh restore --from backups/nodeherder-….tar.gz` (stops backend, validates, keeps `.restore-old-*`) |
 | Native software | Reinstall the previous binary and `frontend/dist`, then `sudo systemctl restart nodeherder-backend` and reload nginx |
-| Native data | Stop the target and run `/opt/nodeherder/backend/nodeherder -restore <archive>` with the environment file, or move the previous `data`/`configs` directories back |
+| Native data | Stop the target and run the explicit `-restore` recipe below, or move the previous `data`/`configs` directories back |
 | Zigbee2MQTT | Restore the image tag, then the `zigbee2mqtt-data` backup if the network/config is wrong |
+
+Native restore recipe:
+
+```bash
+sudo systemctl stop nodeherder.target
+sudo -u nodeherder bash -c '
+  set -a; . /etc/nodeherder/nodeherder.env; set +a
+  cd /opt/nodeherder/backend
+  ./nodeherder -restore <archive>
+'
+sudo systemctl start nodeherder.target
+```
 
 `restore` replaces data and configs; it is destructive after validation. Verify the archive
 and keep the `.restore-old-<timestamp>` directories until the hub is healthy.

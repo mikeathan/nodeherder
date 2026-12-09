@@ -31,7 +31,7 @@ backup/restore and fewer moving parts in the stack manager.
 - Stale native assets (resolved by spec 098): `docs/service/*` previously hard-coded a personal
   home path and the old `node-herder` name; `docs/nginx/nodeherder_config` proxied `/ws/` while
   the app uses `/ws`; `makefile` removed `./nodeherder` at the repo root instead of
-  `backend/nodeherder` and used `npm install` ([makefile:9](../../makefile)).
+  `backend/nodeherder` and used `npm install` ([makefile](../../makefile)).
 - `setup-backend.sh` defects: see BEC-07.
 
 ## Workstreams
@@ -88,14 +88,14 @@ Restore validates the archive and version before swapping contents, keeps rollba
 directories, and restores managed keyrings only with `--include-keys` (NH-03). Archive
 rotation and a browser restore action remain open. Restore drill is in the CI smoke job.
 
-**DEP-08.** Native assets in `docs/service/`: a hardened backend unit for user `nodeherder`,
+**DEP-08.** Native assets in [docs/service/](../service/README.md): a hardened backend unit for user `nodeherder`,
 `WorkingDirectory=/opt/nodeherder/backend`, `EnvironmentFile=/etc/nodeherder/nodeherder.env`,
-`ProtectSystem=strict`, `StateDirectory=nodeherder` and `ReadWritePaths=` for data/logs, plus
+`ProtectSystem=strict`, `StateDirectory=nodeherder` and `ReadWritePaths=` for data/logs/configs, plus
 `nodeherder.target`. nginx serves `frontend/dist` and proxies `/api/`, `/api/mcp/events` and
 `/ws` to `127.0.0.1:4110`. The Makefile keeps development targets (`build`, `dev`, `test`,
 `lint`, `clean`) and never replaces `manage-stack.sh` for deployment.
 
-**DEP-09.** `docs/upgrade.md` runbook: pre-upgrade backup (compose/native, keyrings), pinned-image
+**DEP-09.** The [upgrade runbook](../upgrade.md): pre-upgrade backup (compose/native, keyrings), pinned-image
 bump, backend-before-frontend order, Z2M major upgrade notes (config keys removed, e.g.
 `permit_join`), rollback by tag/image/binary, and post-upgrade verification.
 
@@ -116,7 +116,7 @@ bump, backend-before-frontend order, Z2M major upgrade notes (config keys remove
 
 - Nonroot image requires host directory ownership change → release note + stack-manager check (MINOR with warning; MAJOR if enforced).
 - Compose consolidation: container names kept (`nodeherder-backend` etc.) so logs/status commands keep working.
-- Rollback: previous tag images (DEP-06) + previous compose files; data formats unchanged.
+- Rollback: previous tag images (DEP-06) + previous compose files; this deployment change does not alter storage. A rollback across the 3.0.0 metrics migration still requires the matching pre-upgrade backup.
 
 ## Traceability and verification
 

@@ -11,8 +11,8 @@ or Vue code changes.
 
 Current evidence (read 2026-12-08):
 
-- `docs/service/` held four units: a backend unit with `/home/mikeathan/dev/node-herder`
-  and `User=mikeathan`, an npm `start` frontend unit, a duplicate single-service unit on
+- `docs/service/` held four units: a backend unit with a personal home path and user name,
+  an npm `start` frontend unit, a duplicate single-service unit on
   port 9080, and a target using `Requires=`.
 - `docs/nginx/nodeherder_config` proxied `/` to a Node port, used `Connection
   $http_connection` and a hard-coded `"Upgrade"`, and matched only `/ws/`.
@@ -149,11 +149,11 @@ UNRUN and reasons:
   major; `permit_join` is the known example, not an exhaustive list.
 - `make run-frontend` serves the built SPA on 9080 with no API proxy; `make dev` or nginx is
   the complete local path. This is documented rather than changed.
-- Link checking is a local script, not a CI gate (DOC-02/CI-07 remain open). No exceptions;
+- Link checking is a local script, not a CI gate (DOC-02 remains open). No exceptions;
   constitutions are proposals.
 
 ## Completion
 
-Implemented locally on `ops/097-e2e-and-release-readiness` as spec 098. Changed docs,
+Implemented locally on `ops/098-release-readiness` as spec 098. Changed docs,
 native service templates, nginx example and Makefile; no production Go/Vue diff. Review the
 local checks and the UNRUN host/runtime items above before merge.

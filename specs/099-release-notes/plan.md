@@ -21,8 +21,9 @@ Design:
    - If `gh release view "$TAG"` succeeds, `gh release edit "$TAG" --title "$TAG"`;
      otherwise `gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"`.
      The release URL is written to the job summary.
-2. No checkout: `gh` works against the repository API and the tag already exists
-   remotely. The job never creates or updates a tag ref.
+2. Checkout the run commit with tags (`fetch-depth: 0`) and resolve the tag from
+   `git tag --points-at HEAD`; the job never creates or updates a tag ref and reruns of only
+   this job do not depend on another job output.
 3. Keep `tag` and `publish` unchanged, including their existing permissions.
 4. Docs: `docs/ci.md` table, permissions sentence, rerun guidance and local inspection;
    `docs/improvement-plans/06-ci-tooling.md` status, design and traceability; and the
@@ -91,7 +92,7 @@ shellchecked here; `actionlint` passed the workflow structure and expressions.
 
 ## Completion
 
-Implemented on branch `ops/097-e2e-and-release-readiness` without committing. Local
+Implemented on branch `ops/098-release-readiness` and committed on this branch. Local
 verification: `actionlint` clean, `git diff --check` clean, YAML/expression review
 recorded above. Unrun: the next main-push release, `gh release view` verification in the
 real repository, and any notes-generation behaviour that depends on repository history.

@@ -24,11 +24,18 @@ The systemd unit runs as the system user `nodeherder`, with `ProtectSystem=stric
 are writable. nginx serves the SPA from `frontend/dist`; there is no Node process in this
 layout.
 
+> **Network exposure.** `-port 4110` binds all interfaces. nginx is on the same host, so
+> restrict inbound 4110 to loopback unless another host genuinely needs the API directly.
+> For example, with ufw: `sudo ufw allow from 127.0.0.1 to any port 4110 proto tcp` and
+> `sudo ufw deny 4110/tcp` (adjust for your firewall; keep broker/outbound traffic working).
+> `/healthz` and `/readyz` are not proxied by nginx; probe them on loopback.
+
 ## Install
 
 ```bash
-# 1. Service user and directories (idempotent on a fresh host).
-sudo useradd --system --home /var/lib/nodeherder --shell /usr/sbin/nologin nodeherder
+# 1. Service user and directories (idempotent on a fresh host or an existing user).
+id -u nodeherder >/dev/null 2>&1 || sudo useradd --system --user-group \
+  --home-dir /var/lib/nodeherder --shell /usr/sbin/nologin nodeherder
 sudo install -d -o root -g root -m 0755 /opt/nodeherder /opt/nodeherder/backend /opt/nodeherder/frontend
 sudo install -d -o nodeherder -g nodeherder -m 0750 \
   /opt/nodeherder/backend/data /opt/nodeherder/backend/logs
@@ -65,6 +72,9 @@ sudo ln -sfn /etc/nginx/sites-available/nodeherder /etc/nginx/sites-enabled/node
 sudo nginx -t
 sudo systemctl reload nginx
 ```
+
+If the broker disables anonymous access, set `MQTT_USER`/`MQTT_PASS` (and optionally
+`MQTT_CLIENT_ID`) in the environment file; the default broker setup writes those credentials.
 
 The backend needs a reachable MQTT broker and, for Zigbee devices, Zigbee2MQTT. Those are
 separate host services in native mode; the units here manage NodeHerder only. `MQTT_URL` in

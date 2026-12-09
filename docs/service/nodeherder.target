@@ -3,7 +3,6 @@ Description=NodeHerder application
 Documentation=file:/opt/nodeherder/docs/upgrade.md
 Wants=nodeherder-backend.service
 After=network-online.target nodeherder-backend.service
-AllowIsolate=yes
 
 [Install]
 WantedBy=multi-user.target

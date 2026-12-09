@@ -15,13 +15,15 @@ help:
 	@echo "  run-backend     Build then run the backend from backend/"
 	@echo "  run-frontend    Serve the built SPA through frontend/npm start"
 	@echo "  test            Run backend and frontend unit tests"
+	@echo "  test-backend    Run Go tests"
+	@echo "  test-frontend   Run Jest"
 	@echo "  lint            go vet and frontend eslint"
 	@echo "  clean           Remove backend/nodeherder and frontend/dist"
 
 build: build-backend build-frontend
 
 build-backend:
-	cd backend && go build -o nodeherder .
+	cd backend && CGO_ENABLED=0 go build -o nodeherder .
 
 build-frontend:
 	cd frontend && npm ci && npm run build

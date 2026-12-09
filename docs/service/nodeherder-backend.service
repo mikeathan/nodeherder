@@ -11,6 +11,8 @@ User=nodeherder
 Group=nodeherder
 WorkingDirectory=/opt/nodeherder/backend
 EnvironmentFile=/etc/nodeherder/nodeherder.env
+# Binds :4110. Restrict inbound 4110 to loopback (nginx is local) with the host firewall;
+# see docs/service/README.md.
 ExecStart=/opt/nodeherder/backend/nodeherder -port 4110
 
 # Restart on crashes, but not after an operator-requested stop.
