@@ -55,7 +55,7 @@ func (de *DeviceEvent) IsManual() bool {
 func (de *DeviceEvent) runContext(state *DeviceContext) AutomationContext {
 	var exposes map[string]*devices.Entity
 	if de.device != nil {
-		exposes = de.device.Exposes
+		exposes = de.device.ExposesSnapshot()
 	}
 	return NewRunContext(state, exposes, de.manual)
 }

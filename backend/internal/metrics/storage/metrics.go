@@ -806,15 +806,15 @@ func (s *MetricsRepo) setMigrationState(state, errorCategory string) {
 }
 
 func (s *MetricsRepo) prepareExposeCollectors(device *devices.Device, from, to time.Time) (map[string]domain.ExposeResult, error) {
-	exposeNames := make([]string, 0, len(device.Exposes))
-	for k := range device.Exposes {
-		exposeNames = append(exposeNames, k)
-	}
+	exposeNames := device.ExposeNames()
 	sort.Strings(exposeNames)
 
 	collectors := make(map[string]domain.ExposeResult, len(exposeNames))
 	for _, name := range exposeNames {
-		ex := device.Exposes[name]
+		ex, ok := device.GetExpose(name)
+		if !ok || ex == nil {
+			continue
+		}
 		r, err := domain.NewExposeResult(ex.Name, ex.Type, domain.AggNone, from, to)
 		if err != nil {
 			// unknown expose type, skip

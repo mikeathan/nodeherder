@@ -286,6 +286,13 @@ func NewAppConfigCache(store Repository, task []Task) (*AppConfigCache, error) {
 	} else {
 		config.Hub.Timezone = timezone
 	}
+	// Backup scheduling backfills disabled for legacy records; an out-of-range
+	// retention count (manual edits) clamps to the default instead of failing.
+	if config.Hub.Backup == nil {
+		config.Hub.Backup = DefaultBackupConfig()
+	} else if config.Hub.Backup.RetentionCount < MinBackupRetentionCount || config.Hub.Backup.RetentionCount > MaxBackupRetentionCount {
+		config.Hub.Backup.RetentionCount = DefaultBackupRetentionCount
+	}
 	if config.MQTT == nil {
 		config.MQTT = DefaultMQTTConfig()
 	} else {
@@ -397,6 +404,7 @@ func cloneHubConfig(hub *HubConfig) *HubConfig {
 	copy.Logger = clonePointer(hub.Logger)
 	copy.MCP = clonePointer(hub.MCP)
 	copy.Assistant = clonePointer(hub.Assistant)
+	copy.Backup = clonePointer(hub.Backup)
 	return &copy
 }
 
@@ -609,6 +617,38 @@ func (s *AppConfigCache) SaveHistoryConfig(historyConfig *HistoryConfig) (*AppCo
 	s.reloadTasks(s.appConfig)
 
 	return s.publicSnapshotLocked(), nil
+}
+
+// SaveBackupConfig persists scheduled-backup settings after validation. The
+// caller (backup maintenance handler) re-arms the scheduler only on success.
+// The in-memory pointer is restored on save failure so readers never observe
+// settings that were not persisted.
+func (s *AppConfigCache) SaveBackupConfig(backupConfig *BackupConfig) error {
+	if err := ValidateBackupConfig(backupConfig); err != nil {
+		return err
+	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+
+	previous := s.appConfig.Hub.Backup
+	s.appConfig.Hub.Backup = clonePointer(backupConfig)
+
+	if err := s.store.SaveAppConfig(s.appConfig); err != nil {
+		s.appConfig.Hub.Backup = previous
+		return err
+	}
+	return nil
+}
+
+// LoadBackupConfig returns an owned copy of the scheduled-backup settings, or
+// the disabled default when none has been saved yet.
+func (s *AppConfigCache) LoadBackupConfig() *BackupConfig {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	if s.appConfig == nil || s.appConfig.Hub == nil || s.appConfig.Hub.Backup == nil {
+		return DefaultBackupConfig()
+	}
+	return clonePointer(s.appConfig.Hub.Backup)
 }
 
 // SaveMCPConfig persists MCP settings without exposing private Home placements.

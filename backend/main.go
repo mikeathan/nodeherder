@@ -42,6 +42,13 @@ func main() {
 	case "restore":
 		os.Exit(runRestore(args.restorePath))
 	}
+	// A browser-staged restore (spec 103) applies before integrations bootstrap
+	// or the store opens any database. Offline maintenance modes above exit
+	// first, so a CLI restore takes precedence for that invocation. A failed
+	// rollback is fatal: never boot on mixed old/new data.
+	if applyStagedRestore() {
+		os.Exit(1)
+	}
 	if err := run(args.port, buildVersion); err != nil {
 		utils.LogErrorf("startup or shutdown failed: %v", err)
 		os.Exit(1)

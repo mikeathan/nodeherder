@@ -145,7 +145,8 @@ test('online compaction confirms, reports freed bytes and refreshes usage', { ta
     });
   });
   await signIn(page, '/settings?section=storage');
-  await expect(page.locator('.nh-kv dd').first()).toContainText('1 MB');
+  const usageCard = page.locator('.nh-card', { has: page.getByRole('heading', { level: 3, name: 'Usage' }) });
+  await expect(usageCard.locator('.nh-kv dd').first()).toContainText('1 MB');
   await page.getByRole('button', { name: 'Compact database', exact: true }).click();
 
   const dialog = page.getByRole('dialog', { name: /Compact the metrics database/ });
@@ -153,6 +154,138 @@ test('online compaction confirms, reports freed bytes and refreshes usage', { ta
   await dialog.getByRole('button', { name: 'Compact database', exact: true }).click();
   await expect(page.getByText(/Reclaimed/)).toBeVisible();
   expect(calls).toBe(1);
-  await expect(page.locator('.nh-kv dd').first()).toContainText('512 KB');
+  await expect(usageCard.locator('.nh-kv dd').first()).toContainText('512 KB');
   expect(gets).toBeGreaterThanOrEqual(2);
+});
+
+test('failed staged restore banner reports the quarantine', async ({ page }) => {
+  await page.route('**/api/system/backup/status', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        schedule: { enabled: false, retentionCount: 7, running: false, lastRunAt: null, nextRunAt: null, lastError: '', scheduledCount: 0 },
+        stagedRestore: { present: false, failedCount: 1 },
+      },
+    })
+  );
+  await signIn(page, '/settings?section=storage');
+  await expect(page.getByText(/staged restore failed at the last startup/)).toBeVisible();
+});
+
+test('backup download saves the hub archive', async ({ page }) => {
+  await page.route('**/api/system/backup', (route) =>
+    route.fulfill({
+      status: 200,
+      headers: {
+        'content-disposition': 'attachment; filename="nodeherder-backup-3.2.0-20261209T000000Z.tar.gz"',
+        'content-type': 'application/gzip',
+        'access-control-expose-headers': 'content-disposition',
+      },
+      body: Buffer.from('archive-bytes'),
+    })
+  );
+  await signIn(page, '/settings?section=storage');
+  const downloading = page.waitForEvent('download');
+  await page.getByRole('button', { name: 'Download backup', exact: true }).click();
+  const download = await downloading;
+  expect(download.suggestedFilename()).toBe('nodeherder-backup-3.2.0-20261209T000000Z.tar.gz');
+  await expect(page.getByText(/Backup downloaded/)).toBeVisible();
+});
+
+test('backup download busy state reports inline', async ({ page }) => {
+  await page.route('**/api/system/backup', (route) =>
+    route.fulfill({ status: 409, contentType: 'text/plain', body: 'a backup is already running' })
+  );
+  await signIn(page, '/settings?section=storage');
+  await page.getByRole('button', { name: 'Download backup', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('already running');
+});
+
+test('scheduled backup settings save toggle and retention', async ({ page }) => {
+  let saved: unknown;
+  let enabled = false;
+  let retentionCount = 7;
+  await page.route('**/api/system/backup/status', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        schedule: {
+          enabled,
+          retentionCount,
+          running: false,
+          lastRunAt: null,
+          nextRunAt: enabled ? '2026-12-10T03:00:00Z' : null,
+          lastError: '',
+          scheduledCount: 0,
+        },
+        stagedRestore: { present: false, failedCount: 0 },
+      },
+    })
+  );
+  await page.route('**/api/system/backup/config', async (route) => {
+    saved = route.request().postDataJSON();
+    ({ enabled, retentionCount } = saved as { enabled: boolean; retentionCount: number });
+    await route.fulfill({ status: 200, contentType: 'application/json', json: saved });
+  });
+  await signIn(page, '/settings?section=storage');
+  await expect(page.getByRole('heading', { level: 3, name: 'Backup' })).toBeVisible();
+
+  await page.getByRole('switch', { name: 'Scheduled backups' }).click();
+  await page.getByLabel('Backups to keep').fill('3');
+  await page.getByRole('button', { name: 'Save schedule', exact: true }).click();
+  await expect(page.getByText('Scheduled backups on — keeping the newest 3.')).toBeVisible();
+  expect(saved).toEqual({ enabled: true, retentionCount: 3 });
+});
+
+test('restore validates, stages with confirmation, and discards', async ({ page }) => {
+  let staged = false;
+  const summary = {
+    archiveVersion: 1,
+    appVersion: '3.2.0',
+    createdAt: '2026-12-09T00:00:00Z',
+    includeKeys: false,
+    sources: ['settings.db'],
+  };
+  await page.route('**/api/system/backup/status', (route) =>
+    route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        schedule: { enabled: false, retentionCount: 7, running: false, lastRunAt: null, nextRunAt: null, lastError: '', scheduledCount: 0 },
+        stagedRestore: { present: staged, failedCount: 0 },
+      },
+    })
+  );
+  await page.route('**/api/system/backup/restore/validate', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', json: summary })
+  );
+  await page.route('**/api/system/backup/restore/stage', async (route) => {
+    staged = true;
+    await route.fulfill({ status: 200, contentType: 'application/json', json: { ...summary, staged: true } });
+  });
+  await page.route('**/api/system/backup/restore/staged', async (route) => {
+    staged = false;
+    await route.fulfill({ status: 200, contentType: 'application/json', json: { staged: false } });
+  });
+  await signIn(page, '/settings?section=storage');
+
+  await page.getByLabel('Backup archive file').setInputFiles({
+    name: 'nodeherder-backup-3.2.0-20261209T000000Z.tar.gz',
+    mimeType: 'application/gzip',
+    buffer: Buffer.from('archive-bytes'),
+  });
+  await page.getByRole('button', { name: 'Check and stage restore', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Restore this backup/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('backend next starts');
+  await dialog.getByRole('button', { name: 'Stage restore', exact: true }).click();
+
+  await expect(page.getByText(/Restore staged\. Restart the backend/)).toBeVisible();
+  await expect(page.getByText(/A restore is staged/)).toBeVisible();
+
+  await page.getByRole('button', { name: 'Discard staged restore', exact: true }).click();
+  await expect(page.getByText(/Staged restore discarded/)).toBeVisible();
+  await expect(page.getByText(/A restore is staged/)).toHaveCount(0);
 });

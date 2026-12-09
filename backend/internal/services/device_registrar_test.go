@@ -210,6 +210,69 @@ func TestRegisterBridgeSkipsUnsupportedExposeTypes(t *testing.T) {
 	}
 }
 
+func TestRegisterBridgeReconcilesExistingDeviceSchema(t *testing.T) {
+	repo := repository.NewMemoryDeviceRepo()
+	store := utils_test.CreateStoreFromDeviceRepo(repo)
+	eventHub := &mocks.MockEventHub{}
+	registrar := services.NewHubRegisterService(store, eventHub, 30000)
+
+	numeric := func(name string) devices.BridgeExpose {
+		return devices.BridgeExpose{
+			Type:     "numeric",
+			Access:   devices.ReadBridgeAccessMode,
+			Name:     name,
+			Property: name,
+		}
+	}
+	bridgeInfo := &devices.BridgeInfo{
+		FriendlyName: "Kitchen",
+		IeeeAddress:  "0xrecon",
+		Type:         "EndDevice",
+		PowerSource:  "Mains",
+	}
+	bridgeInfo.Definition.Exposes = []devices.BridgeExpose{numeric("temperature"), numeric("humidity")}
+
+	registrar.RegisterBridge([]*devices.BridgeInfo{bridgeInfo})
+	device, err := store.FindDeviceById("0xrecon")
+	if err != nil {
+		t.Fatalf("find seeded device: %v", err)
+	}
+	temperature, ok := device.GetExpose("temperature")
+	if !ok {
+		t.Fatal("seeded device missing temperature expose")
+	}
+	temperature.SetData(21.5)
+
+	// Fresh definition while the hub was down: temperature kept (new unit),
+	// humidity removed, power added.
+	unit := "\u00b0F"
+	updated := numeric("temperature")
+	updated.Unit = unit
+	bridgeInfo.Definition.Exposes = []devices.BridgeExpose{updated, numeric("power")}
+	registrar.RegisterBridge([]*devices.BridgeInfo{bridgeInfo})
+
+	device, err = store.FindDeviceById("0xrecon")
+	if err != nil {
+		t.Fatalf("find reconciled device: %v", err)
+	}
+	temperature, ok = device.GetExpose("temperature")
+	if !ok {
+		t.Fatal("retained expose missing after reconcile")
+	}
+	if got := temperature.GetData(); got != 21.5 {
+		t.Fatalf("retained value = %v, want preserved 21.5", got)
+	}
+	if temperature.Unit != unit {
+		t.Fatalf("retained expose unit = %q, want fresh %q", temperature.Unit, unit)
+	}
+	if _, ok := device.GetExpose("humidity"); ok {
+		t.Fatal("removed expose should be dropped")
+	}
+	if _, ok := device.GetExpose("power"); !ok {
+		t.Fatal("new expose should be added")
+	}
+}
+
 func TestDefaultDebounceforDiagnosticExposes(t *testing.T) {
 
 	bridgeInfoFile := filepath.Join("../../../docs", "device_bridge.json")

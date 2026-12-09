@@ -20,7 +20,7 @@
   /** Screen-reader and visible copy for one freshness band. */
   const prefix = computed(() => {
     if (props.short) return '';
-    if (props.mode === 'seen') return 'Last seen';
+    if (props.mode === 'seen') return 'Last known';
     return freshness.value === 'stale' ? 'Last known' : 'Updated';
   });
   const suffix = computed(() => (freshness.value === 'quiet' ? ' · not reporting' : freshness.value === 'stale' ? ' · stale' : ''));

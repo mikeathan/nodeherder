@@ -16,6 +16,7 @@ import (
 	"node-herder/store"
 	utils_test "node-herder/testing"
 	"node-herder/utils"
+	"path/filepath"
 	"reflect"
 	"strings"
 	"sync"
@@ -289,5 +290,83 @@ func TestBridgeRemovalWaitsForDeviceLaneAndLeavesOtherLanesFree(t *testing.T) {
 	}
 	if !reflect.DeepEqual(calls, []string{"broadcast"}) {
 		t.Fatalf("removal response changed: %v", calls)
+	}
+}
+
+// TestHandleDeviceAvailabilityChangedPersistsSnapshot covers the spec 102
+// availability-persistence branch with a bridge-configured mapper, so the
+// device is stored under its IEEE key and FindDeviceById(p.Id) succeeds.
+func TestHandleDeviceAvailabilityChangedPersistsSnapshot(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "devices.db")
+	repo, err := repository.NewFileDeviceRepoFromFile(filename, repository.WithDeviceFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app, err := store.NewAppStore(repo, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.StoreBridgeInfoList([]*devices.BridgeInfo{{
+		FriendlyName: "Kitchen",
+		IeeeAddress:  "0xavail",
+	}}); err != nil {
+		t.Fatal(err)
+	}
+
+	device, err := devices.CreateNewDevice("0xavail", "Kitchen", "mqtt", nil, map[string]interface{}{
+		"id":         "0xavail",
+		"brightness": 10,
+		"last_seen":  "2026-12-09T10:00:00Z",
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := app.StoreDevice("Kitchen", device); err != nil {
+		t.Fatal(err)
+	}
+
+	// Simulate the availability timer's transition on the shared device.
+	expose, ok := device.GetExpose("brightness")
+	if !ok {
+		t.Fatal("brightness expose missing")
+	}
+	expose.SetData(float64(42))
+	device.SetAvailability(devices.OfflineAvailability)
+	device.SetLastSeen("2026-12-09T11:00:00Z")
+
+	eventHub := mocks.NewMockEventHub()
+	eventHub.SetMockBroadcastEvent(func(string, interface{}) error { return nil })
+	h := &HubController{store: app, eventHub: eventHub}
+	h.handleDeviceAvailabilityChanged(&devices.UpdatePackage{
+		Id:           "0xavail",
+		Availability: devices.OfflineAvailability,
+		LastSeen:     "2026-12-09T11:00:00Z",
+	})
+
+	if err := repo.FlushPending(); err != nil {
+		t.Fatal(err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopened, err := repository.NewFileDeviceRepoFromFile(filename, repository.WithDeviceFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	loaded, err := reopened.FindDevice("0xavail")
+	if err != nil {
+		t.Fatalf("availability snapshot was not persisted: %v", err)
+	}
+	loadedExpose, ok := loaded.GetExpose("brightness")
+	if !ok {
+		t.Fatal("restored brightness expose missing")
+	}
+	if got := loadedExpose.GetData(); got != float64(42) {
+		t.Fatalf("persisted brightness = %v, want 42 (availability-change snapshot)", got)
+	}
+	if loaded.LastSeen != "2026-12-09T11:00:00Z" {
+		t.Fatalf("persisted last_seen = %q, want availability-change time", loaded.LastSeen)
 	}
 }

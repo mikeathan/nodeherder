@@ -225,7 +225,7 @@ func (s *appStore) CompactMetrics() (storage.CompactionResult, error) {
 }
 
 func (s *appStore) ViewMetrics(device *devices.Device, from time.Time, to time.Time) (*metrics.DeviceMetricsResult, error) {
-	utils.LogDebugf("ViewMetrics: deviceId=%s from=%s to=%s exposeCount=%d", device.Id, from.Format(time.RFC3339), to.Format(time.RFC3339), len(device.Exposes))
+	utils.LogDebugf("ViewMetrics: deviceId=%s from=%s to=%s exposeCount=%d", device.Id, from.Format(time.RFC3339), to.Format(time.RFC3339), device.ExposeCount())
 	result, err := s.metrics.ViewDeviceTimeRange(device, from, to)
 	if err != nil {
 		utils.LogDebugf("ViewMetrics: error for deviceId=%s: %v", device.Id, err)
@@ -461,7 +461,8 @@ func (s *appStore) ResolveFriendlyName(friendlyName string) string {
 
 // Close flushes and releases resources owned by the store with a five-second shutdown
 // budget. The HTTP server calls CloseContext through a shutdown hook after requests have
-// drained. Device and bridge state are memory-only.
+// drained. Device snapshots flush through the file-backed device repository (spec 102);
+// bridge state stays memory-only and is rebuilt from MQTT.
 func (s *appStore) Close() error {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -491,6 +492,9 @@ func (s *appStore) CloseContext(ctx context.Context) error {
 	if s.assistantRepo != nil {
 		errs = append(errs, closeStoreResource(ctx, "assistant", s.assistantRepo.Close))
 	}
+	if s.devices != nil {
+		errs = append(errs, closeStoreResource(ctx, "devices", s.devices.Close))
+	}
 	return errors.Join(errs...)
 }
 
@@ -507,10 +511,11 @@ func closeStoreResource(ctx context.Context, name string, closeFn func() error) 
 	}
 }
 
-// BackupSources names the persisted state owned by the store. Device and bridge state is
-// memory-only and is rebuilt from MQTT, so it is intentionally absent.
+// BackupSources names the persisted state owned by the store. Device snapshots
+// are included when the device repository can snapshot (spec 102); bridge
+// inventory stays memory-only and is rebuilt from retained MQTT messages.
 func (s *appStore) BackupSources() []backup.Source {
-	sources := make([]backup.Source, 0, 4)
+	sources := make([]backup.Source, 0, 5)
 	if s.config != nil {
 		sources = append(sources, backup.Source{Name: "settings.db", Snapshotter: s.config})
 	}
@@ -519,6 +524,9 @@ func (s *appStore) BackupSources() []backup.Source {
 	}
 	if s.assistantRepo != nil {
 		sources = append(sources, backup.Source{Name: "assistant.db", Snapshotter: s.assistantRepo})
+	}
+	if snapshotter, ok := s.devices.(storage.Snapshotter); ok {
+		sources = append(sources, backup.Source{Name: "devices.db", Snapshotter: snapshotter})
 	}
 	revokedSessions := filepath.Join(utils.GetDataDir(), "revoked-sessions.json")
 	sources = append(sources, backup.Source{Name: "revoked-sessions.json", File: revokedSessions, Optional: true})

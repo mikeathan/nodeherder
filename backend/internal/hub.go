@@ -99,6 +99,15 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	router.POST("/api/system/storage/compact", api.NewSystemStorageCompactHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store, storageUsage))
 	if configuration.backup != nil {
 		router.GET("/api/system/backup", api.NewSystemBackupHandler(configuration.backup))
+		// Spec 103 maintenance routes: all behind the same protected middleware.
+		// Uploads stream past the 1 MiB wrapper under their own 2 GiB cap.
+		maintenance := api.NewBackupMaintenance(configuration.backupScheduler, store.AppConfig(),
+			ratelimiter.NewWindowRateLimiter(1, 10*time.Second), ratelimiter.NewWindowRateLimiter(1, 10*time.Second), utils.GetDataDir())
+		router.GET("/api/system/backup/status", api.NewBackupStatusHandler(maintenance))
+		router.POST("/api/system/backup/config", api.NewBackupConfigHandler(maintenance))
+		router.POSTStreaming("/api/system/backup/restore/validate", api.NewBackupRestoreValidateHandler(maintenance))
+		router.POSTStreaming("/api/system/backup/restore/stage", api.NewBackupRestoreStageHandler(maintenance))
+		router.DELETE("/api/system/backup/restore/staged", api.NewBackupRestoreDiscardHandler(maintenance))
 	}
 	health := configuration.systemHealth
 	if health == nil {
@@ -350,8 +359,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	})
 	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage))
 
-	// Every repository that owns household state contributes one snapshot source. Device and
-	// bridge state is memory-only, so it is deliberately absent and rebuilt from MQTT.
+	// Every repository that owns household state contributes one snapshot source. Device
+	// snapshots are included by the store (spec 102); bridge inventory is memory-only and
+	// rebuilt from retained MQTT messages, so it stays absent.
 	backupSources := store.BackupSources()
 	if spatialRepo != nil {
 		backupSources = append(backupSources, backup.Source{Name: "spatial.db", Snapshotter: spatialRepo})
@@ -365,7 +375,17 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	if providerManager != nil {
 		backupSources = append(backupSources, backup.Source{Name: "device-providers/integrations.db", Snapshotter: providerManager})
 	}
-	options = append(options, WithBackup(backup.NewService(configuration.version, "configs", backupSources...)))
+	backupService := backup.NewService(configuration.version, "configs", backupSources...)
+	backupScheduler := backup.NewScheduler(backupService, backup.BackupsDir(utils.GetDataDir()), utils.NewRealClock())
+	scheduleConfig := backup.ScheduleConfig{Enabled: false, RetentionCount: 7}
+	if cache := store.AppConfig(); cache != nil {
+		saved := cache.LoadBackupConfig()
+		scheduleConfig = backup.ScheduleConfig{Enabled: saved.Enabled, RetentionCount: saved.RetentionCount}
+	}
+	// The scheduler starts only after registration succeeds (below) and stops
+	// via a shutdown hook ordered before the store close, so an in-flight run
+	// can never snapshot a closing store (spec 103 review).
+	options = append(options, WithBackup(backupService), WithBackupScheduler(backupScheduler))
 
 	server, err := registerApi(port, eventHub, hub, store, mcpServer, ctx, options...)
 	if err != nil && providerManager != nil {
@@ -401,6 +421,13 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 			summaryRecorder.Close()
 		}
 	}
+	if err == nil {
+		if sweepErr := backup.SweepBackupsDir(backup.BackupsDir(utils.GetDataDir())); sweepErr != nil {
+			utils.LogWarnf("sweep leftover backup temp files failed: %v", sweepErr)
+		}
+		backupScheduler.Start(scheduleConfig)
+		server.AddShutdownHook(backupScheduler.Stop)
+	}
 	if err == nil && providerManager != nil {
 		server.AddShutdownHook(providerManager.Close)
 	}
@@ -416,13 +443,14 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 }
 
 type optionsConfig struct {
-	connections    *integrations.Service
-	providers      *deviceproviders.Manager
-	summaryHistory api.ObservationHistorySource
-	systemHealth   *systemhealth.Collector
-	storageUsage   *systemhealth.StorageUsageProvider
-	backup         *backup.Service
-	version        string
+	connections     *integrations.Service
+	providers       *deviceproviders.Manager
+	summaryHistory  api.ObservationHistorySource
+	systemHealth    *systemhealth.Collector
+	storageUsage    *systemhealth.StorageUsageProvider
+	backup          *backup.Service
+	backupScheduler *backup.Scheduler
+	version         string
 }
 
 // WithSystemHealth injects the collector shared by the HTTP route and WS event.
@@ -438,6 +466,12 @@ func WithStorageUsage(provider *systemhealth.StorageUsageProvider) Option {
 // WithBackup injects the archive service used by the protected backup route.
 func WithBackup(service *backup.Service) Option {
 	return func(c *optionsConfig) { c.backup = service }
+}
+
+// WithBackupScheduler injects the scheduled-backup scheduler shared by the
+// status/config routes (spec 103). It may be nil in test routers.
+func WithBackupScheduler(scheduler *backup.Scheduler) Option {
+	return func(c *optionsConfig) { c.backupScheduler = scheduler }
 }
 
 // WithVersion sets the backend version reported by system health.

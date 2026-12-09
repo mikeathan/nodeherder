@@ -106,6 +106,13 @@ func (r *Router) POST(path string, handler http.Handler) {
 	r.addRoute(http.MethodPost, path, handler, false)
 }
 
+// POSTStreaming registers a protected POST route without the 1 MiB body-limit
+// wrapper. The handler MUST bound the body itself (backup restore uploads stream
+// to disk under their own cap, spec 103); protected middleware still applies.
+func (r *Router) POSTStreaming(path string, handler http.Handler) {
+	r.addRouteWithBodyLimit(http.MethodPost, path, handler, false, 0)
+}
+
 func (r *Router) PUT(path string, handler http.Handler) {
 	r.addRoute(http.MethodPut, path, handler, false)
 }
@@ -123,9 +130,19 @@ func splitPath(path string) []string {
 }
 
 func (r *Router) addRoute(method, path string, handler http.Handler, public bool) {
+	r.addRouteWithBodyLimit(method, path, handler, public, MaxRequestBodyBytes)
+}
+
+// addRouteWithBodyLimit registers a route, applying LimitRequestBody when limit
+// is positive. A zero limit leaves the body streaming to the handler, which must
+// enforce its own bound before reading.
+func (r *Router) addRouteWithBodyLimit(method, path string, handler http.Handler, public bool, limit int64) {
 	// Bound bodies once per route; protected middleware remains outside this
 	// wrapper so unauthorized clients are rejected before reading their payload.
-	rt := route{method: method, handler: LimitRequestBody(handler), public: public}
+	if limit > 0 {
+		handler = LimitRequestBody(handler)
+	}
+	rt := route{method: method, handler: handler, public: public}
 	if r.built.Load() && !public {
 		rt.handler = wrapHandler(rt.handler, r.protectedMiddlewares)
 	}

@@ -24,6 +24,9 @@ app.use(
   cors({
     origin: CORS_ORIGIN,
     credentials: true,
+    // The backup download filename rides in Content-Disposition (spec 103);
+    // cross-origin test topology must expose it to fetch.
+    exposedHeaders: ['Content-Disposition'],
   })
 );
 app.use(express.json());

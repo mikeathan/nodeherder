@@ -12,12 +12,45 @@ import (
 	utils_test "node-herder/testing"
 	"node-herder/utils"
 	"os"
+	"path/filepath"
 	"sort"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+func TestBackupSourcesIncludeDevicesWhenRepoCanSnapshot(t *testing.T) {
+	fileRepo, err := repository.NewFileDeviceRepoFromFile(filepath.Join(t.TempDir(), "devices.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = fileRepo.Close() }()
+
+	app, err := store.NewAppStore(fileRepo, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, source := range app.BackupSources() {
+		if source.Name == "devices.db" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatal("BackupSources should include devices.db for a snapshot-capable device repo (spec 102)")
+	}
+
+	memoryApp, err := store.NewAppStore(repository.NewMemoryDeviceRepo(), nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, source := range memoryApp.BackupSources() {
+		if source.Name == "devices.db" {
+			t.Fatal("memory device repo must not contribute a devices.db backup source")
+		}
+	}
+}
 
 func TestDirtyCallbackMayRegisterAnotherCallback(t *testing.T) {
 	app, err := store.NewAppStore(&mocks.NopRepository{}, nil, nil, nil)

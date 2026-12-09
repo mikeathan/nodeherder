@@ -41,7 +41,7 @@ type ObservationPublisher struct {
 func NewObservationPublisher(ctx context.Context, device *devices.Device, clock utils.Clock, policy func(*devices.Entity) settings.ReportingPolicy, emit func(*devices.UpdatePackage)) *ObservationPublisher {
 	p := &ObservationPublisher{ctx: ctx, device: device, clock: clock, policy: policy, emit: emit,
 		filter: devices.NewObservationFilter(), publishedAt: map[string]time.Time{}, pending: map[string]pendingObservation{}}
-	for _, expose := range device.Exposes {
+	for _, expose := range device.ExposesSnapshot() {
 		p.filter.Prime(expose, expose.Data.Value())
 		p.publishedAt[expose.Name] = clock.Now()
 	}

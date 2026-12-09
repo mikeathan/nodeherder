@@ -24,6 +24,12 @@ const maxManifestBytes = 64 << 10
 // and keeps a corrupt or hostile archive from filling the volume.
 const maxRestoreBytes = 32 << 30
 
+// ErrRollbackFailed reports that a restore error occurred and rolling back the
+// already-swapped roots also failed, so live directories may hold a mix of old
+// and new contents. Callers that must not boot on mixed data (the staged boot
+// path, spec 103) check it with errors.Is.
+var ErrRollbackFailed = errors.New("restore rollback failed")
+
 // RestoreOptions names the live directories replaced by an archive. KeyDirs maps the
 // archive key prefixes to managed key directories; an empty map leaves keys untouched.
 type RestoreOptions struct {
@@ -122,6 +128,26 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 	if !hasData {
 		return result, errors.New("archive contains no data/ entries")
 	}
+	// Drain the gzip stream so its trailer checksum is verified before any
+	// swap: the tar reader stops at the end-of-archive blocks and would
+	// otherwise never read the CRC.
+	if err := drainGzipStream(gzipReader); err != nil {
+		return result, err
+	}
+
+	// Post-swap failures roll back every root already swapped (in reverse
+	// order) so a failed restore never leaves new databases beside old
+	// configuration (spec 103 AC-11, review M6). swapContents already rolls
+	// back its own partial work, so roots are recorded only after it succeeds.
+	var swapped []swappedRoot
+	fail := func(err error) (RestoreResult, error) {
+		if rollbackErr := rollbackSwappedRoots(swapped); rollbackErr != nil {
+			// Keep the recorded rollback locations in the result so callers can
+			// log where the previous contents remain for manual repair.
+			return result, fmt.Errorf("%w: rollback failed: %v; original error: %w", ErrRollbackFailed, rollbackErr, err)
+		}
+		return RestoreResult{}, err
+	}
 
 	uid, gid := -1, -1
 	if info, err := os.Stat(options.DataDir); err == nil {
@@ -143,19 +169,29 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 		ownerByRoot[root] = [2]int{rootUID, rootGID}
 	}
 
-	if err := swapContents(options.DataDir, dataStage, rollbackDir(options.DataDir, stamp)); err != nil {
+	dataRollback := rollbackDir(options.DataDir, stamp)
+	dataExchanged, err := swapContents(options.DataDir, dataStage, dataRollback)
+	if err != nil {
 		return result, fmt.Errorf("replace data: %w", err)
 	}
-	if dir, ok := rollbackDirIfUsed(options.DataDir, stamp); ok {
-		result.DataRollback = dir
+	if dataExchanged {
+		swapped = append(swapped, swappedRoot{target: options.DataDir, stage: dataStage, rollback: dataRollback})
+		if dir, ok := rollbackDirIfUsed(options.DataDir, stamp); ok {
+			result.DataRollback = dir
+		}
 	}
 	if options.ConfigRoot != "" {
 		if stage, ok := staging["configs"]; ok {
-			if err := swapContents(options.ConfigRoot, stage, rollbackDir(options.ConfigRoot, stamp)); err != nil {
-				return result, fmt.Errorf("replace configuration: %w", err)
+			configRollback := rollbackDir(options.ConfigRoot, stamp)
+			configExchanged, err := swapContents(options.ConfigRoot, stage, configRollback)
+			if err != nil {
+				return fail(fmt.Errorf("replace configuration: %w", err))
 			}
-			if dir, ok := rollbackDirIfUsed(options.ConfigRoot, stamp); ok {
-				result.ConfigRollback = dir
+			if configExchanged {
+				swapped = append(swapped, swappedRoot{target: options.ConfigRoot, stage: stage, rollback: configRollback})
+				if dir, ok := rollbackDirIfUsed(options.ConfigRoot, stamp); ok {
+					result.ConfigRollback = dir
+				}
 			}
 		}
 	}
@@ -168,13 +204,18 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 			if target == "" {
 				continue
 			}
-			if err := swapContents(target, stage, rollbackDir(target, stamp)); err != nil {
-				return result, fmt.Errorf("replace %s: %w", prefix, err)
+			keyRollback := rollbackDir(target, stamp)
+			keyExchanged, err := swapContents(target, stage, keyRollback)
+			if err != nil {
+				return fail(fmt.Errorf("replace %s: %w", prefix, err))
 			}
-			if dir, ok := rollbackDirIfUsed(target, stamp); ok {
-				result.KeyRollbacks[prefix] = dir
+			if keyExchanged {
+				swapped = append(swapped, swappedRoot{target: target, stage: stage, rollback: keyRollback})
+				if dir, ok := rollbackDirIfUsed(target, stamp); ok {
+					result.KeyRollbacks[prefix] = dir
+				}
+				result.KeysRestored = true
 			}
-			result.KeysRestored = true
 		}
 	}
 
@@ -184,7 +225,7 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 			continue
 		}
 		if err := syncDirectory(root); err != nil {
-			return result, fmt.Errorf("sync restored directory %s: %w", root, err)
+			return fail(fmt.Errorf("sync restored directory %s: %w", root, err))
 		}
 	}
 
@@ -201,10 +242,64 @@ func Restore(archivePath string, options RestoreOptions) (RestoreResult, error) 
 			}
 		}
 		if err := chownTree(root, owner[0], owner[1], key); err != nil {
-			return result, fmt.Errorf("restore ownership for %s: %w", root, err)
+			return fail(fmt.Errorf("restore ownership for %s: %w", root, err))
 		}
 	}
 	return result, nil
+}
+
+// swappedRoot records one completed swapContents exchange so Restore can roll
+// it back if a later root or step fails.
+type swappedRoot struct {
+	target   string
+	stage    string
+	rollback string
+}
+
+// rollbackSwappedRoots reverses completed swaps in reverse order. A root whose
+// rollback dir is empty (the original tree had no entries, so the forward swap
+// recorded nothing to restore) is cleared explicitly: swapContents alone would
+// early-return on the empty staging dir without removing restored contents.
+func rollbackSwappedRoots(swapped []swappedRoot) error {
+	var errs []error
+	for i := len(swapped) - 1; i >= 0; i-- {
+		root := swapped[i]
+		entries, err := os.ReadDir(root.rollback)
+		if err != nil && !errors.Is(err, os.ErrNotExist) {
+			errs = append(errs, fmt.Errorf("roll back %s: read rollback dir: %w", root.target, err))
+			continue
+		}
+		if err == nil && len(entries) > 0 {
+			if _, err := swapContents(root.target, root.rollback, root.stage); err != nil {
+				errs = append(errs, fmt.Errorf("roll back %s: %w", root.target, err))
+				continue
+			}
+		} else if err := clearTargetIntoStage(root.target, root.stage); err != nil {
+			errs = append(errs, fmt.Errorf("roll back %s: %w", root.target, err))
+			continue
+		}
+		_ = os.Remove(root.rollback)
+	}
+	return errors.Join(errs...)
+}
+
+// clearTargetIntoStage moves every top-level entry of target (except reserved
+// .restore-* transients) into stage, leaving target with its original empty
+// contents. Used to undo a swap onto an originally empty root.
+func clearTargetIntoStage(target, stage string) error {
+	entries, err := os.ReadDir(target)
+	if err != nil {
+		return err
+	}
+	for _, entry := range entries {
+		if strings.HasPrefix(entry.Name(), ".restore-") {
+			continue
+		}
+		if err := os.Rename(filepath.Join(target, entry.Name()), filepath.Join(stage, entry.Name())); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // readManifest consumes the first archive entry and decodes it. Requiring the manifest
@@ -236,13 +331,88 @@ func readManifest(reader *tar.Reader) (Manifest, error) {
 	return manifest, nil
 }
 
-// extractEntries writes the remaining tar entries into staging and reports whether any
-// data or key content was present.
-func extractEntries(reader *tar.Reader, staging map[string]string, keyDirs map[string]string) (bool, bool, error) {
+// ValidateArchive reads an archive at archivePath and applies the full restore
+// safety rules — manifest first and well-formed, version supported, entry names
+// clean and unique, prefixes supported, regular-file sizes within the restore
+// limit, at least one data/ entry — without extracting anything. The second
+// result reports whether any keys/ entries are present, so browser staging can
+// refuse key-bearing archives (spec 103) while the offline CLI path remains the
+// keyed route. It shares walkEntries with Restore so the rules cannot drift.
+func ValidateArchive(archivePath string) (Manifest, bool, error) {
+	// #nosec G304 -- archivePath is the operator-uploaded staged archive copy.
+	file, err := os.Open(archivePath)
+	if err != nil {
+		return Manifest{}, false, fmt.Errorf("open archive: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+
+	gzipReader, err := gzip.NewReader(file)
+	if err != nil {
+		return Manifest{}, false, fmt.Errorf("read gzip stream: %w", err)
+	}
+	defer func() { _ = gzipReader.Close() }()
+	reader := tar.NewReader(gzipReader)
+
+	manifest, err := readManifest(reader)
+	if err != nil {
+		return Manifest{}, false, err
+	}
+	if manifest.ArchiveVersion != ArchiveVersion {
+		return Manifest{}, false, fmt.Errorf("unsupported archive version %d (this build restores %d)", manifest.ArchiveVersion, ArchiveVersion)
+	}
+	hasData, hasKeys, err := walkEntries(reader, []string{KeyIntegrationPrefix, KeyDeviceProviderPrefix}, func(*tar.Header, string, string) error {
+		return nil
+	})
+	if err != nil {
+		return Manifest{}, false, err
+	}
+	// Drain the gzip stream so its trailer checksum is verified (the tar
+	// reader stops at the end-of-archive blocks).
+	if err := drainGzipStream(gzipReader); err != nil {
+		return Manifest{}, false, err
+	}
+	if !hasData {
+		return Manifest{}, false, errors.New("archive contains no data/ entries")
+	}
+	return manifest, hasKeys, nil
+}
+
+// maxGzipDrainBytes bounds trailing decompression after the tar end blocks.
+// It is a var so tests can shrink it; production keeps the restore ceiling
+// plus slack for headers.
+var maxGzipDrainBytes = int64(maxRestoreBytes) + (1 << 20)
+
+// drainGzipStream reads the gzip stream to EOF (verifying its CRC trailer),
+// refusing to decompress more than maxGzipDrainBytes of trailing data. Without
+// the cap an authenticated upload could pad the stream with extra gzip members
+// and force unbounded decompression work after tar EOF.
+func drainGzipStream(reader io.Reader) error {
+	n, err := io.Copy(io.Discard, io.LimitReader(reader, maxGzipDrainBytes+1))
+	if err != nil {
+		return fmt.Errorf("read gzip stream to end: %w", err)
+	}
+	if n > maxGzipDrainBytes {
+		return fmt.Errorf("archive stream exceeds the %d byte limit", maxGzipDrainBytes)
+	}
+	return nil
+}
+
+// entryVisitor handles one validated tar entry. For regular files the reader is
+// positioned at the entry body; visitors that do not consume it rely on
+// tar.Reader skipping to the next header.
+type entryVisitor func(header *tar.Header, name, prefix string) error
+
+// walkEntries consumes the entries after the manifest, applying the shared
+// safety rules (clean unique names, supported prefixes, supported types, size
+// accounting) and invoking visit per entry. keyPrefixes names the accepted
+// keys/ roots beyond data/ and configs/ (Restore passes its configured key
+// directories; validation passes the two managed keyring prefixes).
+func walkEntries(reader *tar.Reader, keyPrefixes []string, visit entryVisitor) (bool, bool, error) {
 	hasData := false
 	hasKeys := false
 	var total int64
 	seen := map[string]struct{}{}
+	allowed := append([]string{"data", "configs"}, keyPrefixes...)
 
 	for {
 		header, err := reader.Next()
@@ -264,34 +434,79 @@ func extractEntries(reader *tar.Reader, staging map[string]string, keyDirs map[s
 		}
 		seen[name] = struct{}{}
 
-		prefix, destination, ok := entryDestination(name, staging, keyDirs)
+		prefix, ok := entryPrefix(name, allowed)
 		if !ok {
 			if strings.HasPrefix(name, "keys/") {
 				return hasData, hasKeys, fmt.Errorf("archive contains managed keyrings; restore with the managed key directories configured")
 			}
 			return hasData, hasKeys, fmt.Errorf("unsupported archive entry %q", name)
 		}
-		if prefix == "data" {
+		// A regular file named exactly like a root prefix is not content under
+		// that root; a data-only directory entry must not count as data either
+		// (review M3: partial-generation archives must not validate).
+		if header.Typeflag == tar.TypeReg && name == prefix {
+			return hasData, hasKeys, fmt.Errorf("unsupported archive entry %q", name)
+		}
+		if prefix == "data" && header.Typeflag == tar.TypeReg {
 			hasData = true
 		}
-		if strings.HasPrefix(prefix, "keys/") {
+		if prefix == "keys" || strings.HasPrefix(prefix, "keys/") {
 			hasKeys = true
 		}
 
 		switch header.Typeflag {
 		case tar.TypeDir:
-			// #nosec G301 -- staged configuration must remain traversable by the backend.
-			if err := os.MkdirAll(destination, 0o755); err != nil {
-				return hasData, hasKeys, fmt.Errorf("create directory for %s: %w", name, err)
-			}
 		case tar.TypeReg:
 			if header.Size < 0 || header.Size > int64(maxRestoreBytes)-total {
 				return hasData, hasKeys, fmt.Errorf("archive exceeds the %d byte restore limit", int64(maxRestoreBytes))
 			}
 			total += header.Size
+		default:
+			return hasData, hasKeys, fmt.Errorf("unsupported entry type for %q", name)
+		}
+
+		if err := visit(header, name, prefix); err != nil {
+			return hasData, hasKeys, err
+		}
+	}
+}
+
+// entryPrefix returns the longest allowed prefix matching name, where a prefix
+// matches the exact name or a path beneath it.
+func entryPrefix(name string, prefixes []string) (string, bool) {
+	best := ""
+	for _, prefix := range prefixes {
+		if name == prefix || strings.HasPrefix(name, prefix+"/") {
+			if len(prefix) > len(best) {
+				best = prefix
+			}
+		}
+	}
+	return best, best != ""
+}
+
+// extractEntries writes the remaining tar entries into staging and reports whether any
+// data or key content was present.
+func extractEntries(reader *tar.Reader, staging map[string]string, keyDirs map[string]string) (bool, bool, error) {
+	keyPrefixes := make([]string, 0, len(keyDirs))
+	for prefix := range keyDirs {
+		keyPrefixes = append(keyPrefixes, prefix)
+	}
+	return walkEntries(reader, keyPrefixes, func(header *tar.Header, name, prefix string) error {
+		_, destination, ok := entryDestination(name, staging, keyDirs)
+		if !ok {
+			return fmt.Errorf("unsupported archive entry %q", name)
+		}
+		switch header.Typeflag {
+		case tar.TypeDir:
+			// #nosec G301 -- staged configuration must remain traversable by the backend.
+			if err := os.MkdirAll(destination, 0o755); err != nil {
+				return fmt.Errorf("create directory for %s: %w", name, err)
+			}
+		case tar.TypeReg:
 			// #nosec G301 -- staged configuration must remain traversable by the backend.
 			if err := os.MkdirAll(filepath.Dir(destination), 0o755); err != nil {
-				return hasData, hasKeys, fmt.Errorf("create directory for %s: %w", name, err)
+				return fmt.Errorf("create directory for %s: %w", name, err)
 			}
 			// #nosec G115 -- the tar mode is masked to permission bits before conversion.
 			mode := os.FileMode(header.Mode).Perm() & 0o777
@@ -304,23 +519,22 @@ func extractEntries(reader *tar.Reader, staging map[string]string, keyDirs map[s
 			// #nosec G304 -- destination is a validated staging path under the target root.
 			out, err := os.OpenFile(destination, os.O_CREATE|os.O_EXCL|os.O_WRONLY, mode)
 			if err != nil {
-				return hasData, hasKeys, fmt.Errorf("create %s: %w", name, err)
+				return fmt.Errorf("create %s: %w", name, err)
 			}
 			if _, err := io.CopyN(out, reader, header.Size); err != nil {
 				_ = out.Close()
-				return hasData, hasKeys, fmt.Errorf("extract %s: %w", name, err)
+				return fmt.Errorf("extract %s: %w", name, err)
 			}
 			if err := out.Sync(); err != nil {
 				_ = out.Close()
-				return hasData, hasKeys, fmt.Errorf("sync %s: %w", name, err)
+				return fmt.Errorf("sync %s: %w", name, err)
 			}
 			if err := out.Close(); err != nil {
-				return hasData, hasKeys, fmt.Errorf("close %s: %w", name, err)
+				return fmt.Errorf("close %s: %w", name, err)
 			}
-		default:
-			return hasData, hasKeys, fmt.Errorf("unsupported entry type for %q", name)
 		}
-	}
+		return nil
+	})
 }
 
 // cleanEntryName rejects absolute paths, parent traversal and Windows separators before
@@ -383,22 +597,24 @@ func rollbackDirIfUsed(target, stamp string) (string, bool) {
 // swapContents replaces every top-level entry in target with the staged ones, keeping the
 // previous entries in oldDir. Unrelated operator files are moved to the rollback directory
 // too, so a restore produces exactly the archive's contents. A failure restores both sides
-// before returning.
-func swapContents(target, staging, oldDir string) error {
+// before returning. The returned exchanged flag reports whether any staged entry actually
+// moved: an empty stage is a no-op (target untouched, oldDir not created) and callers must
+// not record it as swapped, or a later rollback would clear the original contents.
+func swapContents(target, staging, oldDir string) (bool, error) {
 	staged, err := os.ReadDir(staging)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if len(staged) == 0 {
-		return nil
+		return false, nil
 	}
 	existing, err := os.ReadDir(target)
 	if err != nil {
-		return err
+		return false, err
 	}
 	// #nosec G301 -- rollback directories live inside the data/config mount.
 	if err := os.MkdirAll(oldDir, 0o755); err != nil {
-		return err
+		return false, err
 	}
 	var movedOld, movedNew []string
 	rollback := func() error {
@@ -418,24 +634,33 @@ func swapContents(target, staging, oldDir string) error {
 		_ = os.Remove(oldDir)
 		return errors.Join(failures...)
 	}
+	// A failed internal rollback means the target may hold a mix of old and
+	// new entries; surface it under ErrRollbackFailed so boot paths can refuse
+	// to start on mixed data instead of matching error strings.
+	failWithRollback := func(err error) error {
+		if rollbackErr := rollback(); rollbackErr != nil {
+			return fmt.Errorf("%w: %w", ErrRollbackFailed, errors.Join(err, rollbackErr))
+		}
+		return err
+	}
 	for _, item := range existing {
 		name := item.Name()
 		if strings.HasPrefix(name, ".restore-") {
 			continue
 		}
 		if err := os.Rename(filepath.Join(target, name), filepath.Join(oldDir, name)); err != nil {
-			return errors.Join(err, rollback())
+			return false, failWithRollback(err)
 		}
 		movedOld = append(movedOld, name)
 	}
 	for _, item := range staged {
 		name := item.Name()
 		if err := os.Rename(filepath.Join(staging, name), filepath.Join(target, name)); err != nil {
-			return errors.Join(err, rollback())
+			return false, failWithRollback(err)
 		}
 		movedNew = append(movedNew, name)
 	}
-	return nil
+	return true, nil
 }
 
 func mapValues(values map[string]string) []string {

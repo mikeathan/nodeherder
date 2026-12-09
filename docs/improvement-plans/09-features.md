@@ -1,6 +1,6 @@
 # Plan: New features
 
-Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending) | Updated: 2026-12-07
+Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending); FEAT-04 by [spec 102](../../specs/102-last-known-device-state/spec.md) and FEAT-05 by [spec 103](../../specs/103-backup-ui-and-scheduling/spec.md) (local checks; maintainer review pending) | Updated: 2026-12-09
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Features (FEAT)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -19,8 +19,8 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 1 | FEAT-01 | System health & status page | High | M | DEP-02, BEC-04, FEUI-10 |
 | 2 | FEAT-02 | Hub settings: timezone, Zigbee2MQTT base topic, MQTT TLS (implemented: spec 092) | High | M | BEC-06, PERF-05 |
 | 3 | FEAT-03 | Users & roles (viewer/admin), per-user assistant history | High | L | SEC-03 |
-| 4 | FEAT-04 | Last-known device state persisted across restarts | High | M | BEC-11, PERF-02 |
-| 5 | FEAT-05 | Backup & restore in the UI, scheduled local backups | High | M | DEP-07 |
+| 4 | FEAT-04 | Last-known device state persisted across restarts (implemented: spec 102) | High | M | BEC-11, PERF-02 |
+| 5 | FEAT-05 | Backup & restore in the UI, scheduled local backups (implemented: spec 103) | High | M | DEP-07 |
 | 6 | FEAT-06 | Sun-based automation triggers (sunrise/sunset ± offset) | Med | M | FEAT-02 (location/timezone) |
 | 7 | FEAT-07 | Outbound notifications (ntfy, Pushover, Telegram, Web Push) | Med | M | FEAT-01 |
 | 8 | FEAT-08 | Fast long-range history (rollups) (implemented locally: spec 095) | Med | L | PERF-06 |

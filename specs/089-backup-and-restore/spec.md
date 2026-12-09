@@ -144,6 +144,9 @@ keys/device-provider/**           (only with --include-keys)
   operator's responsibility.
 - Q3 — Device state. Decision: none is persisted today (`BEC-11`), so restore relies on
   MQTT/Zigbee2MQTT to repopulate last-known state. This is stated, not silently implied.
+  *Superseded in part by spec 102 (FEAT-04): device snapshots now persist in
+  `devices.db`, are included in archives, and restore as `unknown` last-known state.
+  Browser restore now exists via spec 103 staged-on-restart; see its ADR-001.*
 - Q4 — Why an offline manager path as well as the endpoint. Decision: the manager has no
   session credential and must not store one; stopping the backend for its backup is
   consistent and keeps the CLI usable. The endpoint is the stop-free path for UI/API

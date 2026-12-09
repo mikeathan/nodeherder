@@ -169,6 +169,45 @@ func DefaultAssistantConfig() *AssistantConfig {
 	}
 }
 
+// BackupConfig is the scheduled-backup setting (spec 103, FEAT-05). Scheduling
+// is off by default so upgrading never starts writing archives unprompted;
+// legacy records without the section backfill to these defaults.
+type BackupConfig struct {
+	Enabled        bool `json:"enabled"`
+	RetentionCount int  `json:"retentionCount"`
+}
+
+// Backup retention bounds for scheduled archives kept in DATA_DIR/backups.
+const (
+	// MinBackupRetentionCount is the smallest number of scheduled archives kept.
+	MinBackupRetentionCount = 1
+	// MaxBackupRetentionCount bounds disk use by scheduled backups.
+	MaxBackupRetentionCount = 30
+	// DefaultBackupRetentionCount is the backfilled count for legacy settings.
+	DefaultBackupRetentionCount = 7
+)
+
+// DefaultBackupConfig returns the disabled-by-default scheduled backup setting.
+func DefaultBackupConfig() *BackupConfig {
+	return &BackupConfig{
+		Enabled:        false,
+		RetentionCount: DefaultBackupRetentionCount,
+	}
+}
+
+// ValidateBackupConfig rejects a nil config or a retention count outside the
+// supported bounds. It is the save-path gate; load-time normalisation clamps
+// instead of failing startup.
+func ValidateBackupConfig(config *BackupConfig) error {
+	if config == nil {
+		return fmt.Errorf("backup config is required")
+	}
+	if config.RetentionCount < MinBackupRetentionCount || config.RetentionCount > MaxBackupRetentionCount {
+		return fmt.Errorf("backup retention count must be between %d and %d", MinBackupRetentionCount, MaxBackupRetentionCount)
+	}
+	return nil
+}
+
 // HubConfig is the persisted hub behaviour shared by every browser. Timezone is an
 // IANA zone name used for schedules and display; an empty value resolves through
 // DefaultHubTimezone for records saved before the field existed.
@@ -178,6 +217,7 @@ type HubConfig struct {
 	Logger          *LoggerConfig              `json:"logger"`
 	MCP             *MCPConfig                 `json:"mcp"`
 	Assistant       *AssistantConfig           `json:"assistant"`
+	Backup          *BackupConfig              `json:"backup,omitempty"`
 	DashboardGroups map[string]*DashboardGroup `json:"dashboardGroups"`
 	Timezone        string                     `json:"timezone,omitempty"`
 }
@@ -275,6 +315,7 @@ func NewHubConfig() *HubConfig {
 		Logger:          DefaultLoggingConfig(),
 		MCP:             DefaultMCPConfig(),
 		Assistant:       DefaultAssistantConfig(),
+		Backup:          DefaultBackupConfig(),
 		DashboardGroups: map[string]*DashboardGroup{},
 		Timezone:        DefaultHubTimezone(),
 	}

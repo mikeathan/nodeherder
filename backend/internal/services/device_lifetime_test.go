@@ -269,6 +269,48 @@ func TestDeviceLifetimeService_Seed(t *testing.T) {
 	}
 }
 
+// TestSeedOnRestoredDeviceMarksOnline covers spec 102 AC-04: a device loaded
+// from persisted snapshots (availability unknown, values present, no lifetime
+// service yet) transitions exactly like a fresh placeholder on its first live
+// report — Seed primes it online and automation sees only the live payload.
+func TestSeedOnRestoredDeviceMarksOnline(t *testing.T) {
+	device := devices.NewDevice("0xrestored")
+	device.SetAvailability(devices.UnknownAvailability)
+	entity := devices.NewEntity("brightness")
+	entity.Type = bridge.NumericDataType
+	entity.Data.SetValue(float64(10))
+	device.Exposes["brightness"] = entity
+
+	triggers := 0
+	var triggerValue any
+	events := &devices.DeviceRequestEvents{
+		OnDeviceAutomationTriggered: func(_ *devices.Device, payload map[string]interface{}) {
+			triggers++
+			triggerValue = payload["brightness"]
+		},
+		OnNewDevice:                 func(*devices.Device) {},
+		OnDeviceUpdated:             func(*devices.Device, *devices.UpdatePackage) {},
+		OnDeviceMeasurementsUpdated: func(*devices.Device, map[string]interface{}) {},
+		OnDeviceAvailabilityChanged: func(*devices.UpdatePackage) {},
+	}
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	service := services.NewDeviceLifetimeService(device, events, cache,
+		mocks.NewMockAutomationDeviceQuerierWithValues(map[string]bool{device.Id: true}), utils.NewRealClock())
+	stopLifetimeAfterTest(t, service, device.Id)
+
+	service.Seed(map[string]interface{}{"brightness": float64(42)})
+
+	if got := device.GetAvailability(); got != devices.OnlineAvailability {
+		t.Fatalf("availability after seed = %v, want online", got)
+	}
+	if triggers != 1 || triggerValue != float64(42) {
+		t.Fatalf("automation triggers = %d value = %v, want 1 trigger with live payload 42 (not restored 10)", triggers, triggerValue)
+	}
+	if got := entity.Data.Value(); got != float64(42) {
+		t.Fatalf("expose value after seed = %v, want 42", got)
+	}
+}
+
 // Stop through the existing configuration API; lifecycle joining belongs to T014.
 func stopLifetimeAfterTest(t *testing.T, service *services.DeviceLifetimeService, id string) {
 	t.Helper()

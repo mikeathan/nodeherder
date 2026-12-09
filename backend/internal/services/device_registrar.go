@@ -79,7 +79,7 @@ func (s *HubRegisterService) RetrieveEntityData(id string, property string) (*de
 	if err != nil {
 		return nil, err
 	}
-	if entity, ok := device.Exposes[property]; ok {
+	if entity, ok := device.GetExpose(property); ok {
 		return entity.Data, nil
 	}
 
@@ -125,6 +125,29 @@ func (a *HubRegisterService) FindBridgeInfo(id string) (*devices.BridgeInfo, err
 	return a.store.FindBridgeInfoById(id)
 }
 
+// collectBridgeExposes builds entities for every expose and nested feature in
+// a bridge definition, skipping entries the entity constructor rejects. It is
+// used both to seed newly discovered devices and to reconcile the schema of
+// existing devices against a fresh definition.
+func collectBridgeExposes(bridgeInfo *devices.BridgeInfo) map[string]*devices.Entity {
+	exposes := map[string]*devices.Entity{}
+	add := func(expose devices.BridgeExpose) {
+		entity, err := devices.CreateEntityFromExpose(expose, nil)
+		if err != nil {
+			utils.LogDebugf("expose failed loading %s error %s", bridgeInfo.FriendlyName, err.Error())
+			return
+		}
+		exposes[entity.Name] = entity
+	}
+	for _, expose := range bridgeInfo.Definition.Exposes {
+		add(expose)
+		for _, feature := range expose.Features {
+			add(feature)
+		}
+	}
+	return exposes
+}
+
 func (s *HubRegisterService) RegisterBridge(bridgeInfoList []*devices.BridgeInfo) {
 
 	utils.LogDebugf("RegisterBridge: received %d bridge info entries", len(bridgeInfoList))
@@ -145,54 +168,25 @@ func (s *HubRegisterService) RegisterBridge(bridgeInfoList []*devices.BridgeInfo
 			// not found in repo, new it here
 			d = devices.NewDevice(bridgeInfo.IeeeAddress)
 			d.ConnectionType = "mqtt"
-
-			// load exposes if any
-			// load features if any
-			// both using a single constructor function
-			// then categorise to correct type expose or feature (possibly rename) using AccessMode
-
-			// load exposes
-			for _, expose := range bridgeInfo.Definition.Exposes {
-				entity, err := devices.CreateEntityFromExpose(expose, nil)
-				if err != nil {
-					utils.LogDebugf("expose failed loading %s error %s", bridgeInfo.FriendlyName, err.Error())
-					continue
-				}
-				d.Exposes[entity.Name] = entity
-				d.Availability = devices.OfflineAvailability
-			}
-
-			// load features
-			for _, expose := range bridgeInfo.Definition.Exposes {
-
-				for _, feature := range expose.Features {
-					entity, err := devices.CreateEntityFromExpose(feature, nil)
-					if err != nil {
-						utils.LogDebugf("feature failed loading %s error %s", bridgeInfo.FriendlyName, err.Error())
-						continue
-					}
-
-					d.Exposes[entity.Name] = entity
-					d.Availability = devices.OfflineAvailability
-				}
-
-			}
+			d.Exposes = collectBridgeExposes(bridgeInfo)
 
 			if len(d.Exposes) == 0 {
 				utils.LogInfof("device %s failed loading. error contains no valid exposed data", bridgeInfo.FriendlyName)
 				continue
 			}
-
-			// d.Monitor(deviceAvailabilityTimeoutOverride, func(p interface{}) {
-			// 	s.eventHub.Broadcast(ws.DeviceUpdated, p)
-			// })
+			d.Availability = devices.OfflineAvailability
+		} else {
+			// Existing device (including one restored from disk after restart,
+			// spec 102): adopt the fresh bridge schema, preserving live values
+			// by expose name.
+			d.ReconcileExposes(collectBridgeExposes(bridgeInfo))
 		}
 
 		d.SetDescription(bridgeInfo.Definition.Description)
 		d.SetFriendlyName(bridgeInfo.FriendlyName)
 		d.SetPowerSource(strings.ToLower(bridgeInfo.PowerSource))
 
-		utils.LogDebugf("RegisterBridge: registering device ieee=%s friendlyName=%s exposeCount=%d", bridgeInfo.IeeeAddress, bridgeInfo.FriendlyName, len(d.Exposes))
+		utils.LogDebugf("RegisterBridge: registering device ieee=%s friendlyName=%s exposeCount=%d", bridgeInfo.IeeeAddress, bridgeInfo.FriendlyName, len(d.ExposeNames()))
 
 		// register device
 		if err := s.store.StoreDevice(d.GetFriendlyName(), d); err != nil {
