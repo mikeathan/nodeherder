@@ -21,14 +21,11 @@ Design:
    - If `gh release view "$TAG"` succeeds, `gh release edit "$TAG" --title "$TAG"`;
      otherwise `gh release create "$TAG" --verify-tag --generate-notes --title "$TAG"`.
      The release URL is written to the job summary.
-2. Checkout the run commit with tags (`fetch-depth: 0`) and resolve the tag from
-   `git tag --points-at HEAD`; the job never creates or updates a tag ref and reruns of only
-   this job do not depend on another job output.
-3. Keep `tag` and `publish` unchanged, including their existing permissions.
-4. Docs: `docs/ci.md` table, permissions sentence, rerun guidance and local inspection;
+2. Keep `tag` and `publish` unchanged, including their existing permissions.
+3. Docs: `docs/ci.md` table, permissions sentence, rerun guidance and local inspection;
    `docs/improvement-plans/06-ci-tooling.md` status, design and traceability; and the
    CI plan index in `docs/improvement-plans/README.md`.
-5. Version: PATCH (CI/docs only); no manual bump; the merge workflow tags as usual.
+4. Version: PATCH (CI/docs only); no manual bump; the merge workflow tags as usual.
 
 Alternatives: tag-triggered workflow (unreliable with `GITHUB_TOKEN`); a third-party
 release action (new pinned dependency and failure surface); `gh release upload` (no

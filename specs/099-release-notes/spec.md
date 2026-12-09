@@ -37,7 +37,7 @@ the next main merge.
   other job gains write access beyond its existing scope, and no stored secret is added.
 - AC-03: The job runs only for `push` to `main`; pull requests and merge groups do not
   create or edit releases.
-- AC-04: The workflow never creates or moves a tag: `gh release create` uses
+- AC-04: The release job never creates or moves a tag: `gh release create` uses
   `--verify-tag`, so a missing tag fails the job instead of creating one.
 - AC-05: Given a rerun after the release exists, when the job runs again, then it updates
   the title and exits successfully instead of failing on "release already exists".

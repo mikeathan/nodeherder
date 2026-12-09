@@ -74,12 +74,14 @@ sudo systemctl reload nginx
 ```
 
 If the broker disables anonymous access, set `MQTT_USER`/`MQTT_PASS` (and optionally
-`MQTT_CLIENT_ID`) in the environment file; the default broker setup writes those credentials.
+`MQTT_CLIENT_ID`) in the environment file; copy the credentials from the Compose
+`backend/.env` when they are already configured there.
 
 The backend needs a reachable MQTT broker and, for Zigbee devices, Zigbee2MQTT. Those are
 separate host services in native mode; the units here manage NodeHerder only. `MQTT_URL` in
 the environment file must match the broker. Native keyrings are created on first start under
-`/var/lib/nodeherder/keys/`; back them up separately from `backend/data`.
+`/var/lib/nodeherder/keys/`; back them up separately from `backend/data`, or include them in a
+native backup with `--include-keys`.
 
 ## Operate
 

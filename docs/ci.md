@@ -336,8 +336,8 @@ gh run list --workflow ci.yml --branch main --limit 1
 gh run rerun --failed <run-id>
 ```
 
-The release step writes the release URL to the run summary. A rerun does not repeat the
-tag script, so the tag stays at the original commit.
+The release step writes the release URL to the run summary. Rerunning only the release job
+(or `gh run rerun --failed`) does not repeat the tag script; “Re-run all jobs” would.
 
 Baseline verification on 2026-10-01: frontend lint passes with seven warnings,
 9 Jest suites/44 tests pass, and production type-check/build passes. Backend module

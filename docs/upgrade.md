@@ -79,8 +79,10 @@ omitting them. Copy the external key file (not the managed directory) separately
 Verify the native archive before relying on it:
 
 ```bash
-tar -tzf /var/lib/nodeherder/backups/nodeherder-*.tar.gz | head
-tar -xOzf /var/lib/nodeherder/backups/nodeherder-*.tar.gz manifest.json
+ARCHIVE=$(sudo -u nodeherder sh -c 'ls -t /var/lib/nodeherder/backups/nodeherder-*.tar.gz | head -1')
+test -n "$ARCHIVE" || { echo "no backup archive found" >&2; exit 1; }
+sudo -u nodeherder tar -tzf "$ARCHIVE" | head
+sudo -u nodeherder tar -xOzf "$ARCHIVE" manifest.json
 ```
 
 Copy `/etc/nodeherder/nodeherder.env`, `/var/lib/nodeherder/keys/`, any configured
@@ -93,11 +95,11 @@ current binary and `frontend/dist` to a rollback location. Stop the backend befo
 ### Published images (recommended when no Go/Node toolchain is needed)
 
 ```bash
-./scripts/manage-stack.sh pull all --image-tag 2.2.0 --registry 'ghcr.io/<owner>'
-./scripts/manage-stack.sh start all --image-tag 2.2.0 --registry 'ghcr.io/<owner>'
+./scripts/manage-stack.sh pull all --image-tag X.Y.Z --registry 'ghcr.io/<owner>'
+./scripts/manage-stack.sh start all --image-tag X.Y.Z --registry 'ghcr.io/<owner>'
 ```
 
-The image tag drops the git `v` (`v2.2.0` → `2.2.0`). `--image-tag` is valid for `start` and
+The image tag drops the git `v` (`vX.Y.Z` → `X.Y.Z`). `--image-tag` is valid for `start` and
 `pull` only and implies `--no-build`, so a local build cannot silently replace the release.
 If the package is private, `docker login ghcr.io` first.
 
@@ -105,7 +107,7 @@ If the package is private, `docker login ghcr.io` first.
 
 ```bash
 git fetch --tags
-git checkout v2.2.0
+git checkout vX.Y.Z
 ./scripts/manage-stack.sh rebuild all
 ```
 
@@ -220,7 +222,7 @@ sudo systemctl stop nodeherder.target
 sudo -u nodeherder bash -c '
   set -a; . /etc/nodeherder/nodeherder.env; set +a
   cd /opt/nodeherder/backend
-  ./nodeherder -restore <archive>
+  ./nodeherder -restore /var/lib/nodeherder/backups/nodeherder-YYYYMMDDTHHMMSSZ.tar.gz
 '
 sudo systemctl start nodeherder.target
 ```

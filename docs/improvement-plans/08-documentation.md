@@ -17,7 +17,7 @@ and contributors need. Mostly NH-01 lightweight-path work.
 - [docs/ci.md](../ci.md) says E2E uses file-level shards with `fullyParallel: false`; the config uses
   `fullyParallel: true` and per-test sharding ([frontend/playwright.config.ts](../../frontend/playwright.config.ts)).
 - Stray/personal files: `binary-chart-review.html` (root, 50 KB), `docs/notes`, `docs/auth/jwt`,
-  `docs/mqtt/info`, `docs/service/info`, `docs/*.json` device dumps (see SEC-01);
+  `docs/mqtt/info`, `docs/*.json` device dumps (see SEC-01);
   `docs/external-integrations-investigation.md` (54 KB research note).
 - Native service/nginx examples out of date (DEP-08; resolved by [spec 098](../../specs/098-native-deployment-templates/spec.md)).
 - Missing: HTTP API reference, WS event catalogue, operations runbook, `SECURITY.md`, `CONTRIBUTING.md`,
