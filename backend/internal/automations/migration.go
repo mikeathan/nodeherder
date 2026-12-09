@@ -86,7 +86,7 @@ func MigrateLegacyAutomations(legacyDir, targetDir string) (int, error) {
 		_ = os.Remove(filepath.Join(targetDir, migrationSentinelName))
 		return 0, nil
 	}
-	if err := os.WriteFile(filepath.Join(targetDir, migrationSentinelName), nil, 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(targetDir, migrationSentinelName), nil, 0o600); err != nil {
 		return 0, fmt.Errorf("write migration sentinel: %w", err)
 	}
 
@@ -125,6 +125,7 @@ func MigrateLegacyAutomations(legacyDir, targetDir string) (int, error) {
 
 // syncDir fsyncs a directory so its entries survive a crash (NH-06).
 func syncDir(dir string) error {
+	// #nosec G304 -- dir is the DataDir-owned automations root, not user input.
 	handle, err := os.Open(dir)
 	if err != nil {
 		return err
@@ -206,5 +207,5 @@ func copyRecipe(source, destination string) error {
 }
 
 func writeMigrationMarker(targetDir string) error {
-	return os.WriteFile(filepath.Join(targetDir, migrationMarkerName), nil, 0o644)
+	return os.WriteFile(filepath.Join(targetDir, migrationMarkerName), nil, 0o600)
 }
