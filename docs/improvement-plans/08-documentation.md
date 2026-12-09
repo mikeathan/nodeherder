@@ -19,8 +19,8 @@ and contributors need. Mostly NH-01 lightweight-path work.
 - Stray/personal files: `binary-chart-review.html` (root, 50 KB), `docs/notes`, `docs/auth/jwt`,
   `docs/mqtt/info`, `docs/*.json` device dumps (see SEC-01);
   `docs/external-integrations-investigation.md` (54 KB research note).
-- Native service/nginx examples out of date (DEP-08; resolved by [spec 098](../../specs/098-native-deployment-templates/spec.md)).
-- Missing: HTTP API reference, WS event catalogue, operations runbook, `SECURITY.md`, `CONTRIBUTING.md`,
+- Native service/nginx examples out of date (DEP-08; resolved locally by [spec 098](../../specs/098-native-deployment-templates/spec.md), review pending).
+- Missing: HTTP API reference, WS event catalogue, a full operations runbook beyond upgrade/backup/health, `SECURITY.md`, `CONTRIBUTING.md`,
   `CHANGELOG.md`, spec index (75 specs, no status overview).
 - backend/frontend READMEs: "Project Structure"/"API Endpoints" sections likely predate integrations,
   ESPHome and spatial work (*needs check*).

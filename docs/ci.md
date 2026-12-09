@@ -45,7 +45,8 @@ timeouts; verification gets read-only repository permission. Only the main-push 
 
 Once both `publish` entries succeed, the `release` job creates a GitHub Release for
 `vX.Y.Z` with GitHub-generated notes and the tag as its title. It runs only on main
-pushes (`needs: [tag, publish]`) and overrides the workflow permission with
+pushes (`needs: [tag, publish]`, guarded by `if: github.event_name == 'push' &&
+github.ref == 'refs/heads/main'`) and overrides the workflow permission with
 `contents: write`; no other job gains write access. It uses the short-lived
 `GITHUB_TOKEN` (`GH_TOKEN`/`GH_REPO`), so no release secret is stored. Creation passes
 `gh release create --verify-tag`, which fails if the tag is missing instead of creating

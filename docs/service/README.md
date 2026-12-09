@@ -48,16 +48,21 @@ sudo install -o root -g root -m 0644 docs/upgrade.md /opt/nodeherder/docs/upgrad
 sudo install -o root -g root -m 0755 backend/nodeherder /opt/nodeherder/backend/nodeherder
 sudo install -d -o nodeherder -g nodeherder -m 0750 /opt/nodeherder/backend/configs
 sudo cp -a backend/configs/. /opt/nodeherder/backend/configs/
+sudo find /opt/nodeherder/backend/configs -name '*.go' -delete
 sudo chown -R nodeherder:nodeherder /opt/nodeherder/backend/configs
 
 # 3. Build and install the SPA. Vite variables are embedded at build time.
 make build-frontend
 sudo install -d -o root -g root -m 0755 /opt/nodeherder/frontend/dist
 sudo cp -a frontend/dist/. /opt/nodeherder/frontend/dist/
+sudo chown -R root:root /opt/nodeherder/frontend/dist
 
 # 4. Create the environment file and replace every placeholder/secret.
-sudo install -o root -g nodeherder -m 0640 \
-  docs/service/nodeherder.env.example /etc/nodeherder/nodeherder.env
+# First install only: rerunning the install block must not overwrite a live env file.
+if [ ! -e /etc/nodeherder/nodeherder.env ]; then
+  sudo install -o root -g nodeherder -m 0640 \
+    docs/service/nodeherder.env.example /etc/nodeherder/nodeherder.env
+fi
 sudoedit /etc/nodeherder/nodeherder.env
 
 # 5. Install and start the units.
@@ -72,6 +77,9 @@ sudo ln -sfn /etc/nginx/sites-available/nodeherder /etc/nginx/sites-enabled/node
 sudo nginx -t
 sudo systemctl reload nginx
 ```
+
+The install block is first-install only. Use the [upgrade runbook](../upgrade.md) for an
+existing deployment; it does not overwrite bundled configs or the environment file.
 
 If the broker disables anonymous access, set `MQTT_USER`/`MQTT_PASS` (and optionally
 `MQTT_CLIENT_ID`) in the environment file; copy the credentials from the Compose
@@ -106,6 +114,6 @@ nginx does not proxy either probe, so use loopback. Follow
 - The environment example uses `TRUSTED_PROXY_CIDRS=127.0.0.1/32` because nginx is on the
   same host. Change it if nginx runs elsewhere; see
   [proxy trust and recovery](../runtime-reliability.md#nginx-trust-and-coordinated-upgrade).
-- Native and Compose deployments both default to port 4110 and the same data layout
-  concepts. Running both against one host risks port conflicts and split state.
+- Native and Compose deployments use the same data-layout concepts. Compose does not publish
+  4110; running both against one host risks port 80/edge conflicts and split data/broker state.
 - These examples target systemd on Linux. macOS and other init systems are not covered.

@@ -123,7 +123,7 @@ systemd units and existing backup docs.
 - NFR-01: Templates contain placeholders or documented install values, never real secrets,
   personal home paths or household data.
 - NFR-02: Service hardening does not require capabilities: the backend listens on 4110 and
-  needs only its data, logs and state directory writable.
+  needs only its data, logs, configuration and state directories writable.
 - NFR-03: Documentation distinguishes Compose, published-image and native paths; a command
   shown for one path is not presented as valid for another.
 - SC-01: `systemd-analyze verify` parses both units; `nginx -t` accepts the example; every
@@ -156,7 +156,7 @@ nginx example preserves existing route/auth behavior.
 
 - Q1 — Should the native frontend keep a Node service? Decision: no. nginx serves the built
   SPA from disk, which removes a second runtime and matches the chosen static-root nginx
-  example. Operators who want a Node server can keep using `frontend/npm start` outside these
+  example. Operators who want a Node server can keep using `cd frontend && npm start` outside these
   templates; the repository no longer ships a unit for it.
 - Q2 — Should the Makefile be deleted? Decision: keep a small development Makefile. Existing
   backend docs referenced it and the corrected targets are cheap, testable with `make -n`,

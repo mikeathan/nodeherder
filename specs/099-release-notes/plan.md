@@ -37,10 +37,10 @@ assets exist); custom note grouping/`CHANGELOG.md` (DOC-05, separate work).
 | --- | --- | --- | --- |
 | NH-01 | Spec/plan/tasks; new CI job only | PASS (artifacts) | PASS (local) |
 | NH-02 | No device behavior change | N/A | N/A |
-| NH-03 | Short-lived `GITHUB_TOKEN`; `contents: write` only on `release`; no stored secret; no new entry point | PASS (design) | PASS (review) |
+| NH-03 | Short-lived `GITHUB_TOKEN`; `contents: write` only on `release`; no stored secret; no new entry point | PASS (design) | PASS (self-review) |
 | NH-04 | Release/tag contract documented; no app contract change | PASS (design) | PASS (local) |
 | NH-05 | `actionlint`, `git diff --check`, expression review; live run UNRUN | PASS (plan) | PASS (local), live UNRUN |
-| NH-06 | No persistence change; release failure does not move the tag | PASS (design) | PASS (review) |
+| NH-06 | No persistence change; release failure does not move the tag | PASS (design) | PASS (self-review) |
 
 ## Contracts, data, rollout
 

@@ -9,7 +9,7 @@ Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (propos
 Reproducible, least-privilege, observable deployments that work on amd64 and arm64 hosts, with
 backup/restore and fewer moving parts in the stack manager.
 
-## Current behaviour (verified)
+## Current behaviour (verified 2026-12-03 baseline)
 
 - Backend image: `golang:1.26` builder while `go.mod` pins Go 1.26.11 (CI reads go.mod);
   runtime `gcr.io/distroless/static-debian12` as root since spec 078 (was `base-debian12`; the

@@ -125,10 +125,12 @@ sudo systemctl stop nodeherder.target
 sudo install -o root -g root -m 0755 backend/nodeherder /opt/nodeherder/backend/nodeherder
 # Only when this release changes bundled definitions:
 # sudo cp -a backend/configs/. /opt/nodeherder/backend/configs/
+# sudo find /opt/nodeherder/backend/configs -name '*.go' -delete
 # sudo chown -R nodeherder:nodeherder /opt/nodeherder/backend/configs
 sudo systemctl start nodeherder.target
 curl -fsS http://127.0.0.1:4110/readyz
 sudo cp -a frontend/dist/. /opt/nodeherder/frontend/dist/
+sudo chown -R root:root /opt/nodeherder/frontend/dist
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
@@ -149,13 +151,13 @@ window unless you can separate failures during verification.
 
 ## 4. Upgrade order
 
-Back up first, then upgrade the backend before the frontend/nginx. A new frontend can call
-routes or payloads that only the new backend provides; a new backend remains compatible with
-the old frontend for the short overlap.
+Back up first, then upgrade the backend before the frontend/nginx. Keep the short backend-first
+window; if the release notes identify a contract change, do not run an old frontend against a
+new backend for longer than the verification window.
 
 | Deployment | Order |
 | --- | --- |
-| Compose (`all`) | Mosquitto starts first; backend and frontend start in parallel (frontend has no `depends_on`). To enforce backend-first, run `./scripts/manage-stack.sh rebuild backend`, verify `/readyz`, then `./scripts/manage-stack.sh rebuild frontend`. |
+| Compose (`all`) | Compose does not order the frontend after the backend or Mosquitto. To enforce the supported order, run `./scripts/manage-stack.sh rebuild backend`, verify `/readyz`, then `./scripts/manage-stack.sh rebuild frontend`. |
 | Compose manual | Backend service first, then the frontend/nginx container. |
 | Native | Stop target, install backend binary + configs, start backend, verify `/readyz`, then copy `frontend/dist` and reload nginx. |
 | Zigbee2MQTT/Mosquitto major | Upgrade separately from the NodeHerder release; verify the broker/Z2M and devices before upgrading NodeHerder. |

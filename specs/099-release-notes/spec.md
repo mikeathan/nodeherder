@@ -1,6 +1,6 @@
 # Spec: GitHub Release notes on main merges
 
-ID: 099 | Status: Implemented | Owner: engineering | Updated: 2026-12-08
+ID: 099 | Status: Implemented (local checks; live run UNRUN) | Owner: engineering | Updated: 2026-12-09
 Constitution: 1.0.0 (proposed) | Components: CI
 
 ## Problem, scope, exclusions

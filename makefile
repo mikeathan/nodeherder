@@ -34,7 +34,7 @@ dev:
 run-backend: build-backend
 	cd backend && ./nodeherder
 
-run-frontend:
+run-frontend: build-frontend
 	cd frontend && npm start
 
 test: test-backend test-frontend
