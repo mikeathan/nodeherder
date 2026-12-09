@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 import { ESPHOME_DEVICES_PATH } from '../src/contracts/esphome';
@@ -128,7 +128,7 @@ test.describe('devices', () => {
       await route.fulfill({ response, json: state });
     });
     let sendUpdate: ((payload: unknown) => void) | undefined;
-    await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+    await page.routeWebSocket(APP_WS_URL, (socket) => {
       sendUpdate = (payload) => socket.send(JSON.stringify({ type: 'deviceUpdated', payload }));
       socket.onMessage(() => {});
     });
@@ -256,7 +256,7 @@ test.describe('devices', () => {
       };
       await route.fulfill({ response, json: state });
     });
-    await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+    await page.routeWebSocket(APP_WS_URL, (socket) => {
       socket.onMessage((message) => {
         const data = JSON.parse(typeof message === 'string' ? message : message.toString());
         if (data.type === 'deviceSetValue') sent.push(data.payload);
@@ -359,7 +359,7 @@ test.describe('devices', () => {
     let savedMapping: unknown;
     let savedMappings: unknown;
     let savedWorkspace: {zones:{name:string;points:{x:number;y:number}[]}[];objects:{name:string}[];outline:unknown[]} | undefined;
-    await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+    await page.routeWebSocket(APP_WS_URL, (socket) => {
       sendUpdate = (payload) => socket.send(JSON.stringify({ type: 'deviceUpdated', payload }));
       sendSpatial = (payload) => socket.send(JSON.stringify({ type: 'spatialTargets', payload }));
       socket.onMessage((raw) => {

@@ -247,8 +247,8 @@ jobs:
             echo "::error::$count quarantined browser cases; the limit is 5. Fix or remove one."
             exit 1
           fi
-      - name: Test the mock fixture routes
-        run: node --test tools/server/history.test.mjs tools/server/routes.test.mjs
+      - name: Test the mock fixture and proxy routes
+        run: node --test tools/server/history.test.mjs tools/server/routes.test.mjs tools/server/proxy.test.mjs
       - name: Lint
         run: npm run lint
       - name: Jest (non-interactive, with coverage)
@@ -281,12 +281,13 @@ jobs:
       image: mcr.microsoft.com/playwright:v1.56.1-noble
       options: --ipc=host
     strategy:
-      # Each job owns its isolated hubs. Keep one worker per set: their state is shared.
+      # Each job owns a proxy plus one mock/Go pair per worker. Workers are isolated by the
+      # page cookie, so the count can rise without sharing fixture state.
       fail-fast: false
       matrix:
         # Desktop keeps four partitions; the mobile project runs only @responsive/@smoke and
-        # measured 3.7 min for 87 cases on one worker. The first run summary decides the wall
-        # clock (expect ~2.5–3 min); E2E-09 is the next lever if it misses 2.5 min.
+        # measured 3.7 min for 87 cases on one worker. Two workers per shard are the E2E-09
+        # default; the run summary decides whether four are needed.
         include:
           - project: desktop
             shard: 1
@@ -363,6 +364,7 @@ jobs:
           E2E_PROJECT: ${{ matrix.project }}
           E2E_SHARD: ${{ matrix.shard }}
           E2E_SHARDS: ${{ matrix.shards }}
+          E2E_WORKERS: "2"
           E2E_HUB_BINARY: ./e2e-hub.test
         # The bundle and fixture were built in this job; only the test run is per shard.
         run: npx playwright test --project="$E2E_PROJECT" --shard="$E2E_SHARD/$E2E_SHARDS" --reporter=list,html,json

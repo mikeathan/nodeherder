@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 
 // Spec 059 US-03: the assistant address validates before saving and never mutates state.
 test('assistant URL saves only valid addresses', async ({ page, ws }) => {
@@ -31,7 +31,7 @@ test('assistant URL saves only valid addresses', async ({ page, ws }) => {
 test('assistant field is labelled, keyboard reachable and inert while disconnected', async ({ page }) => {
   let disconnected = false;
   let disconnect: (() => Promise<void>) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     if (disconnected) { void socket.close(); return; }
     socket.connectToServer(); disconnect = () => socket.close();
   });

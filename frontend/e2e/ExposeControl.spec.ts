@@ -1,4 +1,4 @@
-import { test, expect, signIn, dragBetween } from './support/fixtures';
+import { test, expect, signIn, dragBetween, APP_WS_URL } from './support/fixtures';
 import { MOCK } from './support/mock';
 
 test('provider button requires confirmation before sending an action', async ({ page }) => {
@@ -12,7 +12,7 @@ test('provider button requires confirmation before sending an action', async ({ 
     device.exposes.factory_reset = { name: 'factory_reset', description: '', unit: '', data: null, type: 'button', category: 'config', access_mode: 'write', attributes: { label: 'Factory reset' }, values: {} };
     await route.fulfill({ response, json: state });
   });
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => socket.onMessage((raw) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => socket.onMessage((raw) => {
     const frame = JSON.parse(String(raw));
     if (frame.type === 'deviceSetValue') commands.push(frame.payload);
   }));
@@ -43,7 +43,7 @@ test('device-page sliders use simple rails, aligned values and usable targets in
     await route.fulfill({ response, json: state });
   });
   // Keep fixture values stable and prevent all test commands reaching the hub.
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => socket.onMessage(() => {}));
+  await page.routeWebSocket(APP_WS_URL, (socket) => socket.onMessage(() => {}));
   await signIn(page, `/devicepage/${MOCK.livingRoomLight.id}`);
   const controls = page.getByRole('tabpanel', { name: 'Controls' });
   for (const mode of ['dark', 'light']) {
@@ -100,7 +100,7 @@ for (const gesture of ['keyboard', 'drag'] as const) {
       light.exposes.brightness.data = 50;
       await route.fulfill({ response, json: state });
     });
-    await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+    await page.routeWebSocket(APP_WS_URL, (socket) => {
       socket.onMessage((raw) => {
         const frame = JSON.parse(String(raw));
         if (frame.type !== 'deviceSetValue') return;

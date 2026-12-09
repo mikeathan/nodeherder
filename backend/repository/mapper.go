@@ -64,6 +64,15 @@ func (s *DeviceIdMapper) Configure() {
 	}
 }
 
+// LookupFriendlyName returns the mapped identity for a registered friendly name without
+// falling back to a hash or logging. The boolean is false for an unknown name.
+func (a *DeviceIdMapper) LookupFriendlyName(friendlyName string) (string, bool) {
+	a.mutex.RLock()
+	defer a.mutex.RUnlock()
+	id, ok := a.deviceIdMapper[friendlyName]
+	return id, ok
+}
+
 func (a *DeviceIdMapper) ResolveFriendlyName(friendlyName string) string {
 
 	// check if id already exists

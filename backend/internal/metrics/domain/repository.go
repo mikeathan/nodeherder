@@ -45,5 +45,10 @@ type Repository interface {
 	// Snapshot opens a consistent read view of the stored readings for backup.
 	Snapshot() (storage.Snapshot, error)
 
+	// Compact flushes pending samples and rewrites the metrics database file so freed
+	// pages leave the file. Reads, writes and snapshots block the swap; the result
+	// reports the file size before and after.
+	Compact() (storage.CompactionResult, error)
+
 	Close() error
 }

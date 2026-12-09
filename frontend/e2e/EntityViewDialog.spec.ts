@@ -1,8 +1,8 @@
-import { test, expect, signIn, dragBetween, HUB_API } from './support/fixtures';
+import { test, expect, signIn, dragBetween, APP_WS_URL } from './support/fixtures';
 import type { Page } from '@playwright/test';
 import { MOCK } from './support/mock';
 import { ui } from './support/ui';
-const mockSocketURL = HUB_API.replace(/^http/, 'ws').replace(/\/api$/, '/ws');
+const mockSocketURL = APP_WS_URL;
 
 // EntityViewDialog.vue acceptance flows against the isolated mock hub only.
 test.beforeEach(async ({ page }) => {

@@ -7,7 +7,9 @@ import {
   HUB_API,
   dragBetween,
   pushDeviceUpdate,
+  APP_WS_URL,
 } from './support/fixtures';
+import { APP_ORIGIN } from './support/ports';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 import type { Page } from '@playwright/test';
@@ -20,7 +22,7 @@ async function mixedHomeFixture(page: Page) {
   expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/connections/reset`)).status()).toBe(204);
   const current = (await (await page.request.get(`${AUTOMATION_HUB_API}/home/layout`)).json()).data;
   const saved = await page.request.put(`${AUTOMATION_HUB_API}/home/layout`, {
-    headers: { 'Origin': 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
+    headers: { 'Origin': APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
     data: {
       ...current,
       blocks: ['Living room', 'Garden'].map((name, index) => ({
@@ -203,7 +205,7 @@ test('the wireless observation tile shares the tile styling and links from the w
   await page.goto('/integrations');
   await ui.integrations.setup(page, 'Wireless observation', 'Enrolled sensors');
   const original = (await (await page.request.get(`${AUTOMATION_HUB_API}/home/layout`)).json()).data;
-  const headers = { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
+  const headers = { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
   const added = {
     ...original,
     blocks: [
@@ -274,7 +276,7 @@ test('standalone cards align with the neighboring area tile rows', async ({ page
     }] },
   ];
   const saved = await page.request.put(`${AUTOMATION_HUB_API}/home/layout`, {
-    headers: { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
+    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
     data: { ...current, blocks },
   });
   expect(saved.status()).toBe(200);
@@ -337,7 +339,7 @@ test('standalone cards align with the neighboring area tile rows', async ({ page
   const layout = (await (await page.request.get(`${AUTOMATION_HUB_API}/home/layout`)).json()).data;
   const reordered = [layout.blocks.at(-1), ...layout.blocks.slice(0, -1)];
   const moved = await page.request.put(`${AUTOMATION_HUB_API}/home/layout`, {
-    headers: { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': layout.etag },
+    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': layout.etag },
     data: { ...layout, blocks: reordered },
   });
   expect(moved.status()).toBe(200);
@@ -490,7 +492,7 @@ test('a standalone card has a visible handle that reorders and saves its positio
   const current = (await (await page.request.get(`${AUTOMATION_HUB_API}/home/layout`)).json()).data;
   const instance = instances[0];
   const saved = await page.request.put(`${AUTOMATION_HUB_API}/home/layout`, {
-    headers: { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
+    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
     data: { ...current, blocks: [...current.blocks, {
       id: 'standalone-bins', kind: 'card', name: '', cards: [{
         id: 'bins-summary', kind: 'waste_summary', panel: true,
@@ -617,7 +619,7 @@ test('dragging a card between groups saves one atomic placement change', async (
     expect(
       (
         await page.request.put(`${HUB_API}/home/layout`, {
-          headers: { 'Origin': 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
+          headers: { 'Origin': APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
           data: { ...original, etag: current.etag },
         })
       ).status()
@@ -685,7 +687,7 @@ test.describe('home dashboard', () => {
     // Keep both areas short on a phone while retaining a real card in the drag preview.
     const original = (await (await page.request.get(`${HUB_API}/home/layout`)).json()).data;
     const compact = await page.request.put(`${HUB_API}/home/layout`, {
-      headers: { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': original.etag },
+      headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': original.etag },
       data: {
         ...original,
         blocks: original.blocks.map((block: { cards: unknown[] }) => ({ ...block, cards: block.cards.slice(0, 1) })),
@@ -723,7 +725,7 @@ test.describe('home dashboard', () => {
     } finally {
       const latest = (await (await page.request.get(`${HUB_API}/home/layout`)).json()).data;
       const restored = await page.request.put(`${HUB_API}/home/layout`, {
-        headers: { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': latest.etag },
+        headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': latest.etag },
         data: { ...original, revision: latest.revision, etag: latest.etag },
       });
       expect(restored.status()).toBe(200);
@@ -770,7 +772,7 @@ test.describe('home dashboard', () => {
     });
     await signIn(page, ui.home.path);
     const original = (await (await page.request.get(`${HUB_API}/home/layout`)).json()).data;
-    const headers = { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
+    const headers = { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
     const added = { ...original, blocks: [
       ...original.blocks,
       { id: 'overview-block', kind: 'card', name: '', cards: [{ id: 'overview-test', kind: 'presence_overview', panel: true }] },
@@ -830,7 +832,7 @@ test.describe('home dashboard', () => {
     });
     await signIn(page, ui.home.path);
     const original = (await (await page.request.get(`${HUB_API}/home/layout`)).json()).data;
-    const headers = { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
+    const headers = { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
     const added = {
       ...original,
       blocks: [
@@ -906,13 +908,13 @@ test.describe('home dashboard', () => {
       await route.fulfill({ response, json: body });
     });
     let sendUpdate: ((payload: unknown) => void) | undefined;
-    await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+    await page.routeWebSocket(APP_WS_URL, (socket) => {
       sendUpdate = (payload) => socket.send(JSON.stringify({ type: 'deviceUpdated', payload }));
       socket.onMessage(() => {});
     });
     await signIn(page, ui.home.path);
     const original = (await (await page.request.get(`${HUB_API}/home/layout`)).json()).data;
-    const headers = { Origin: 'http://localhost:4100', 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
+    const headers = { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': original.etag };
     const added = {
       ...original,
       blocks: [

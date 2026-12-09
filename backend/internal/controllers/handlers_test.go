@@ -4,22 +4,10 @@ import (
 	"errors"
 	"node-herder/internal/services"
 	"node-herder/internal/ws"
-	"node-herder/mocks"
 	"reflect"
 	"strings"
 	"testing"
 )
-
-type failureMQTT struct {
-	*mocks.MockMqttClient
-	calls *[]string
-	err   error
-}
-
-func (m *failureMQTT) RemoveTopic(topic string) error {
-	*m.calls = append(*m.calls, "unsubscribe:"+topic)
-	return m.err
-}
 
 func TestBridgeResponsesRejectMalformedDataBeforeEffects(t *testing.T) {
 	for _, tc := range []struct{ topic, payload string }{
@@ -39,18 +27,17 @@ func TestBridgeResponsesRejectMalformedDataBeforeEffects(t *testing.T) {
 		t.Run(tc.topic+"/"+tc.payload, func(t *testing.T) {
 			var calls []string
 			w := &failureEventHub{calls: &calls}
-			m := &failureMQTT{calls: &calls}
 			r := services.NewHubRegisterService(&failureStore{calls: &calls}, w, 0)
 			var h handler
 			switch tc.topic {
 			case "rename":
-				h = newBridgeDeviceRenameResponseHandler(w, m)
+				h = newBridgeDeviceRenameResponseHandler(w)
 			case "remove":
 				h = newBridgeDeviceRemoveResponseHandler(r.RemoveDevice, w)
 			case "interview":
-				h = newBridgeDeviceInterviewResponseHandler(w, m)
+				h = newBridgeDeviceInterviewResponseHandler(w)
 			case "permit_join":
-				h = newBridgePermitJoinResponseHandler(w, m)
+				h = newBridgePermitJoinResponseHandler(w)
 			}
 			// Recover only to make the pre-fix panic a useful regression failure.
 			defer func() {
@@ -96,9 +83,9 @@ func TestBridgeResponseEffectsAndFailures(t *testing.T) {
 	emitErr, removeErr := errors.New("emit failed"), errors.New("remove failed")
 	t.Run("rename success and emit error", func(t *testing.T) {
 		var calls []string
-		h := newBridgeDeviceRenameResponseHandler(&failureEventHub{calls: &calls, err: emitErr}, &failureMQTT{calls: &calls})
+		h := newBridgeDeviceRenameResponseHandler(&failureEventHub{calls: &calls, err: emitErr})
 		err := h.ProcessPayload("bridge/response/device/rename", "mqtt", []byte(`{"status":"ok","data":{"from":"old","to":"new"}}`))
-		if !errors.Is(err, emitErr) || !reflect.DeepEqual(calls, []string{"unsubscribe:old", "emit:new"}) {
+		if !errors.Is(err, emitErr) || !reflect.DeepEqual(calls, []string{"emit:new"}) {
 			t.Fatalf("error/effects = %v/%v", err, calls)
 		}
 	})
@@ -114,7 +101,7 @@ func TestBridgeResponseEffectsAndFailures(t *testing.T) {
 	})
 	t.Run("interview broadcast failure", func(t *testing.T) {
 		var calls []string
-		h := newBridgeDeviceInterviewResponseHandler(&failureEventHub{calls: &calls, err: emitErr}, nil)
+		h := newBridgeDeviceInterviewResponseHandler(&failureEventHub{calls: &calls, err: emitErr})
 		if err := h.ProcessPayload("bridge/response/device/interview", "mqtt", []byte(`{"status":"ok","data":{"id":"fixture"}}`)); !errors.Is(err, emitErr) {
 			t.Fatalf("broadcast error lost: %v", err)
 		}
@@ -142,11 +129,11 @@ func TestBridgeResponseNotificationCompatibility(t *testing.T) {
 			case "remove":
 				h = newBridgeDeviceRemoveResponseHandler(r.RemoveDevice, w)
 			case "interview":
-				h = newBridgeDeviceInterviewResponseHandler(w, nil)
+				h = newBridgeDeviceInterviewResponseHandler(w)
 			case "rename":
-				h = newBridgeDeviceRenameResponseHandler(w, nil)
+				h = newBridgeDeviceRenameResponseHandler(w)
 			case "permit_join":
-				h = newBridgePermitJoinResponseHandler(w, nil)
+				h = newBridgePermitJoinResponseHandler(w)
 				topic = "bridge/response/permit_join"
 			}
 			if err := h.ProcessPayload(topic, "mqtt", []byte(tc.payload)); err != nil {

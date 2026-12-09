@@ -708,6 +708,23 @@ func (s *MetricsRepo) SnapshotContext(ctx context.Context) (storage.Snapshot, er
 	return s.kvdb.Snapshot()
 }
 
+// Compact flushes queued samples and rewrites the metrics file so freed pages leave it.
+// The database lifecycle lock blocks reads, writes and snapshots for the swap; the
+// caller sees a reopened database and every committed reading remains readable. The
+// pre-compaction flush is bounded so a stalled writer cannot hold the admin action open.
+func (s *MetricsRepo) Compact() (storage.CompactionResult, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), defaultSnapshotFlushTimeout)
+	defer cancel()
+	if err := s.Flush(ctx); err != nil {
+		return storage.CompactionResult{}, fmt.Errorf("flush metrics before compaction: %w", err)
+	}
+	result, err := s.kvdb.Compact()
+	if err != nil {
+		return storage.CompactionResult{}, fmt.Errorf("compact metrics: %w", err)
+	}
+	return result, nil
+}
+
 func (s *MetricsRepo) QueryDevice(deviceID string,
 	from, to time.Time, filters []domain.MetricFilter, collectors map[string]domain.ExposeResult) (*domain.DeviceMetricsResult, error) {
 	s.queryCount.Add(1)

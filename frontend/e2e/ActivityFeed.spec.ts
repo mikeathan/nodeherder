@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 import { MOCK } from './support/mock';
 
 test('activity search filters devices without changing recording, links or clear-all', { tag: '@responsive' }, async ({ page, ws }, testInfo) => {
@@ -15,7 +15,7 @@ test('activity search filters devices without changing recording, links or clear
     await route.fulfill({ response });
   });
   let report: (id: string, data: Record<string, number>) => void;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     report = (id, data) => socket.send(JSON.stringify({ type: 'deviceUpdated', payload: { id, data } }));
   });
   await signIn(page, '/overview');

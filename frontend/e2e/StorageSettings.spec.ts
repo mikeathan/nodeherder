@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 
 // Spec 059 US-02: retention and usage in one section, with real saves and inline errors.
 test('retention edits save without rewriting the other field', async ({ page, ws }) => {
@@ -74,7 +74,7 @@ test('usage is read-only, formatted with units and refreshable', async ({ page }
 test('retention controls are disabled while the hub is disconnected', { tag: '@responsive' }, async ({ page }) => {
   let disconnected = false;
   let disconnect: (() => Promise<void>) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     if (disconnected) { void socket.close(); return; }
     socket.connectToServer(); disconnect = () => socket.close();
   });
@@ -103,4 +103,56 @@ test('history purge sends an explicit cutoff and confirms the result', async ({ 
   await dialog.getByRole('button', { name: 'Delete history', exact: true }).click();
   await expect(page.getByText(`History before ${date} was deleted.`)).toBeVisible();
   expect(payload).toEqual({ before: `${date}T00:00:00.000Z` });
+});
+
+test('online compaction failure reports an alert', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/system/storage/compact', (route) =>
+    route.fulfill({ status: 500, contentType: 'application/json', json: { error: 'compaction_failed' } })
+  );
+  await signIn(page, '/settings?section=storage');
+  await page.getByRole('button', { name: 'Compact database', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Compact the metrics database/ });
+  await dialog.getByRole('button', { name: 'Compact database', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('could not compact the database');
+});
+
+test('online compaction confirms, reports freed bytes and refreshes usage', { tag: '@responsive' }, async ({ page }) => {
+  let calls = 0;
+  let gets = 0;
+  let bytes = 1_048_576;
+  await page.route('**/api/system/storage', async (route) => {
+    gets += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        entries: [{ label: 'Metrics database', bytes, retentionDays: 10 }],
+        dataDirBytes: bytes,
+        diskFreeBytes: 1_000_000,
+        diskTotalBytes: 2_000_000,
+        metricsRetentionDays: 10,
+        positionsRetentionDays: 7,
+      },
+    });
+  });
+  await page.route('**/api/system/storage/compact', async (route) => {
+    calls += 1;
+    bytes = 524_288;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: { before: 1_048_576, after: 524_288, freed: 524_288 },
+    });
+  });
+  await signIn(page, '/settings?section=storage');
+  await expect(page.locator('.nh-kv dd').first()).toContainText('1 MB');
+  await page.getByRole('button', { name: 'Compact database', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: /Compact the metrics database/ });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Compact database', exact: true }).click();
+  await expect(page.getByText(/Reclaimed/)).toBeVisible();
+  expect(calls).toBe(1);
+  await expect(page.locator('.nh-kv dd').first()).toContainText('512 KB');
+  expect(gets).toBeGreaterThanOrEqual(2);
 });

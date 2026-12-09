@@ -16,12 +16,25 @@ import (
 
 type MqttClient interface {
 	Connect() error
-	AddTopic(topic string) error
-	RemoveTopic(topic string) error
 	Disconnect()
 	OnMessageHandler(handler func(string, []byte))
 	Publish(friendlyName string, payload interface{})
 	Status() Status
+}
+
+// TopicAuthority reports whether a sanitized topic name belongs to a current device.
+// The MQTT wildcard handler consults it for every message; implementations must be safe
+// for concurrent use from paho's router goroutine.
+type TopicAuthority interface {
+	IsKnownTopic(name string) bool
+}
+
+// TopicAuthorityFunc adapts a lookup function to TopicAuthority.
+type TopicAuthorityFunc func(name string) bool
+
+// IsKnownTopic calls the wrapped lookup.
+func (f TopicAuthorityFunc) IsKnownTopic(name string) bool {
+	return f(name)
 }
 
 // Status is a transport-safe view of the broker link and the Zigbee2MQTT bridge.
@@ -51,6 +64,16 @@ var bridgeTopics = []string{
 	"bridge/logging",
 }
 
+// bridgeTopicSet is the fixed allow-list every connection accepts regardless of the
+// device registry. It is immutable after init.
+var bridgeTopicSet = func() map[string]struct{} {
+	topics := make(map[string]struct{}, len(bridgeTopics))
+	for _, topic := range bridgeTopics {
+		topics[topic] = struct{}{}
+	}
+	return topics
+}()
+
 type MqttConfig struct {
 	Broker     string
 	Username   string
@@ -62,7 +85,10 @@ type MqttConfig struct {
 	BaseTopic string
 	// TLSConfig is applied when the broker URL uses ssl://, tls:// or wss://.
 	TLSConfig *tls.Config
-	newClient ClientFactory
+	// TopicAuthority resolves a device name against the live registry. A nil authority
+	// accepts only the fixed bridge topics, which is the safe default for isolated tests.
+	TopicAuthority TopicAuthority
+	newClient      ClientFactory
 }
 
 // ClientFactory builds the underlying paho client from the prepared options.
@@ -89,6 +115,14 @@ func WithBaseTopic(baseTopic string) func(c *MqttConfig) {
 func WithTLSConfig(config *tls.Config) func(c *MqttConfig) {
 	return func(c *MqttConfig) {
 		c.TLSConfig = config
+	}
+}
+
+// WithTopicAuthority resolves device topic names against the live controller registry.
+// The wildcard handler accepts only the fixed bridge topics when the authority is nil.
+func WithTopicAuthority(authority TopicAuthority) func(c *MqttConfig) {
+	return func(c *MqttConfig) {
+		c.TopicAuthority = authority
 	}
 }
 
@@ -253,8 +287,7 @@ func NewMqttClient(opts ...func(*MqttConfig)) MqttClient {
 		messageHandler: func(s string, b []byte) {},
 		baseTopic:      normalizeBaseTopic(config.BaseTopic),
 		tlsConfig:      config.TLSConfig,
-		topics:         newKnownTopicSet(),
-		mu:             sync.RWMutex{},
+		topicAuthority: config.TopicAuthority,
 	}
 
 	if config.ClientType != "" {
@@ -274,8 +307,7 @@ type MqttService struct {
 	messageHandler func(string, []byte)
 	baseTopic      string
 	tlsConfig      *tls.Config
-	topics         map[string]struct{}
-	mu             sync.RWMutex
+	topicAuthority TopicAuthority
 
 	statusMu    sync.RWMutex
 	status      Status
@@ -292,23 +324,15 @@ func (m *MqttService) sanitizeTopic(topic string) string {
 	return strings.TrimPrefix(topic, m.baseTopic+"/")
 }
 
-// newKnownTopicSet starts with the bridge topics every connection accepts.
-func newKnownTopicSet() map[string]struct{} {
-	topics := make(map[string]struct{}, len(bridgeTopics))
-	for _, topic := range bridgeTopics {
-		topics[topic] = struct{}{}
-	}
-	return topics
-}
-
-// isKnownTopic reports whether a message belongs to a bridge topic or a registered
-// device. The wildcard subscription sees every broker topic, so unknown topics must
-// be dropped before the controller can create a device from them.
+// isKnownTopic reports whether a message belongs to a fixed bridge topic or a device
+// currently present in the controller registry. The wildcard subscription sees every
+// broker topic, so unknown topics must be dropped before the controller can create a
+// device from them.
 func (m *MqttService) isKnownTopic(topic string) bool {
-	m.mu.RLock()
-	defer m.mu.RUnlock()
-	_, known := m.topics[topic]
-	return known
+	if _, known := bridgeTopicSet[topic]; known {
+		return true
+	}
+	return m.topicAuthority != nil && m.topicAuthority.IsKnownTopic(topic)
 }
 
 // KnowsTopic reports whether the wildcard handler currently accepts topic. It is a
@@ -458,7 +482,7 @@ func (m *MqttService) Status() Status {
 }
 
 // subscribeWildcard opens the single subscription used for every bridge and device
-// topic. AddTopic keeps only the known-name filter; the broker no longer sees one
+// topic. The controller registry filters device names; the broker no longer sees one
 // subscription per device, which removes the reconnect iteration and its race.
 func (m *MqttService) subscribeWildcard() {
 	topic := m.baseTopic + "/#"
@@ -473,37 +497,6 @@ func (m *MqttService) subscribe(topic string) error {
 	if token.Wait() && token.Error() != nil {
 		return token.Error()
 	}
-	return nil
-}
-
-// RemoveTopic drops topic from the accepted-name set. The wildcard subscription stays
-// open; the message handler filters removed topics out.
-func (m *MqttService) RemoveTopic(topic string) error {
-	m.mu.Lock()
-	_, known := m.topics[topic]
-	if known {
-		delete(m.topics, topic)
-	}
-	m.mu.Unlock()
-	if !known {
-		return fmt.Errorf("topic %s not found", topic)
-	}
-	utils.LogInfof("Remove topic: %s", topic)
-	return nil
-}
-
-// AddTopic records a bridge or device name accepted by the wildcard handler. It is
-// deliberately not a broker subscription: one wildcard covers every topic.
-func (m *MqttService) AddTopic(topic string) error {
-	m.mu.Lock()
-	if _, known := m.topics[topic]; known {
-		m.mu.Unlock()
-		return nil
-	}
-	m.topics[topic] = struct{}{}
-	m.mu.Unlock()
-
-	utils.LogInfof("Add topic: %s", topic)
 	return nil
 }
 

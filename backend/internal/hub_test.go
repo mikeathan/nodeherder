@@ -6,6 +6,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"github.com/stretchr/testify/require"
 	"io"
 	"net"
@@ -24,6 +25,7 @@ import (
 	"node-herder/testing/hubharness"
 	"os"
 	"os/signal"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -63,10 +65,18 @@ func TestAutomationBrowserHub(t *testing.T) {
 	if os.Getenv("NODEHERDER_BROWSER_HUB") != "1" {
 		t.Skip("only run as an isolated Playwright fixture")
 	}
+	if os.Getenv("DATA_DIR") == "" {
+		t.Setenv("DATA_DIR", t.TempDir())
+	}
+	if os.Getenv("LOGS_DIR") == "" {
+		t.Setenv("LOGS_DIR", t.TempDir())
+	}
+	hubPort := envInt("NODEHERDER_E2E_HUB_PORT", 4120)
+	frontendOrigin := envString("NODEHERDER_E2E_FRONTEND_ORIGIN", "http://localhost:4100")
 	for key, value := range map[string]string{
-		"APP_ENV": "development", "FRONTEND_BASE_URL": "http://localhost:4100",
-		"FRONTEND_ALLOWED_ORIGINS": "http://localhost:4100", "JWT_SECRET_KEY": "isolated-browser-fixture-only",
-		"OAUTH_CALLBACK_URL": "http://localhost:4120/api/auth/callback", "OFFLINE_STRICT_LOCAL": "true",
+		"APP_ENV": "development", "FRONTEND_BASE_URL": frontendOrigin,
+		"FRONTEND_ALLOWED_ORIGINS": frontendOrigin, "JWT_SECRET_KEY": "isolated-browser-fixture-only",
+		"OAUTH_CALLBACK_URL": fmt.Sprintf("http://localhost:%d/api/auth/callback", hubPort), "OFFLINE_STRICT_LOCAL": "true",
 		"AUTH_COOKIE_SECURE": "false", "TRUSTED_PROXY_CIDRS": "",
 	} {
 		t.Setenv(key, value)
@@ -139,7 +149,7 @@ func TestAutomationBrowserHub(t *testing.T) {
 	// browser tests can exercise add, disable and remove without a radio. Without this the provider
 	// is still listed, but adding it records a source failure instead of publishing anything.
 	browserObservationSource(t, connectionService)
-	router, err := newRouter(4120, bus, h.Hub, h.Store, nil, ctx, WithConnections(connectionService))
+	router, err := newRouter(hubPort, bus, h.Hub, h.Store, nil, ctx, WithConnections(connectionService))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -243,7 +253,7 @@ func TestAutomationBrowserHub(t *testing.T) {
 			http.Error(w, "light did not confirm", http.StatusGatewayTimeout)
 		}
 	}))
-	listener, err := net.Listen("tcp", "127.0.0.1:4120")
+	listener, err := net.Listen("tcp", fmt.Sprintf("127.0.0.1:%d", hubPort))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -501,4 +511,22 @@ func TestSystemHealthRouteRequiresAuthentication(t *testing.T) {
 	router.ServeHTTP(w, r)
 	require.Equal(t, http.StatusUnauthorized, w.Code)
 	require.NotContains(t, w.Body.String(), "uptimeSeconds")
+}
+
+// envString returns a trimmed environment value or fallback when it is empty.
+func envString(key, fallback string) string {
+	if value := strings.TrimSpace(os.Getenv(key)); value != "" {
+		return value
+	}
+	return fallback
+}
+
+// envInt returns a positive integer environment value or fallback when it is absent or
+// invalid. Browser fixtures use it for the worker-specific listen port.
+func envInt(key string, fallback int) int {
+	value, err := strconv.Atoi(strings.TrimSpace(os.Getenv(key)))
+	if err != nil || value <= 0 {
+		return fallback
+	}
+	return value
 }

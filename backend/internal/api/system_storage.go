@@ -2,9 +2,13 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
 
+	"node-herder/internal/ratelimiter"
 	"node-herder/internal/systemhealth"
+	"node-herder/utils"
+	"node-herder/utils/storage"
 )
 
 // NewSystemStorageHandler reports read-only data-directory usage from the shared
@@ -14,4 +18,53 @@ func NewSystemStorageHandler(usage *systemhealth.StorageUsageProvider) http.Hand
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(usage.Usage())
 	})
+}
+
+// MetricsCompactor rewrites the metrics database and reports its size before/after.
+// The app store implements it; tests may supply a bounded fake.
+type MetricsCompactor interface {
+	CompactMetrics() (storage.CompactionResult, error)
+}
+
+// SystemStorageCompactResponse reports the reclaimed bytes without exposing paths.
+type SystemStorageCompactResponse struct {
+	Before int64 `json:"before"`
+	After  int64 `json:"after"`
+	Freed  int64 `json:"freed"`
+}
+
+// NewSystemStorageCompactHandler builds the authenticated online-compaction action.
+// It is rate-limited like history purge, invalidates the cached usage report on success
+// and returns a bounded error category on failure.
+func NewSystemStorageCompactHandler(limiter *ratelimiter.WindowRateLimiter, compactor MetricsCompactor, usage *systemhealth.StorageUsageProvider) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !limiter.Allow() {
+			writeCompactionError(w, http.StatusTooManyRequests, "too_many_requests")
+			return
+		}
+		result, err := compactor.CompactMetrics()
+		if err != nil {
+			utils.LogErrorf("SystemStorageCompactHandler: compact metrics failed: %s", err.Error())
+			if errors.Is(err, storage.ErrDatabaseBusy) {
+				writeCompactionError(w, http.StatusConflict, "compaction_busy")
+				return
+			}
+			writeCompactionError(w, http.StatusInternalServerError, "compaction_failed")
+			return
+		}
+		usage.Invalidate()
+		utils.LogInfof("SystemStorageCompactHandler: metrics database %d -> %d bytes", result.Before, result.After)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(SystemStorageCompactResponse{
+			Before: result.Before,
+			After:  result.After,
+			Freed:  result.Before - result.After,
+		})
+	})
+}
+
+func writeCompactionError(w http.ResponseWriter, status int, category string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": category})
 }

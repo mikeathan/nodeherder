@@ -96,6 +96,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 		storageUsage = systemhealth.NewStorageUsageProvider(utils.GetDataDir(), utils.GetLogsDir(), func() int { return 0 }, 0)
 	}
 	router.GET("/api/system/storage", api.NewSystemStorageHandler(storageUsage))
+	router.POST("/api/system/storage/compact", api.NewSystemStorageCompactHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store, storageUsage))
 	if configuration.backup != nil {
 		router.GET("/api/system/backup", api.NewSystemBackupHandler(configuration.backup))
 	}
@@ -175,6 +176,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		mqtt.WithDefaultMqttConfig(),
 		mqtt.WithBaseTopic(store.AppConfig().MQTTBaseTopic()),
 		mqtt.WithTLSConfig(tlsConfig),
+		mqtt.WithTopicAuthority(mqtt.TopicAuthorityFunc(store.HasDeviceFriendlyName)),
 	)
 
 	public := publicDevices{source: store}

@@ -1,4 +1,4 @@
-import { test, expect, signIn, HUB_API } from './support/fixtures';
+import { test, expect, signIn, HUB_API, APP_WS_URL } from './support/fixtures';
 import { ui } from './support/ui';
 
 // Production owner: src/components/shell/ConnectionStatus.vue.
@@ -87,7 +87,7 @@ for (const path of ['/groupdashboard', '/panel']) {
     test.slow();
     let unavailable = false;
     let close!: () => void;
-    await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+    await page.routeWebSocket(APP_WS_URL, (socket) => {
       if (unavailable) { socket.close({ code: 1012 }); return; }
       socket.connectToServer();
       close = () => socket.close({ code: 1012 });
@@ -131,7 +131,7 @@ for (const path of ['/groupdashboard', '/panel']) {
 
 test('permit countdown survives panel navigation and resets for the next confirmed session', { tag: '@smoke' }, async ({ page }) => {
   let send!: (active: boolean) => void;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     socket.connectToServer();
     send = (permitJoin) => socket.send(JSON.stringify({ type: 'bridgeConfig', payload: { permitJoin, maxTimeAllowed: { value: 120, unit: 'seconds' } } }));
   });

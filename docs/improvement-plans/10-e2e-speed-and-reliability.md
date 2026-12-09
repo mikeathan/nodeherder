@@ -1,6 +1,6 @@
 # Plan: E2E speed and reliability
 
-Status: Draft; E2E-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); E2E-02 and E2E-08 (dependency cache, per-shard build) by [spec 077](../../specs/077-e2e-ci-speed/spec.md); E2E-03…E2E-05 by [spec 080](../../specs/080-deterministic-browser-tests/spec.md); E2E-06, E2E-07, E2E-08 (shard totals), E2E-10 and E2E-11 by [spec 096](../../specs/096-e2e-pr-lane-speed/spec.md) (local checks + PR CI green; 2.5 min target partial; nightly dispatch pending). E2E-09 remains the next lever. | Updated: 2026-12-08
+Status: Implemented (local checks; nightly dispatch and first two-worker CI run pending) | Updated: 2026-12-09
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Browser tests (E2E)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -128,12 +128,14 @@ runs `--grep '@slow|@quarantine'` on both projects and comments on or opens one 
 - After E2E-06/09, re-evaluate: spec 096 currently uses desktop × 4 + mobile × 2; the run summary
   decides whether mobile needs more than two shards or desktop needs more.
 
-**E2E-09 Per-worker isolation.** A worker-scoped fixture starts its own Node mock on `4110 + 10·workerIndex`
-and routes the page's API/WS traffic to it (the same `page.route` + WebSocket shim used today by
-`signInAutomationHub`); the Go fixture gains a `--port`/env port and runs per worker the same way.
-Then `workers: 2–4` per job. Auth/origin checks in the Go fixture currently assume ports 4100/4120
-([docs/ci.md](../ci.md)) — the spec must parameterise them. This is the largest change; do it after
-E2E-02…08 show the remaining floor.
+**E2E-09 Per-worker isolation.** A worker-scoped fixture starts its own Node mock and
+Go fixture on worker-specific ports (mock base 4210, Go base 4220, stride 20). A page
+cookie selects the worker; a loopback proxy on the compiled 4110 origin forwards HTTP and
+WebSocket traffic to that worker's mock, so `page.request`, `route.fetch()` and the browser
+share one rule. The Go fixture reads `NODEHERDER_E2E_HUB_PORT` and
+`NODEHERDER_E2E_FRONTEND_ORIGIN`; `global-setup` prebuilds the binary for local runs.
+`workers` defaults to two and is set by `E2E_WORKERS`. Implemented by spec 101 after
+E2E-02…08 showed the remaining floor.
 
 **E2E-10 Flake policy.**
 - Keep `retries: 1` on CI for diagnosis, but report flaky cases in the summary (E2E-01) and fail the
@@ -170,7 +172,7 @@ AGENTS.md's PR-verification section (keeping its required-suite rules unchanged)
 1. E2E-01, E2E-05, E2E-07, E2E-11 (small, independent) → measure.
 2. E2E-02 and E2E-03 → measure; then E2E-04 per timer feature.
 3. Done (spec 096, local checks): E2E-06 tags, E2E-07 slow lane, E2E-08 shard totals, E2E-10 policy and E2E-11 scripts.
-4. E2E-09 remains the lever if the first PR run is still above the 2.5 min target.
+4. Implemented (spec 101, local checks): E2E-09 worker-scoped servers, proxy routing and two workers per shard. The first PR run confirms the wall clock and shard balance.
 
 Rollback: each step is a config/fixture change revertible on its own; the dev-server mode stays available.
 
@@ -184,7 +186,7 @@ Rollback: each step is a config/fixture change revertible on its own; the dev-se
 | E2E-04/05 | affected specs | No `waitForTimeout`/sleep/`networkidle` left (grep check in CI); timings before/after | PASS by spec 080: grep clean; confirmation/permit/ESPHome use `page.clock`; readiness replaced `networkidle` |
 | E2E-06/07 | specs (tags), playwright.config.ts, nightly workflow | Mobile case count and duration recorded; nightly run green | PARTIAL (local+CI) by spec 096: mobile `--list` 87 cases (21 files), 3.7 min on one worker; two PR CI runs green, E2E 1m40s–2m29s and 1m52s–2m44s; 5-cycle PR and 50-cycle `@slow` cases pass locally; nightly workflow lints. UNRUN: scheduled/dispatched nightly run |
 | E2E-08 | .github/workflows/ci.yml | Cache hit observed; job overhead before/after | PARTIAL by specs 077/096: dependency cache + per-shard bundle/fixture; shard totals desktop 4 / mobile 2; PR runs 1m40s–2m29s and 1m52s–2m44s, all green; the second run misses 2.5 min |
-| E2E-09 | fixtures, mock server, backend/internal/hub_test.go | Suite green with `workers: 4` 5× consecutively; `go test -race ./internal` | pending (deferred; next lever if the focused lane misses the wall-clock target) |
+| E2E-09 | fixtures, mock server, proxy, backend/internal/hub_test.go | Suite green with `workers: 4` 5× consecutively; `go test -race ./internal` | PASS (local) by spec 101: full desktop (234 passed/9 skipped) and mobile (89 passed) with two workers; focused 4-worker run passed. UNRUN: full suite at 4 workers and the 5× repeat |
 | E2E-10 | playwright.config.ts, docs/ci.md | Quarantine rules documented; flaky report present | PASS (local+CI) by spec 096: 15 s default, `test.slow()` reasons, `@quarantine` contract documented; desktop 232 passed and mobile 87 passed, including the recent flake scenarios |
 | E2E-11 | frontend/package.json, frontend/README.md, docs/ci.md | Focused local scripts run | PARTIAL (local) by spec 096: desktop/mobile/changed/failed scripts added; Playwright 1.56.1 supports `--only-changed` and `--last-failed`; UNRUN: `test:e2e:failed` end-to-end |
 

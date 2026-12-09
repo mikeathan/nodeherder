@@ -220,10 +220,13 @@ func newFromBridge(tb testing.TB, bridgeList []byte, deviceCount int, transport 
 	appStore := &Store{AppStore: utils_test.CreateStore()}
 
 	var paho *mocks.FakePahoClient
-	client := mqtt.NewMqttClient(mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
-		paho = mocks.NewFakePahoClient(options)
-		return paho
-	}))
+	client := mqtt.NewMqttClient(
+		mqtt.WithClientFactory(func(options *mqttlib.ClientOptions) mqttlib.Client {
+			paho = mocks.NewFakePahoClient(options)
+			return paho
+		}),
+		mqtt.WithTopicAuthority(mqtt.TopicAuthorityFunc(appStore.HasDeviceFriendlyName)),
+	)
 
 	hub := controllers.RegisterHubController(eventHub, appStore, client, options...)
 	if hub == nil {
@@ -235,7 +238,7 @@ func newFromBridge(tb testing.TB, bridgeList []byte, deviceCount int, transport 
 	h := &Harness{Hub: hub, EventHub: eventHub, Paho: paho, Store: appStore, client: client}
 
 	// OnConnect opens the single wildcard subscription on its own goroutine; let it
-	// finish before bridge/devices adds the device names to the accepted set.
+	// finish before bridge/devices registers the device names in the store authority.
 	h.AwaitSubscriptions(tb, 1)
 
 	paho.Deliver("zigbee2mqtt/bridge/devices", bridgeList)
@@ -243,9 +246,9 @@ func newFromBridge(tb testing.TB, bridgeList []byte, deviceCount int, transport 
 	return h
 }
 
-// AwaitKnownTopics waits until bridge/devices has registered every device name in
-// the wildcard handler's accepted set. The wildcard subscription produces no
-// per-device acknowledgement, so the known-topic set is the readiness signal.
+// AwaitKnownTopics waits until bridge/devices has registered every device name in the
+// store-backed topic authority. The wildcard subscription produces no per-device
+// acknowledgement, so the authority is the readiness signal.
 func (h *Harness) AwaitKnownTopics(tb testing.TB, bridgeList []byte, deviceCount int) {
 	tb.Helper()
 	known, ok := h.client.(interface{ KnowsTopic(string) bool })
@@ -265,7 +268,7 @@ func (h *Harness) AwaitKnownTopics(tb testing.TB, bridgeList []byte, deviceCount
 	for _, info := range infos {
 		for !known.KnowsTopic(info.FriendlyName) {
 			if time.Now().After(deadline) {
-				tb.Fatalf("timed out waiting for %q to enter the accepted topic set", info.FriendlyName)
+				tb.Fatalf("timed out waiting for %q to enter the store-backed topic authority", info.FriendlyName)
 			}
 			time.Sleep(5 * time.Millisecond)
 		}

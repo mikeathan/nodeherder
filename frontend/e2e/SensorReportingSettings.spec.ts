@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 import { MOCK } from './support/mock';
 import type { Page } from '@playwright/test';
 
@@ -158,7 +158,7 @@ test('invalid reporting intervals show feedback without saving', async ({ page, 
 test('reporting controls explain and block edits while disconnected', async ({ page }) => {
   let disconnected = false;
   let disconnect: (() => Promise<void>) | undefined;
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     if (disconnected) { void socket.close(); return; }
     socket.connectToServer(); disconnect = () => socket.close();
   });

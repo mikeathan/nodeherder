@@ -1,5 +1,6 @@
 import { defineConfig, devices } from '@playwright/test';
 import { randomUUID } from 'node:crypto';
+import { APP_ORIGIN, MAX_WORKERS, MAX_WORKER_INDEX, MOCK_BASE_PORT, PROXY_PORT, WORKER_STRIDE } from './e2e/support/ports';
 
 // Browser tests use the Node mock hub plus an isolated Go hub with in-memory MQTT.
 // Never point these tests at a real hub: they toggle devices and save automations.
@@ -15,7 +16,6 @@ process.env.NODEHERDER_E2E_RUN_ID ??= randomUUID();
 // page mid-navigation, and pages load the way users receive them. The dev server stays available
 // for debugging with E2E_DEV_SERVER=1.
 const devServer = process.env.E2E_DEV_SERVER === '1';
-const hubBinary = process.env.E2E_HUB_BINARY;
 // The PR lane skips deliberate soak and quarantined cases. The nightly slow lane sets
 // E2E_INCLUDE_SLOW=1 and selects them with --grep; ordinary local runs keep the short variants.
 const includeSlow = process.env.E2E_INCLUDE_SLOW === '1';
@@ -23,18 +23,22 @@ const excludeSlow = includeSlow ? undefined : /@slow|@quarantine/;
 // Mobile reruns only viewport-sensitive and core smoke flows; @slow cases join only when they are
 // also @responsive, so a desktop-only quarantine cannot leak into the mobile lane.
 const mobileTags = /@responsive|@smoke/;
-const hubCommand = hubBinary
-  ? `${hubBinary} -test.run '^TestAutomationBrowserHub$' -test.timeout=20m`
-  : 'go test -count=1 -timeout=20m -run "^TestAutomationBrowserHub$" ./internal';
+// Each worker owns its Node mock and Go fixture; the proxy on 4110 routes the compiled
+// app's traffic by worker cookie. External servers are single-instance, so they stay at
+// one worker. CI defaults to two; E2E_WORKERS=4 is supported for measurement.
+const workers = externalServers ? 1 : Number(process.env.E2E_WORKERS ?? 2);
+if (!Number.isInteger(workers) || workers < 1 || workers > MAX_WORKERS) {
+  throw new Error(`E2E_WORKERS must be an integer between 1 and ${MAX_WORKERS}, got ${process.env.E2E_WORKERS}`);
+}
 
 export default defineConfig({
   globalSetup: './e2e/support/global-setup.ts',
   testDir: './e2e',
   // Shard by individual test, not by file: file-level sharding left one job with most of
-  // EntityViewDialog/DeviceMetrics while another finished in half the time. Workers stay
-  // at one because the in-memory hubs are shared by all tests in a job.
+  // EntityViewDialog/DeviceMetrics while another finished in half the time. Each worker now
+  // owns its own mock/Go fixture, so tests can run in parallel safely.
   fullyParallel: true,
-  workers: 1,
+  workers,
   forbidOnly: CI,
   // One retry on CI, none locally.
   //
@@ -69,15 +73,18 @@ export default defineConfig({
   webServer: externalServers
     ? undefined
     : [
-        { command: 'node tools/server/index.mjs', env: {NODEHERDER_E2E_RUN_ID:process.env.NODEHERDER_E2E_RUN_ID}, url: 'http://localhost:4110/api/__test/health', reuseExistingServer: false, stdout: 'ignore' },
         {
-          command: hubCommand,
-          cwd: '../backend',
-          env: { NODEHERDER_BROWSER_HUB: '1',NODEHERDER_E2E_RUN_ID:process.env.NODEHERDER_E2E_RUN_ID },
-          url: 'http://localhost:4120/api/__test/health',
+          command: 'node tools/server/proxy.mjs',
+          env: {
+            NODEHERDER_E2E_RUN_ID: process.env.NODEHERDER_E2E_RUN_ID,
+            NODEHERDER_PROXY_PORT: String(PROXY_PORT),
+            NODEHERDER_MOCK_BASE_PORT: String(MOCK_BASE_PORT),
+            NODEHERDER_WORKER_STRIDE: String(WORKER_STRIDE),
+            NODEHERDER_MAX_WORKER_INDEX: String(MAX_WORKER_INDEX),
+            NODEHERDER_MOCK_CORS_ORIGIN: APP_ORIGIN,
+          },
+          url: `http://localhost:${PROXY_PORT}/__proxy/health`,
           reuseExistingServer: false,
-          // CI uses a precompiled binary; local cold `go test` runs may need this window.
-          timeout: 300_000,
           stdout: 'pipe',
         },
         {

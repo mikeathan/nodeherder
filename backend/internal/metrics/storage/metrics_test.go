@@ -1901,6 +1901,65 @@ func TestBufferedMetricsCoalescesWrites(t *testing.T) {
 	}
 }
 
+func TestMetricsRepoCompactPreservesTheDatabaseAndReclaimsPages(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(kvdb, clock, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = repo.Close() }()
+
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	for i := 0; i < 500; i++ {
+		clock.SetMockTime(base.Add(time.Duration(i) * time.Second))
+		if err := repo.Store("device", map[string]any{"temperature": float32(i)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := repo.DeleteBefore(base.Add(250 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	result, err := repo.Compact()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.After >= result.Before {
+		t.Fatalf("compaction did not reclaim pages: %d -> %d", result.Before, result.After)
+	}
+	clock.SetMockTime(base.Add(501 * time.Second))
+	if err := repo.Store("device", map[string]any{"temperature": float32(99)}); err != nil {
+		t.Fatalf("store after compaction: %v", err)
+	}
+	if status := repo.Maintenance(); status.WriteCount == 0 {
+		t.Fatal("maintenance counters stopped after compaction")
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	from := encodeTimestampForTest(base.Add(250 * time.Second))
+	to := encodeTimestampForTest(base.Add(502 * time.Second))
+	count := 0
+	if err := reopened.ViewNestedRanges("device", []string{"temperature"}, from, to, func(_ string, _, _ []byte) error {
+		count++
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if count != 251 {
+		t.Fatalf("retained readings after compaction = %d, want 251", count)
+	}
+}
+
 func TestPruneDeletesBothLayoutsAndCountsAuthoritativeReadings(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "metrics.db")
 	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")

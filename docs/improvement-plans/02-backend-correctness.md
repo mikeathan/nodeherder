@@ -151,7 +151,7 @@ error for keys shorter than the timestamp prefix. Delete `fileserver.go`, `Offli
 | BEC-01 | utils/enviroment.go | `utils/enviroment_test.go`: missing uncreatable dir returns error | pending |
 | BEC-02 | internal/fs, internal/api, main.go, utils/logger.go | `internal/fs/filesystem_test.go` (list after delete, live freshness); `internal/api/routes_test.go` (`../`, symlink, other dir rejected; `LOGS_DIR` honoured) | pending |
 | BEC-03 | internal/api/routes.go, models/settings/cache.go | `routes_test.go`: dirty during refresh; config save invalidates | pending |
-| BEC-04 | internal/mqtt, internal/controllers | `internal/mqtt/mqtt_test.go` concurrent `AddTopic` + reconnect under `-race`; startup with broker down serves HTTP | pending |
+| BEC-04 | internal/mqtt, internal/controllers | `internal/mqtt/mqtt_test.go` authority/race tests; startup with broker down serves HTTP | Resolved by spec 101: `AddTopic`/`RemoveTopic` removed, registry-backed authority and race tests pass |
 | BEC-05 | internal/api, internal/mcp/transport/http | table test with `charset`, wrong type | pending |
 | BEC-06 | internal/automations/scheduler.go | `scheduler_test.go`: DST spring/autumn, non-London zone, invalid zone rejected | pending |
 | BEC-07 | backend/scripts/setup-backend.sh | golden-file test on a sample Z2M config (TST-05); shellcheck | pending |

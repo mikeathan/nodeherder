@@ -71,6 +71,39 @@
   const purgeMessage = ref('');
   const today = new Date().toISOString().slice(0, 10);
 
+  const compactBusy = ref(false);
+  const compactError = ref('');
+  const compactMessage = ref('');
+
+  /**
+   * Rewrite the metrics database in place and refresh the usage report. Compaction is
+   * non-destructive but pauses reads and writes briefly, so the user confirms it first.
+   */
+  async function compactDatabase() {
+    const ok = await confirm({
+      title: 'Compact the metrics database?',
+      message: 'This rewrites the metrics file to reclaim free space. Charts and writes pause while the file is rewritten.',
+      confirmLabel: 'Compact database',
+    });
+    if (!ok) return;
+    compactBusy.value = true;
+    compactError.value = '';
+    compactMessage.value = '';
+    try {
+      const response = await post('system/storage/compact');
+      if (!response.ok) throw new Error('The hub could not compact the database.');
+      const body = (await response.json()) as { freed: number };
+      compactMessage.value = body.freed > 0
+        ? `Reclaimed ${formatQuantity(body.freed, 'bytes')}.`
+        : 'The database was already compact.';
+      await loadUsage();
+    } catch (cause) {
+      compactError.value = (cause as Error).message;
+    } finally {
+      compactBusy.value = false;
+    }
+  }
+
   async function purgeHistory() {
     if (!purgeDate.value) return;
     const ok = await confirm({
@@ -260,6 +293,17 @@
       </div>
       <p v-if="purgeError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ purgeError }}</span></p>
       <p v-if="purgeMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ purgeMessage }}</span></p>
+    </UiCard>
+
+    <UiCard title="Maintenance" icon="settingsRetention" :heading-level="3">
+      <p class="nh-help">
+        Reclaim space left by deleted readings. Compaction rewrites the metrics database in place and keeps every current reading.
+      </p>
+      <UiButton icon="refresh" :loading="compactBusy" :disabled="offline || compactBusy" @click="compactDatabase">
+        Compact database
+      </UiButton>
+      <p v-if="compactError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ compactError }}</span></p>
+      <p v-if="compactMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ compactMessage }}</span></p>
     </UiCard>
 
     <UiCard title="Usage" icon="settingsUsage" :heading-level="3">

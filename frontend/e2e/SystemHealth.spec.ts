@@ -1,8 +1,8 @@
 import { test, expect, signIn, HUB_API } from './support/fixtures';
 
 // Spec 082: the snapshot, the Settings page and the degraded header indicator.
-test.afterEach(async ({ request }) => {
-  const response = await request.post(`${HUB_API}/__test/system-health`, { data: { degraded: false } });
+test.afterEach(async ({ page }) => {
+  const response = await page.request.post(`${HUB_API}/__test/system-health`, { data: { degraded: false } });
   if (!response.ok()) throw new Error(`health reset failed: ${response.status()}`);
 });
 

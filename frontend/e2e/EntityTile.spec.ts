@@ -1,4 +1,4 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 
@@ -32,7 +32,7 @@ test('Home tile retains its confirmed reading and appearance while a toggle awai
     light.exposes.brightness.data = 184;
     await route.fulfill({ response, json: body });
   });
-  await page.routeWebSocket('ws://localhost:4110/ws', (socket) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => {
     socket.onMessage((raw) => {
       const frame = JSON.parse(String(raw));
       if (frame.type === 'deviceSetValue') commands.push(frame.payload);
