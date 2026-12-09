@@ -926,6 +926,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '400':
+          description: Invalid request body
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Integrations unavailable or configuration storage unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/integrations/instances:
     get:
       tags: [Integrations]
@@ -1461,6 +1473,18 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '404':
+          description: Provider definition not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Configuration storage unavailable
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     put:
       tags: [Integrations]
       summary: Save a provider definition
@@ -1498,13 +1522,13 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '428':
-          description: Missing `If-Match` on an existing definition
+          description: 'Missing `If-Match` and no `If-None-Match: *` on a save'
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          description: Configuration directory is missing or unwritable
+          description: Configuration directory or provider file unavailable, service shutting down, or the change could not be activated; inspect `error.code`/`retry_action`
           content:
             application/json:
               schema:
@@ -1522,14 +1546,26 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '404':
+          description: Provider file not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
-          description: Stale `If-Match`
+          description: Stale `If-Match`, or the definition is still used by an instance, setup or operation
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '428':
           description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Configuration storage unavailable
           content:
             application/json:
               schema:
@@ -1631,6 +1667,9 @@ paths:
       responses:
         '200':
           description: Reloaded
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
@@ -1654,7 +1693,7 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
-          description: Configuration directory is missing or unwritable
+          description: Configuration directory or provider file unavailable, service shutting down, or the change could not be activated; inspect `error.code`/`retry_action`
           content:
             application/json:
               schema:
@@ -1679,6 +1718,9 @@ paths:
       responses:
         '200':
           description: Restored
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
           content:
             application/json:
               schema:
@@ -1696,13 +1738,19 @@ paths:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
-          description: Stale `If-Match`, or destination review required/changed
+          description: Stale `If-Match`, host file changed, or destination review required/changed
           content:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '428':
           description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Configuration storage unavailable, service shutting down, or the change could not be activated; inspect `error.code`/`retry_action`
           content:
             application/json:
               schema:
@@ -1720,6 +1768,15 @@ paths:
       responses:
         '200':
           description: Recorded
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '404':
+          description: Provider or shipped example not found
           content:
             application/json:
               schema:
@@ -1732,6 +1789,12 @@ paths:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '428':
           description: Missing `If-Match`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '503':
+          description: Configuration storage unavailable
           content:
             application/json:
               schema:
