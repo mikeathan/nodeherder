@@ -1,0 +1,1489 @@
+openapi: 3.1.0
+info:
+  title: NodeHerder HTTP API
+  version: 1.0.0
+  summary: Self-hosted smart-home hub HTTP API
+  description: |
+    Hand-written reference for the HTTP routes registered by the Go backend. The
+    authoritative request/response types live in `backend/internal/api`, `backend/internal/auth`
+    and the domain packages they call; verify a handler before relying on a field that is not
+    listed here.
+
+    Browser clients normally use the nginx entry point (`http://<host>/api/...`) and the
+    WebSocket at `/ws`. The native backend listens on `:4110`. The Compose backend port is not
+    published.
+
+    Authentication is a session cookie or a service bearer token. MCP and device-context
+    routes use `MCP_ACCESS` instead of the session middleware; see the description on those
+    paths. Mutations sent with a session cookie may also require `X-NodeHerder-Request: 1`
+    and an allowed `Origin`; this is noted per operation where the handler enforces it.
+
+    WebSocket events are documented in `docs/api/websocket-events.md`.
+  contact:
+    name: NodeHerder maintainers
+    url: https://github.com/mikeathan/nodeherder
+  license:
+    name: Repository licence
+    url: https://github.com/mikeathan/nodeherder
+servers:
+  - url: http://localhost:4110
+    description: Native backend
+  - url: http://localhost
+    description: Compose stack through nginx
+tags:
+  - name: Auth
+  - name: System
+  - name: Hub
+  - name: Devices and metrics
+  - name: Automations
+  - name: Assistant
+  - name: Logs
+  - name: ESPHome
+  - name: Integrations
+  - name: MCP
+  - name: WebSocket
+security:
+  - sessionCookie: []
+  - bearerAuth: []
+paths:
+  /api/auth/mode:
+    get:
+      tags: [Auth]
+      summary: Describe the sign-in path for this request
+      description: Public. Returns `google` or `local`; `pinRequired` is present only when local sign-in needs `LOCAL_SIGNIN_PIN`.
+      security: []
+      responses:
+        '200':
+          description: Sign-in mode
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthModeResponse'
+  /api/auth/login:
+    post:
+      tags: [Auth]
+      summary: Start sign-in
+      description: Public. Returns a URL the browser should open (local flow) or redirects for Google.
+      security: []
+      responses:
+        '200':
+          description: URL to open
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  url:
+                    type: string
+        '302':
+          description: Redirect to the identity provider
+  /api/auth/logout:
+    post:
+      tags: [Auth]
+      summary: Log out and revoke the session
+      description: Public and idempotent. Returns 204 when there is no session, otherwise clears the cookie and revokes the token.
+      security: []
+      responses:
+        '204':
+          description: No session to revoke
+        '200':
+          description: Session revoked
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: success
+  /api/auth/callback:
+    get:
+      tags: [Auth]
+      summary: OAuth callback
+      description: Public. Completes Google sign-in and redirects to the frontend. Not used by the local flow.
+      security: []
+      responses:
+        '302':
+          description: Redirect to the frontend
+        '501':
+          description: Callback not supported in local mode
+  /api/auth/offline/start:
+    get:
+      tags: [Auth]
+      summary: Start local sign-in (legacy GET)
+      description: Public. Refused when `LOCAL_SIGNIN_PIN` is set; use the form POST instead.
+      security: []
+      responses:
+        '302':
+          description: Session created; redirect to the frontend
+        '403':
+          description: Local sign-in unavailable for this client or a PIN is required
+    post:
+      tags: [Auth]
+      summary: Start local sign-in with an optional PIN
+      description: Public. Form body with `pin` when `LOCAL_SIGNIN_PIN` is set. Wrong PINs are rate-limited per client.
+      security: []
+      requestBody:
+        required: false
+        content:
+          application/x-www-form-urlencoded:
+            schema:
+              type: object
+              properties:
+                pin:
+                  type: string
+      responses:
+        '302':
+          description: Session created; redirect to the frontend
+        '303':
+          description: Refused; redirect to the login page with `?auth=pin-invalid` or `?auth=pin-locked`
+        '403':
+          description: Local sign-in unavailable for this client
+  /api/auth/token:
+    post:
+      tags: [Auth]
+      summary: Mint a service bearer token
+      description: Public. Validates `SERVICE_CLIENTS`/`SERVICE_SECRET_<id>`. Five failures per client address per minute return 429 with `Retry-After`.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ServiceTokenRequest'
+      responses:
+        '200':
+          description: Token issued
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ServiceTokenResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/auth/me:
+    get:
+      tags: [Auth]
+      summary: Current session identity
+      responses:
+        '200':
+          description: Signed-in user
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  id:
+                    type: string
+                  username:
+                    type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /healthz:
+    get:
+      tags: [System]
+      summary: Liveness probe
+      description: Public boolean only; no household data. Not proxied by nginx in Compose.
+      security: []
+      responses:
+        '200':
+          description: Process alive
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+  /readyz:
+    get:
+      tags: [System]
+      summary: Readiness probe
+      description: Public. 200 only while the MQTT broker is connected; otherwise 503 with `degraded` or `unknown`.
+      security: []
+      responses:
+        '200':
+          description: Ready
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/system/health:
+    get:
+      tags: [System]
+      summary: Authenticated health snapshot
+      description: Detail used by Settings → System. No household values.
+      responses:
+        '200':
+          description: Health snapshot
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemHealth'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/system/storage:
+    get:
+      tags: [System]
+      summary: Cached data and log storage usage
+      responses:
+        '200':
+          description: Storage usage
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStorage'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/system/storage/compact:
+    post:
+      tags: [System]
+      summary: Compact the metrics database online
+      description: Rate-limited to one request per 10 seconds. Returns 409 when the database is busy.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Compaction result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStorageCompactResponse'
+        '409':
+          description: Database busy
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/system/backup:
+    get:
+      tags: [System]
+      summary: Download a backup archive
+      description: Streams the same layout as the host manager backup. Returns 409 while another backup runs. The archive contains household data; store it encrypted.
+      responses:
+        '200':
+          description: gzip archive
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+          content:
+            application/gzip:
+              schema:
+                type: string
+                format: binary
+        '409':
+          description: A backup is already running
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/hubstate:
+    get:
+      tags: [Hub]
+      summary: Current hub state
+      description: Cached projection of devices and app config. The cache invalidates on device/config writes and has a 15-minute TTL.
+      responses:
+        '200':
+          description: Hub state
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  config:
+                    type: object
+                  devices:
+                    type: array
+                    items:
+                      type: object
+        '500':
+          $ref: '#/components/responses/ServerError'
+  /api/home/layout:
+    get:
+      tags: [Hub]
+      summary: Load the Home layout
+      responses:
+        '200':
+          description: Home layout envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeLayoutEnvelope'
+    put:
+      tags: [Hub]
+      summary: Save the Home layout
+      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin.'
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Saved layout envelope
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/HomeLayoutEnvelope'
+        '409':
+          description: Stale `If-Match`/ETag
+        '403':
+          description: CSRF/origin check failed
+  /ws:
+    get:
+      tags: [WebSocket]
+      summary: Browser hub WebSocket
+      description: |
+        Protected WebSocket upgrade. Messages use `{type, payload, id?, replyTo?}`; see
+        `docs/api/websocket-events.md` for the catalogue. A request with `id` receives a
+        per-socket reply with `replyTo`; shared state remains broadcast.
+      responses:
+        '101':
+          description: Switching protocols
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+  /api/context/devices:
+    get:
+      tags: [Devices and metrics]
+      summary: Device context for MCP/assistant clients
+      description: |
+        Gated by `MCP_ACCESS` (default `local`): loopback/private-LAN callers need no token;
+        other callers need `Authorization: Bearer`. `MCP_ALLOWED_CIDRS` adds trusted ranges.
+        Rate-limited per client.
+      security: []
+      responses:
+        '200':
+          description: Device context
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceContextResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/collect:
+    post:
+      tags: [Devices and metrics]
+      summary: Ingest an HTTP data-collection payload
+      description: Protected JSON endpoint used by HTTP-reporting devices.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Accepted
+        '415':
+          description: Content-Type is not JSON
+  /api/metrics/query:
+    post:
+      tags: [Devices and metrics]
+      summary: Query recorded metrics
+      description: 'Rate-limited to four requests per second per hub. `history: true` returns a history series and honours `resolution`; otherwise the response is a point-in-time result.'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/MetricsQueryRequest'
+      responses:
+        '200':
+          description: Query result
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Invalid query
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/spatial/history:
+    get:
+      tags: [Devices and metrics]
+      summary: Spatial history for one device
+      parameters:
+        - name: device
+          in: query
+          required: true
+          schema:
+            type: string
+        - name: mode
+          in: query
+          schema:
+            type: string
+            enum: [sessions, points, heatmap]
+            default: sessions
+        - name: from
+          in: query
+          description: Unix milliseconds; default 24 hours ago. Capped to a 366-day span.
+          schema:
+            type: integer
+            format: int64
+        - name: to
+          in: query
+          description: Unix milliseconds; default now.
+          schema:
+            type: integer
+            format: int64
+        - name: session
+          in: query
+          description: Required for `mode=points`.
+          schema:
+            type: string
+        - name: cell
+          in: query
+          description: Heatmap cell size.
+          schema:
+            type: integer
+      responses:
+        '200':
+          description: Sessions, points or heatmap cells
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - type: array
+                    items:
+                      type: object
+                  - type: object
+        '400':
+          description: Missing/invalid device or mode
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/observations/history:
+    get:
+      tags: [Devices and metrics]
+      summary: Stored observation summaries and transitions
+      parameters:
+        - name: key
+          in: query
+          required: true
+          schema:
+            type: string
+            maxLength: 256
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            maximum: 30
+            default: 30
+      responses:
+        '200':
+          description: Summaries and transitions for one identity
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  summaries:
+                    type: array
+                    items:
+                      type: object
+                  transitions:
+                    type: array
+                    items:
+                      type: object
+        '400':
+          description: Missing/invalid key
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/history/purge:
+    post:
+      tags: [Devices and metrics]
+      summary: Delete history older than an explicit cutoff
+      description: Destructive. Rate-limited to one request per 10 seconds. The cutoff must be RFC3339 and not in the future.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurgeMetricsRequest'
+      responses:
+        '200':
+          description: Purge accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgeMetricsResponse'
+        '400':
+          description: Invalid cutoff
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+  /api/automation/trigger:
+    post:
+      tags: [Automations]
+      summary: Manually trigger an automation
+      description: Bounded to five seconds; returns 503 when the device lane is busy and 412 when the trigger is not found/invalid.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AutomationTriggerRequest'
+      responses:
+        '200':
+          description: Trigger accepted
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status:
+                    type: string
+                    const: ok
+        '400':
+          description: Missing automationId or triggerName
+        '412':
+          description: Trigger rejected
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/assistant/message:
+    post:
+      tags: [Assistant]
+      summary: Send a message through the configured assistant
+      description: Stores the user message, forwards JSON to the configured upstream, and relays only a valid JSON response. The upstream contract must return `reply`.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AssistantMessageRequest'
+      responses:
+        '200':
+          description: Upstream JSON response (normally `{reply}`)
+          content:
+            application/json:
+              schema:
+                type: object
+        '400':
+          description: Assistant URL not configured or invalid request
+        '502':
+          description: Upstream unreachable or returned non-JSON
+  /api/assistant/conversations:
+    get:
+      tags: [Assistant]
+      summary: List assistant conversations
+      responses:
+        '200':
+          description: Conversation summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+  /api/assistant/history/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ConversationId'
+    get:
+      tags: [Assistant]
+      summary: Load one conversation
+      responses:
+        '200':
+          description: Conversation history
+          content:
+            application/json:
+              schema:
+                type: object
+    delete:
+      tags: [Assistant]
+      summary: Delete one conversation
+      responses:
+        '200':
+          description: Deleted
+        '404':
+          description: Conversation not found
+  /api/listlogs:
+    get:
+      tags: [Logs]
+      summary: List log archive names
+      responses:
+        '200':
+          description: Log file names
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: string
+  /api/logfiles:
+    get:
+      tags: [Logs]
+      summary: List log archives with metadata
+      responses:
+        '200':
+          description: Log file metadata
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/LogFileInfo'
+  /api/logfile:
+    post:
+      tags: [Logs]
+      summary: Load or delete one log archive
+      description: Accepts a base name or the `logs/<name>` form the list returns. Path traversal is rejected.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LogFileRequest'
+      responses:
+        '200':
+          description: File bytes for `action=load`, or `{deleted}` for `action=delete`
+          content:
+            application/octet-stream:
+              schema:
+                type: string
+                format: binary
+            application/json:
+              schema:
+                type: object
+                properties:
+                  deleted:
+                    type: string
+        '400':
+          description: Invalid file/action
+  /api/esphome/devices:
+    get:
+      tags: [ESPHome]
+      summary: List ESPHome enrollments
+      responses:
+        '200':
+          description: Enrollments
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ESPHomeEnrollment'
+    post:
+      tags: [ESPHome]
+      summary: Create an ESPHome enrollment
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ESPHomeEnrollment'
+      responses:
+        '200':
+          description: Created enrollment
+        '403':
+          description: CSRF/origin check failed
+  /api/esphome/devices/{id}:
+    parameters:
+      - $ref: '#/components/parameters/ESPHomeId'
+    put:
+      tags: [ESPHome]
+      summary: Update an ESPHome enrollment
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ESPHomeEnrollment'
+      responses:
+        '200':
+          description: Updated enrollment
+    delete:
+      tags: [ESPHome]
+      summary: Delete an ESPHome enrollment
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Deleted
+  /api/esphome/discover:
+    post:
+      tags: [ESPHome]
+      summary: Run a short mDNS discovery scan
+      description: One scan at a time. Discovery does not enroll a device.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Discovery candidates
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+        '409':
+          description: A scan is already running
+        '503':
+          $ref: '#/components/responses/ServiceUnavailable'
+  /api/integrations/board:
+    get:
+      tags: [Integrations]
+      summary: Load the Integrations board
+      responses:
+        '200':
+          description: Board entries
+          content:
+            application/json:
+              schema:
+                type: object
+    put:
+      tags: [Integrations]
+      summary: Save the Integrations board
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Saved board
+        '409':
+          description: Stale `If-Match`
+  /api/integrations/catalog:
+    get:
+      tags: [Integrations]
+      summary: List integration providers and definitions
+      responses:
+        '200':
+          description: Catalog
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/integrations/definitions/reload:
+    post:
+      tags: [Integrations]
+      summary: Reload integration definitions
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Reloaded
+  /api/integrations/instances:
+    get:
+      tags: [Integrations]
+      summary: List configured integration instances
+      responses:
+        '200':
+          description: Instances
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+    post:
+      tags: [Integrations]
+      summary: Add an instance that needs no setup input
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Created instance
+  /api/integrations/instances/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    get:
+      tags: [Integrations]
+      summary: Load one integration instance
+      responses:
+        '200':
+          description: Instance
+          content:
+            application/json:
+              schema:
+                type: object
+    put:
+      tags: [Integrations]
+      summary: Update an integration instance
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Updated instance
+    delete:
+      tags: [Integrations]
+      summary: Delete an integration instance
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Deleted
+  /api/integrations/instances/{id}/resources:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    get:
+      tags: [Integrations]
+      summary: List resources for an instance
+      responses:
+        '200':
+          description: Resources
+          content:
+            application/json:
+              schema:
+                type: object
+  /api/integrations/instances/{id}/schedule:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    put:
+      tags: [Integrations]
+      summary: Update an instance refresh schedule
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Updated schedule
+  /api/integrations/instances/{id}/refresh:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    post:
+      tags: [Integrations]
+      summary: Refresh an instance now
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Refresh accepted
+  /api/integrations/instances/{id}/check-status:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    post:
+      tags: [Integrations]
+      summary: Check an instance operation status
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Status
+  /api/integrations/instances/{id}/credentials/{slot}:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+      - $ref: '#/components/parameters/CredentialSlot'
+    put:
+      tags: [Integrations]
+      summary: Set an instance credential
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Stored
+    delete:
+      tags: [Integrations]
+      summary: Delete an instance credential
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Deleted
+  /api/integrations/setup:
+    post:
+      tags: [Integrations]
+      summary: Start an integration setup flow
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Setup state
+  /api/integrations/setup/{id}:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    get:
+      tags: [Integrations]
+      summary: Load a setup flow
+      responses:
+        '200':
+          description: Setup state
+    delete:
+      tags: [Integrations]
+      summary: Cancel a setup flow
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Cancelled
+  /api/integrations/setup/{id}/step:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+    post:
+      tags: [Integrations]
+      summary: Submit a setup step
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Next setup state
+  /api/integrations/setup/{id}/credentials/{slot}:
+    parameters:
+      - $ref: '#/components/parameters/IntegrationId'
+      - $ref: '#/components/parameters/CredentialSlot'
+    put:
+      tags: [Integrations]
+      summary: Set a credential during setup
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Stored
+  /api/integrations/operations/{id}:
+    parameters:
+      - $ref: '#/components/parameters/OperationId'
+    get:
+      tags: [Integrations]
+      summary: Load an integration operation
+      responses:
+        '200':
+          description: Operation
+  /api/integrations/operations/{id}/check-status:
+    parameters:
+      - $ref: '#/components/parameters/OperationId'
+    post:
+      tags: [Integrations]
+      summary: Check an integration operation
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Operation status
+  /api/integrations/definitions/{type}/{provider}:
+    parameters:
+      - $ref: '#/components/parameters/DefinitionType'
+      - $ref: '#/components/parameters/Provider'
+    get:
+      tags: [Integrations]
+      summary: Load a provider definition
+      responses:
+        '200':
+          description: Definition
+    put:
+      tags: [Integrations]
+      summary: Save a provider definition
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+      responses:
+        '200':
+          description: Saved definition
+    delete:
+      tags: [Integrations]
+      summary: Delete a provider definition
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Deleted
+  /api/integrations/definitions/{type}/{provider}/validate:
+    parameters:
+      - $ref: '#/components/parameters/DefinitionType'
+      - $ref: '#/components/parameters/Provider'
+    post:
+      tags: [Integrations]
+      summary: Validate a definition
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Validation result
+  /api/integrations/definitions/{type}/{provider}/test:
+    parameters:
+      - $ref: '#/components/parameters/DefinitionType'
+      - $ref: '#/components/parameters/Provider'
+    post:
+      tags: [Integrations]
+      summary: Test a definition
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Test result
+  /api/integrations/definitions/{type}/{provider}/reload:
+    parameters:
+      - $ref: '#/components/parameters/DefinitionType'
+      - $ref: '#/components/parameters/Provider'
+    post:
+      tags: [Integrations]
+      summary: Reload one definition
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Reloaded
+  /api/integrations/definitions/{type}/{provider}/restore:
+    parameters:
+      - $ref: '#/components/parameters/DefinitionType'
+      - $ref: '#/components/parameters/Provider'
+    post:
+      tags: [Integrations]
+      summary: Restore the shipped definition
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Restored
+  /api/integrations/definitions/{type}/{provider}/shipped-reviewed:
+    parameters:
+      - $ref: '#/components/parameters/DefinitionType'
+      - $ref: '#/components/parameters/Provider'
+    post:
+      tags: [Integrations]
+      summary: Record review of the shipped definition
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '200':
+          description: Recorded
+  /api/mcp:
+    post:
+      tags: [MCP]
+      summary: MCP JSON-RPC request
+      description: |
+        Gated by `MCP_ACCESS` like `/api/context/devices`. Enable MCP in Settings → MCP Server.
+        Use `resources/list`, `tools/list`, `resources/read` and `tools/call`; discover exact
+        schemas at runtime.
+      security: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [jsonrpc, method]
+              properties:
+                jsonrpc:
+                  type: string
+                  const: '2.0'
+                id:
+                  oneOf:
+                    - type: string
+                    - type: integer
+                method:
+                  type: string
+                params:
+                  type: object
+      responses:
+        '200':
+          description: JSON-RPC response
+          content:
+            application/json:
+              schema:
+                type: object
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    get:
+      tags: [MCP]
+      summary: MCP SSE stream
+      description: Gated by `MCP_ACCESS`. Keeps an SSE connection open for server notifications.
+      security: []
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+  /api/mcp/events:
+    get:
+      tags: [MCP]
+      summary: MCP SSE notifications
+      description: Gated by `MCP_ACCESS`. Resource changes publish `notifications/resources/updated`.
+      security: []
+      responses:
+        '200':
+          description: Event stream
+          content:
+            text/event-stream:
+              schema:
+                type: string
+components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: session
+      description: 24-hour session cookie set by the auth flow.
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Service token from `POST /api/auth/token`.
+  parameters:
+    CsrfHeader:
+      name: X-NodeHerder-Request
+      in: header
+      required: false
+      description: Required as `1` on cookie-authenticated mutations that enforce the CSRF/origin check.
+      schema:
+        type: string
+        const: '1'
+    ConversationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    ESPHomeId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    IntegrationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    OperationId:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+    CredentialSlot:
+      name: slot
+      in: path
+      required: true
+      schema:
+        type: string
+    DefinitionType:
+      name: type
+      in: path
+      required: true
+      schema:
+        type: string
+    Provider:
+      name: provider
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    Unauthorized:
+      description: Missing or invalid session/token
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    TooManyRequests:
+      description: Rate limit exceeded
+      headers:
+        Retry-After:
+          schema:
+            type: integer
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServiceUnavailable:
+      description: Dependency unavailable or not ready
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+    ServerError:
+      description: Internal error
+      content:
+        application/json:
+          schema:
+            $ref: '#/components/schemas/Error'
+  schemas:
+    Error:
+      type: object
+      properties:
+        error:
+          type: string
+    AuthModeResponse:
+      type: object
+      required: [mode]
+      properties:
+        mode:
+          type: string
+          enum: [google, local]
+        pinRequired:
+          type: boolean
+    ServiceTokenRequest:
+      type: object
+      required: [client_id, client_secret]
+      properties:
+        client_id:
+          type: string
+        client_secret:
+          type: string
+    ServiceTokenResponse:
+      type: object
+      properties:
+        access_token:
+          type: string
+        expires_in:
+          type: integer
+          format: int64
+    MetricsQueryRequest:
+      type: object
+      required: [deviceIds, exposes]
+      properties:
+        history:
+          type: boolean
+        deviceIds:
+          type: array
+          items:
+            type: string
+        exposes:
+          type: array
+          items:
+            type: string
+        time:
+          type: object
+          properties:
+            from:
+              type: string
+              format: date-time
+            to:
+              type: string
+              format: date-time
+            lookback:
+              type: string
+              description: Duration such as `1h`, `30m` or `7d`; overrides from/to.
+        aggregation:
+          type: string
+          enum: ['', last, min, max, avg, count, last_event]
+        aggregation_value:
+          description: Optional value for the aggregation.
+        filters:
+          type: array
+          items:
+            type: object
+            properties:
+              field:
+                type: string
+                enum: [value, state, timestamp]
+              op:
+                type: string
+                enum: ['=', '!=', '>', '<']
+              value: {}
+        limit:
+          type: integer
+        sortDesc:
+          type: boolean
+        resolution:
+          type: string
+          enum: [auto, raw, 1m, 1h]
+    PurgeMetricsRequest:
+      type: object
+      required: [before]
+      properties:
+        before:
+          type: string
+          format: date-time
+    PurgeMetricsResponse:
+      type: object
+      properties:
+        purgedBefore:
+          type: string
+        purgedAt:
+          type: string
+    AutomationTriggerRequest:
+      type: object
+      required: [automationId, triggerName]
+      properties:
+        automationId:
+          type: string
+        triggerName:
+          type: string
+    AssistantMessageRequest:
+      type: object
+      properties:
+        conversation_id:
+          type: string
+        context_version:
+          type: string
+        message:
+          type: string
+    LogFileRequest:
+      type: object
+      required: [file, action]
+      properties:
+        file:
+          type: string
+        action:
+          type: string
+          enum: [load, delete]
+    LogFileInfo:
+      type: object
+      properties:
+        name:
+          type: string
+        size:
+          type: integer
+          format: int64
+        modified:
+          type: string
+          format: date-time
+    HomeLayoutEnvelope:
+      type: object
+      properties:
+        data:
+          type: object
+        error:
+          type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    SystemStorage:
+      type: object
+      properties:
+        entries:
+          type: array
+          items:
+            type: object
+        dataDirBytes:
+          type: integer
+          format: int64
+        diskFreeBytes:
+          type: integer
+          format: int64
+        diskTotalBytes:
+          type: integer
+          format: int64
+        metricsRetentionDays:
+          type: integer
+        positionsRetentionDays:
+          type: integer
+        lowDisk:
+          type: boolean
+    SystemStorageCompactResponse:
+      type: object
+      properties:
+        before:
+          type: integer
+          format: int64
+        after:
+          type: integer
+          format: int64
+        freed:
+          type: integer
+          format: int64
+    SystemHealth:
+      type: object
+      properties:
+        status:
+          type: string
+        generatedAt:
+          type: string
+          format: date-time
+        uptimeSeconds:
+          type: integer
+          format: int64
+        version:
+          type: string
+        mqtt:
+          type: object
+        zigbee2mqtt:
+          type: object
+        storage:
+          type: object
+        lanes:
+          type: object
+        websocket:
+          type: object
+        integrations:
+          type: object
+    DeviceContextResponse:
+      type: object
+      properties:
+        version:
+          type: string
+        generatedAt:
+          type: string
+          format: date-time
+        devices:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              name:
+                type: string
+              description:
+                type: string
+              exposes:
+                type: array
+                items:
+                  type: object
+    ESPHomeEnrollment:
+      type: object
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        host:
+          type: string
+        port:
+          type: integer
+      additionalProperties: true

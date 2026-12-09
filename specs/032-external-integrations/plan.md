@@ -174,7 +174,7 @@ deployment project. This feature most closely matches integrations.
 
 ## 2. Review of DeepSeek's current report
 
-Reviewed: [external-integrations-investigation.md](../../docs/external-integrations-investigation.md),
+Reviewed: [external-integrations-investigation.md](../../docs/archive/external-integrations-investigation.md),
 1,238 lines when initially reviewed. The original report is tracked and remains unchanged.
 
 | Priority / reference | Finding and consequence | Recommended correction |

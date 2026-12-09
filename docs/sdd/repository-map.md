@@ -1,6 +1,6 @@
 # Repository map
 
-Descriptive snapshot: 2026-10-01. Verify code; this map does not set policy.
+Descriptive snapshot: 2026-12-09. Verify code; this map does not set policy.
 Toolchain files supersede older setup versions: [go.mod](../../backend/go.mod),
 [`.nvmrc`](../../.nvmrc).
 
@@ -14,12 +14,14 @@ Toolchain files supersede older setup versions: [go.mod](../../backend/go.mod),
 | MCP/assistant | `backend/internal/mcp/`, `backend/models/assistant/`, `backend/store/assistant.go` | Resolver/intent/transport/assistant tests |
 | Browser state/network | `frontend/src/{store,contracts,services}/` | `frontend/src/__tests__/` |
 | UI | `frontend/src/{components,composables,router}/`; pure UI logic `frontend/src/domain/`, appearance `frontend/src/theme/`, tokens `frontend/src/assets/styles/` | Jest `frontend/src/__tests__/domain/`, Playwright `frontend/e2e/` |
-| Dev/deployment | Compose/Dockerfiles, `scripts/`, `frontend/tools/server/`, `docs/setup.md`, `docs/upgrade.md`, native units in `docs/service/`, nginx example in `docs/nginx/`, `.github/workflows/ci.yml`, `.github/workflows/e2e-nightly.yml` | Setup/upgrade/CI |
+| Dev/deployment | Compose/Dockerfiles, `scripts/`, `frontend/tools/server/`, `docs/setup.md`, `docs/upgrade.md`, `docs/operations.md`, native units in `docs/service/`, nginx example in `docs/nginx/`, `.github/workflows/ci.yml`, `.github/workflows/e2e-nightly.yml` | Setup/upgrade/operations/CI |
+| API/contract docs | `docs/api/openapi.yaml`, `docs/api/websocket-events.md`, `docs/integrations.md` | Route/event tests; verify handlers |
+| Programme docs | `docs/improvement-plans/`, `specs/README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | Review and link checks |
 
 Braces group directories, not literal paths. Backend layers: models, repositories/
 store, services/controllers, transports. MCP separates transport/server/resources/
-intent/resolver/metrics. Frontend: Vue 3, Vuex, Vue Router, PrimeVue, Vite, TypeScript,
-ApexCharts.
+intent/resolver/metrics. Frontend: Vue 3, Vuex, Vue Router, PrimeVue, PrimeFlex, Vite, TypeScript,
+Chart.js.
 
 ## Important current behavior
 
@@ -28,9 +30,12 @@ ApexCharts.
   updates. Seed/availability have separate paths. Messages are processed per device
   in arrival order on lanes (spec 005); see the
   [flow guide](../../backend/docs/architecture.md); verify code/tests.
-- `backend/internal/hub.go`: device context/MCP routes are public; many API/WS routes
-  use protected middleware. NH-03 is an obligation, not proof of existing auth coverage.
-  Changes must document actual exposure; hardening requires implementation work.
+- `backend/internal/hub.go`: device context/MCP routes are registered as public and gated
+  by `MCP_ACCESS` (default `local`: loopback/private LAN without a token, bearer token
+  elsewhere); the remaining API/WS routes use protected middleware. NH-03 is an obligation,
+  not proof of existing auth coverage. Changes must document actual exposure; hardening
+  requires implementation work. See [SECURITY.md](../../SECURITY.md) and the
+  [API reference](../api/README.md).
 - Assistant: backend API/store; browser `frontend/src/services/assistant.service.ts`.
   MCP resolves/validates targets/metrics deterministically. Query support does not
   authorize future device actions; specify their authorization/execution.

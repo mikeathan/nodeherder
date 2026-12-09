@@ -1,6 +1,6 @@
 # API, MCP, and assistant integrations
 
-[Project overview](../README.md) · [Setup](setup.md)
+[Project overview](../README.md) · [Setup](setup.md) · [HTTP/WebSocket API reference](api/README.md)
 
 ## MCP
 

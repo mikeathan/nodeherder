@@ -1,9 +1,10 @@
 # Upgrade runbook
 
 Applies to Compose, published-image and native installs. It owns the upgrade **sequence**
-and rollback decisions; installation detail lives in [setup](setup.md), backup detail in
-[Backup, restore and compaction](setup.md#backup-restore-and-compaction), and native units
-in [native deployment assets](service/README.md).
+and rollback decisions; installation detail lives in [setup](setup.md), day-to-day
+operation and incident response in the [operations runbook](operations.md), backup detail
+in [Backup, restore and compaction](setup.md#backup-restore-and-compaction), and native
+units in [native deployment assets](service/README.md).
 
 An upgrade changes running software and sometimes data. Take a backup you have verified
 before changing anything. This runbook does not authorise skipping the repository's

@@ -16,7 +16,7 @@ every fifteen minutes. Three storage models were considered.
    rotating address becomes a new series. It would also put third-party identifiers into
    the device registry and out through `/api/context/devices` to MCP — an NH-03 problem.
    This mirrors the rejection of add-on device projection in
-   `docs/external-integrations-investigation.md` §1.3.
+   `docs/archive/external-integrations-investigation.md` §1.3.
 2. **Settings only, no live buffer.** Persist every observation into `settings.db`.
    Rejected: write amplification with no user value; the viewer needs the last few
    seconds, not a durable log.

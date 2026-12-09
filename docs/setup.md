@@ -1,6 +1,6 @@
 # Setup and deployment
 
-[Project overview](../README.md) · [API/MCP examples](integrations.md)
+[Project overview](../README.md) · [Operations runbook](operations.md) · [API reference](api/README.md) · [API/MCP examples](integrations.md)
 
 ## Requirements
 
