@@ -60,7 +60,8 @@ It uses a temporary `alpine:3.24` helper, touches only `backend/data`,
 instead of changing ownership silently.
 
 Docker Desktop usually remaps bind-mount permissions, so the manager skips the Linux UID check.
-`backend/configs` is read by the process; persistent writes go to `backend/data`.
+In the container layout, `backend/configs` is read by the process; persistent runtime data
+goes to `backend/data`.
 
 Existing keyring volumes were created root-owned before the non-root image. On Linux,
 fix them once so integrations and device providers can write their managed keys:

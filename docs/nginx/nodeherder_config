@@ -4,8 +4,8 @@
 # This example serves the built SPA from disk (the static-root choice) and proxies only
 # the API, MCP and WebSocket paths to the backend. There is no separate Node frontend.
 #
-# The application registers `/ws` (not `/ws/`), so the location below intentionally
-# matches both. Change upstream/root/server_name for your host.
+# The application registers `/ws` (not `/ws/`), so the location below matches the exact path.
+# Change upstream/root/server_name for your host.
 
 # Only send "Upgrade" when the client asked for it; plain HTTP to the WS path must close.
 map $http_upgrade $connection_upgrade {
