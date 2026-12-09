@@ -47,7 +47,7 @@ Alternatives:
 | NH-02 | No device/event semantics change | N/A | N/A |
 | NH-03 | No new network entry point or data exposure | N/A | N/A |
 | NH-04 | No contract/interface change; same constructor signature | PASS | PASS |
-| NH-05 | Race reproduction count, full backend suite, focused tests | PASS | pending |
+| NH-05 | Race reproduction count, full backend suite, focused tests | PASS | PASS (local + PR + main CI) |
 | NH-06 | Bounded startup wait; no persistence change | PASS | PASS |
 | BE-03 | Constructor wait is bounded; no goroutine ownership change | PASS | PASS |
 | BE-01 | WS implementation boundary unchanged | PASS | PASS |
@@ -62,9 +62,11 @@ Alternatives:
 
 | IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| AC-01…AC-03, FR-01…03 | `backend/internal/ws/websocket.go`, `websocket_test.go` | `go test -race ./internal/ws -run '^(TestNewWebSocketStartsOpen\|TestFirstRequestResponseIsNotDroppedByRegistration)$' -count=100` | PASS (local): 100 iterations |
-| AC-04, SC-01 | backend | `go test -race ./internal/ws -count=10`; `go test ./...`; `go vet ./...`; `go build ./...` | PASS (local): race 10 iterations, full suite, vet/build |
-| SC-01 | CI | next main race job | pending |
+| AC-01, FR-01, FR-02 | `backend/internal/ws/websocket.go`, `websocket_test.go` | `go test -race ./internal/ws -run '^(TestNewWebSocketStartsOpen\|TestFirstRequestResponseIsNotDroppedByRegistration)$' -count=100` | PASS (local): 100 iterations |
+| AC-03, FR-03 | `backend/internal/ws/websocket_test.go` | Failure branch attaches the HTTP status; no test server currently returns a non-101 response | PASS (code review); AC-03 UNRUN |
+| AC-02 | `backend/internal/ws/websocket.go` | 5 s deadline path needs a melody seam to force; bounded wait verified by inspection | UNRUN |
+| AC-04, SC-01 | backend | `go test -race ./internal/ws -count=100`; `go test ./...`; `go vet ./...`; `go build ./...` | PASS (local): race 100 iterations (500s), full suite, vet/build |
+| SC-01 | CI | PR CI and post-merge main run | PASS: PR 48253833521; main 48254321462 |
 
 Commands: `cd backend && go test -race ./internal/ws -count=100`, `go test ./...`.
 

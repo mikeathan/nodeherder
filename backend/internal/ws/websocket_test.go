@@ -329,12 +329,6 @@ func TestSlowClientDoesNotBlockFanoutAndErrorsStayLocal(t *testing.T) {
 	}
 }
 
-// A session must be broadcast-visible before its first message is handled. melody sends on
-// its unbuffered register channel and only then runs the connect callback, so the hub's own
-// session set can still be missing the session when that callback runs. A producer-side
-// snapshot from melody.Sessions() then omits it, the response to the client's first request
-// is dropped, and the client waits forever. The fan-out registry is populated in the connect
-// callback, before writePump/readPump, which closes that window.
 // NewWebSocket must not return a hub that still reports closed: the first client would
 // receive a non-101 response before any test assertion can run.
 func TestNewWebSocketStartsOpen(t *testing.T) {
@@ -345,6 +339,12 @@ func TestNewWebSocketStartsOpen(t *testing.T) {
 	}
 }
 
+// A session must be broadcast-visible before its first message is handled. melody sends on
+// its unbuffered register channel and only then runs the connect callback, so the hub's own
+// session set can still be missing the session when that callback runs. A producer-side
+// snapshot from melody.Sessions() then omits it, the response to the client's first request
+// is dropped, and the client waits forever. The fan-out registry is populated in the connect
+// callback, before writePump/readPump, which closes that window.
 func TestFirstRequestResponseIsNotDroppedByRegistration(t *testing.T) {
 	socket := NewWebSocket().(*webSocketImpl)
 	socket.Start(func(*melody.Session, []byte) {})
