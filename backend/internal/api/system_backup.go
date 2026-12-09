@@ -283,7 +283,7 @@ func (m *BackupMaintenance) validateUpload(w http.ResponseWriter, r *http.Reques
 		writeBackupError(w, http.StatusTooManyRequests, "too_many_requests")
 		return BackupManifestSummary{}, "", false
 	}
-	if err := os.MkdirAll(m.backupsDir(), 0o755); err != nil {
+	if err := os.MkdirAll(m.backupsDir(), 0o750); err != nil {
 		utils.LogErrorf("create backups directory for upload: %v", err)
 		writeBackupError(w, http.StatusInternalServerError, "upload_unavailable")
 		return BackupManifestSummary{}, "", false

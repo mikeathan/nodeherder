@@ -128,10 +128,7 @@ func (h *IntentHandler) buildMetricsHint(deviceID string) string {
 		return ""
 	}
 
-	var metrics []string
-	for _, name := range devices[0].ExposeNames() {
-		metrics = append(metrics, name)
-	}
+	metrics := append([]string{}, devices[0].ExposeNames()...)
 
 	if len(metrics) == 0 {
 		return ""

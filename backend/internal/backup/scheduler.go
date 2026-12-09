@@ -275,7 +275,7 @@ func (s *Scheduler) writeScheduled() error {
 	}
 	defer archive.Close()
 
-	if err := os.MkdirAll(s.dir, 0o755); err != nil {
+	if err := os.MkdirAll(s.dir, 0o750); err != nil {
 		return fmt.Errorf("create backups directory: %w", err)
 	}
 	tmp, err := os.CreateTemp(s.dir, ".scheduled-*")

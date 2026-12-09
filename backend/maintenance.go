@@ -146,6 +146,7 @@ func restoreOptions() backup.RestoreOptions {
 // existed; the caller moves it back afterwards and removes the copy.
 func preserveStagedRestore() (string, bool, error) {
 	stagedPath := backup.StagedRestorePath(utils.GetDataDir())
+	// #nosec G304 -- stagedPath is a fixed name under the configured DATA_DIR.
 	source, err := os.Open(stagedPath)
 	if err != nil {
 		if errors.Is(err, os.ErrNotExist) {
@@ -187,7 +188,7 @@ func preserveStagedRestore() (string, bool, error) {
 // path, recreating the backups directory the CLI restore swapped away.
 func restorePreservedStaged(copyPath string) error {
 	dataDir := utils.GetDataDir()
-	if err := os.MkdirAll(backup.BackupsDir(dataDir), 0o755); err != nil {
+	if err := os.MkdirAll(backup.BackupsDir(dataDir), 0o750); err != nil {
 		return err
 	}
 	return moveFile(copyPath, backup.StagedRestorePath(dataDir))
@@ -199,6 +200,7 @@ func moveFile(src, dst string) error {
 	if err := os.Rename(src, dst); err == nil {
 		return nil
 	}
+	// #nosec G304 -- src is the preserved staged copy path created by preserveStagedRestore.
 	source, err := os.Open(src)
 	if err != nil {
 		return err
