@@ -50,7 +50,7 @@ job: see the state of the house and change it safely.
 
 ```text
 ┌─┬────────────┬──────────────────────────────┬─────────┐
-│▣│ EXPLORER   │ [Overview][Attic Light ×]    │         │
+│▣│ EXPLORER   │ [Overview][Test Light 1 ×]    │         │
 │▤│ ▾ Attic    │ property │ value │ control   │ details │
 │⚙│   ▸ Light  │ state    │ ON    │ [toggle]  │         │
 │ │ ▾ Rules    ├──────────────────────────────┤         │
@@ -76,7 +76,7 @@ job: see the state of the house and change it safely.
    Good evening. The house is quiet.
    16 of 17 devices are online. Bedroom radiator valve went
    offline 2 hours ago. The attic is humid (84 %).
-   Lights on: Attic room Light [●], Living Room Light [●]
+   Lights on: Test Light 2 [●], Test Light 3 [●]
    ─ Today ─────────────────────────────────────────
    18:02  Front door closed
 ```

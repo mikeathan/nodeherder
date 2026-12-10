@@ -422,7 +422,7 @@ Independent verification: pure history tests, backend contract fixtures and brow
 
 ### US-13 — Timely illuminance readings (P1 investigation)
 
-Reported device: **Living room presence sensor**, expose **illuminance**. After changing
+Reported device: **Test Presence Sensor**, expose **illuminance**. After changing
 light brightness the UI eventually changes, but appears delayed; elapsed time and the
 light's identity are not yet measured. This is a reported latency symptom, not a confirmed
 root cause or permission to command household devices during routine tests.
@@ -445,8 +445,8 @@ root cause or permission to command household devices during routine tests.
 The owner also reports trouble changing brightness through the UI slider while the dial
 automation works. The affected light, gesture and observed result are not yet identified.
 Logs supplied for 2026-10-11 19:33:19…19:33:36 show repeated `triggering automation for
-changed exposes` on device `0x0000000000000013`. Separate Attic air sensor metrics logs
-are not evidence that this device is the faulty light or that actions ran repeatedly.
+changed exposes` on a device (identifier redacted by spec 109). Separate air-sensor metrics
+logs are not evidence that this device is the faulty light or that actions ran repeatedly.
 
 - AC-42: Given brightness slider operations by mouse, touch and keyboard, compare the UI
   `deviceSetValue` payload, resolved target/expose, numeric type/range and MQTT command with
@@ -473,7 +473,7 @@ are not evidence that this device is the faulty light or that actions ran repeat
   AC-33…35.
 - FR-17: MUST fix the review's persistence, manual-run, numeric rollback, schedule and
   contrast gaps and finish remaining UI verification/layout work; AC-29, AC-36…39.
-- FR-18: MUST investigate delayed Living room presence sensor illuminance and remediate
+- FR-18: MUST investigate delayed Test Presence Sensor illuminance and remediate
   any demonstrated application defect under an explicit timing contract; AC-40, AC-41.
 - FR-19: MUST investigate UI brightness-slider behaviour and reported repeated automation
   dispatches, fixing demonstrated application defects without breaking the working dial

@@ -320,7 +320,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Attic temperature sensor",
+    "friendly_name": "Test Temperature Sensor",
     "ieee_address": "0x0000000000000005",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -512,7 +512,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Attic air sensor",
+    "friendly_name": "Test Air Sensor",
     "ieee_address": "0x0000000000000016",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -655,7 +655,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Attic alarm",
+    "friendly_name": "Test Alarm 1",
     "ieee_address": "0x0000000000000014",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -817,7 +817,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Living room presence sensor",
+    "friendly_name": "Test Presence Sensor",
     "ieee_address": "0x0000000000000013",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -938,7 +938,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Front door sensor",
+    "friendly_name": "Test Door Sensor",
     "ieee_address": "0x0000000000000007",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -1172,7 +1172,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Living room switch dial",
+    "friendly_name": "Test Dial",
     "ieee_address": "0x000000000000000d",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -1400,7 +1400,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Attic room Light",
+    "friendly_name": "Test Light 2",
     "ieee_address": "0x000000000000000e",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -1684,7 +1684,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Attic room power socket",
+    "friendly_name": "Test Socket 1",
     "ieee_address": "0x0000000000000011",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -1801,7 +1801,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Attic smoke alarm",
+    "friendly_name": "Test Smoke Alarm",
     "ieee_address": "0x0000000000000015",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -1934,7 +1934,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Garden temperature",
+    "friendly_name": "Test Garden Sensor",
     "ieee_address": "0x0000000000000012",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -2171,7 +2171,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "kitchen power socket",
+    "friendly_name": "Test Socket 2",
     "ieee_address": "0x000000000000000f",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -2586,7 +2586,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "TV power socket",
+    "friendly_name": "Test TV Socket",
     "ieee_address": "0x0000000000000010",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
@@ -2826,7 +2826,7 @@
         "scenes": []
       }
     },
-    "friendly_name": "Living Room Light",
+    "friendly_name": "Test Light 3",
     "ieee_address": "0x000000000000000c",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",

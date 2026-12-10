@@ -5,7 +5,7 @@ Constitution: 1.0.0 (proposed) | Components: backend, frontend
 
 ## Problem, scope, exclusions
 
-An isolated replay with the real Living room presence recipe reproduces OFF after five
+An isolated replay with the synthetic presence recipe reproduces OFF after five
 minutes followed by a missed ON when a dark illuminance report arrives after presence.
 Current trigger selection ignores condition-only deltas. Current live attribution is
 unconfirmed; this fix addresses the demonstrated application defect. The frontend also
@@ -19,10 +19,10 @@ policy change. Specs 005/006/008/009 remain historical compatibility requirement
 
 ### US-01 — Enter a dark room reliably (P1)
 
-Independent verification: fake-clock/MQTT replay through real lifetime updates and recipe.
+Independent verification: fake-clock/MQTT replay through real lifetime updates and the synthetic recipe.
 
 - AC-01: Presence=true followed by illuminance<=45 publishes exactly one ON to
-  Living Room Light/set, including after the configured five-minute OFF.
+  Test Light 3/set, including after the configured five-minute OFF.
 - AC-02: Illuminance before/with presence and threshold/zero boundaries work; while
   identical reports remain deduplicated, each changed relevant reading is evaluated
   through existing trigger policy. This preserves historical repeated ON requests while

@@ -97,7 +97,7 @@ func TestPromptResource_BinarySensorAnnotation(t *testing.T) {
 		devices: []*devices.Device{
 			{
 				Id:           "dev-alarm",
-				FriendlyName: "Attic alarm",
+				FriendlyName: "Test Alarm 1",
 				Exposes: map[string]*devices.Entity{
 					"alarm": {
 						Name:   "alarm",

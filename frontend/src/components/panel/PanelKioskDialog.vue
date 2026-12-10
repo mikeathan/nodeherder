@@ -3,7 +3,7 @@
    * Panel kiosk settings (FEAT-11): screen wake lock and an optional exit PIN. The PIN is
    * a local deterrent, not authentication; it is hashed when saved and never sent to the hub.
    */
-  import { ref, watch } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import {
     EXIT_PIN_MAX_LENGTH,
     EXIT_PIN_MIN_LENGTH,
@@ -17,16 +17,22 @@
     open: boolean;
     settings: PanelKioskSettings;
     wakeLockSupported: boolean;
+    wakeLockActive: boolean;
+    wakeLockError: string | null;
+    /** Parent-side save/verification error; reset when the dialog opens. */
+    error: string;
   }>();
   const emit = defineEmits<{
     (e: 'close'): void;
-    (e: 'save', value: { wakeLock: boolean; exitPin?: string | null }): void;
+    (e: 'save', value: { wakeLock: boolean; exitPin?: string | null; currentPin?: string }): void;
   }>();
 
   const wakeLock = ref(true);
   const pin = ref('');
+  const currentPin = ref('');
   const removePin = ref(false);
-  const error = ref('');
+  const validationError = ref('');
+  const displayError = computed(() => validationError.value || props.error);
 
   watch(
     () => props.open,
@@ -34,23 +40,34 @@
       if (!open) return;
       wakeLock.value = props.settings.wakeLock;
       pin.value = '';
+      currentPin.value = '';
       removePin.value = false;
-      error.value = '';
+      validationError.value = '';
     },
     { immediate: true }
   );
 
   function save() {
-    error.value = '';
+    validationError.value = '';
+    const changingPin = Boolean(pin.value) || removePin.value;
+    if (changingPin && props.settings.exitPinHash && !currentPin.value) {
+      validationError.value = 'Enter the current PIN before changing the exit lock.';
+      return;
+    }
     if (removePin.value) {
-      emit('save', { wakeLock: wakeLock.value, exitPin: null });
+      emit('save', { wakeLock: wakeLock.value, exitPin: null, currentPin: currentPin.value });
       return;
     }
     if (pin.value && !isValidExitPin(pin.value)) {
-      error.value = `Use ${EXIT_PIN_MIN_LENGTH}–${EXIT_PIN_MAX_LENGTH} digits.`;
+      validationError.value = `Use ${EXIT_PIN_MIN_LENGTH}–${EXIT_PIN_MAX_LENGTH} digits.`;
       return;
     }
-    emit('save', pin.value ? { wakeLock: wakeLock.value, exitPin: pin.value } : { wakeLock: wakeLock.value });
+    emit(
+      'save',
+      pin.value
+        ? { wakeLock: wakeLock.value, exitPin: pin.value, currentPin: currentPin.value }
+        : { wakeLock: wakeLock.value }
+    );
   }
 </script>
 
@@ -71,6 +88,8 @@
           <small v-else>This browser does not offer the Screen Wake Lock API. Use HTTPS or a current browser.</small>
         </span>
       </label>
+      <p v-if="wakeLockSupported && wakeLockError" class="nh-alert is-warn" role="status">{{ wakeLockError }}</p>
+      <p v-else-if="wakeLockSupported && wakeLockActive" class="nh-kiosk-status">Screen wake lock is active.</p>
     </fieldset>
 
     <fieldset class="nh-kiosk-group">
@@ -96,8 +115,17 @@
           {{ removePin ? 'Keep the current PIN' : 'Remove exit PIN' }}
         </button>
       </p>
+      <label v-if="settings.exitPinHash" class="nh-kiosk-field">
+        <span>Current PIN</span>
+        <input
+          v-model="currentPin"
+          type="password"
+          inputmode="numeric"
+          autocomplete="current-password"
+          :maxlength="EXIT_PIN_MAX_LENGTH" />
+      </label>
       <p v-if="removePin" class="nh-alert is-warn">The exit PIN will be removed when you save.</p>
-      <p v-if="error" class="nh-alert is-danger" role="alert">{{ error }}</p>
+      <p v-if="displayError" class="nh-alert is-danger" role="alert">{{ displayError }}</p>
     </fieldset>
 
     <template #footer>

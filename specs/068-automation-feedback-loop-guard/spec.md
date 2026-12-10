@@ -13,7 +13,7 @@ recipe turn it back on within about one second. Evidence:
 - `backend/testing/hubharness/testdata/automations/0x0000000000000013.json` defines trigger `presence` with
   conditions `presence == true AND illuminance <= 45` and action `state: ON`.
 - The synthetic dial recipe `backend/testing/hubharness/testdata/automations/0x000000000000000d.json` maps
-  `button_1_press_release` to `state: TOGGLE` on the same Living Room Light;
+  `button_1_press_release` to `state: TOGGLE` on the same Test Light 3;
   `backend/internal/automations/scenarios/dial_test.go` covers it. Turning the light off
   darkens the room; the next illuminance report from the presence sensor changes only
   `illuminance`, which selects the presence trigger and publishes `state: ON`. Reproduced
@@ -33,7 +33,7 @@ recipe thresholds; UI; persistence; MQTT/WS contracts.
 
 ### US-01 — A manual light-off is not undone by its own darkening (P1)
 
-Independent verification: table-driven tests with the real presence recipe driven through
+Independent verification: table-driven tests with the synthetic presence recipe driven through
 the production acceptance/deduplication path.
 
 - AC-01: Given presence is false, when presence becomes true while illuminance <= 45,

@@ -143,7 +143,7 @@ func TestMCPServerIntegration(t *testing.T) {
 		devices: []*devices.Device{
 			{
 				Id:           "sensor-attic-01",
-				FriendlyName: "Attic temperature sensor",
+				FriendlyName: "Test Temperature Sensor",
 				Exposes: map[string]*devices.Entity{
 					"temperature": {
 						Name: "temperature",
@@ -177,8 +177,8 @@ func TestResolverIntegration(t *testing.T) {
 	store := &mockDeviceStore{
 		configCache: cache,
 		devices: []*devices.Device{
-			{Id: "dev-001", FriendlyName: "Attic temperature sensor"},
-			{Id: "dev-002", FriendlyName: "Living room light"},
+			{Id: "dev-001", FriendlyName: "Test Temperature Sensor"},
+			{Id: "dev-002", FriendlyName: "Test Light 4"},
 			{Id: "dev-003", FriendlyName: "Kitchen humidity sensor"},
 		},
 	}
@@ -196,8 +196,8 @@ func TestResolverIntegration(t *testing.T) {
 		wantID string
 	}{
 		{
-			name:   "resolve attic sensor",
-			target: "attic temperature",
+			name:   "resolve test sensor",
+			target: "test temperature",
 			wantID: "dev-001",
 		},
 		{

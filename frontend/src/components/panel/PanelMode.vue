@@ -5,7 +5,7 @@
    * Uses the same commands, themes and data as the rest of the app.
    */
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-  import { useRoute, useRouter } from 'vue-router';
+  import { onBeforeRouteLeave, useRoute, useRouter, type RouteLocationRaw } from 'vue-router';
   import { RouteName } from '@/types/router';
   import { Automations } from '@/types/automation.type';
   import { useHomeLayout } from '@/composables/home/useHomeLayout';
@@ -110,35 +110,111 @@
   const { ambient, save: saveAmbient } = usePanelAmbient();
   const { settings: kiosk, setWakeLock, saveExitPin, verifyExitPin } = usePanelKiosk();
   const wakeLock = useWakeLock(computed(() => kiosk.value.wakeLock));
+  const wakeLockSupported = wakeLock.supported;
+  const wakeLockActive = wakeLock.active;
+  const wakeLockError = wakeLock.error;
   const kioskOpen = ref(false);
+  const kioskError = ref('');
   const exitOpen = ref(false);
   const exitError = ref('');
+  const pendingExit = ref<RouteLocationRaw | null>(null);
+  /** Allows the post-verification navigation through the route guard exactly once. */
+  const exiting = ref(false);
   const essentialsOpen = ref(false);
+  let failedExitAttempts = 0;
+  let exitRetryAt = 0;
+
+  function openKiosk() {
+    kioskError.value = '';
+    kioskOpen.value = true;
+  }
 
   /** Saves kiosk preferences; an omitted exitPin leaves the current PIN unchanged. */
-  async function saveKiosk(value: { wakeLock: boolean; exitPin?: string | null }) {
-    setWakeLock(value.wakeLock);
-    if (value.exitPin !== undefined && !(await saveExitPin(value.exitPin))) return;
-    kioskOpen.value = false;
+  async function saveKiosk(value: { wakeLock: boolean; exitPin?: string | null; currentPin?: string }) {
+    kioskError.value = '';
+    try {
+      if (value.exitPin !== undefined && kiosk.value.exitPinHash) {
+        if (!(await verifyExitPin(value.currentPin ?? ''))) {
+          kioskError.value = 'Current PIN is not correct.';
+          return;
+        }
+      }
+      if (value.exitPin !== undefined && !(await saveExitPin(value.exitPin))) {
+        kioskError.value = 'The exit PIN could not be saved.';
+        return;
+      }
+      if (value.exitPin !== undefined) {
+        failedExitAttempts = 0;
+        exitRetryAt = 0;
+      }
+      setWakeLock(value.wakeLock);
+      kioskOpen.value = false;
+    } catch {
+      kioskError.value = 'Kiosk settings could not be saved in this browser.';
+    }
   }
 
   function requestExit() {
-    if (!kiosk.value.exitPinHash) {
-      void router.push(exitTarget.value);
-      return;
-    }
     exitError.value = '';
-    exitOpen.value = true;
+    pendingExit.value = exitTarget.value;
+    void router.push(exitTarget.value);
+  }
+
+  function cancelExit() {
+    exitOpen.value = false;
+    pendingExit.value = null;
   }
 
   async function confirmExit(pin: string) {
-    if (await verifyExitPin(pin)) {
-      exitOpen.value = false;
-      void router.push(exitTarget.value);
+    const wait = exitRetryAt - Date.now();
+    if (wait > 0) {
+      exitError.value = `Try again in ${Math.ceil(wait / 1000)} seconds.`;
       return;
     }
-    exitError.value = 'That PIN is not correct.';
+    let valid = false;
+    try {
+      valid = await verifyExitPin(pin);
+    } catch {
+      exitError.value = 'The PIN could not be checked in this browser.';
+      return;
+    }
+    if (!valid) {
+      failedExitAttempts += 1;
+      if (failedExitAttempts >= 5) {
+        failedExitAttempts = 0;
+        exitRetryAt = Date.now() + 30_000;
+      }
+      exitError.value = 'That PIN is not correct.';
+      return;
+    }
+    failedExitAttempts = 0;
+    exitRetryAt = 0;
+    exiting.value = true;
+    exitOpen.value = false;
+    const target = pendingExit.value ?? exitTarget.value;
+    pendingExit.value = null;
+    try {
+      await router.push(target);
+    } catch {
+      exitError.value = 'The panel could not leave the kiosk view.';
+      exitOpen.value = true;
+    } finally {
+      exiting.value = false;
+    }
   }
+
+  // The exit lock must cover every way out of the panel: the logo/dock, internal links,
+  // device-sheet links and browser back all pass through this guard.
+  onBeforeRouteLeave((to, _from, next) => {
+    if (!kiosk.value.exitPinHash || exiting.value) {
+      next();
+      return;
+    }
+    pendingExit.value = to;
+    exitError.value = '';
+    exitOpen.value = true;
+    next(false);
+  });
   const page = ref<'rooms' | 'status'>('rooms');
   const roomIndex = ref(Number(safeStorage.getItem(ROOM_KEY)) || 0);
   type PanelSelection = { deviceId: string; expose: string; label: string };
@@ -301,8 +377,21 @@
         ?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
     );
   });
-  onMounted(() => window.addEventListener('keydown', onKey));
-  onBeforeUnmount(() => window.removeEventListener('keydown', onKey));
+  // A hard reload, tab close or typed URL cannot be intercepted by the router; the
+  // browser prompt is the only local deterrent available for those exits.
+  function onBeforeUnload(event: BeforeUnloadEvent) {
+    if (!kiosk.value.exitPinHash || exiting.value) return;
+    event.preventDefault();
+    event.returnValue = '';
+  }
+  onMounted(() => {
+    window.addEventListener('keydown', onKey);
+    window.addEventListener('beforeunload', onBeforeUnload);
+  });
+  onBeforeUnmount(() => {
+    window.removeEventListener('keydown', onKey);
+    window.removeEventListener('beforeunload', onBeforeUnload);
+  });
 </script>
 
 <template>
@@ -335,7 +424,7 @@
         :label="mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
         @click="toggleMode" />
       <UiButton variant="ghost" icon="palette" label="Appearance" @click="$emit('open-appearance')" />
-      <UiButton variant="ghost" icon="lock" label="Panel kiosk settings" @click="kioskOpen = true" />
+      <UiButton variant="ghost" icon="lock" label="Panel kiosk settings" @click="openKiosk" />
     </header>
     <div class="hp-notices">
       <StatusBanners />
@@ -489,14 +578,17 @@
     <PanelKioskDialog
       :open="kioskOpen"
       :settings="kiosk"
-      :wake-lock-supported="wakeLock.supported"
+      :wake-lock-supported="wakeLockSupported"
+      :wake-lock-active="wakeLockActive"
+      :wake-lock-error="wakeLockError"
+      :error="kioskError"
       @close="kioskOpen = false"
       @save="saveKiosk" />
 
     <PanelExitDialog
       :open="exitOpen"
       :error="exitError"
-      @close="exitOpen = false"
+      @close="cancelExit"
       @confirm="confirmExit" />
 
     <nav class="hp-dock" aria-label="Panel">

@@ -48,7 +48,7 @@ Each task maps to requirement/acceptance IDs or a constitutional gate.
   the spec evidence path, updated the architecture guide, renamed the selection test,
   and added a custom-trigger boundary test. Gate: NH-01..06, BE-01..05.
 - [x] T010 — 2026-11-25 review corrections, recorded in this branch's same spec/plan/tasks
-  set: corrected the spec's dial-recipe evidence to cite the committed recipe and its
+  set: corrected the spec's dial-recipe evidence to cite the synthetic testdata recipe and its
   scenario test; removed the stale "manual events always execute" plan clause and the
   unresolved scenario hedge; completed the affected-paths and contracts sections for the
   CI guard; replaced `PASS (planned)` with design evidence; corrected FR-02's evaluation

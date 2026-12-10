@@ -10,7 +10,8 @@ export function registerServiceWorker() {
   if (e2e && !new URLSearchParams(window.location.search).has('sw')) return;
 
   const register = () => {
-    void navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    const version = typeof __APP_VERSION__ === 'string' ? __APP_VERSION__ : 'dev';
+    void navigator.serviceWorker.register(`/sw.js?v=${encodeURIComponent(version)}`).catch(() => undefined);
   };
   if (document.readyState === 'complete') register();
   else window.addEventListener('load', register, { once: true });

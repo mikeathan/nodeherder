@@ -1,4 +1,4 @@
-// Scenario test of the Living room presence sensor automation using
+// Scenario test of the Test Presence Sensor automation using
 // backend/testing/hubharness/testdata/automations/0x0000000000000013.json, including its delayed
 // (presence off) actions on a fake clock.
 package scenarios
@@ -18,7 +18,7 @@ import (
 
 const (
 	presenceID   = "0x0000000000000013"
-	presenceName = "Living room presence sensor"
+	presenceName = "Test Presence Sensor"
 	presenceLamp = "0x000000000000000c"
 )
 
@@ -27,7 +27,7 @@ var presenceBridge = []byte(`[
   "definition":{"exposes":[
    {"type":"binary","name":"presence","property":"presence","access":5,"value_on":true,"value_off":false},
    {"type":"numeric","name":"illuminance","property":"illuminance","access":5}]}},
- {"ieee_address":"` + presenceLamp + `","friendly_name":"Living Room Light","type":"Router","interview_completed":true,
+ {"ieee_address":"` + presenceLamp + `","friendly_name":"Test Light 3","type":"Router","interview_completed":true,
   "definition":{"exposes":[{"type":"light","features":[
    {"type":"binary","name":"state","property":"state","access":7,"value_on":"ON","value_off":"OFF","value_toggle":"TOGGLE"}]}]}}
 ]`)
@@ -131,8 +131,8 @@ func (r *presenceRig) expectNothing(t *testing.T) {
 }
 
 const (
-	lampOff = "Living Room Light/set {\"state\":\"OFF\"}"
-	lampOn  = "Living Room Light/set {\"state\":\"ON\"}"
+	lampOff = "Test Light 3/set {\"state\":\"OFF\"}"
+	lampOn  = "Test Light 3/set {\"state\":\"ON\"}"
 )
 
 // AC-11: presence=false publishes OFF after the configured 5 minutes.

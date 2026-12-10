@@ -72,8 +72,8 @@ test('mixed online and offline cards pack at natural heights with compact footer
       }));
       expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width);
       expect(geometry.every((card) => card.overflow <= 1)).toBe(true);
-      const air = geometry.find((card) => card.title === 'Attic air sensor')!;
-      const alarm = geometry.find((card) => card.title === 'Attic alarm')!;
+      const air = geometry.find((card) => card.title === 'Test Air Sensor')!;
+      const alarm = geometry.find((card) => card.title === 'Test Alarm 1')!;
       expect(air.footerHeight).toBeLessThan(56);
       expect(air.height - alarm.height).toBeGreaterThan(100);
       expect(geometry.every((card) => card.fragments === 1)).toBe(true);

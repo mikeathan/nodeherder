@@ -71,13 +71,13 @@ cleanup in spec 109 is a patch; the combined PR takes the MINOR bump (3.7.0).
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| AC-01…AC-04 | `useWakeLock.ts`, `PanelMode.vue` | Jest/Playwright wake-lock stub; release on exit; unsupported path review | pending |
-| AC-05…AC-10 | `panel-kiosk.ts`, `usePanelKiosk.ts`, dialogs, `PanelMode.vue` | `panel-kiosk.test.ts`; panel e2e PIN flow; reload persistence | pending |
-| AC-11 | manifest, `frontend/public/icons/*`, `index.html` | Manifest inspection; icon files and sizes; `npm run build` | pending |
-| AC-12…AC-15 | `frontend/public/sw.js`, `service-worker.ts`, `main.ts` | Playwright offline reload with `?sw=1`; static review of bypass list | pending |
-| NFR-01 | dialogs | Keyboard/Tab/Escape via existing `UiDialog`; e2e labels | pending |
-| NFR-02 | whole diff | Existing Jest/build/e2e suites; diff review | pending |
-| SC-01 | all | `npm test -- --runInBand`, `npm run lint`, `npm run build`, `npm run type-check:e2e`, `npm run test:e2e:desktop` | PASS 2026-12-10 (Node 24): Jest 184/1271, lint 0 errors, build/type-check pass, desktop 248 passed / 9 skipped, mobile 95 passed |
+| AC-01…AC-04 | `useWakeLock.ts`, `PanelMode.vue` | Jest/Playwright wake-lock stub; release on exit; unsupported path review | PASS: request/re-acquire/release and unsupported e2e cases |
+| AC-05…AC-10, AC-16 | `panel-kiosk.ts`, `usePanelKiosk.ts`, dialogs, `PanelMode.vue` | `panel-kiosk.test.ts`; panel e2e PIN flow; reload persistence; retry delay review | PASS: domain 4/4; current-PIN, replace/remove and browser-back e2e; 5-attempt cooldown |
+| AC-11 | manifest, `frontend/public/icons/*`, `index.html` | Manifest inspection; icon files and sizes; `npm run build` | PASS: 192/512/any/maskable/180 icons; build copies them |
+| AC-12…AC-15 | `frontend/public/sw.js`, `service-worker.ts`, `main.ts` | Playwright offline reload with `?sw=1`; static review of bypass list | PASS: offline reload; API cache assertion; versioned cache |
+| NFR-01 | dialogs | Keyboard/Tab/Escape via existing `UiDialog`; e2e labels | PASS: labelled inputs, focus trap, Enter submit |
+| NFR-02 | whole diff | Existing Jest/build/e2e suites; diff review | PASS: Jest 184/1271; build/type-check/lint pass |
+| SC-01 | all | `npm test -- --runInBand`, `npm run lint`, `npm run build`, `npm run type-check:e2e`, `npm run test:e2e:desktop` | PASS 2026-12-10 (Node 24): Jest 184/1271, lint 0 errors, build/type-check pass, desktop 250 passed / 9 skipped, mobile 95 passed |
 
 Executed 2026-12-10; details are in [tasks.md](tasks.md#results-2026-12-10). The
 physical tablet wake-lock check and installed-PWA update remain unrun.

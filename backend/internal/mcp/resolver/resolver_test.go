@@ -17,29 +17,29 @@ func TestScorer_Score(t *testing.T) {
 	}{
 		{
 			name:    "exact match",
-			target:  "attic temperature sensor",
-			device:  "Attic temperature sensor",
+			target:  "test temperature sensor",
+			device:  "Test Temperature Sensor",
 			wantMin: 0.9,
 			wantMax: 1.0,
 		},
 		{
 			name:    "partial match",
-			target:  "attic temperature",
-			device:  "Attic temperature sensor",
+			target:  "test temperature",
+			device:  "Test Temperature Sensor",
 			wantMin: 0.5,
 			wantMax: 1.0,
 		},
 		{
 			name:    "no match",
 			target:  "kitchen light",
-			device:  "Attic temperature sensor",
+			device:  "Test Temperature Sensor",
 			wantMin: 0.0,
 			wantMax: 0.3,
 		},
 		{
 			name:    "common words score low even when they're the only token",
 			target:  "sensor",
-			device:  "Attic temperature sensor",
+			device:  "Test Temperature Sensor",
 			wantMin: 0.0,
 			wantMax: 0.2, // Common words are penalized
 		},
@@ -101,9 +101,9 @@ func (f fakeDeviceStore) AllDeviceInfo() ([]resolver.DeviceInfo, error) {
 func TestResolver_Resolve(t *testing.T) {
 	store := fakeDeviceStore{
 		devices: []resolver.DeviceInfo{
-			{ID: "dev1", Name: "Attic temperature sensor"},
-			{ID: "dev2", Name: "Living room presence sensor"},
-			{ID: "dev3", Name: "Garden temperature"},
+			{ID: "dev1", Name: "Test Temperature Sensor"},
+			{ID: "dev2", Name: "Test Presence Sensor"},
+			{ID: "dev3", Name: "Test Garden Sensor"},
 			{ID: "dev4", Name: "Kitchen power socket"},
 		},
 	}
@@ -119,7 +119,7 @@ func TestResolver_Resolve(t *testing.T) {
 	}{
 		{
 			name:   "exact match",
-			target: "attic temperature sensor",
+			target: "test temperature sensor",
 			wantID: "dev1",
 		},
 		{
@@ -209,8 +209,8 @@ func TestScorer_Tokenize_EdgeCases(t *testing.T) {
 		},
 		{
 			name:    "underscores ignored",
-			target:  "attic_temperature",
-			device:  "attic temperature sensor",
+			target:  "test_temperature",
+			device:  "test temperature sensor",
 			wantMin: 0.5,
 			wantMax: 1.0,
 		},
@@ -252,15 +252,15 @@ func TestResolver_Resolve_Ambiguous(t *testing.T) {
 	// Create a store with similar device names that should trigger ambiguity
 	store := fakeDeviceStore{
 		devices: []resolver.DeviceInfo{
-			{ID: "dev1", Name: "Attic temperature sensor"},
-			{ID: "dev2", Name: "Attic humidity sensor"},
+			{ID: "dev1", Name: "Test Temperature Sensor"},
+			{ID: "dev2", Name: "Test Humidity Sensor"},
 		},
 	}
 
 	r := resolver.New(store)
 
-	// "attic sensor" should match both devices with similar scores
-	_, candidates, err := r.Resolve("attic sensor")
+	// "test sensor" should match both devices with similar scores
+	_, candidates, err := r.Resolve("test sensor")
 
 	// Should return an ambiguous error with candidates
 	if err == nil {

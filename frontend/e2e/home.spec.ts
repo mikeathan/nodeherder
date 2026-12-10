@@ -784,8 +784,8 @@ test.describe('home dashboard', () => {
       await expect(overview).toBeVisible();
       await expect(overview.locator('.nh-overview-title')).toHaveCount(0);
       await expect(overview.locator('.nh-sensor-head')).toHaveCount(1);
-      await expect(overview.locator('.nh-sensor-name')).toHaveText('Living room light');
-      await expect(overview).toContainText('Living room light');
+      await expect(overview.locator('.nh-sensor-name')).toHaveText('Test Light 4');
+      await expect(overview).toContainText('Test Light 4');
       await expect(overview).toContainText('Not derived');
       await expect(overview.getByRole('link', { name: 'Open live', exact: true })).toBeVisible();
       await expect(overview.getByRole('link', { name: 'History', exact: true })).toBeVisible();
@@ -892,7 +892,7 @@ test.describe('home dashboard', () => {
         id: derivedId,
         provider: 'presence',
         connection_type: 'derived',
-        friendly_name: 'Living Room Light (presence)',
+        friendly_name: 'Test Light 3 (presence)',
         description: 'Derived presence',
         power_source: 'mains',
         availability: 'online',

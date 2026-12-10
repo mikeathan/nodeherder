@@ -137,7 +137,7 @@ typed contracts. CI reports per-function before/after scores and fails changed-f
 violations; file-average improvement alone does not pass. Unrelated cleanup stays outside
 this follow-up. Pure rendering assets without executable functions use lint/visual checks.
 
-## Delayed Living room presence sensor illuminance
+## Delayed Test Presence Sensor illuminance
 
 Observed report: changing light brightness eventually changes `illuminance`, after a delay.
 Sensor model/ID, exact elapsed time, effective config and source reporting cadence remain
@@ -185,7 +185,7 @@ dial fixtures. Never send to the real light just to reproduce a routine regressi
 The provided 19:33:19…19:33:36 debug lines for `0x0000000000000013` originate from automation
 dispatch on changed exposes; `attemptToTriggerAutomation` logs before the automation engine
 matches conditions or performs actions. Do not infer executions from those lines or conflate
-them with Attic air sensor metrics logs. Capture controlled counts/timings of ingress,
+them with Test Air Sensor metrics logs. Capture controlled counts/timings of ingress,
 changed expose names, dispatches, matched trigger/action executions, commands and echoes.
 Use existing `backend/testing/hubharness`, controllers/services and automation scenarios.
 Check unrelated-expose reports, duplicate input, genuine repeated events, command echoes and

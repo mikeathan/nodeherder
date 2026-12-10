@@ -34,6 +34,7 @@
         type="password"
         inputmode="numeric"
         autocomplete="off"
+        maxlength="8"
         autofocus
         @keydown.enter.prevent="submit" />
     </label>

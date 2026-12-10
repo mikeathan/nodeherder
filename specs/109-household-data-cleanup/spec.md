@@ -35,12 +35,13 @@ Changing the current tree does not remove what is already in history. `SEC-01` a
 persistence or UI behavior changes. Tests and the mock must keep passing with the
 same semantics.
 
-**Decision — generic names retained.** Scans found no credentials, e-mail addresses,
-IP addresses or phone numbers in the JSON dumps. Friendly names, descriptions and
-room names are generic device/category labels (for example a light or a room type).
-This spec replaces unique network identifiers and household automation recipes; it
-does not rename generic labels. Full label replacement can be raised separately if
-the maintainer wants it.
+**Decision — synthetic device labels; generic room categories retained.** Scans found
+no credentials, e-mail addresses, IP addresses or phone numbers in the JSON dumps.
+Device/automation friendly names, descriptions and last-seen timestamps were still
+household-derived and are replaced. Mock metric series are regenerated with synthetic
+values and timestamps. Generic room category labels (for example a room type) remain
+because they are not unique household identifiers and replacing them would churn UI
+copy across unrelated screens; they carry no person, address or network identifier.
 
 ## Scenarios and acceptance
 
@@ -49,15 +50,17 @@ the maintainer wants it.
 Independent verification: `git grep` for every known fixture identifier, and the
 tests below.
 
-- AC-01: Given the current tree, when searching tracked files for any of the 18
-  device IEEE addresses found in `docs/*.json`, then there are no matches in code,
-  fixtures, tests, mock servers, design mocks or specs.
+- AC-01: Given the current tree, when searching tracked files for any of the 15
+  device IEEE addresses found in the two live `docs/*.json` fixtures, then there are no
+  matches in code, fixtures, tests, mock servers, design mocks or specs.
 - AC-02: Given `docs/device_bridge.json` and `docs/hub_state.json`, when inspected,
-  then every `id`/`ieee_address`/`network_address` is synthetic and deterministic,
-  with the original JSON shape and expose semantics preserved.
-- AC-03: Given `docs/device_context.json`, `docs/hue_dial.json` and
-  `docs/dashboard-groups.json`, when the tree is inspected, then they are removed and
-  no live code or documentation links to them.
+  then every `id`/`ieee_address`/`network_address`, device/automation friendly name,
+  description and `last_seen` value is synthetic and deterministic, with the original
+  JSON shape and expose semantics preserved.
+- AC-03: Given `docs/device_context.json`, `docs/hue_dial.json`,
+  `docs/dashboard-groups.json` and `frontend/tools/metrics/_presence.json`, when the
+  tree is inspected, then they are removed and no live code or documentation links to
+  them.
 - AC-04: Given `backend/configs/automations/*.json`, when the repository is inspected,
   then household recipes are gone from the repository; migration behaves as a no-op
   on a fresh checkout (no sample household automations are installed).
@@ -85,12 +88,16 @@ Independent verification: backend and frontend suites plus the focused browser s
   homes for real device dumps or recipes; new fixtures are synthetic.
 - AC-11: The remaining fixture locations are recorded so owners can find them
   (`docs/device_bridge.json`, `docs/hub_state.json`, mock metrics JSON, e2e `MOCK`).
+- AC-12: Given `frontend/tools/metrics/*.json`, when inspected, then their series are
+  synthetic and no real presence, brightness, temperature or humidity history remains.
 
 ## Requirements and success
 
-- FR-01: Replace every real device identifier in tracked text with a synthetic,
-  stable equivalent; acceptance: AC-01, AC-02.
-- FR-02: Remove unused dumps and stray root files; acceptance: AC-03, AC-05.
+- FR-01: Replace every real device identifier, household device/automation label,
+  last-seen timestamp and mock metric series in tracked text with a synthetic,
+  stable equivalent; acceptance: AC-01, AC-02, AC-12.
+- FR-02: Remove unused dumps, the unused presence fixture and stray root files;
+  acceptance: AC-03, AC-05.
 - FR-03: Remove household automation recipes from the repository and move scenario
   coverage to synthetic testdata; acceptance: AC-04, AC-09.
 - FR-04: Update every fixture/mock consumer; acceptance: AC-06, AC-07, AC-08.
@@ -109,11 +116,11 @@ No external interface changes. Test-only entities:
 
 | Entity | Owner | Change |
 | --- | --- | --- |
-| `docs/device_bridge.json` | backend device tests | Keep path; replace IDs and network addresses with synthetic values |
-| `docs/hub_state.json` | frontend unit tests + mock hub | Keep path; replace device IDs with the same synthetic mapping |
-| `frontend/tools/server/state.mjs`, `metrics-mock.mjs` | mock hub | Replace embedded device/automation IDs and recipes |
-| `frontend/tools/metrics/*.json` | mock metrics | Replace device IDs |
-| `frontend/e2e/support/mock.ts` | browser tests | Replace the three device IDs; keep names/counts |
+| `docs/device_bridge.json` | backend device tests | Keep path; replace IDs, network addresses and device labels with synthetic values |
+| `docs/hub_state.json` | frontend unit tests + mock hub | Keep path; replace device IDs, labels and `last_seen` with synthetic values |
+| `frontend/tools/server/state.mjs`, `metrics-mock.mjs` | mock hub | Replace embedded device/automation IDs, labels and recipes |
+| `frontend/tools/metrics/*.json` | mock metrics | Regenerate series/timestamps; remove unused `_presence.json` |
+| `frontend/e2e/support/mock.ts` | browser tests | Replace IDs and labels |
 | `frontend/e2e/*.spec.ts`, `frontend/src/__tests__/**` | tests | Follow fixture/MOCK changes |
 | `backend/configs/automations/*.json` | legacy migration source | Remove from repository |
 | `backend/internal/automations/scenarios/testdata/` | automation scenario tests | New synthetic recipes |
@@ -121,8 +128,10 @@ No external interface changes. Test-only entities:
 
 ## Questions and assumptions
 
-- Q1 — Are generic device/room names acceptable to keep? Decision: yes, for the
-  reasons above. Consequence: no rename churn in UI copy. Owner: maintainer.
+- Q1 — Are generic room category labels acceptable to keep? Decision: yes; device
+  and automation names are sanitised, while generic room categories remain for UI
+  copy stability. Consequence: room categories are not treated as identifiers.
+  Owner: maintainer.
 - Q2 — Keep `binary-chart-review.html` as evidence or delete it? Decision: move it
   under `specs/032-binary-state-history/` so the root is clean without losing the
   reviewed prototype. Owner: maintainer.

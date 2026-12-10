@@ -31,21 +31,25 @@ not account security; clearing site data removes it.
 - AC-03: Given the user disables wake lock or leaves Panel mode, when the component
   updates, then any held wake lock is released.
 - AC-04: Given the browser has no Wake Lock API or rejects the request, when Panel mode
-  opens, then the panel remains usable and the settings dialog explains the limitation.
+  opens, then the panel remains usable and the settings dialog reports the unsupported
+  state or the rejection reason.
 
 ### US-02 — Leaving the panel can require a local PIN (P1)
 
 - AC-05: Given no exit PIN is set, when the logo or Exit dock is activated, then the
   panel navigates to its return target immediately.
-- AC-06: Given an exit PIN is set, when exit is requested, then a PIN dialog appears and
-  navigation is blocked until a correct PIN is submitted.
+- AC-06: Given an exit PIN is set, when exit is requested through the logo/dock, an
+  internal link or browser back, then a PIN dialog appears and every in-app navigation
+  is blocked until a correct PIN is submitted; a hard reload, tab close or typed URL
+  shows the browser's leave prompt as the only available local deterrent.
 - AC-07: Given a wrong PIN, when submitted, then the dialog shows an error and stays
   open; a correct PIN navigates to the same target as AC-05.
 - AC-08: Given the PIN is saved, when stored in the browser, then only a digest is
   stored; the PIN is never sent to the hub or logged.
 - AC-09: Given the user sets 4–8 digits, when saved, then the exit lock is active after
   a reload; invalid lengths/non-digits are rejected with a clear message.
-- AC-10: The exit PIN can be replaced or removed from the same settings dialog.
+- AC-10: The exit PIN can be replaced or removed from the same settings dialog, but
+  only after entering the current PIN when one is set.
 
 ### US-03 — Installable and resilient on the wall (P2)
 
@@ -60,6 +64,9 @@ not account security; clearing site data removes it.
   bundle; the offline test opts in explicitly and does not affect other suites.
 - AC-15: Cached data contains no device values, household names, tokens or API
   responses (NH-03/FE-05).
+- AC-16: Given five wrong exit-PIN attempts, when another PIN is submitted, then the
+  dialog reports a short retry delay instead of accepting immediate retries; the
+  documented local recovery remains clearing site data.
 
 ## Requirements and success
 

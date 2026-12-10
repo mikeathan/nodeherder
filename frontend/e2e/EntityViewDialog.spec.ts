@@ -17,7 +17,7 @@ test.beforeEach(async ({ page }) => {
     light.availability = 'online';
     light.exposes.brightness.data = 184;
     Object.assign(light.exposes.color_temp, { data: 370, unit: 'mired', attributes: { min: 153, max: 500 } });
-    const socket = body.devices.find((d: { friendly_name: string }) => d.friendly_name === 'kitchen power socket');
+    const socket = body.devices.find((d: { friendly_name: string }) => d.friendly_name === 'Test Socket 2');
     socket.availability = 'online';
     socket.exposes.energy.data = 286.62;
     socket.exposes.state.data = 'ON';
@@ -496,7 +496,7 @@ for (const reading of [{ value: null, text: 'Unknown' }, { value: 0, text: '0 kW
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      const socket = body.devices.find((device: { friendly_name: string }) => device.friendly_name === 'kitchen power socket');
+      const socket = body.devices.find((device: { friendly_name: string }) => device.friendly_name === 'Test Socket 2');
       socket.availability = 'online';
       socket.exposes.energy.data = reading.value;
       await route.fulfill({ response, json: body });
@@ -529,14 +529,19 @@ for (const level of [82, 0, null]) {
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const body = await response.json();
-      const device = body.devices.find((device: { exposes: Record<string, unknown> }) => device.exposes.battery);
+      const device = body.devices.find((device: { id: string }) => device.id === MOCK.smokeAlarm.id);
       device.availability = 'online';
-      Object.assign(device.exposes.battery, { data: level, unit: '%' });
+      device.exposes.battery = { ...device.exposes.battery, data: level, unit: '%' };
       device.exposes.linkquality = { ...device.exposes.battery, name: 'linkquality', data: 116, unit: 'lqi' };
       await route.fulfill({ response, json: body });
     });
     await signIn(page, ui.home.path);
-    await page.locator('.nh-tile').filter({ has: page.locator('.nh-tile-label', { hasText: /^Battery$/ }) }).first().locator('.nh-tile-body').click();
+    await page
+      .locator(`.nh-tile[data-device="${MOCK.smokeAlarm.id}"]`)
+      .filter({ has: page.locator('.nh-tile-label', { hasText: /^Battery$/ }) })
+      .first()
+      .locator('.nh-tile-body')
+      .click();
     const dialog = page.getByRole('dialog');
     const bar = dialog.getByRole('meter', { name: 'Battery level' });
     if (level === null) await expect(bar).toHaveCount(0);

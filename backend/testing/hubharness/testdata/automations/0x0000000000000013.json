@@ -1,8 +1,8 @@
 {
   "id": "0x0000000000000013",
   "type": "device",
-  "friendlyname": "Living room presence sensor",
-  "description": "Attic light test automation",
+  "friendlyname": "Test Presence Sensor",
+  "description": "Test Light Automation",
   "enabled": true,
   "triggers": [
     {

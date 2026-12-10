@@ -2004,7 +2004,7 @@ func TestNewDeviceExposeValuesAreBroadcastedOnly(t *testing.T) {
 
 	wg := &sync.WaitGroup{}
 
-	presenceDeviceName := "Living room presence sensor"
+	presenceDeviceName := "Test Presence Sensor"
 
 	testCases := []struct {
 		deviceName string
@@ -2385,7 +2385,7 @@ func TestHubMCPStatusEvents(t *testing.T) {
 
 const (
 	replayLightID   = "0x000000000000000e"
-	replayLightName = "Attic room Light"
+	replayLightName = "Test Light 2"
 	// The probe is an enum expose (never debounced) absent from the stale/new
 	// pair; its broadcast marks that everything delivered before it on the
 	// device topic has been handled.
@@ -2662,7 +2662,7 @@ func TestHubStopsIngestingWhenContextEnds(t *testing.T) {
 
 const (
 	atticID   = "0x000000000000000e"
-	atticName = "Attic room Light"
+	atticName = "Test Light 2"
 )
 
 var atticBridge = []byte(`[
@@ -2672,7 +2672,7 @@ var atticBridge = []byte(`[
    {"type":"enum","name":"` + replayProbe + `","property":"` + replayProbe + `","access":7,"values":["off","on","previous"]}]}}
 ]`)
 
-// atticAutomation is the real 0x000000000000000e recipe (unconditional manual
+// atticAutomation is the synthetic 0x000000000000000e recipe (unconditional manual
 // "state" trigger) with its schedules removed and enabled as given.
 func atticAutomation(t *testing.T, enabled bool) automations.Automation {
 	t.Helper()

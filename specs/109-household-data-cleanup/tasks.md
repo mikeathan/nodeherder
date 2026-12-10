@@ -51,19 +51,28 @@ with recorded evidence.
   results recorded; mobile lane unrun with reason unless layout/touch changed.
 - [x] T012 — Final search and diff review: identifiers absent, no behavior change in
   production files, `git diff --check` clean; IDs: SC-01, NFR-01; gates:
-  NH-01/NH-03/NH-05; done: findings reported, residual SEC-01 history/rotation risk
-  stated in the PR.
+  NH-01/NH-03/NH-05; reopened after the branch review and re-run below.
+- [x] T013 — Replace household device/automation labels and `last_seen` values in
+  fixtures, mocks, recipes, design mocks and affected tests; IDs: FR-01, AC-02;
+  done: old-name search returns zero matches.
+- [x] T014 — Regenerate mock metric series with synthetic values/timestamps and remove
+  the unused `_presence.json`; IDs: FR-01, FR-02, AC-03, AC-12; done: fixtures parse
+  and browser history tests pass.
+- [x] T015 — Replace misleading historical-spec references to real values with
+  redaction notes; IDs: FR-05, AC-10; done: spec 005/007/063 prose reviewed.
 
 ## Results (2026-12-10)
 
-- Identifier search: 15 original fixture IDs and 6 recipe IDs → 0 matches in the
-  working tree (fixtures, mocks, tests, design mocks and illustrative specs updated).
-- `go test ./...` and `go build ./...` in `backend/`: pass.
+- Identifier/name search: 15 original fixture IDs, 6 recipe IDs and 18 household
+  device/automation labels → 0 matches in the working tree.
+- `go test ./...` and `go build ./...` in `backend/`: pass (including the updated
+  MCP resolver fixtures/literals).
 - Frontend (Node 24, matching `.nvmrc`): `npm test -- --runInBand` 184 suites /
   1271 tests pass; `npm run build` and `npm run type-check:e2e` pass; `npm run lint`
   0 errors (115 pre-existing warnings).
-- Browser suites (Node 24): desktop 248 passed / 9 skipped; mobile 95 passed.
+- Browser suites (Node 24): desktop 250 passed / 9 skipped; mobile 95 passed.
 - Node 18 local Jest showed only the pre-existing date/File/SubtleCrypto environment
   failures; they disappear under Node 24 (verified on a clean worktree).
 - Residual: broker/Z2M credential rotation and git-history purge remain maintainer
-  actions (SEC-01); the current tree is clean but history is not.
+  actions (SEC-01); the current tree is clean but history is not. Generic room
+  category labels remain by the recorded decision in the spec.

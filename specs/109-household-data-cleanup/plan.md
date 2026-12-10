@@ -5,10 +5,10 @@ Constitutions: parent 1.0.0 (proposed); backend 1.0.0, frontend 1.0.0 (proposed)
 
 ## Context and design
 
-The tree contains 18 distinct 16-hex Zigbee device identifiers outside vendored code
-and completed specs, plus legacy household automation recipes. Two JSON dumps are
-live test fixtures; the rest are unused. The change is data hygiene, not a product
-feature.
+The two live fixtures contain 15 unique Zigbee device identifiers; recipe/action IDs
+and pre-existing synthetic test values bring the mapped set to 22 distinct 16-hex
+values. Legacy household automation recipes were also present. The change is data
+hygiene, not a product feature.
 
 Observed facts (verified in the current tree):
 
@@ -34,27 +34,30 @@ Design:
 
 1. **One deterministic mapping.** Collect every identifier from the two fixture files
    (13 `hub_state` ids + 14 `device_bridge` `ieee_address`es + network addresses,
-   union 18 ids), sort them, and map to `0x0000000000000001`… in order. Map Zigbee
+   union 15 ids; recipe/action values raise the mapped set to 22), sort them, and map
+   to `0x0000000000000001`… in order. Map Zigbee
    network addresses to `0x0001`… separately. Record the mapping in ADR-001; never
    reuse the original values.
 2. **Rewrite fixtures in place** at `docs/device_bridge.json` and
-   `docs/hub_state.json`. Keep the schema, device count, expose keys and generic
-   labels; replace only identifiers and short network addresses. This keeps relative
-   imports and mock configuration unchanged.
+   `docs/hub_state.json`. Keep the schema, device count and expose keys; replace
+   identifiers, short network addresses, device/automation labels and `last_seen`
+   timestamps. Generic room category labels remain. This keeps relative imports and
+   mock configuration unchanged.
 3. **Rewrite consumers** with the same exact-match mapping: backend tests/testing
    helpers, frontend unit tests, `frontend/tools/server/*.mjs`,
    `frontend/tools/metrics/*.json`, `frontend/e2e/**`, `docs/design/mocks/*.html` and
-   the illustrative IDs in completed specs. The mapping is applied only to the
-   identifier set, so it cannot rewrite unrelated hex constants (for example
-   `backend/third_party/**`).
+   the illustrative IDs/names in completed specs. The mapping is applied only to the
+   recorded identifier/name sets, so it cannot rewrite unrelated hex constants or UI
+   copy (for example `backend/third_party/**`).
 4. **Move automation recipes.** Copy the three recipe files used by tests into
    `backend/internal/automations/scenarios/testdata/` with synthetic IDs, update the
    scenario/device tests, then delete `backend/configs/automations/*.json`. Keep the
    `./backend/configs` mount: migration simply finds no legacy recipes on a fresh
    checkout. Existing deployments already have recipes under `DATA_DIR/automations`.
-5. **Remove unused data.** Delete `docs/device_context.json`, `docs/hue_dial.json`
-   and `docs/dashboard-groups.json`; update the spec-033 investigation link to record
-   that the dump was removed. Move `binary-chart-review.html` to
+5. **Remove/regenerate unused data.** Delete `docs/device_context.json`,
+   `docs/hue_dial.json`, `docs/dashboard-groups.json` and the unused
+   `frontend/tools/metrics/_presence.json`; regenerate the remaining metric series
+   with synthetic timestamps/values. Move `binary-chart-review.html` to
    `specs/032-binary-state-history/binary-chart-review.html` and update the two spec
    links and plan 08's note.
 6. **Document ownership.** Add a short note to `docs/sdd/repository-map.md` (or the
@@ -63,9 +66,9 @@ Design:
 
 Alternatives considered:
 
-- Rename every friendly name and room label. Rejected: scans found no credentials or
-  personal contact data; labels are generic, and the rename would touch 55 files and
-  risk altering unrelated UI copy. Full label replacement can be a follow-up.
+- Rename generic room category labels. Rejected: device and automation labels are
+  sanitised, but room categories are not unique identifiers and a global rename would
+  churn unrelated UI copy. Generic categories remain and are documented in the spec.
 - Delete both live fixtures and generate data in code. Rejected: larger change to
   eight imports and the mock server with no security benefit over synthetic files.
 - Keep the legacy recipes with synthetic IDs. Rejected: fresh deployments would still
@@ -102,24 +105,25 @@ Significant decision recorded in [adr-001-synthetic-fixtures.md](adr-001-synthet
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01 / AC-01 / AC-02 | `docs/device_bridge.json`, `docs/hub_state.json`, all consumers | Scripted search for the 18 recorded identifiers over tracked code/fixtures/specs; inspect fixture shape/count | pending |
-| FR-02 / AC-03 | `docs/device_context.json`, `docs/hue_dial.json`, `docs/dashboard-groups.json`, spec 033 investigation | `git ls-files` check; `grep -r` for the filenames | pending |
-| FR-02 / AC-05 | `binary-chart-review.html`, `specs/032-binary-state-history/*` | File exists at the new path; both spec links resolve | pending |
-| FR-03 / AC-04 / AC-09 | `backend/configs/automations/`, `backend/internal/automations/scenarios/testdata/`, scenario tests | `go test ./internal/automations/...`; confirm no recipe files remain under `configs/automations` | pending |
-| FR-04 / AC-06 | `backend/**` | `go test ./...` in `backend/` | pending |
-| FR-04 / AC-07 | `frontend/src/__tests__/**` | `npm test -- --runInBand` | pending |
-| FR-04 / AC-08 | `frontend/e2e/**`, `frontend/tools/server/**` | `npm run test:e2e:desktop` (devices, automations, panel, home, layout) | pending |
-| FR-04 | `frontend/**` | `npm run lint`, `npm run build`, `npm run type-check:e2e` | pending |
-| FR-05 / AC-10 / AC-11 | `docs/sdd/repository-map.md` (or chosen guide) | Read-back; link check | pending |
-| NFR-01 | whole diff | Diff review for behavior changes; inspect changed non-test files | pending |
-| NFR-02 / SC-01 | `specs/109-household-data-cleanup/adr-001-*` | Mapping recorded; final grep returns zero matches | pending |
+| FR-01 / AC-01 / AC-02 | `docs/device_bridge.json`, `docs/hub_state.json`, all consumers | Scripted search for the 15 fixture identifiers (and recipe/action IDs) over tracked code/fixtures/specs; inspect fixture shape/count | PASS: 0 old identifier/name matches; JSON shape/count preserved |
+| FR-02 / AC-03 | `docs/device_context.json`, `docs/hue_dial.json`, `docs/dashboard-groups.json`, `frontend/tools/metrics/_presence.json` | `git ls-files` check; `grep -r` for the filenames | PASS: files removed; no live references |
+| FR-02 / AC-05 | `binary-chart-review.html`, `specs/032-binary-state-history/*` | File exists at the new path; both spec links resolve | PASS: relocated; links updated |
+| FR-03 / AC-04 / AC-09 | `backend/configs/automations/`, `backend/internal/automations/scenarios/testdata/`, scenario tests | `go test ./internal/automations/...`; confirm no recipe files remain under `configs/automations` | PASS: no recipe files remain; testdata recipes pass |
+| FR-04 / AC-06 | `backend/**` | `go test ./...` in `backend/` | PASS: full suite |
+| FR-04 / AC-07 | `frontend/src/__tests__/**` | `npm test -- --runInBand` | PASS: 184 suites / 1271 tests |
+| FR-04 / AC-08 | `frontend/e2e/**`, `frontend/tools/server/**` | `npm run test:e2e:desktop` (devices, automations, panel, home, layout) | PASS: desktop 250 passed / 9 skipped; mobile 95 passed |
+| FR-04 / AC-12 | `frontend/tools/metrics/*.json` | Inspect synthetic timestamps/values; history specs | PASS: synthetic 2026 series; unused `_presence.json` removed |
+| FR-04 | `frontend/**` | `npm run lint`, `npm run build`, `npm run type-check:e2e` | PASS: lint 0 errors; build/type-check pass |
+| FR-05 / AC-10 / AC-11 | `docs/sdd/repository-map.md` (or chosen guide) | Read-back; link check | PASS: fixture ownership/synthetic rule recorded |
+| NFR-01 | whole diff | Diff review for behavior changes; inspect changed non-test files | PASS: no production contract/behavior change |
+| NFR-02 / SC-01 | `specs/109-household-data-cleanup/adr-001-*` | Mapping recorded; final grep returns zero matches | PASS: mapping scheme recorded; final search clean |
 
 Run commands from the repository root unless noted. The frontend suite uses the
 built-bundle/preview lane already configured for PRs.
 
 Executed 2026-12-10 (Node 24, matching `.nvmrc`): identifier search 0 matches;
 `go test ./...` and `go build ./...` pass; Jest 184/1271, lint 0 errors, build and
-type-check pass; desktop 248 passed / 9 skipped; mobile 95 passed. Details are in
+type-check pass; desktop 250 passed / 9 skipped; mobile 95 passed. Details are in
 [tasks.md](tasks.md#results-2026-12-10).
 
 ## Debt, risks, exceptions

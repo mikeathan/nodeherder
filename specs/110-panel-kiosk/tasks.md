@@ -37,20 +37,29 @@ with recorded evidence.
 ## Handoff
 
 - [x] T008 — Run `npm test -- --runInBand` (including the new domain test); IDs:
-  AC-01…AC-10; done: exact result, baseline failures noted.
+  AC-01…AC-10; done: 184 suites / 1271 tests under Node 24; Node 18 environment failures documented.
 - [x] T009 — Run `npm run lint`, `npm run build`, `npm run type-check:e2e`; IDs:
   NFR-01/02, AC-11; done: exact results.
 - [x] T010 — Run `npm run test:e2e:desktop` for panel/home/automation/device coverage;
-  IDs: AC-06…AC-13; done: exact results; mobile unrun with reason.
+  IDs: AC-06…AC-13; done: desktop 250 passed / 9 skipped; mobile 95 passed.
 - [x] T011 — Final diff/constitution review; gates: NH-01/NH-03/NH-05, FE-04/FE-05;
-  done: findings and any residual risk recorded.
+  reopened after branch review; re-run below.
+- [x] T012 — Require the current PIN to change/remove the exit lock, guard every route
+  leave (internal links and browser back), and surface wake-lock/save errors; IDs:
+  AC-04, AC-06, AC-10; done: panel e2e coverage added and passing.
+- [x] T013 — Add JSDoc to the new exported functions/composables, salt the PIN digest
+  with an FNV fallback, and version the service-worker cache by app version; IDs:
+  NFR-01, AC-08, AC-12…AC-15; done: lint/build and offline test pass.
 
 ## Results (2026-12-10)
 
 - `panel-kiosk.test.ts`: 4/4 pass; full Jest under Node 24: 184 suites / 1271 tests
   pass; `npm run lint` 0 errors; `npm run build` and `npm run type-check:e2e` pass.
-- Desktop browser suite: 248 passed / 9 skipped, including the new PIN, wake-lock and
-  offline-shell cases; mobile: 95 passed. Existing manifest assertion updated for the
-  new PNG/maskable icons.
+- Desktop browser suite: 250 passed / 9 skipped, including current-PIN, route-guard,
+  wake-lock and offline-shell cases; mobile: 95 passed. Existing manifest assertion
+  updated for the new PNG/maskable icons.
+- Fixed after review: settings PIN-change bypass, route/browser-back bypass, wake-lock
+  request race/rejection reporting, salted PIN fallback, cache versioning, JSDoc and
+  silent save failures.
 - Unrun: a physical wall tablet/wake-lock check and installed-PWA update/rollback on a
   real device. The browser tests use a wake-lock stub and a `?sw=1` preview build.

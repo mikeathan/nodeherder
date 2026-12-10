@@ -1,7 +1,7 @@
 {
   "id": "0x000000000000000e",
   "type": "device",
-  "friendlyname": "Attic room Light",
+  "friendlyname": "Test Light 2",
   "description": "test",
   "enabled": false,
   "triggers": [

@@ -337,24 +337,44 @@ test('sets a panel PIN and requires it to exit', { tag: '@smoke' }, async ({ pag
   await expect(page).toHaveURL(/\/groupdashboard$/);
 });
 
-test('requests a screen wake lock on the panel and releases it on exit', async ({ page }) => {
+test('requests and re-acquires a screen wake lock, then releases it on exit', async ({ page }) => {
   await page.addInitScript(() => {
-    const state = { requests: 0, releases: 0 };
-    (window as unknown as { __wake: typeof state }).__wake = state;
+    const state = { requests: 0, releases: 0, listeners: [] as (() => void)[] };
+    (window as unknown as { __wake: { state: typeof state; releaseLock: () => void } }).__wake = {
+      state,
+      releaseLock: () => state.listeners.forEach((listener) => listener()),
+    };
     Object.defineProperty(navigator, 'wakeLock', {
       configurable: true,
       value: {
         request: async () => {
           state.requests += 1;
-          return { released: false, release: async () => { state.releases += 1; } };
+          return {
+            released: false,
+            release: async () => { state.releases += 1; },
+            addEventListener: (_type: 'release', listener: () => void) => { state.listeners.push(listener); },
+          };
         },
       },
     });
   });
   await signIn(page, ui.panel.path);
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __wake: { requests: number } }).__wake.requests)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __wake: { state: { requests: number } } }).__wake.state.requests)).toBeGreaterThan(0);
+  // A browser-initiated release while visible must be re-acquired.
+  const before = await page.evaluate(() => (window as unknown as { __wake: { state: { requests: number } } }).__wake.state.requests);
+  await page.evaluate(() => (window as unknown as { __wake: { releaseLock: () => void } }).__wake.releaseLock());
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __wake: { state: { requests: number } } }).__wake.state.requests)).toBeGreaterThan(before);
   await ui.panel.exit(page).click();
-  await expect.poll(() => page.evaluate(() => (window as unknown as { __wake: { releases: number } }).__wake.releases)).toBeGreaterThan(0);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __wake: { state: { releases: number } } }).__wake.state.releases)).toBeGreaterThan(0);
+});
+
+test('explains an unsupported wake lock instead of failing', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(navigator, 'wakeLock', { configurable: true, value: undefined });
+  });
+  await signIn(page, ui.panel.path);
+  await page.getByRole('button', { name: 'Panel kiosk settings' }).click();
+  await expect(page.getByRole('dialog', { name: 'Panel kiosk' })).toContainText('does not offer the Screen Wake Lock API');
 });
 
 test('reloads the cached app shell while offline', async ({ page, context }) => {
@@ -365,6 +385,16 @@ test('reloads the cached app shell while offline', async ({ page, context }) => 
     await navigator.serviceWorker.ready;
   });
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const apiCached = await page.evaluate(async () => {
+    const names = await caches.keys();
+    for (const name of names) {
+      const cache = await caches.open(name);
+      const keys = await cache.keys();
+      if (keys.some((request) => new URL(request.url).pathname.startsWith('/api'))) return true;
+    }
+    return false;
+  });
+  expect(apiCached).toBe(false);
   try {
     await context.setOffline(true);
     await page.reload();
@@ -372,4 +402,38 @@ test('reloads the cached app shell while offline', async ({ page, context }) => 
   } finally {
     await context.setOffline(false);
   }
+});
+
+test('requires the current PIN to change the exit lock and guards browser back', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  await page.getByRole('link', { name: 'Panel mode', exact: true }).click();
+
+  await page.getByRole('button', { name: 'Panel kiosk settings' }).click();
+  let settings = page.getByRole('dialog', { name: 'Panel kiosk' });
+  await settings.getByLabel('Set PIN').fill('4821');
+  await settings.getByRole('button', { name: 'Save kiosk settings' }).click();
+  await expect(settings).toBeHidden();
+
+  // Replacing/removing the PIN must require the current one.
+  await page.getByRole('button', { name: 'Panel kiosk settings' }).click();
+  settings = page.getByRole('dialog', { name: 'Panel kiosk' });
+  await settings.getByRole('button', { name: 'Remove exit PIN' }).click();
+  await settings.getByRole('button', { name: 'Save kiosk settings' }).click();
+  await expect(settings.getByRole('alert')).toContainText('current PIN');
+  await settings.getByLabel('Current PIN').fill('4821');
+  await settings.getByRole('button', { name: 'Save kiosk settings' }).click();
+  await expect(settings).toBeHidden();
+
+  // Re-set the PIN, then browser back must open the exit prompt instead of leaving.
+  await page.getByRole('button', { name: 'Panel kiosk settings' }).click();
+  settings = page.getByRole('dialog', { name: 'Panel kiosk' });
+  await settings.getByLabel('Set PIN').fill('4821');
+  await settings.getByRole('button', { name: 'Save kiosk settings' }).click();
+  await expect(settings).toBeHidden();
+
+  await page.goBack();
+  const exit = page.getByRole('dialog', { name: 'Exit panel?' });
+  await expect(exit).toBeVisible();
+  await exit.getByRole('button', { name: 'Stay on panel' }).click();
+  await expect(page).toHaveURL(/\/panel/);
 });

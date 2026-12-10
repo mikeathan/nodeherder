@@ -3,7 +3,10 @@
  * HTML; API, WebSocket and test-only routes always go to the network. This keeps an
  * installed panel usable across a brief network drop without caching household data.
  */
-const CACHE = 'nodeherder-shell-v2';
+// Registration appends the app version so each release activates a fresh cache and the
+// previous one is deleted, instead of retaining every hashed asset forever.
+const CACHE_VERSION = new URL(self.location.href).searchParams.get('v') || 'dev';
+const CACHE = `nodeherder-shell-${CACHE_VERSION}`;
 const SHELL = [
   '/',
   '/index.html',
@@ -12,6 +15,7 @@ const SHELL = [
   '/icons/icon-192.png',
   '/icons/icon-512.png',
   '/icons/icon-maskable-512.png',
+  '/icons/apple-touch-icon-180.png',
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,6 +40,7 @@ function isCacheable(request) {
   const url = new URL(request.url);
   return (
     url.origin === self.location.origin &&
+    url.pathname !== '/api' &&
     !url.pathname.startsWith('/api/') &&
     url.pathname !== '/ws' &&
     !url.pathname.startsWith('/__')
@@ -44,7 +49,8 @@ function isCacheable(request) {
 
 function put(request, response) {
   if (!response || !response.ok || response.type !== 'basic') return;
-  void caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
+  if (request.headers.has('range')) return;
+  void caches.open(CACHE).then((cache) => cache.put(request, response.clone())).catch(() => undefined);
 }
 
 self.addEventListener('fetch', (event) => {

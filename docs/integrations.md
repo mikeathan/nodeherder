@@ -56,7 +56,7 @@ curl -sS http://localhost:4110/api/mcp \
 ```bash
 curl -sS http://localhost:4110/api/mcp \
   -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"query_device","arguments":{"target_name":"Living room presence sensor","metrics":["presence"],"aggregation":"last"}}}'
+  -d '{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"query_device","arguments":{"target_name":"Test Presence Sensor","metrics":["presence"],"aggregation":"last"}}}'
 ```
 
 Replace target/metrics with values from your hub. Ambiguous targets return candidates;
@@ -68,7 +68,7 @@ range can be passed instead with `from` and `to` (both required):
 ```bash
 curl -sS http://localhost:4110/api/mcp \
   -H 'Content-Type: application/json' \
-  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"query_device","arguments":{"target_name":"Living room presence sensor","metrics":["presence"],"from":"2026-07-01T09:00:00+01:00","to":"2026-07-01T11:00:00+01:00","aggregation":"last"}}}'
+  -d '{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"query_device","arguments":{"target_name":"Test Presence Sensor","metrics":["presence"],"from":"2026-07-01T09:00:00+01:00","to":"2026-07-01T11:00:00+01:00","aggregation":"last"}}}'
 ```
 
 RFC3339 values keep their offset. Values without an offset, and date-only values, are read

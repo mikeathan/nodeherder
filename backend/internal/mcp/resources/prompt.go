@@ -25,7 +25,7 @@ Use the EXACT "Friendly Name" from the list for the 'target_name' parameter.
 
 Example workflow:
 1. User asks: "Is the presence sensor on?"
-2. You check the available devices list above -> find "Living room presence sensor" has metrics: ["presence", "illuminance", "battery"]
+2. You check the available devices list above -> find "Test Presence Sensor" has metrics: ["presence", "illuminance", "battery"]
 3. You call query_device with metrics: ["presence"] (the exact name from the resource)
 
 ## Integrations

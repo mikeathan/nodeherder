@@ -9,8 +9,9 @@ Observed facts from the failed CI run (43046100850, desktop shard 2/4) and local
 
 - The failure screenshot showed the Home page with **no dialog**.
 - The trace contained no `/metrics/query` request and ended on the dialog/canvas wait.
-- Temporary instrumentation logged `NH tile open false false 0x0000000000000009 brightness`:
-  `props.editing` false and `device.value` **undefined** at click time.
+- Temporary instrumentation logged `NH tile open false false <device-id> brightness`
+  (the original identifier was redacted by spec 109): `props.editing` false and
+  `device.value` **undefined** at click time.
 - `EntityTile.openHistory` returned early on `!device.value`, so no dialog event was
   emitted. The tile remains rendered while the hub store clears for a refresh/reconnect.
 

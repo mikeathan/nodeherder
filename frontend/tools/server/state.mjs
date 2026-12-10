@@ -28,8 +28,8 @@ export const automationMap = new Map([
     '0x0000000000000013',
     {
       id: '0x0000000000000013',
-      friendlyname: 'Human presence',
-      description: 'Attic light test automation',
+      friendlyname: 'Test Presence Automation',
+      description: 'Test Light Automation',
       enabled: true,
       schedules: [
         { startAt: '11:30', type: 'enable' },
@@ -82,7 +82,7 @@ export const automationMap = new Map([
     {
       id: '0x000000000000000d',
       friendlyname: 'Hue tap dial switch',
-      description: 'Light switch automation',
+      description: 'Test Dial Automation',
       enabled: false,
       triggers: [
         {
@@ -156,7 +156,7 @@ export const automationMap = new Map([
 export const settings = [
   {
     id: '0x0000000000000013',
-    friendlyName: 'Human presence',
+    friendlyName: 'Test Presence Automation',
     availability: 'offline',
     method: 'mqtt',
     luminance_offset: 12,
@@ -168,7 +168,7 @@ export const settings = [
   },
   {
     id: '0x0000000000000014',
-    friendlyName: 'Attic alarm',
+    friendlyName: 'Test Alarm 1',
     availability: 'offline',
     method: 'mqtt',
     alarm: false,
@@ -213,7 +213,7 @@ export const settings = [
   },
   {
     id: '0x000000000000000e',
-    friendlyName: 'Attic Light',
+    friendlyName: 'Test Light 1',
     availability: 'offline',
     method: 'mqtt',
     brightness: 120,
@@ -223,7 +223,7 @@ export const settings = [
   },
   {
     id: '0x000000000000000d',
-    friendlyName: 'Living room switch dial',
+    friendlyName: 'Test Dial',
     availability: 'offline',
     method: 'mqtt',
     battery: 95,
@@ -233,7 +233,7 @@ export const settings = [
   },
   {
     id: '0x0000000000000007',
-    friendlyName: 'Front door sensor',
+    friendlyName: 'Test Door Sensor',
     availability: 'offline',
     method: 'mqtt',
     contact: true, // closed
@@ -255,7 +255,7 @@ export const settings = [
   },
   {
     id: '0x0000000000000010',
-    friendlyName: 'TV power socket',
+    friendlyName: 'Test TV Socket',
     availability: 'offline',
     method: 'mqtt',
     current: 0.35,
@@ -267,7 +267,7 @@ export const settings = [
   },
   {
     id: '0x0000000000000011',
-    friendlyName: 'Attic room power socket',
+    friendlyName: 'Test Socket 1',
     availability: 'offline',
     method: 'mqtt',
     state: 'ON',
@@ -279,7 +279,7 @@ export const settings = [
   },
   {
     id: '0x0000000000000012',
-    friendlyName: 'Garden temperature',
+    friendlyName: 'Test Garden Sensor',
     availability: 'offline',
     method: 'mqtt',
     temperature: 18.5,
@@ -293,7 +293,7 @@ export const settings = [
   },
   {
     id: '0x0000000000000016',
-    friendlyName: 'Attic air sensor',
+    friendlyName: 'Test Air Sensor',
     availability: 'offline',
     method: 'mqtt',
     co2: 450,

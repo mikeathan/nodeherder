@@ -30,13 +30,22 @@ function persist() {
   safeStorage.setItem(PANEL_KIOSK_STORAGE_KEY, JSON.stringify(settings.value));
 }
 
+/**
+ * Shared panel kiosk preferences. `settings` is reactive; mutations go through
+ * `setWakeLock`/`saveExitPin` so storage stays in sync. PIN values are hashed by
+ * `saveExitPin` and never persisted or transmitted verbatim.
+ */
 export function usePanelKiosk() {
+  /** Enables or disables the screen wake lock preference. */
   function setWakeLock(enabled: boolean) {
     settings.value = { ...settings.value, wakeLock: enabled };
     persist();
   }
 
-  /** Sets a new PIN, or clears it with `null`. Returns false for an invalid PIN. */
+  /**
+   * Sets a new PIN, or clears it with `null`. Returns false for an invalid PIN or a
+   * hashing failure; the caller should surface that outcome to the user.
+   */
   async function saveExitPin(pin: string | null): Promise<boolean> {
     if (pin === null) {
       settings.value = { ...settings.value, exitPinHash: null };
@@ -50,6 +59,7 @@ export function usePanelKiosk() {
     return true;
   }
 
+  /** Resolves true when `pin` matches the stored digest; an unset PIN always matches. */
   function verifyExitPin(pin: string): Promise<boolean> {
     return verifyExitPinDigest(pin, settings.value.exitPinHash);
   }

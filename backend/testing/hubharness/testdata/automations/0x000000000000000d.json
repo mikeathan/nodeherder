@@ -1,8 +1,8 @@
 {
   "id": "0x000000000000000d",
   "type": "device",
-  "friendlyname": "Living room switch dial",
-  "description": "Light switch automation",
+  "friendlyname": "Test Dial",
+  "description": "Test Dial Automation",
   "enabled": true,
   "triggers": [
     {

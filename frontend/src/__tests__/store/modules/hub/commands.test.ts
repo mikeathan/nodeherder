@@ -30,8 +30,8 @@ describe('hub store commands (wire contract)', () => {
   });
 
   test('renameDevice sends deviceRename from/to friendly names', () => {
-    store.dispatch('hub/renameDevice', { name: 'Attic Light', newName: 'Attic lamp' });
-    expect(capture.frames).toEqual([{ type: 'deviceRename', payload: { from: 'Attic Light', to: 'Attic lamp' } }]);
+    store.dispatch('hub/renameDevice', { name: 'Test Light 1', newName: 'Attic lamp' });
+    expect(capture.frames).toEqual([{ type: 'deviceRename', payload: { from: 'Test Light 1', to: 'Attic lamp' } }]);
   });
 
   test('interviewDevice and removeDevice send their requests', () => {
