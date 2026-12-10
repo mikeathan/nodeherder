@@ -270,7 +270,7 @@ test('standalone cards align with the neighboring area tile rows', async ({ page
       deviceCard('state', light, 'state'), deviceCard('brightness', light, 'brightness'), deviceCard('action', dial, 'action'),
     ] },
     { id: 'garden', kind: 'group', name: 'Garden', cards: [deviceCard('garden-light', light, 'state')] },
-    { id: 'kitchen', kind: 'group', name: 'Kitchen', cards: [deviceCard('kitchen-light', light, 'state')] },
+    { id: 'kitchen', kind: 'group', name: 'Test Area 2', cards: [deviceCard('kitchen-light', light, 'state')] },
     { id: 'bins-block', kind: 'card', name: '', cards: [{
       id: 'bins-card', kind: 'waste_summary', panel: true, instance_id: instance.id, resource_id: resource.resource_id,
     }] },
@@ -655,7 +655,7 @@ test.describe('home dashboard', () => {
     // Bring the fixture's light online with an explicit report instead of waiting for a timer.
     await pushDeviceUpdate(page, MOCK.livingRoomLight.id, { state: 'ON' }, { availability: 'online' });
     await ws.waitForReceived('deviceUpdated', (p) => p.id === MOCK.livingRoomLight.id);
-    const tile = ui.home.tile(page, 'living room group', 'Brightness');
+    const tile = ui.home.tile(page, 'Test Area 1', 'Brightness');
     await ui.home.toggleControl(tile).click();
     const frame = await ws.waitForSent('deviceSetValue');
     expect(frame.payload).toMatchObject({ id: MOCK.livingRoomLight.id, name: 'state' });

@@ -10,7 +10,7 @@ const layout = (): HomeLayout => ({
     {
       id: 'kitchen',
       kind: 'group',
-      name: 'Kitchen',
+      name: 'Test Area 2',
       cards: [{ id: 'lamp', kind: 'device', device_id: 'device', expose: 'state', panel: true }],
     },
     {
@@ -37,13 +37,13 @@ test('panel keeps mixed card order while retaining existing device control selec
   const block = current.blocks[0];
   const button = { deviceId: 'device', expose: 'state', label: 'Lamp' };
   expect(
-    homePanelItems(block, { name: 'Kitchen', climate: null, humidity: null, buttons: [button] }).map((item) => item.id)
+    homePanelItems(block, { name: 'Test Area 2', climate: null, humidity: null, buttons: [button] }).map((item) => item.id)
   ).toEqual(['black', 'lamp']);
   block.cards[0].panel = false;
   expect(
-    homePanelItems(block, { name: 'Kitchen', climate: null, humidity: null, buttons: [button] }).map((item) => item.id)
+    homePanelItems(block, { name: 'Test Area 2', climate: null, humidity: null, buttons: [button] }).map((item) => item.id)
   ).toEqual(['lamp']);
-  expect(homePanelItems(block, { name: 'Kitchen', climate: null, humidity: null, buttons: [] })).toEqual([]);
+  expect(homePanelItems(block, { name: 'Test Area 2', climate: null, humidity: null, buttons: [] })).toEqual([]);
 });
 
 test('presence cards stay on Home and never become panel buttons', () => {
@@ -53,5 +53,5 @@ test('presence cards stay on Home and never become panel buttons', () => {
     name: '',
     cards: [{ id: 'p', kind: 'presence' as const, device_id: 'radar', panel: true }],
   };
-  expect(homePanelItems(block, { name: 'Kitchen', climate: null, humidity: null, buttons: [] })).toEqual([]);
+  expect(homePanelItems(block, { name: 'Test Area 2', climate: null, humidity: null, buttons: [] })).toEqual([]);
 });

@@ -2,16 +2,16 @@ import { normalizeRoomIndex, panelRoom, panelStatusLabel, shortName } from '@/do
 import { DashboardGroup } from '@/types/settings.type';
 import { device, expose } from '../helpers/devices';
 
-const lamp = device('lamp', { friendly_name: 'Kitchen light' }, [
+const lamp = device('lamp', { friendly_name: 'Test Area 2 light' }, [
   expose('state', { type: 'binary' as never, access_mode: 'readwrite' as never, values: { on: 'ON', off: 'OFF' } }),
   expose('brightness', { access_mode: 'readwrite' as never }),
 ]);
-const climate = device('th', { friendly_name: 'Kitchen sensor' }, [expose('temperature'), expose('humidity')]);
+const climate = device('th', { friendly_name: 'Test Area 2 sensor' }, [expose('temperature'), expose('humidity')]);
 const door = device('door', { friendly_name: 'Back door' }, [expose('contact', { type: 'binary' as never, description: 'Door' })]);
 const lookup = (id: string) => [lamp, climate, door].find((d) => d.id === id);
 
 const group: DashboardGroup = {
-  name: 'Kitchen',
+  name: 'Test Area 2',
   deviceGroup: {
     lamp: { deviceId: 'lamp', exposes: ['brightness', 'state'] },
     th: { deviceId: 'th', exposes: ['temperature', 'humidity'] },
@@ -39,9 +39,9 @@ describe('panelRoom', () => {
 
 describe('shortName', () => {
   it('drops the room prefix only when something remains', () => {
-    expect(shortName('Kitchen light', 'Kitchen')).toBe('Light');
-    expect(shortName('Kitchen', 'Kitchen')).toBe('Kitchen');
-    expect(shortName('Desk lamp', 'Kitchen')).toBe('Desk lamp');
+    expect(shortName('Test Area 2 light', 'Test Area 2')).toBe('Light');
+    expect(shortName('Test Area 2', 'Test Area 2')).toBe('Test Area 2');
+    expect(shortName('Desk lamp', 'Test Area 2')).toBe('Desk lamp');
   });
 });
 

@@ -60,18 +60,18 @@ describe('hub store commands (wire contract)', () => {
   });
 
   test('deleteDashboardGroup removes locally and sends groupName', () => {
-    store.dispatch('hub/deleteDashboardGroup', 'Kitchen');
-    expect(store.getters['hub/dashboardGroups']().Kitchen).toBeUndefined();
-    expect(capture.frames).toEqual([{ type: 'deleteDashboardGroup', payload: { groupName: 'Kitchen' } }]);
+    store.dispatch('hub/deleteDashboardGroup', 'Test Area 2');
+    expect(store.getters['hub/dashboardGroups']()['Test Area 2']).toBeUndefined();
+    expect(capture.frames).toEqual([{ type: 'deleteDashboardGroup', payload: { groupName: 'Test Area 2' } }]);
   });
 
   test('renameDashboardGroup renames locally (keeping content) and sends old/new names', () => {
-    const before = JSON.parse(JSON.stringify(store.getters['hub/dashboardGroups']().Kitchen));
-    store.dispatch('hub/renameDashboardGroup', { oldName: 'Kitchen', newName: 'Galley' });
+    const before = JSON.parse(JSON.stringify(store.getters['hub/dashboardGroups']()['Test Area 2']));
+    store.dispatch('hub/renameDashboardGroup', { oldName: 'Test Area 2', newName: 'Galley' });
     const groups = store.getters['hub/dashboardGroups']();
-    expect(groups.Kitchen).toBeUndefined();
+    expect(groups['Test Area 2']).toBeUndefined();
     expect(groups.Galley).toEqual({ ...before, name: 'Galley' });
-    expect(capture.frames).toEqual([{ type: 'renameDashboardGroup', payload: { oldName: 'Kitchen', newName: 'Galley' } }]);
+    expect(capture.frames).toEqual([{ type: 'renameDashboardGroup', payload: { oldName: 'Test Area 2', newName: 'Galley' } }]);
   });
 
   test('importDashboardGroups sends the map unchanged', () => {

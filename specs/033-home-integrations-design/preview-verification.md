@@ -34,7 +34,7 @@ using the same isolated Chromium setup. This includes 216 design/mode/theme/data
 cases and targeted B flows at 390/1024/1280px: all five groups moved using keyboard Enter on
 named movement buttons; first/last boundaries; repeated movement; save/cancel/Escape; independent
 draft pin cancellation/commit; saved panel ordering; Home/End/wrapped arrows; hidden Household
-filtering; detail/back; dialog focus and nested Escape. Native pointer drag moved Kitchen ahead of
+filtering; detail/back; dialog focus and nested Escape. Native pointer drag moved Test Area 2 ahead of
 Living room, then verified the saved panel sequence and arrow navigation in that order.
 
 No horizontal page/app overflow, browser page errors, HTTP requests or browser persistence.
@@ -74,7 +74,7 @@ rejects its mandatory Household container; the HTML now represents the earlier r
 ### Home Assistant research verification
 
 Observed the supplied live demo in Firefox through computer-use accessibility state and a desktop
-screenshot. Living room, Kitchen, Energy, Climate, Study, Outdoor and Updates were visible as
+screenshot. Living room, Test Area 2, Energy, Climate, Study, Outdoor and Updates were visible as
 sections containing individually presented results. Entered edit mode without altering data;
 observed separate Edit card/Add card controls and Create section. Read Header settings without
 changing values; no dashboard Save, card action, device command or provider configuration was used.

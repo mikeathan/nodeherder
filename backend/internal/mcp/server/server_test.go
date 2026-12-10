@@ -179,7 +179,7 @@ func TestResolverIntegration(t *testing.T) {
 		devices: []*devices.Device{
 			{Id: "dev-001", FriendlyName: "Test Temperature Sensor"},
 			{Id: "dev-002", FriendlyName: "Test Light 4"},
-			{Id: "dev-003", FriendlyName: "Kitchen humidity sensor"},
+			{Id: "dev-003", FriendlyName: "Test Area 2 humidity sensor"},
 		},
 	}
 
@@ -201,8 +201,8 @@ func TestResolverIntegration(t *testing.T) {
 			wantID: "dev-001",
 		},
 		{
-			name:   "resolve kitchen sensor",
-			target: "kitchen humidity",
+			name:   "resolve test area 2 sensor",
+			target: "test area 2 humidity",
 			wantID: "dev-003",
 		},
 	}

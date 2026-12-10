@@ -39,7 +39,7 @@ func homeCache(t *testing.T) (*settings.AppConfigCache, *homeCacheRepo) {
 	t.Helper()
 	config := settings.NewAppConfig()
 	config.Bridge = settings.DefaultBridgeConfig()
-	config.Hub.DashboardGroups = map[string]*settings.DashboardGroup{"Kitchen": homeGroup("Kitchen")}
+	config.Hub.DashboardGroups = map[string]*settings.DashboardGroup{"Test Area 2": homeGroup("Test Area 2")}
 	repo := &homeCacheRepo{config: config}
 	cache, err := settings.NewAppConfigCache(repo, nil)
 	if err != nil {
@@ -111,7 +111,7 @@ func TestHomeCacheLegacyEditsHaveOnePlacementAuthority(t *testing.T) {
 		t.Fatal(err)
 	}
 	groupID, cardID := saved.Blocks[0].ID, saved.Blocks[0].Cards[0].ID
-	if _, err := cache.RenameDashboardGroup("Kitchen", "Lounge"); err != nil {
+	if _, err := cache.RenameDashboardGroup("Test Area 2", "Lounge"); err != nil {
 		t.Fatal(err)
 	}
 	after, _ := cache.LoadHomeLayout()

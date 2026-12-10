@@ -15,14 +15,14 @@ func homeGroup(name string) *settings.DashboardGroup {
 }
 
 func TestHomeMigrationIdentityOrderingAndProjection(t *testing.T) {
-	groups := map[string]*settings.DashboardGroup{"Kitchen": homeGroup("Kitchen"), "Garden": homeGroup("Garden")}
+	groups := map[string]*settings.DashboardGroup{"Test Area 2": homeGroup("Test Area 2"), "Garden": homeGroup("Garden")}
 	order := 0
-	groups["Kitchen"].Order = &order
+	groups["Test Area 2"].Order = &order
 	layout := settings.HomeFromGroups(groups)
 	if err := layout.Validate(); err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(layout, settings.HomeFromGroups(groups)) || layout.Blocks[0].Name != "Kitchen" {
+	if !reflect.DeepEqual(layout, settings.HomeFromGroups(groups)) || layout.Blocks[0].Name != "Test Area 2" {
 		t.Fatal("migration must be deterministic and preserve explicit order")
 	}
 	if got := layout.Blocks[0].Cards[0]; got.Expose != "temperature" || !got.Panel {
@@ -39,7 +39,7 @@ func TestHomeMigrationIdentityOrderingAndProjection(t *testing.T) {
 		t.Fatal(err)
 	}
 	var decoded map[string]*settings.DashboardGroup
-	if err := json.Unmarshal(projection, &decoded); err != nil || len(decoded["Kitchen"].DeviceGroup) != 1 {
+	if err := json.Unmarshal(projection, &decoded); err != nil || len(decoded["Test Area 2"].DeviceGroup) != 1 {
 		t.Fatal("invalid legacy projection", string(projection), err)
 	}
 	if reflect.DeepEqual(layout.Blocks[0].Cards, settings.HomeFromGroups(layout.DeviceGroups()).Blocks[0].Cards) {
@@ -48,7 +48,7 @@ func TestHomeMigrationIdentityOrderingAndProjection(t *testing.T) {
 }
 
 func TestHomeValidationRejectsAmbiguityAndAliasing(t *testing.T) {
-	valid := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Kitchen": homeGroup("Kitchen")})
+	valid := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Test Area 2": homeGroup("Test Area 2")})
 	cases := map[string]func(*settings.HomeLayout){
 		"version":          func(l *settings.HomeLayout) { l.Version = 2 },
 		"null blocks":      func(l *settings.HomeLayout) { l.Blocks = nil },
@@ -61,7 +61,7 @@ func TestHomeValidationRejectsAmbiguityAndAliasing(t *testing.T) {
 			l.Blocks[0] = settings.HomeBlock{ID: "card", Kind: "card", Cards: []settings.HomeCard{}}
 		},
 		"case duplicate names": func(l *settings.HomeLayout) {
-			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "second", Kind: "group", Name: "kitchen", Cards: []settings.HomeCard{}})
+			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "second", Kind: "group", Name: "test area 2", Cards: []settings.HomeCard{}})
 		},
 	}
 	for name, mutate := range cases {
@@ -98,7 +98,7 @@ func TestWeatherHomeLayoutReferences(t *testing.T) {
 }
 
 func TestHomePresenceCardReferencesWholeDevice(t *testing.T) {
-	layout := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Kitchen": homeGroup("Kitchen")})
+	layout := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Test Area 2": homeGroup("Test Area 2")})
 	layout.Blocks[0].Cards[0] = settings.HomeCard{ID: "presence", Kind: "presence", Panel: true, DeviceID: "device"}
 	if err := layout.Validate(); err != nil {
 		t.Fatalf("valid presence card rejected: %v", err)
@@ -118,7 +118,7 @@ func TestHomePresenceCardReferencesWholeDevice(t *testing.T) {
 }
 
 func TestHomePresenceOverviewCardHasNoSourceReference(t *testing.T) {
-	layout := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Kitchen": homeGroup("Kitchen")})
+	layout := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Test Area 2": homeGroup("Test Area 2")})
 	layout.Blocks[0].Cards = append(layout.Blocks[0].Cards, settings.HomeCard{ID: "overview", Kind: "presence_overview", Panel: true})
 	if err := layout.Validate(); err != nil {
 		t.Fatalf("valid presence overview rejected: %v", err)
@@ -135,7 +135,7 @@ func TestHomeObservationCardHasNoSourceReference(t *testing.T) {
 	// practice: the kind fell through to the integration branch, which requires an instance and
 	// resource, so saving a layout with this card returned "invalid or exceeds its limits" and the
 	// operator saw the tile vanish.
-	layout := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Kitchen": homeGroup("Kitchen")})
+	layout := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Test Area 2": homeGroup("Test Area 2")})
 	layout.Blocks[0].Cards = append(layout.Blocks[0].Cards, settings.HomeCard{ID: "radar", Kind: "observation"})
 	if err := layout.Validate(); err != nil {
 		t.Fatalf("valid observation card rejected: %v", err)

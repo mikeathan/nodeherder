@@ -225,7 +225,7 @@ func TestRegisterBridgeReconcilesExistingDeviceSchema(t *testing.T) {
 		}
 	}
 	bridgeInfo := &devices.BridgeInfo{
-		FriendlyName: "Kitchen",
+		FriendlyName: "Test Area 2",
 		IeeeAddress:  "0xrecon",
 		Type:         "EndDevice",
 		PowerSource:  "Mains",

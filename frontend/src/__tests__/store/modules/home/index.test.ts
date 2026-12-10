@@ -80,7 +80,7 @@ test('accepted layout refreshes the legacy view without private integration refe
       {
         id: 'area',
         kind: 'group',
-        name: 'Kitchen',
+        name: 'Test Area 2',
         cards: [
           { id: 'lamp', kind: 'device', device_id: 'light', expose: 'state', panel: true },
           {
@@ -98,7 +98,7 @@ test('accepted layout refreshes the legacy view without private integration refe
   await store.dispatch('home/read', new AbortController().signal);
   const groups = (store.state as { hub: { groups: DashboardGroups } }).hub.groups;
   expect(groups).toEqual({
-    Kitchen: { name: 'Kitchen', order: 0, deviceGroup: { light: { deviceId: 'light', exposes: ['state'] } } },
+    'Test Area 2': { name: 'Test Area 2', order: 0, deviceGroup: { light: { deviceId: 'light', exposes: ['state'] } } },
   });
   expect(JSON.stringify(groups)).not.toContain('private-instance');
 });

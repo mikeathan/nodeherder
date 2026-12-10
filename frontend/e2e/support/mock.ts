@@ -1,6 +1,6 @@
 // Facts about the mock hub fixtures (docs/hub_state.json, tools/server/state.mjs).
 export const MOCK = {
-  groups: ['living room group', 'Kitchen', 'attic room'],
+  groups: ['Test Area 1', 'Test Area 2', 'Test Area 3'],
   deviceCount: 13,
   livingRoomLight: { id: '0x0000000000000009', name: 'Test Light 4' },
   atticSocket: { id: '0x0000000000000011', name: 'Test Socket 1' },

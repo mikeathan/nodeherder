@@ -28,7 +28,7 @@ test.beforeEach(async ({ page }) => {
 test('full history keeps the sheet expose ahead of saved preferences', async ({ page }) => {
   await signIn(page, ui.home.path);
   await page.evaluate((id) => localStorage.setItem(`nh-history-pref:${id}`, JSON.stringify({ version: 1, preset: '24', expose: 'state' })), MOCK.livingRoomLight.id);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   await page.getByRole('dialog').getByRole('link', { name: 'View full history' }).click();
   await expect.poll(() => ui.history.selected(page, 'Entity')).toBe('Brightness');
   await expect(page.getByRole('dialog')).toHaveCount(0);
@@ -38,7 +38,7 @@ test('phone sheet drag dismisses only from the header with motion enabled', { ta
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog');
   const header = (await dialog.locator('.nh-dialog-head').boundingBox())!;
   await page.mouse.move(header.x + 30, header.y + 25);
@@ -55,7 +55,7 @@ test('brightness uses native values, fullscreen mobile, shared confirmation and 
   const errors: string[] = [];
   page.on('pageerror', (error) => errors.push(error.message));
   await signIn(page, ui.home.path);
-  const tile = ui.home.tile(page, 'living room group', 'Brightness');
+  const tile = ui.home.tile(page, 'Test Area 1', 'Brightness');
   const opener = tile.locator('.nh-tile-body');
   await opener.click();
   const dialog = page.getByRole('dialog', { name: 'Brightness', exact: true });
@@ -100,7 +100,7 @@ test('brightness uses native values, fullscreen mobile, shared confirmation and 
 
 test('device-name shortcut opens the device page and releases the entity dialog', async ({ page, ws }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog', { name: 'Brightness', exact: true });
   const link = dialog.getByRole('link', { name: `Open ${MOCK.livingRoomLight.name} device page`, exact: true });
   await expect(link).toHaveAttribute('href', `/devicepage/${MOCK.livingRoomLight.id}`);
@@ -119,7 +119,7 @@ test('device-name shortcut opens the device page and releases the entity dialog'
   await page.goBack();
   await expect(page).toHaveURL(new RegExp(ui.home.path));
   await expect(page.getByRole('dialog')).toHaveCount(0);
-  const smoke = ui.home.tile(page, 'attic room', 'Smoke');
+  const smoke = ui.home.tile(page, 'Test Area 3', 'Smoke');
   const smokeId = await smoke.getAttribute('data-device');
   await smoke.locator('.nh-tile-body').click();
   await page.getByRole('dialog').getByRole('link', { name: /device page$/ }).click();
@@ -137,7 +137,7 @@ test('unavailable entity shows no device shortcut', async ({ page }) => {
     await route.fulfill({ response, json: body });
   });
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByText('This entity is no longer available.')).toBeVisible();
   await expect(dialog.getByRole('link', { name: /device page$/ })).toHaveCount(0);
@@ -150,7 +150,7 @@ test('history failures are explicit and refresh retries a read', async ({ page }
     else await route.continue();
   });
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog.getByRole('alert')).toContainText('Could not load history');
   fail = false;
@@ -190,7 +190,7 @@ async function runDialogLeakCheck(page: Page, cycles: number): Promise<void> {
     }) as typeof document.removeEventListener;
   });
   await signIn(page, ui.home.path);
-  const opener = ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body');
+  const opener = ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body');
   const pending = new Set<string>();
   page.on('request', (request) => {
     if (request.url().includes('/metrics/query')) pending.add(request.url());
@@ -278,7 +278,7 @@ test('vertical adjustment commits once after a mouse or touch gesture and cancel
   ws,
 }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const slider = page.getByRole('dialog').getByRole('slider', { name: 'Brightness', exact: true });
   const box = (await slider.boundingBox())!;
   const before = ws.sentOf('deviceSetValue').length;
@@ -301,7 +301,7 @@ test('vertical adjustment commits once after a mouse or touch gesture and cancel
 
 test('colour temperature mode displays Kelvin, warmth, endpoints and sends mired values', async ({ page, ws }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog');
   await dialog.getByRole('button', { name: 'Colour temperature', exact: true }).click();
   await expect(dialog.getByLabel('Colour temperature preview')).toHaveText('2703 K');
@@ -315,7 +315,7 @@ test('colour temperature mode displays Kelvin, warmth, endpoints and sends mired
 
 test('a missing adjustable reading is explicit, never a minimum fill', async ({ page }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'attic room', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 3', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog', { name: 'Brightness', exact: true });
   await expect(dialog.getByLabel('Brightness preview')).toHaveText('Unknown');
   await expect(dialog.getByRole('slider', { name: 'Brightness', exact: true })).toBeDisabled();
@@ -335,7 +335,7 @@ test('read-only entity without history keeps its stable shell and explains the e
     await route.fulfill({ response, json: body });
   });
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Illuminance').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Illuminance').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog', { name: 'Illuminance', exact: true });
   await expect(dialog).not.toHaveClass(/is-wide/);
   if (info.project.name === 'mobile') {
@@ -350,7 +350,7 @@ test('read-only entity without history keeps its stable shell and explains the e
 
 test('an alert view offers the labelled silence action', async ({ page }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'attic room', 'Smoke').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 3', 'Smoke').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog', { name: 'Smoke', exact: true });
   const action = dialog.locator('.entity-writable', { hasText: 'Silence' });
   await expect(action).toBeVisible();
@@ -359,14 +359,14 @@ test('an alert view offers the labelled silence action', async ({ page }) => {
 
 test('missing current reading falls back to the latest recorded sample', async ({ page }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'attic room', 'Battery').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 3', 'Battery').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog', { name: 'Battery', exact: true });
   await expect(dialog.getByText(/Latest recorded/)).toBeVisible();
 });
 
 test('a read-only entity exposes its writable control with a visible label', async ({ page }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Alarm').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Alarm').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog', { name: 'Alarm', exact: true });
   const writable = dialog.locator('.entity-writable');
   await expect(writable).toContainText('Alarm');
@@ -386,7 +386,7 @@ test('counter history without a complete interval explains the gap', async ({ pa
     await route.fulfill({ response, json: body });
   });
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'Kitchen', 'Energy').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 2', 'Energy').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog', { name: 'Energy', exact: true });
   await expect(dialog.getByText('No complete counter interval in this period.')).toBeVisible();
   await expect(dialog.getByText('Not enough data')).toBeVisible();
@@ -397,7 +397,7 @@ test('counter history without a complete interval explains the gap', async ({ pa
 test('primary controls stay reachable at 320x568', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 568 });
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog');
   const box = await dialog.locator('.entity-controls').boundingBox();
   expect(box).not.toBeNull();
@@ -437,7 +437,7 @@ for (const label of ['Temperature', 'Humidity', 'Presence', 'Illuminance', 'Ener
 
 test('energy meter reading stays visible without inventing a consumption percentage', async ({ page }) => {
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'Kitchen', 'Energy').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 2', 'Energy').locator('.nh-tile-body').click();
   const meter = page.getByRole('group', { name: 'Energy meter reading' });
   await expect(meter).toContainText('286.6 kWh');
   await expect(meter).toContainText('Meter total');
@@ -447,7 +447,7 @@ test('energy meter reading stays visible without inventing a consumption percent
 test('continuous drag sends once and preserves the slider through confirmation', { tag: '@responsive' }, async ({ page, ws }, info) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const dialog = page.getByRole('dialog');
   const input = dialog.getByRole('slider', { name: 'Brightness', exact: true });
   const box = (await input.boundingBox())!;
@@ -482,7 +482,7 @@ for (const viewport of [{ width: 768, height: 1024 }, { width: 844, height: 390 
   test(`entity shell stays full-screen at ${viewport.width}x${viewport.height}`, { tag: '@responsive' }, async ({ page }) => {
     await page.setViewportSize(viewport);
     await signIn(page, ui.home.path);
-    await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+    await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible();
     expect(await dialog.boundingBox()).toEqual({ x: 0, y: 0, ...viewport });
@@ -503,7 +503,7 @@ for (const reading of [{ value: null, text: 'Unknown' }, { value: 0, text: '0 kW
     });
     await page.route('**/api/metrics/query', (route) => route.fulfill({ json: [] }));
     await signIn(page, ui.home.path);
-    await ui.home.tile(page, 'Kitchen', 'Energy').locator('.nh-tile-body').click();
+    await ui.home.tile(page, 'Test Area 2', 'Energy').locator('.nh-tile-body').click();
     await expect(page.getByRole('group', { name: 'Energy meter reading' })).toContainText(reading.text);
   });
 }
@@ -514,7 +514,7 @@ for (const mode of ['dark', 'light']) {
     await signIn(page, ui.home.path);
     if (mode === 'light') await page.getByRole('button', { name: 'Switch to light mode' }).click();
     await expect(page.locator('html')).toHaveAttribute('data-mode', mode);
-    await ui.home.tile(page, 'Kitchen', 'Energy').locator('.nh-tile-body').click();
+    await ui.home.tile(page, 'Test Area 2', 'Energy').locator('.nh-tile-body').click();
     const meter = page.getByRole('group', { name: 'Energy meter reading' });
     await expect(meter).toBeVisible();
     const colours = await meter.locator('stop').evaluateAll((stops) => stops.map((stop) => getComputedStyle(stop).stopColor));
@@ -575,7 +575,7 @@ test('entity mode choices show direct metadata options and wait for confirmation
   });
   // Hold confirmation in the mock socket; clicking must never replace confirmed state.
   await signIn(page, ui.home.path);
-  await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+  await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
   const choices = page.getByRole('dialog').getByRole('group', { name: 'Brightness', exact: true });
   await expect(choices.getByRole('button', { name: 'Near', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await choices.getByRole('button', { name: 'Medium', exact: true }).click();
@@ -607,7 +607,7 @@ for (const control of [
       });
     });
     await signIn(page, ui.home.path);
-    await ui.home.tile(page, 'living room group', 'Brightness').locator('.nh-tile-body').click();
+    await ui.home.tile(page, 'Test Area 1', 'Brightness').locator('.nh-tile-body').click();
     const dialog = page.getByRole('dialog');
     if (control.name === 'color_temp') await dialog.getByRole('button', { name: 'Colour temperature', exact: true }).click();
     const slider = dialog.getByRole('slider', { name: control.label, exact: true });

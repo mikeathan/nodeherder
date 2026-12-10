@@ -52,7 +52,7 @@ with recorded evidence.
 - [x] T012 — Final search and diff review: identifiers absent, no behavior change in
   production files, `git diff --check` clean; IDs: SC-01, NFR-01; gates:
   NH-01/NH-03/NH-05; reopened after the branch review and re-run below.
-- [x] T013 — Replace household device/automation labels and `last_seen` values in
+- [x] T013 — Replace household device/automation/room labels and `last_seen` values in
   fixtures, mocks, recipes, design mocks and affected tests; IDs: FR-01, AC-02;
   done: old-name search returns zero matches.
 - [x] T014 — Regenerate mock metric series with synthetic values/timestamps and remove
@@ -64,7 +64,7 @@ with recorded evidence.
 ## Results (2026-12-10)
 
 - Identifier/name search: 15 original fixture IDs, 6 recipe IDs and 18 household
-  device/automation labels → 0 matches in the working tree.
+  device/automation labels plus room categories → 0 matches in the working tree.
 - `go test ./...` and `go build ./...` in `backend/`: pass (including the updated
   MCP resolver fixtures/literals).
 - Frontend (Node 24, matching `.nvmrc`): `npm test -- --runInBand` 184 suites /

@@ -23,7 +23,7 @@ feed backend/frontend tests and the mock hub; `frontend/tools/{server,metrics}` 
 `backend/testing/hubharness/testdata/automations/` hold the remaining shared fixture
 data. Never commit a household dump or a real recipe; replace identifiers, device
 labels, timestamps and captured history before adding a fixture (spec 109). Generic
-room category labels may remain; they carry no unique household identifier.
+fixture/mock/test labels are synthetic; generic UI copy examples may remain.
 
 Braces group directories, not literal paths. Backend layers: models, repositories/
 store, services/controllers, transports. MCP separates transport/server/resources/

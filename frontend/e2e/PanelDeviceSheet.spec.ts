@@ -14,7 +14,7 @@ test('panel details fit a 390 px screen, expose a full-device link and return fo
   });
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/panel');
-  await page.getByRole('tab', { name: 'living room group', exact: true }).click();
+  await page.getByRole('tab', { name: 'Test Area 1', exact: true }).click();
   const card = page.locator('.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
   const opener = card.locator('.pb-open');
   await opener.click();
@@ -50,7 +50,7 @@ test('offline details keep the last-known reading', { tag: '@responsive' }, asyn
     await route.fulfill({ response, json: body });
   });
   await signIn(page, '/panel');
-  await page.getByRole('tab', { name: 'living room group', exact: true }).click();
+  await page.getByRole('tab', { name: 'Test Area 1', exact: true }).click();
   const card = page.locator('.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
   await expect(card.locator('.pb-status')).toHaveText('Offline');
   await card.locator('.pb-open').click();
@@ -71,7 +71,7 @@ test('unknown availability is not labelled removed', { tag: '@responsive' }, asy
     await route.fulfill({ response, json: body });
   });
   await signIn(page, '/panel');
-  await page.getByRole('tab', { name: 'living room group', exact: true }).click();
+  await page.getByRole('tab', { name: 'Test Area 1', exact: true }).click();
   const card = page.locator('.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
   await expect(card.locator('.pb-status')).toHaveText('Unknown');
   await card.locator('.pb-open').click();

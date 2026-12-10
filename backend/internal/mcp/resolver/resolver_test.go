@@ -104,7 +104,7 @@ func TestResolver_Resolve(t *testing.T) {
 			{ID: "dev1", Name: "Test Temperature Sensor"},
 			{ID: "dev2", Name: "Test Presence Sensor"},
 			{ID: "dev3", Name: "Test Garden Sensor"},
-			{ID: "dev4", Name: "Kitchen power socket"},
+			{ID: "dev4", Name: "Test Area 2 power socket"},
 		},
 	}
 

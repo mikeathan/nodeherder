@@ -51,7 +51,7 @@ func TestFileDeviceRepoFlushRetriesAfterTransientFailure(t *testing.T) {
 	repo.db = fake
 	defer func() { _ = repo.Close() }()
 
-	device, err := devices.CreateNewDevice("0x1", "Kitchen", "mqtt", nil, map[string]interface{}{
+	device, err := devices.CreateNewDevice("0x1", "Test Area 2", "mqtt", nil, map[string]interface{}{
 		"id":          "0x1",
 		"temperature": 21.5,
 		"last_seen":   "2026-12-09T10:00:00Z",
@@ -152,7 +152,7 @@ func allowGate(fake *gateKV) { fake.proceed <- struct{}{} }
 
 func makeRepoDevice(t *testing.T, id string, temperature float64) *devices.Device {
 	t.Helper()
-	device, err := devices.CreateNewDevice(id, "Kitchen", "mqtt", nil, map[string]interface{}{
+	device, err := devices.CreateNewDevice(id, "Test Area 2", "mqtt", nil, map[string]interface{}{
 		"id":          id,
 		"temperature": temperature,
 		"last_seen":   "2026-12-09T10:00:00Z",

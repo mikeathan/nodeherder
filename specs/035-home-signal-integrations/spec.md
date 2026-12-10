@@ -32,7 +32,7 @@ Observed current behavior:
 - `GroupDashboard.vue` lays areas out on a CSS grid with fixed `grid-column: span 2` for areas and
   integration blocks; there is no per-card width or height model.
 - A recorded Home screen shows named area sections ("Living room", "Attic room", "Garden",
-  "Kitchen") interrupted by bare "Bin collections" and "Weather" cards at the same top-level
+  "Test Area 2") interrupted by bare "Bin collections" and "Weather" cards at the same top-level
   position, with no section header. They read as ungrouped orphans and their wider card also
   changes the row rhythm.
 - There is no geographic map or tile dependency. An indoor, canvas-based spatial view exists from

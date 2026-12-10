@@ -307,13 +307,13 @@ func TestHandleDeviceAvailabilityChangedPersistsSnapshot(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := app.StoreBridgeInfoList([]*devices.BridgeInfo{{
-		FriendlyName: "Kitchen",
+		FriendlyName: "Test Area 2",
 		IeeeAddress:  "0xavail",
 	}}); err != nil {
 		t.Fatal(err)
 	}
 
-	device, err := devices.CreateNewDevice("0xavail", "Kitchen", "mqtt", nil, map[string]interface{}{
+	device, err := devices.CreateNewDevice("0xavail", "Test Area 2", "mqtt", nil, map[string]interface{}{
 		"id":         "0xavail",
 		"brightness": 10,
 		"last_seen":  "2026-12-09T10:00:00Z",
@@ -321,7 +321,7 @@ func TestHandleDeviceAvailabilityChangedPersistsSnapshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := app.StoreDevice("Kitchen", device); err != nil {
+	if err := app.StoreDevice("Test Area 2", device); err != nil {
 		t.Fatal(err)
 	}
 

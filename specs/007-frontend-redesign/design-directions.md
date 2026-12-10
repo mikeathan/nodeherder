@@ -32,7 +32,7 @@ job: see the state of the house and change it safely.
 ┌───────────────────────────────┐ ┌──────────────┐
 │ Attic room     │ Bedroom      │ │ Living room  │
 ├────────────────┼──────────────┤ │ 21.2 °C      │
-│ Living room ●  │ Kitchen  ●   │ │ Light   [on] │
+│ Living room ●  │ Test Area 2  ●   │ │ Light   [on] │
 ├────────┬───────┴──────────────┤ │ Presence     │
 │ Garage │   (garden, outside)  │ │ …            │
 └────────┴──────────────────────┘ └──────────────┘
@@ -92,7 +92,7 @@ job: see the state of the house and change it safely.
 
 ```text
  18:42  Friday 10 Oct           Garden 12.2 °C      ● hub
- ‹ Attic room ›  Kitchen  Living room  Garden  Garage
+ ‹ Attic room ›  Test Area 2  Living room  Garden  Garage
  ┌──────────────┐ ┌──────┐ ┌──────┐ ┌──────┐
  │   ◯ 19.8°    │ │ 💡   │ │ 🔌   │ │ 🔔   │
  │  humidity 84 │ │Light │ │Socket│ │Alarm │

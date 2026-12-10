@@ -267,7 +267,7 @@
         ['garden-humidity', 'Humidity', '99 %', 'Garden sensor', 'drop', 'blue'],
         ['garden-temperature', 'Temperature', '14 °C', 'Garden sensor', 'temperature', 'red'],
         ['kitchen-contact', 'Contact', 'Closed', 'Test Door Sensor', 'door', 'blue'],
-        ['kitchen-energy', 'Energy', '294.2 kWh', 'Kitchen socket', 'leaf', 'green'],
+        ['kitchen-energy', 'Energy', '294.2 kWh', 'Test Area 2 socket', 'leaf', 'green'],
       ];
       for (const [id, title, value, origin, icon, colour] of deviceSamples) {
         sources.set(id, { kind: 'device', title, value, origin, icon, colour });
@@ -295,7 +295,7 @@
             { id: 'blue-standalone', kind: 'standalone', cards: ['bin-blue'] },
             { id: 'attic', kind: 'group', title: 'Attic room', cards: deviceSamples.slice(5, 11).map(item => item[0]) },
             { id: 'garden', kind: 'group', title: 'Garden', cards: ['garden-humidity', 'garden-temperature', 'bin-brown'] },
-            { id: 'kitchen', kind: 'group', title: 'Kitchen', cards: ['kitchen-contact', 'kitchen-energy'] },
+            { id: 'kitchen', kind: 'group', title: 'Test Area 2', cards: ['kitchen-contact', 'kitchen-energy'] },
           ],
           panelHidden: [],
         },

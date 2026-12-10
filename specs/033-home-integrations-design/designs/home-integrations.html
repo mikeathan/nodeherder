@@ -82,13 +82,13 @@
 'use strict';
 const $ = (selector) => document.querySelector(selector);
 const state = { design: 'b', mode: 'home', theme: 'dark', data: 'fresh', future: false, home: true, panel: true, panelPage: 'household', room: 0, detail: false, editing: false, groupOrder: ['household','living','attic','garden','kitchen'], labels: {}, hiddenTiles: {}, layoutMessage: '' };
-const roomNames = ['Living room', 'Attic room', 'Garden', 'Kitchen'];
+const roomNames = ['Living room', 'Attic room', 'Garden', 'Test Area 2'];
 const roomKeys = ['living','attic','garden','kitchen'];
 const roomData = [
   [['Brightness','74 %','Living Room light','sun','gold'],['Energy today','0.28 kWh','Test TV Socket','leaf','green'],['Power','116.1 W','Test TV Socket','bolt','gold'],['Presence','Detected','Living room sensor','presence','purple'],['Illuminance','175 lx','Living room sensor','sun','gold']],
   [['Temperature','20.3 °C','Attic room sensor','temp','red'],['Humidity','78 %','Attic room sensor','drop','blue'],['Brightness','100 %','Attic room light','sun','gold'],['State','On','Attic room pendant','light','purple'],['Alarm','Silent','Test Alarm 1','alarm','red'],['Smoke','Clear','Attic smoke sensor','alarm','red']],
   [['Humidity','99 %','Garden sensor','drop','blue'],['Temperature','14 °C','Garden sensor','temp','red']],
-  [['Contact','Closed','Test Door Sensor','door','blue'],['Energy','294.2 kWh','Kitchen socket','leaf','green']]
+  [['Contact','Closed','Test Door Sensor','door','blue'],['Energy','294.2 kWh','Test Area 2 socket','leaf','green']]
 ];
 const bins = [
   { name: 'Black bin', colour: 'black', date: 'Tue 27 Oct', iso: '2026-10-27', relative: 'Tomorrow', caption: 'General waste' },

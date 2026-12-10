@@ -29,7 +29,7 @@ func TestIntentHandler_Handle(t *testing.T) {
 		devices: []resolver.DeviceInfo{
 			{ID: "dev-001", Name: "Test Temperature Sensor"},
 			{ID: "dev-002", Name: "Test Presence Sensor"},
-			{ID: "dev-003", Name: "Kitchen power switch"},
+			{ID: "dev-003", Name: "Test Area 2 power switch"},
 		},
 	}
 
@@ -107,7 +107,7 @@ func TestIntentHandler_DeviceResolution(t *testing.T) {
 		store := &mockDeviceStore{
 			devices: []resolver.DeviceInfo{
 				{ID: "dev-001", Name: "Test Temperature Sensor"},
-				{ID: "dev-002", Name: "Kitchen humidity sensor"},
+				{ID: "dev-002", Name: "Test Area 2 humidity sensor"},
 			},
 		}
 		r := resolver.New(store)

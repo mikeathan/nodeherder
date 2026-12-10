@@ -35,13 +35,12 @@ Changing the current tree does not remove what is already in history. `SEC-01` a
 persistence or UI behavior changes. Tests and the mock must keep passing with the
 same semantics.
 
-**Decision — synthetic device labels; generic room categories retained.** Scans found
+**Decision — synthetic fixture labels.** Scans found
 no credentials, e-mail addresses, IP addresses or phone numbers in the JSON dumps.
-Device/automation friendly names, descriptions and last-seen timestamps were still
-household-derived and are replaced. Mock metric series are regenerated with synthetic
-values and timestamps. Generic room category labels (for example a room type) remain
-because they are not unique household identifiers and replacing them would churn UI
-copy across unrelated screens; they carry no person, address or network identifier.
+Device/automation/room friendly names, descriptions and last-seen timestamps were still
+household-derived and are replaced in fixtures, mocks and tests. Mock metric series are
+regenerated with synthetic values and timestamps. Production UI copy may still contain
+generic examples such as a room type; those are not household fixtures.
 
 ## Scenarios and acceptance
 
@@ -54,8 +53,8 @@ tests below.
   device IEEE addresses found in the two live `docs/*.json` fixtures, then there are no
   matches in code, fixtures, tests, mock servers, design mocks or specs.
 - AC-02: Given `docs/device_bridge.json` and `docs/hub_state.json`, when inspected,
-  then every `id`/`ieee_address`/`network_address`, device/automation friendly name,
-  description and `last_seen` value is synthetic and deterministic, with the original
+  then every `id`/`ieee_address`/`network_address`, device/automation/room friendly
+  name, description and `last_seen` value is synthetic and deterministic, with the original
   JSON shape and expose semantics preserved.
 - AC-03: Given `docs/device_context.json`, `docs/hue_dial.json`,
   `docs/dashboard-groups.json` and `frontend/tools/metrics/_presence.json`, when the
@@ -128,9 +127,8 @@ No external interface changes. Test-only entities:
 
 ## Questions and assumptions
 
-- Q1 — Are generic room category labels acceptable to keep? Decision: yes; device
-  and automation names are sanitised, while generic room categories remain for UI
-  copy stability. Consequence: room categories are not treated as identifiers.
+- Q1 — Are generic room labels acceptable in production UI copy? Decision: yes, as
+  generic examples; fixture/mock/test room labels are sanitised to Test Area values.
   Owner: maintainer.
 - Q2 — Keep `binary-chart-review.html` as evidence or delete it? Decision: move it
   under `specs/032-binary-state-history/` so the root is clean without losing the

@@ -186,7 +186,7 @@ const devices = {
     ['Alarm','Silent','Test Alarm 1','ok'],['Smoke','Offline','Test Smoke Alarm','err',true],
   ],
   'Garden': [['Humidity','88 %','Test Garden Sensor','info'],['Temperature','12.8 °C','Test Garden Sensor','warn']],
-  'Kitchen': [['Contact','Offline','Test Door Sensor','err',true],['Energy','296 kWh','Test Socket 2','ok']],
+  'Test Area 2': [['Contact','Offline','Test Door Sensor','err',true],['Energy','296 kWh','Test Socket 2','ok']],
 };
 
 const integrations = [
@@ -325,7 +325,7 @@ const options = [
     key:'C', tag:'alternative', tagClass:'', title:'Integrations folded into existing areas',
     canvas:()=> {
       const buckets = Object.fromEntries(Object.entries(devices).map(([n,ds])=>[n,ds.map(deviceCard)]));
-      chosen().forEach((i,idx)=>{ const target = idx%2===0?'Garden':'Kitchen'; buckets[target].push(integrationCard(i,true)); });
+      chosen().forEach((i,idx)=>{ const target = idx%2===0?'Garden':'Test Area 2'; buckets[target].push(integrationCard(i,true)); });
       return pageChrome()+Object.entries(buckets).map(([n,cs])=>section(n,cs.join(''),{count:cs.length})).join('');
     },
     notes:['No extra section, but house-level data is scattered by room.','Only works for genuinely room-scoped integrations.'],

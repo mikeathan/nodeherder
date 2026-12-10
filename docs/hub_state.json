@@ -49,8 +49,8 @@
           "enabled": false
         },
         "dashboardGroups": {
-          "living room group": {
-            "name": "living room group",
+          "Test Area 1": {
+            "name": "Test Area 1",
             "deviceGroup": {
               "0x0000000000000009": {
                 "deviceId": "0x0000000000000009",
@@ -80,8 +80,8 @@
               }
             }
           },
-          "Kitchen": {
-            "name": "Kitchen",
+          "Test Area 2": {
+            "name": "Test Area 2",
             "deviceGroup": {
               "0x000000000000000f": {
                 "deviceId": "0x000000000000000f",
@@ -97,8 +97,8 @@
               }
             }
           },
-          "attic room": {
-            "name": "attic room",
+          "Test Area 3": {
+            "name": "Test Area 3",
             "deviceGroup": {
               "0x0000000000000005": {
                 "deviceId": "0x0000000000000005",

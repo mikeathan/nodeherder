@@ -9,7 +9,7 @@ const current = (): HomeLayout => ({
     {
       id: 'area',
       kind: 'group',
-      name: 'Kitchen',
+      name: 'Test Area 2',
       cards: [{ id: 'private', kind: 'waste_summary', instance_id: 'bins', resource_id: 'calendar', panel: false }],
     },
   ],
@@ -34,7 +34,7 @@ test('legacy import preserves integration placements displaced by the device-onl
   const proposal = parseHomeExport({ dashboardGroups: { Garden: { name: 'Garden', deviceGroup: {} } } }, accepted);
   expect(proposal.blocks[0].name).toBe('Garden');
   expect(proposal.blocks[1]).toMatchObject({ kind: 'card', cards: [{ id: 'private', panel: false }] });
-  expect(accepted.blocks[0].name).toBe('Kitchen');
+  expect(accepted.blocks[0].name).toBe('Test Area 2');
   expect(() => parseHomeExport({ format: 'unsupported', layout: accepted }, accepted)).toThrow();
   expect(() => parseHomeExport({ dashboardGroups: { Garden: null } }, accepted)).toThrow();
 });

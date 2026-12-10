@@ -243,7 +243,7 @@ export const settings = [
   },
   {
     id: '0x000000000000000f',
-    friendlyName: 'Kitchen power socket',
+    friendlyName: 'Test Area 2 power socket',
     availability: 'offline',
     method: 'mqtt',
     state: 'ON',
@@ -315,7 +315,7 @@ const updateDeviceMap = {
   '0x000000000000000e': mockUpdateAtticLight,
   '0x000000000000000d': mockUpdateSwitchDial,
   '0x0000000000000007': mockUpdateDoorSensor,
-  '0x000000000000000f': mockUpdateKitchenSocket,
+  '0x000000000000000f': mockUpdateTestArea2Socket,
   '0x0000000000000010': mockUpdateTvSocket,
   '0x0000000000000011': mockUpdateAtticSocket,
   '0x0000000000000012': mockUpdateGardenTemp,
@@ -633,7 +633,7 @@ function mockUpdateDoorSensor(settings) {
   };
 }
 
-function mockUpdateKitchenSocket(settings) {
+function mockUpdateTestArea2Socket(settings) {
   // Occasionally toggle state (2% chance)
   if (Math.random() < 0.02) {
     settings.state = settings.state === 'ON' ? 'OFF' : 'ON';

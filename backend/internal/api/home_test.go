@@ -72,7 +72,7 @@ func TestHomeAPIAuthCSRFSourceAdmissionAndConflicts(t *testing.T) {
 	}
 	initial, _ := cache.LoadHomeLayout()
 	proposal := initial.Clone()
-	proposal.Blocks = []settings.HomeBlock{{ID: "group", Kind: "group", Name: "Kitchen", Cards: []settings.HomeCard{
+	proposal.Blocks = []settings.HomeBlock{{ID: "group", Kind: "group", Name: "Test Area 2", Cards: []settings.HomeCard{
 		{ID: "light", Kind: "device", DeviceID: "lamp", Expose: "state", Panel: true},
 		{ID: "black-tile", Kind: "waste_service", InstanceID: "bins", ResourceID: "calendar", ServiceID: "black", Panel: true},
 	}}}

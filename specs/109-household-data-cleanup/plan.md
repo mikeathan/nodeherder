@@ -41,7 +41,8 @@ Design:
 2. **Rewrite fixtures in place** at `docs/device_bridge.json` and
    `docs/hub_state.json`. Keep the schema, device count and expose keys; replace
    identifiers, short network addresses, device/automation labels and `last_seen`
-   timestamps. Generic room category labels remain. This keeps relative imports and
+   timestamps. Room labels are synthetic in fixtures/mocks/tests; generic production
+   UI copy remains. This keeps relative imports and
    mock configuration unchanged.
 3. **Rewrite consumers** with the same exact-match mapping: backend tests/testing
    helpers, frontend unit tests, `frontend/tools/server/*.mjs`,
@@ -66,9 +67,9 @@ Design:
 
 Alternatives considered:
 
-- Rename generic room category labels. Rejected: device and automation labels are
-  sanitised, but room categories are not unique identifiers and a global rename would
-  churn unrelated UI copy. Generic categories remain and are documented in the spec.
+- Rename production UI copy examples. Rejected: fixture/mock/test room labels are
+  sanitised to Test Area values, but generic copy examples in components are not
+  household fixtures and a global rename would churn unrelated UI text.
 - Delete both live fixtures and generate data in code. Rejected: larger change to
   eight imports and the mock server with no security benefit over synthetic files.
 - Keep the legacy recipes with synthetic IDs. Rejected: fresh deployments would still

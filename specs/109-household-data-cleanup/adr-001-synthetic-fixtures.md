@@ -22,8 +22,8 @@ them, and the automation scenario tests load the legacy recipes.
    - The exact mapping is produced once and applied to the fixtures and every
      consumer; original values are never recorded in the repository or reused as
      synthetic values.
-2. Preserve JSON shape, device counts, expose keys, generic device/room labels and
-   timestamps' semantics. Only identifiers and short network addresses change.
+2. Preserve JSON shape, device counts and expose keys. Device/room/automation labels
+   and timestamps are synthetic; only identifiers, labels and short network addresses change.
 3. Move the three recipe fixtures used by tests to
    `backend/internal/automations/scenarios/testdata/` with synthetic IDs, then remove
    `backend/configs/automations/*.json` from the repository.
