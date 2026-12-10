@@ -1,5 +1,6 @@
 import { test, expect, signIn } from './support/fixtures';
 import { ui } from './support/ui';
+import { MOCK } from './support/mock';
 
 // Spec 007 US-09 (AC-27): recent activity can be switched off and stays off after reload.
 test.describe('overview', () => {
@@ -49,4 +50,22 @@ test('device list reads status and search from the URL', async ({ page }) => {
   await signIn(page, '/devicelist?status=quiet');
   await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Quiet (online)');
   await expect(page.locator('.nh-filter-count:visible, .nh-filter-summary:visible').first()).toContainText('of 13');
+});
+
+test('restored devices are counted and ranked as not reporting or starting', async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const notReporting = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
+    const starting = body.devices.find((device: { id: string }) => device.id === MOCK.atticSocket.id);
+    notReporting.availability = 'unknown';
+    notReporting.last_seen = new Date(Date.now() - 22 * 60 * 1000).toISOString();
+    starting.availability = 'unknown';
+    starting.last_seen = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+    await route.fulfill({ response, json: body });
+  });
+  await signIn(page, '/overview');
+  const line = page.locator('.nh-health-line');
+  await expect(line).toContainText('1 not reporting');
+  await expect(line).toContainText('1 starting');
 });

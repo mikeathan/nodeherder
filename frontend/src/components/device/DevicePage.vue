@@ -55,7 +55,11 @@
     return typeof previous === 'string' ? previous : { name: RouteName.GroupDashboard, query: { lens: 'devices' } };
   });
 
-  const sections = computed(() => deviceCategorySections(device.value));
+  const sections = computed(() => {
+    const all = deviceCategorySections(device.value);
+    if (status.value !== 'unknown') return all;
+    return { ...all, measurements: [], readings: [], controls: [] };
+  });
 
 </script>
 
@@ -72,7 +76,7 @@
     <div class="nh-dev-chips">
       <DeviceStatusChip :device="device" />
       <SpatialPresenceChip v-if="canMapSpatial" :device="device" @open="selectTab(DeviceTabIds.Presence)" />
-      <DeviceChips :device="device" />
+      <DeviceChips :device="device" :readings="status !== 'unknown'" />
       <FreshnessLabel
         v-if="device"
         class="nh-dev-seen"

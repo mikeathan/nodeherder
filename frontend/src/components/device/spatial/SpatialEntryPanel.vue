@@ -30,7 +30,7 @@
       Map the device’s discovered entities to inspect and tune its own occupancy hold. Entry overlays alone do not
       enable this feature.
     </p>
-    <p v-if="!online" role="status">Device offline. Reported values below may be stale.</p>
+    <p v-if="!online" role="status">Device or hub is not reporting. Reported values below may be stale.</p>
     <details>
       <summary>Configure entry entity mapping</summary>
       <label v-for="(item, index) in ENTRY_FIELD_DEFINITIONS" :key="item.role" class="nh-entry-field">

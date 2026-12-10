@@ -16,7 +16,7 @@ test('Home tile footer shows only the report age', async ({ page }) => {
   const meta = tile.locator('.nh-tile-meta');
   await expect(meta).toBeVisible();
   await expect(meta).not.toContainText(/Test Light 4/i);
-  await expect(meta).toContainText('Last known');
+  await expect(meta).toContainText('Report age');
   await expect(meta.locator('time')).toBeVisible();
   await expect(meta.locator('svg.nh-ic')).toHaveCount(1);
 });
@@ -70,6 +70,7 @@ test('restored device past the grace is not reporting, not live', async ({ page 
     const light = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
     light.availability = 'unknown';
     light.last_seen = new Date(Date.now() - 22 * 60 * 1000).toISOString();
+    light.exposes.brightness.data = 184;
     await route.fulfill({ response, json: body });
   });
   await signIn(page, ui.home.path);

@@ -34,7 +34,7 @@
         <b>{{ device.friendly_name }}</b>
         <small>{{ device.description || device.id }}</small>
       </span>
-      <DeviceStatusChip v-if="presentation !== 'online'" :device="device" />
+      <DeviceStatusChip v-if="presentation !== 'online'" :device="device" :presentation="presentation" />
       <UiIcon name="chevronRight" class="nh-muted" />
     </RouterLink>
     <div v-if="presentation === 'offline' || presentation === 'disabled'" class="nh-overlay">
@@ -42,12 +42,12 @@
       <span v-if="presentation === 'offline'">Offline<template v-if="isKnownTime(device.last_seen)"> · last seen <RelativeTime :value="device.last_seen" /></template></span>
       <span v-else>Disabled in device settings</span>
     </div>
-    <div v-else-if="rows.length" class="nh-dcard-rows">
+    <div v-else-if="rows.length && presentation !== 'unknown'" class="nh-dcard-rows">
       <ExposeRow v-for="e in rows" :key="e.name" :device="device" :expose="e" card />
     </div>
     <p v-else class="nh-dcard-none">No live values. Open the device for details.</p>
     <footer class="nh-dcard-foot">
-      <DeviceChips :device="device" />
+      <DeviceChips :device="device" :readings="presentation !== 'unknown'" />
       <FreshnessLabel :device="device" :mode="freshnessMode(presentation)" class="nh-dcard-seen" />
     </footer>
   </article>

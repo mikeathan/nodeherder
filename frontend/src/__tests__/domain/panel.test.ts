@@ -57,6 +57,8 @@ describe('panelStatusLabel', () => {
     expect(panelStatusLabel('online', false)).toBe('Online');
     expect(panelStatusLabel('offline', false)).toBe('Offline');
     expect(panelStatusLabel('disabled', false)).toBe('Disabled');
+    expect(panelStatusLabel('starting', false)).toBe('Starting');
+    expect(panelStatusLabel('not-reporting', false)).toBe('Not reporting');
   });
 });
 

@@ -6,9 +6,9 @@
   import { PRESENTATION_LABEL, PRESENTATION_TONE, type DevicePresentationStatus } from '@/domain/devices/presentation';
   import UiChip from '@/components/ui/UiChip.vue';
 
-  const props = defineProps<{ device: Device }>();
+  const props = defineProps<{ device: Device; presentation?: DevicePresentationStatus }>();
   const now = useNow();
-  const status = computed(() => presentationStatusOf(props.device, now.value));
+  const status = computed(() => props.presentation ?? presentationStatusOf(props.device, now.value));
   const icons: Record<DevicePresentationStatus, 'check' | 'offline' | 'disabled' | 'unknown' | 'clock' | 'warn'> = {
     online: 'check',
     offline: 'offline',

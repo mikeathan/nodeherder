@@ -10,9 +10,10 @@
   } from '@/domain/exposes';
   import { displayNumber, numericStep, sliderValue } from '@/domain/controls';
   import { useExposeEdit } from '@/composables/useExposeEdit';
+  import { PRESENTATION_DETAIL } from '@/domain/devices/presentation';
   import UiRange from '@/components/ui/UiRange.vue';
   import ExposeControl from './ExposeControl.vue';
-  const props = defineProps<{ device: Device; expose: Expose; lastKnown?: boolean }>();
+  const props = defineProps<{ device: Device; expose: Expose; lastKnown?: boolean; forceUnknown?: boolean }>();
   const edit = useExposeEdit(
     () => props.device,
     () => props.expose
@@ -24,7 +25,7 @@
   const temperature = computed(() => props.expose.name === 'color_temp');
   /** Missing data is a state, not a value: never draw it as a minimum fill or a fake dash handle. */
   const unknown = computed(
-    () => displayValue.value === null || displayValue.value === undefined || displayValue.value === ''
+    () => props.forceUnknown === true || displayValue.value === null || displayValue.value === undefined || displayValue.value === ''
   );
   const text = computed(() => (unknown.value ? 'Unknown' : formatExposeValue(props.expose, displayValue.value)));
   const descriptor = computed(() => {
@@ -64,7 +65,7 @@
         :class="{ 'is-unknown': unknown }"
         :aria-label="`${label} preview`"
         >{{ text }}</output>
-      <span v-if="lastKnown" class="entity-last-known">Last known</span>
+      <span v-if="lastKnown" class="entity-last-known">{{ PRESENTATION_DETAIL['not-reporting'] }}</span>
       <p class="entity-adjustment-detail">{{ descriptor }}</p>
       <span class="adjustment-status" role="status">{{ status }}</span>
       <div class="entity-adjustment-track">

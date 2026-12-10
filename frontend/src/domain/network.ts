@@ -3,7 +3,7 @@
  * Pure functions of the device list; `isDisabled` is injected so this module never reads the store.
  */
 import { Device } from '@/types/device';
-import { batteryLevel, compareByName, hasLowBattery, hasWeakLink, isBatteryPowered, isOnline, linkQuality } from './devices';
+import { batteryLevel, compareByName, hasLowBattery, hasWeakLink, isBatteryPowered, linkQuality } from './devices';
 import { freshnessPolicy, reportFreshness } from './devices/freshness';
 import { presentationStatus } from './devices/presentation';
 
@@ -12,6 +12,9 @@ export type NetworkSummary = {
   online: number;
   offline: number;
   notReporting: number;
+  starting: number;
+  unknown: number;
+  disabled: number;
   zigbeeRouters: number;
   zigbeeEndDevices: number;
   otherProtocols: number;
@@ -25,12 +28,31 @@ export function summarizeNetwork(
   now: number = Date.now()
 ): NetworkSummary {
   const zigbee = devices.filter((d) => d.connection_type === 'mqtt');
-  const online = devices.filter(isOnline).length;
+  const counts = { online: 0, offline: 0, notReporting: 0, starting: 0, unknown: 0, disabled: 0 };
+  for (const device of devices) {
+    switch (presentationStatus(device, isDisabled(device), now)) {
+      case 'online':
+        counts.online += 1;
+        break;
+      case 'offline':
+        counts.offline += 1;
+        break;
+      case 'not-reporting':
+        counts.notReporting += 1;
+        break;
+      case 'starting':
+        counts.starting += 1;
+        break;
+      case 'disabled':
+        counts.disabled += 1;
+        break;
+      default:
+        counts.unknown += 1;
+    }
+  }
   return {
     total: devices.length,
-    online,
-    offline: devices.filter((d) => presentationStatus(d, isDisabled(d), now) === 'offline').length,
-    notReporting: devices.filter((d) => presentationStatus(d, isDisabled(d), now) === 'not-reporting').length,
+    ...counts,
     zigbeeRouters: zigbee.filter((d) => !isBatteryPowered(d)).length,
     zigbeeEndDevices: zigbee.filter(isBatteryPowered).length,
     otherProtocols: devices.length - zigbee.length,
@@ -60,7 +82,17 @@ export type DeviceFilters = {
   query: string;
   protocol: 'all' | string;
   power: 'all' | 'battery' | 'mains';
-  status: 'all' | 'online' | 'quiet' | 'stale' | 'offline' | 'not-reporting' | 'disabled' | 'attention';
+  status:
+    | 'all'
+    | 'online'
+    | 'quiet'
+    | 'stale'
+    | 'offline'
+    | 'not-reporting'
+    | 'starting'
+    | 'unknown'
+    | 'disabled'
+    | 'attention';
 };
 export type DeviceSortKey = 'name' | 'signal' | 'battery' | 'lastSeen';
 export const DEFAULT_FILTERS: DeviceFilters = { query: '', protocol: 'all', power: 'all', status: 'all' };

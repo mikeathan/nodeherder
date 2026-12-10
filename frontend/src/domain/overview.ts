@@ -7,6 +7,7 @@ import type { Device } from '@/types/device';
 import { compareByName } from './devices';
 import { freshnessPolicy, reportFreshness } from './devices/freshness';
 import { needsAttention, type AttentionReason } from './network';
+import { PRESENTATION_LABEL } from './devices/presentation';
 
 /** Reasons shown in the calm Overview, ranked by consequence. */
 export type OverviewReason = AttentionReason | 'stale' | 'quiet';
@@ -40,11 +41,11 @@ export function overviewIssues(devices: Device[], isDisabled: (device: Device) =
 
 /** Human label for one reason; UI owns tone/icon mapping. */
 export const OVERVIEW_REASON_LABEL: Readonly<Record<OverviewReason, string>> = {
-  offline: 'Offline',
-  'not-reporting': 'Not reporting',
+  offline: PRESENTATION_LABEL.offline,
+  'not-reporting': PRESENTATION_LABEL['not-reporting'],
   stale: 'Stale report',
   quiet: 'Quiet',
   'low-battery': 'Low battery',
   'weak-link': 'Weak signal',
-  disabled: 'Disabled',
+  disabled: PRESENTATION_LABEL.disabled,
 };

@@ -26,7 +26,7 @@
 
   type DeviceLayout = 'cards' | 'table';
 
-  const STATUS_VALUES: readonly DeviceFilters['status'][] = ['all', 'online', 'quiet', 'stale', 'not-reporting', 'offline', 'disabled', 'attention'];
+  const STATUS_VALUES: readonly DeviceFilters['status'][] = ['all', 'online', 'quiet', 'stale', 'not-reporting', 'starting', 'unknown', 'offline', 'disabled', 'attention'];
   const POWER_VALUES: readonly DeviceFilters['power'][] = ['all', 'battery', 'mains'];
 
   const { devices, initialized, isDeviceDisabled } = useHub();

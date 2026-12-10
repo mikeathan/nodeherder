@@ -45,14 +45,19 @@ export const PRESENTATION_TONE: Readonly<Record<DevicePresentationStatus, 'ok' |
   'not-reporting': 'warn',
 };
 
+/** Short explanatory copy shared by tiles, cards and panel surfaces. */
+export const PRESENTATION_DETAIL: Readonly<Record<DevicePresentationStatus, string>> = {
+  online: '',
+  offline: 'Last seen',
+  disabled: '',
+  unknown: 'No updates yet',
+  starting: 'Waiting for first report',
+  'not-reporting': 'Last known',
+};
+
 /** Restored/offline values are last-known, never a fresh reading. */
 export function isLastKnownStatus(status: DevicePresentationStatus): boolean {
   return status === 'starting' || status === 'not-reporting' || status === 'offline';
-}
-
-/** Only confirmed-offline values are hidden on the compact tile/card. */
-export function hidesCompactValue(status: DevicePresentationStatus): boolean {
-  return status === 'offline' || status === 'disabled' || status === 'unknown';
 }
 
 /**

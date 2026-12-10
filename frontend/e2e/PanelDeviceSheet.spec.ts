@@ -80,6 +80,7 @@ test('unknown availability is not labelled removed', { tag: '@responsive' }, asy
   const sheet = page.getByRole('dialog', { name: `${MOCK.livingRoomLight.name} details` });
   await expect(sheet.locator('.nh-ps-state')).toContainText('Unknown');
   await expect(sheet.locator('.nh-ps-state')).not.toContainText('Removed');
+  await expect(sheet.locator('.nh-ps-hero strong')).toHaveText('No reading yet');
 });
 
 test('restored unknown past the grace is not reporting on the panel', { tag: '@responsive' }, async ({ page }) => {

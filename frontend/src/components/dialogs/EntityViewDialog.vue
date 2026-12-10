@@ -5,6 +5,7 @@
   import { useEntityDialog } from '@/composables/useEntityDialog';
   import { useHistoryQuery } from '@/composables/useHistoryQuery';
   import { useMediaQuery } from '@/composables/useMediaQuery';
+  import { isLastKnownStatus, PRESENTATION_DETAIL, PRESENTATION_LABEL } from '@/domain/devices/presentation';
   import {
     binaryStateOf,
     controlOf,
@@ -52,26 +53,12 @@
       adjustment.value.data === undefined ||
       adjustment.value.data === ''
   );
+  const displayUnknown = computed(() => unknownCurrent.value || presentation.value === 'unknown');
   const current = computed(() =>
-    adjustment.value && !unknownCurrent.value ? formatExposeValue(adjustment.value) : 'Unknown'
+    adjustment.value && !displayUnknown.value ? formatExposeValue(adjustment.value) : 'Unknown'
   );
-  const lastKnown = computed(() => ['starting', 'not-reporting', 'offline'].includes(presentation.value));
-  const warningText = computed(() => {
-    switch (presentation.value) {
-      case 'offline':
-        return 'Offline';
-      case 'not-reporting':
-        return 'Not reporting';
-      case 'starting':
-        return 'Starting';
-      case 'unknown':
-        return 'No readings yet';
-      case 'disabled':
-        return 'Device disabled';
-      default:
-        return '';
-    }
-  });
+  const lastKnown = computed(() => !displayUnknown.value && isLastKnownStatus(presentation.value));
+  const warningText = computed(() => PRESENTATION_LABEL[presentation.value] ?? '');
   const latest = computed(() => {
     const data = series.value?.data ?? [];
     for (let i = data.length - 1; i >= 0; i--) if (data[i].value !== null) return data[i];
@@ -160,19 +147,25 @@
         {{ warningText }} · controls unavailable
       </p>
       <div class="entity-primary">
-        <EntityAdjustment v-if="adjustable" :key="selected" :device="device" :expose="adjustment" :last-known="lastKnown" />
+        <EntityAdjustment
+          v-if="adjustable"
+          :key="selected"
+          :device="device"
+          :expose="adjustment"
+          :last-known="lastKnown"
+          :force-unknown="displayUnknown" />
         <template v-else>
           <template v-if="adjustment.name === 'energy'">
             <EntityMeter :reading="current" />
             <p class="entity-seen">Device seen <RelativeTime :value="device.last_seen" /></p>
-            <p v-if="lastKnown" class="entity-last-known"><span>Last known</span> value</p>
+            <p v-if="lastKnown" class="entity-last-known"><span>{{ PRESENTATION_DETAIL['not-reporting'] }}</span> value</p>
           </template>
-          <EntityReadout v-else :expose="adjustment" :reading="current" :unknown="unknownCurrent" :seen="device.last_seen" :last-known="lastKnown" />
-          <p v-if="unknownCurrent && latest" class="entity-readout-note">
+          <EntityReadout v-else :expose="adjustment" :reading="current" :unknown="displayUnknown" :seen="device.last_seen" :last-known="lastKnown" />
+          <p v-if="displayUnknown && latest" class="entity-readout-note">
             Latest recorded {{ formatExposeValue(adjustment, latest.value) }} ·
             <RelativeTime :value="latest.timestamp" />
           </p>
-          <p v-else-if="unknownCurrent" class="entity-readout-note">No reading reported.</p>
+          <p v-else-if="displayUnknown" class="entity-readout-note">No reading reported.</p>
           <div v-if="writable" class="entity-writable">
             <span class="entity-control-label">{{ controlLabel(adjustment) }}</span>
             <ExposeControl :device="device" :expose="adjustment" expanded />

@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue';
 import type { Expose } from '@/types/device';
-import { findDevice, presentationStatusOf, statusOf } from './useHub';
+import { findDevice, presentationStatusOf } from './useHub';
 import { useNow } from './useClock';
 import { controlOf, isWritable } from '@/domain/exposes';
 
@@ -23,7 +23,6 @@ export function useEntityDialog(deviceId: string, exposeName: string) {
   const now = useNow();
   const device = computed(() => findDevice(deviceId));
   const expose = computed(() => device.value?.exposes[exposeName]);
-  const status = computed(() => (device.value ? statusOf(device.value) : 'missing'));
   const presentation = computed(() => (device.value ? presentationStatusOf(device.value, now.value) : 'unknown'));
   const related = computed(() => Object.values(device.value?.exposes ?? {}).filter(relevantControl));
   const adjustment = computed(() => device.value?.exposes[selected.value]);
@@ -34,5 +33,5 @@ export function useEntityDialog(deviceId: string, exposeName: string) {
     if (e.name === exposeName) return true;
     return RELATED[exposeName]?.includes(e.name) ?? false;
   }
-  return { device, expose, adjustment, adjustable, selected, controls, related, status, presentation };
+  return { device, expose, adjustment, adjustable, selected, controls, related, presentation };
 }

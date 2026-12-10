@@ -14,6 +14,9 @@ describe('network summary', () => {
     expect(s.total).toBe(13);
     expect(s.online + s.offline).toBe(13);
     expect(s.notReporting).toBe(0);
+    expect(s.starting).toBe(0);
+    expect(s.unknown).toBe(0);
+    expect(s.disabled).toBe(0);
     expect(s.zigbeeRouters + s.zigbeeEndDevices).toBe(13);
     expect(s.otherProtocols).toBe(0);
   });
@@ -54,6 +57,8 @@ describe('filter and sort', () => {
     expect(summarizeNetwork([notReporting, starting, unknown], never, NOW)).toMatchObject({
       total: 3,
       notReporting: 1,
+      starting: 1,
+      unknown: 1,
       offline: 0,
     });
     expect(needsAttention([notReporting, starting, unknown], never, NOW)).toEqual([

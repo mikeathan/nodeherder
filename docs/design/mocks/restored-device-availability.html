@@ -407,7 +407,7 @@
                 <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="m7 17 10-10" stroke-linecap="round"/></svg>
                 <div><strong>Offline</strong><span>Last seen 1 h ago · controls unavailable</span></div>
               </div>
-              <div class="big-reading"><strong>Offline</strong><span class="unit">last value hidden</span></div>
+              <div class="big-reading is-last-known"><strong>41%</strong><span class="last-known">Last known</span><span class="unit">humidity</span></div>
               <div class="chart" style="display:grid; place-items:center;">
                 <span style="color: var(--muted); font-size: .78rem;">No current reading. History remains available.</span>
               </div>
@@ -451,7 +451,8 @@
             </div>
             <p style="color: var(--muted); font-size: .74rem; margin-top: .9rem;">
               The header summary should read “12 online · 3 not reporting · 2 offline” rather than
-              counting only confirmed offline devices.
+              counting only confirmed offline devices. The implementation keeps the existing status
+              select; the chips above are a visual grouping of the same buckets.
             </p>
           </div>
         </div>

@@ -6,6 +6,7 @@
   import { computed } from 'vue';
   import type { Device } from '@/types/device';
   import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
+  import { PRESENTATION_DETAIL } from '@/domain/devices/presentation';
   import { useNow } from '@/composables/useClock';
   import RelativeTime from '@/components/ui/RelativeTime.vue';
 
@@ -20,8 +21,8 @@
   /** Screen-reader and visible copy for one freshness band. */
   const prefix = computed(() => {
     if (props.short) return '';
-    if (props.mode === 'seen') return 'Last known';
-    return freshness.value === 'stale' ? 'Last known' : 'Updated';
+    if (props.mode === 'seen') return PRESENTATION_DETAIL['not-reporting'];
+    return freshness.value === 'stale' ? PRESENTATION_DETAIL['not-reporting'] : 'Updated';
   });
   const suffix = computed(() => (freshness.value === 'quiet' ? ' · not reporting' : freshness.value === 'stale' ? ' · stale' : ''));
 </script>
@@ -35,7 +36,7 @@
     <RelativeTime v-if="compact" :value="device.last_seen" />
     <template v-else><template v-if="prefix">{{ prefix }} </template><RelativeTime :value="device.last_seen" />{{ suffix }}</template>
   </span>
-  <span v-else-if="!compact" class="nh-freshness is-unknown">No updates yet</span>
+  <span v-else-if="!compact" class="nh-freshness is-unknown">{{ PRESENTATION_DETAIL.unknown }}</span>
 </template>
 
 <style scoped>

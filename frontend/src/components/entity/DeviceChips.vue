@@ -10,7 +10,7 @@
   import { protocolIcon } from '@/components/ui/icons';
   import UiChip from '@/components/ui/UiChip.vue';
 
-  const props = defineProps<{ device: Device }>();
+  const props = withDefaults(defineProps<{ device: Device; readings?: boolean }>(), { readings: true });
   const protocol = computed(() => resolveProtocol(props.device.connection_type));
   const link = computed(() => linkChip(props.device));
   const power = computed(() => powerChip(props.device));
@@ -18,8 +18,8 @@
 
 <template>
   <UiChip :icon-path="protocolIcon(device.connection_type)" :class="`is-proto-${protocol.id}`">{{ protocol.label }}</UiChip>
-  <UiChip v-if="link" :icon="link.icon" :tone="link.tone" :title="link.title">{{ link.label }}</UiChip>
-  <UiChip v-if="power" :icon="power.icon" :tone="power.tone">{{ power.label }}</UiChip>
+  <UiChip v-if="readings && link" :icon="link.icon" :tone="link.tone" :title="link.title">{{ link.label }}</UiChip>
+  <UiChip v-if="readings && power" :icon="power.icon" :tone="power.tone">{{ power.label }}</UiChip>
 </template>
 
 <style scoped>

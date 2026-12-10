@@ -5,6 +5,7 @@
   import { exposeIcon } from '@/components/ui/icons';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import RelativeTime from '@/components/ui/RelativeTime.vue';
+  import { PRESENTATION_DETAIL } from '@/domain/devices/presentation';
   const props = defineProps<{
     expose: Expose;
     reading: string;
@@ -38,7 +39,7 @@
       <div class="readout-text">
         <div class="readout-value" :class="{ 'is-unknown': unknown }">
           {{ reading }}
-          <span v-if="lastKnown" class="readout-last-known">Last known</span>
+          <span v-if="lastKnown" class="readout-last-known">{{ PRESENTATION_DETAIL['not-reporting'] }}</span>
         </div>
         <p>Device seen <RelativeTime :value="seen" /></p>
       </div>

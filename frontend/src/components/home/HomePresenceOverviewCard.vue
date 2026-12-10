@@ -2,13 +2,22 @@
   import { computed } from 'vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
-  import { useHub } from '@/composables/useHub';
+  import { presentationStatusOf, useHub } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
+  import { PRESENTATION_LABEL } from '@/domain/devices/presentation';
   import { PRESENCE_COPY, presenceOverviewModel } from '@/domain/spatial/presence';
   import HomePresenceOverview from './HomePresenceOverview.vue';
 
   const props = defineProps<{ editing?: boolean; busy?: boolean }>();
-  const { devices, statusOf } = useHub();
-  const model = computed(() => presenceOverviewModel(devices.value, !!props.editing, statusOf));
+  const { devices } = useHub();
+  const now = useNow();
+  const model = computed(() =>
+    presenceOverviewModel(
+      devices.value,
+      !!props.editing,
+      (device) => PRESENTATION_LABEL[presentationStatusOf(device, now.value)]
+    )
+  );
   defineEmits<{ remove: [] }>();
 </script>
 

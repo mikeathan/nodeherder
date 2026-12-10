@@ -249,7 +249,7 @@
             {{ duplicates }} duplicate {{ duplicates === 1 ? 'track' : 'tracks' }} suppressed · Grid
             {{ spacing }}
           </p>
-          <p v-if="!online" class="nh-muted">Device or hub connection is offline.</p>
+          <p v-if="!online" class="nh-muted">Device or hub is not reporting.</p>
           <p v-else-if="!tracks.length" class="nh-muted">
             No current tracks. Check the mapping and tracking settings, or wait for fresh coordinate updates.
           </p>

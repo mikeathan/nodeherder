@@ -78,7 +78,7 @@ Alternatives considered:
 | FR-02 | `PanelMode.vue`, `PanelButton.vue`, `PanelDeviceSheet.vue` | Panel e2e for not-reporting tile/sheet | PASS: panel and sheet e2e |
 | FR-03 / AC-13/AC-14 | Commands and contracts | Existing command tests; diff review | PASS: online-only gating unchanged; no contract diff |
 | FR-04 / AC-12 | Status components | Text/icon/accessible-name assertions | PASS: text + icon chips/warnings |
-| NFR-01/02 | All | Shared clock; full Jest/lint/build/e2e desktop+mobile | PASS: Jest 185/1278; lint 0 errors; build/type-check; desktop 252/9; mobile 96 |
+| NFR-01/02 | All | Shared clock; full Jest/lint/build/e2e desktop+mobile | PASS: Jest 185/1278; lint 0 errors; build/type-check; desktop 254/9; mobile 96 |
 
 ## Debt, risks, exceptions
 

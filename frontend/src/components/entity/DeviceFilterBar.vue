@@ -4,6 +4,7 @@
   import { Device } from '@/types/device';
   import { DeviceFilters } from '@/domain/network';
   import { resolveProtocol } from '@/domain/devices';
+  import { PRESENTATION_LABEL } from '@/domain/devices/presentation';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import UiSelect from '@/components/ui/UiSelect.vue';
 
@@ -18,13 +19,15 @@
   });
   const statuses = [
     { value: 'all', label: 'Any status' },
-    { value: 'online', label: 'Online' },
+    { value: 'online', label: PRESENTATION_LABEL.online },
     { value: 'attention', label: 'Needs a look' },
-    { value: 'not-reporting', label: 'Not reporting' },
+    { value: 'not-reporting', label: PRESENTATION_LABEL['not-reporting'] },
+    { value: 'starting', label: PRESENTATION_LABEL.starting },
+    { value: 'unknown', label: PRESENTATION_LABEL.unknown },
     { value: 'quiet', label: 'Quiet (online)' },
     { value: 'stale', label: 'Stale' },
-    { value: 'offline', label: 'Offline' },
-    { value: 'disabled', label: 'Disabled' },
+    { value: 'offline', label: PRESENTATION_LABEL.offline },
+    { value: 'disabled', label: PRESENTATION_LABEL.disabled },
   ];
   const powers = [
     { value: 'all', label: 'Any power' },

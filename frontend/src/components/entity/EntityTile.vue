@@ -22,7 +22,7 @@
   import FreshnessLabel from './FreshnessLabel.vue';
   import RelativeTime from '@/components/ui/RelativeTime.vue';
   import { findDevice, presentationStatusOf } from '@/composables/useHub';
-  import { isLastKnownStatus, PRESENTATION_LABEL, type DevicePresentationStatus } from '@/domain/devices/presentation';
+  import { isLastKnownStatus, PRESENTATION_DETAIL, PRESENTATION_LABEL, type DevicePresentationStatus } from '@/domain/devices/presentation';
   import { useDeviceCommand } from '@/composables/useDeviceCommand';
   import { emitOpenEntityViewDialog } from '@/contracts/dialog-events';
   import UiIcon from '@/components/ui/UiIcon.vue';
@@ -35,8 +35,15 @@
   const device = computed(() => findDevice(props.deviceId));
   const entity = computed<Expose | undefined>(() => device.value?.exposes[props.expose]);
   const now = useNow();
-  const presentation = computed(() => (device.value ? presentationStatusOf(device.value, now.value) : 'missing'));
-  const lastKnown = computed(() => (device.value ? isLastKnownStatus(presentation.value as DevicePresentationStatus) : false));
+  const presentation = computed<DevicePresentationStatus | 'missing'>(() =>
+    device.value ? presentationStatusOf(device.value, now.value) : 'missing'
+  );
+  const displayValue = computed(() => (entity.value ? formatExposeValue(entity.value) : '—'));
+  const hasReading = computed(() => displayValue.value !== '—' && displayValue.value !== 'Unknown');
+  const lastKnown = computed(() => {
+    if (presentation.value === 'missing' || presentation.value === 'offline') return false;
+    return isLastKnownStatus(presentation.value) && hasReading.value;
+  });
   const statusLabel = computed(() =>
     presentation.value === 'missing' ? 'Removed' : PRESENTATION_LABEL[presentation.value]
   );
@@ -69,7 +76,7 @@
     if (presentation.value === 'offline') return 'Offline';
     if (presentation.value === 'disabled') return 'Disabled';
     if (presentation.value === 'unknown') return '—';
-    return entity.value ? formatExposeValue(entity.value) : 'Not reported';
+    return displayValue.value;
   });
 
   function toggle() {
@@ -121,17 +128,17 @@
         <UiIcon v-else-if="presentation === 'unknown'" name="unknown" />
         <UiIcon v-else-if="presentation === 'not-reporting'" name="warn" />
         {{ value }}
-        <span v-if="lastKnown && presentation !== 'offline'" class="nh-tile-last-known">Last known</span>
+        <span v-if="lastKnown" class="nh-tile-last-known">{{ PRESENTATION_DETAIL['not-reporting'] }}</span>
       </span>
       <span v-if="device" class="nh-tile-meta">
         <UiIcon name="clock" class="nh-tile-age-icon" />
         <template v-if="presentation === 'online'">
-          <span class="sr-only">Last known </span>
+          <span class="sr-only">Report age </span>
           <FreshnessLabel class="nh-tile-age" :device="device" short mode="updated" />
         </template>
         <template v-else-if="presentation === 'starting'">
           <span class="nh-tile-state is-starting">{{ statusLabel }}</span>
-          <span>· waiting for first report</span>
+          <span>· {{ PRESENTATION_DETAIL.starting }}</span>
         </template>
         <template v-else-if="presentation === 'not-reporting'">
           <span class="nh-tile-state is-not-reporting">{{ statusLabel }}</span>
@@ -145,7 +152,7 @@
           <span>{{ statusLabel }}</span>
         </template>
         <template v-else-if="presentation === 'unknown'">
-          <span>{{ statusLabel }} · no updates yet</span>
+          <span>{{ statusLabel }} · {{ PRESENTATION_DETAIL.unknown }}</span>
         </template>
         <template v-else>
           <span>{{ statusLabel }}</span>

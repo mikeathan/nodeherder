@@ -100,6 +100,13 @@ The restore grace is the one open decision:
   `offline`. Stronger semantics, but hides last-known values and needs a new
   availability/restore contract; not recommended for the first fix.
 
+## Implementation
+
+Implemented by [spec 111](../../specs/111-restored-device-availability/spec.md). The
+shipped UI keeps the existing status select rather than introducing filter chips, and
+the detail dialog keeps last-known values visible with an explicit **Last known** chip
+for offline devices. The mock has been updated to reflect both decisions.
+
 ## Mock
 
 Open [restored-device-availability.html](mocks/restored-device-availability.html) in a

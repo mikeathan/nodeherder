@@ -45,7 +45,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: Implemented (local
   no duplication with stale/offline.
 - Jest: 185 suites / 1278 tests pass.
 - `npm run lint`: 0 errors (115 pre-existing warnings); build and type-check pass.
-- Browser suites: desktop 252 passed / 9 skipped; mobile 96 passed. New coverage:
+- Browser suites: desktop 254 passed / 9 skipped; mobile 96 passed. New coverage:
   restored tile/card/dialog, not-reporting filter, panel card/sheet, unknown wording.
 - Backend untouched; no backend test rerun (no backend source change).
 - Residual: physical tablet wake-lock/PWA checks and maintainer review remain.
