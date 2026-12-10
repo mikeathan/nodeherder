@@ -10,6 +10,7 @@ import (
 	"node-herder/utils"
 	"node-herder/utils/storage"
 	"sort"
+	"strings"
 	"sync"
 	"sync/atomic"
 )
@@ -26,6 +27,13 @@ type Engine interface { // TODO: might need to move it to Models????
 	Load(id string) (Automation, error)
 	IsAutomationEnabled(id string) bool
 	GetAllTriggers() []Automation
+	GetInventory() []AutomationInventory
+	Retarget(fromID string, automation Automation) error
+	History(automationID string) []AutomationRun
+	HistoryGeneration(automationID string) uint64
+	HistorySnapshot(automationID string) ([]AutomationRun, uint64)
+	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64)
+	ClearHistory(automationID string)
 	WithStorage(storage storage.Storage[Automation])
 }
 
@@ -40,6 +48,16 @@ func WithNotifier(sender NotificationSender) EngineOption {
 	return func(e *AutomationEngine) { e.notifier = sender }
 }
 
+// WithRunHistory replaces the engine's default recorder. The controller uses
+// this to install a recorder whose observer broadcasts live run events.
+func WithRunHistory(history *RunHistory) EngineOption {
+	return func(e *AutomationEngine) {
+		if history != nil {
+			e.runHistory = history
+		}
+	}
+}
+
 type AutomationEngine struct {
 	mqttClient mqtt.MqttClient
 	registrar  services.DeviceRegistrar
@@ -47,9 +65,13 @@ type AutomationEngine struct {
 	handlers   []AutomationHandler
 	notifier   NotificationSender
 	// Storage owns recipes; ready is the single source for published runtime reads.
-	readyMu  sync.RWMutex
-	ready    map[string]Automation
-	updateMu sync.Mutex
+	// rejected records stored recipes that failed to configure; it is guarded by
+	// readyMu so inventory reads see one consistent generation.
+	readyMu    sync.RWMutex
+	ready      map[string]Automation
+	rejected   map[string]automationRejection
+	runHistory *RunHistory
+	updateMu   sync.Mutex
 	// A reload requested while updateMu is owned is deferred, never dropped.
 	reloadPending atomic.Bool
 }
@@ -69,6 +91,8 @@ func NewEngine(handlerFactory []AutomationHandler, registrar services.DeviceRegi
 		storage:    storage,
 		handlers:   handlerFactory,
 		ready:      make(map[string]Automation),
+		rejected:   make(map[string]automationRejection),
+		runHistory: NewRunHistory(),
 	}
 	for _, opt := range opts {
 		opt(engine)
@@ -144,6 +168,81 @@ func (a *AutomationEngine) GetAllTriggers() []Automation {
 	return all
 }
 
+// GetInventory returns every stored recipe that is not intentionally retired,
+// including recipes that failed to configure. Ready generations win over any
+// stale rejection for the same id. The result is sorted by automation id and is
+// safe to marshal directly to the browser.
+func (a *AutomationEngine) GetInventory() []AutomationInventory {
+	a.readyMu.RLock()
+	ready := make(map[string]Automation, len(a.ready))
+	for id, automation := range a.ready {
+		ready[id] = automation
+	}
+	rejected := make(map[string]automationRejection, len(a.rejected))
+	for id, rejection := range a.rejected {
+		rejected[id] = rejection
+	}
+	a.readyMu.RUnlock()
+
+	ids := make([]string, 0, len(ready)+len(rejected))
+	for id := range ready {
+		ids = append(ids, id)
+	}
+	for id := range rejected {
+		if _, ok := ready[id]; !ok {
+			ids = append(ids, id)
+		}
+	}
+	sort.Strings(ids)
+
+	inventory := make([]AutomationInventory, 0, len(ids))
+	for _, id := range ids {
+		if automation, ok := ready[id]; ok {
+			inventory = append(inventory, AutomationInventory{
+				Automation: automation,
+				Status:     AutomationReady,
+			})
+			continue
+		}
+		rejection := rejected[id]
+		if rejection.status == automationDisabled {
+			continue
+		}
+		inventory = append(inventory, AutomationInventory{
+			Automation: rejection.automation,
+			Status:     rejection.status,
+			Issue:      rejection.issue,
+		})
+	}
+	return inventory
+}
+
+// History returns a copy of one automation's bounded run records.
+func (a *AutomationEngine) History(automationID string) []AutomationRun {
+	return a.runHistory.List(automationID)
+}
+
+// HistoryGeneration returns the current generation for one automation's history.
+func (a *AutomationEngine) HistoryGeneration(automationID string) uint64 {
+	return a.runHistory.Generation(automationID)
+}
+
+// HistorySnapshot returns bounded records and their generation atomically.
+func (a *AutomationEngine) HistorySnapshot(automationID string) ([]AutomationRun, uint64) {
+	return a.runHistory.Snapshot(automationID)
+}
+
+// ClearHistorySnapshot clears one automation's history and returns the empty
+// snapshot with its new generation atomically.
+func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64) {
+	return a.runHistory.ClearSnapshot(automationID)
+}
+
+// ClearHistory removes one automation's in-memory run records.
+func (a *AutomationEngine) ClearHistory(automationID string) {
+	a.runHistory.Clear(automationID)
+}
+
 func (a *AutomationEngine) Load(id string) (Automation, error) {
 	a.readyMu.RLock()
 	defer a.readyMu.RUnlock()
@@ -204,7 +303,13 @@ func (a *AutomationEngine) DeleteTrigger(id string, triggerId int) error {
 }
 
 func (a *AutomationEngine) Delete(id string) error {
-	return a.withUpdate(func() error { return a.removeAutomation(id, true) })
+	return a.withUpdate(func() error {
+		if err := a.removeAutomation(id, true); err != nil {
+			return err
+		}
+		a.runHistory.Clear(id)
+		return nil
+	})
 }
 
 // Initialize never blocks: while another update owns the gate, the reload is
@@ -223,13 +328,25 @@ func (a *AutomationEngine) reload() error {
 
 	seen := make(map[string]bool, len(automations))
 	for _, automation := range automations {
-		seen[automation.GetId()] = true
+		id := automation.GetId()
+		seen[id] = true
 		err := a.publishAutomation(automation, false)
 		if err != nil {
-			utils.LogErrorf("configure automation id %s failed. Error=%s", automation.GetId(), err.Error())
+			a.recordRejection(automation, err)
+			utils.LogErrorf("configure automation id %s failed. Error=%s", id, err.Error())
 			continue
 		}
+		a.clearRejection(id)
 	}
+	// A recipe removed outside the engine (file deletion, restore) must not leave a
+	// stale inventory entry behind.
+	a.readyMu.Lock()
+	for id := range a.rejected {
+		if !seen[id] {
+			delete(a.rejected, id)
+		}
+	}
+	a.readyMu.Unlock()
 	for _, old := range a.GetAllTriggers() {
 		if !seen[old.GetId()] {
 			if err := a.removeAutomation(old.GetId(), false); err != nil {
@@ -279,6 +396,9 @@ func (a *AutomationEngine) publishAutomation(automation Automation, persist bool
 	// Bind outbound notifications onto this exact generation (post-clone,
 	// post-Configure): notify actions carry no sender through JSON.
 	bindNotifier(automation, a.notifier)
+	// Bind the run recorder onto the published generation. Recording is
+	// observational and happens after execution returns.
+	bindRunObserver(automation, a.runHistory)
 	id := automation.GetId()
 	return a.changeHandlers(automation, func() error {
 		if persist {
@@ -288,6 +408,7 @@ func (a *AutomationEngine) publishAutomation(automation Automation, persist bool
 		}
 		a.readyMu.Lock()
 		a.ready[id] = automation
+		delete(a.rejected, id)
 		a.readyMu.Unlock()
 		return nil
 	})
@@ -303,9 +424,183 @@ func (a *AutomationEngine) removeAutomation(id string, persist bool) error {
 		}
 		a.readyMu.Lock()
 		delete(a.ready, id)
+		delete(a.rejected, id)
 		a.readyMu.Unlock()
 		return nil
 	})
+}
+
+// bindRunObserver attaches the engine recorder to the published generation.
+func bindRunObserver(automation Automation, observer RunObserver) {
+	if observer == nil {
+		return
+	}
+	if bindable, ok := automation.(interface {
+		BindRunObserver(RunObserver)
+	}); ok {
+		bindable.BindRunObserver(observer)
+	}
+}
+
+// recordRejection keeps an inactive stored recipe visible in the inventory.
+// An active generation is never replaced by a failed reload attempt.
+func (a *AutomationEngine) recordRejection(automation Automation, err error) {
+	if automation == nil || err == nil {
+		return
+	}
+	id := automation.GetId()
+	a.readyMu.Lock()
+	defer a.readyMu.Unlock()
+	if _, ok := a.ready[id]; ok {
+		return
+	}
+	a.rejected[id] = newAutomationRejection(automation, err)
+}
+
+func (a *AutomationEngine) clearRejection(id string) {
+	a.readyMu.Lock()
+	delete(a.rejected, id)
+	a.readyMu.Unlock()
+}
+
+// rejectionStatus reports the current inventory status for an inactive recipe.
+func (a *AutomationEngine) rejectionStatus(id string) (AutomationStatus, bool) {
+	a.readyMu.RLock()
+	defer a.readyMu.RUnlock()
+	rejection, ok := a.rejected[id]
+	return rejection.status, ok
+}
+
+// Retarget moves an inactive stored recipe to a replacement host device. It
+// validates the target and every host-property reference, forces the moved
+// recipe disabled, writes the new file before deleting the old one, and rolls
+// back the new generation if the old file cannot be removed. The operation is
+// serialised with saves by the engine update gate.
+func (a *AutomationEngine) Retarget(fromID string, automation Automation) error {
+	return a.withUpdate(func() error {
+		if fromID == "" {
+			return errors.New("re-target requires a source automation id")
+		}
+		if automation == nil {
+			return errors.New("re-target requires an automation")
+		}
+		newID := automation.GetId()
+		if newID == "" {
+			return errors.New("re-target requires a replacement device id")
+		}
+		if newID == fromID {
+			return errors.New("re-target requires a different replacement device")
+		}
+		// Validate and publish a private copy so a failed move cannot mutate the
+		// caller's draft or published object.
+		automation, err := cloneAutomation(automation)
+		if err != nil {
+			return fmt.Errorf("clone replacement recipe: %w", err)
+		}
+		if _, err := a.Load(fromID); err == nil {
+			return errors.New("automation is active; edit it in place instead")
+		}
+		status, rejected := a.rejectionStatus(fromID)
+		if rejected && status == automationDisabled {
+			return errors.New("source automation is retired because its device is disabled")
+		}
+		if !rejected || status != AutomationMissingDevice {
+			return errors.New("re-target requires an automation whose source device is missing")
+		}
+		if _, err := a.storage.Load(fromID); err != nil {
+			return fmt.Errorf("source automation %s not found", fromID)
+		}
+		if _, err := a.storage.Load(newID); err == nil {
+			return fmt.Errorf("device %s already has an automation", newID)
+		}
+		if _, err := a.Load(newID); err == nil {
+			return fmt.Errorf("device %s already has an automation", newID)
+		}
+		bridgeInfo, err := a.registrar.FindBridgeInfo(newID)
+		if err != nil {
+			return fmt.Errorf("replacement device %s not found", newID)
+		}
+		if bridgeInfo != nil && bridgeInfo.Disabled {
+			return fmt.Errorf("replacement device %s is disabled", newID)
+		}
+		device, err := a.registrar.LookupById(newID)
+		if err != nil {
+			return fmt.Errorf("replacement device %s not found", newID)
+		}
+		if err := validateRecipeHost(device, automation); err != nil {
+			return err
+		}
+
+		// A different model may interpret the same property names differently;
+		// the user must review and enable the moved recipe explicitly.
+		automation.SetEnabled(false)
+		if err := a.publishAutomation(automation, true); err != nil {
+			return err
+		}
+		if err := a.removeAutomation(fromID, true); err != nil {
+			// Keep the new generation from running while the old file is still
+			// present. A failed rollback is visible on the next reload.
+			if rollbackErr := a.removeAutomation(newID, true); rollbackErr != nil {
+				utils.LogErrorf("re-target rollback failed for %s -> %s: %v; new recipe: %v", fromID, newID, err, rollbackErr)
+				return errors.Join(err, fmt.Errorf("rollback re-target: %w", rollbackErr))
+			}
+			return err
+		}
+		a.clearRejection(fromID)
+		a.clearRejection(newID)
+		a.runHistory.Clear(fromID)
+		a.runHistory.Clear(newID)
+		return nil
+	})
+}
+
+// validateRecipeHost verifies that every device-trigger and expose-condition
+// reference exists on the replacement host. Existence is necessary; semantic
+// equivalence between models remains a user review (spec 107 Q-04).
+func validateRecipeHost(device *devices.Device, automation Automation) error {
+	if device == nil {
+		return errors.New("replacement device is required")
+	}
+	seen := make(map[string]bool)
+	missing := make([]string, 0)
+	add := func(name string) {
+		if name == "" || seen[name] {
+			return
+		}
+		seen[name] = true
+		missing = append(missing, name)
+	}
+	for i, trigger := range automation.GetTriggers() {
+		if trigger == nil {
+			return fmt.Errorf("trigger %d is empty", i+1)
+		}
+		if _, sun := trigger.(*SunTrigger); !sun {
+			if _, ok := device.GetExpose(trigger.GetName()); !ok {
+				add(trigger.GetName())
+				if trigger.GetName() == "" {
+					add(fmt.Sprintf("trigger %d property", i+1))
+				}
+			}
+		}
+		// Sun triggers have no device-property primary input, but their
+		// conditions still read host exposes and must map to the new device.
+		for _, condition := range trigger.GetConditions() {
+			expose, ok := condition.(*ExposeCondition)
+			if !ok || expose == nil {
+				continue
+			}
+			if _, ok := device.GetExpose(expose.Name); !ok {
+				add(expose.Name)
+			}
+		}
+	}
+	if len(missing) == 0 {
+		return nil
+	}
+	if len(missing) > 5 {
+		missing = missing[:5]
+	}
+	return fmt.Errorf("properties not available on %s: %s", device.FriendlyName, strings.Join(missing, ", "))
 }
 
 func (a *AutomationEngine) changeHandlers(automation Automation, publish func() error) error {

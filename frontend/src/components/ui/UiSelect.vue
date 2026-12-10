@@ -5,8 +5,7 @@
    * payloads typed the way the hub expects.
    */
   import { computed } from 'vue';
-
-  export type SelectOption = { value: unknown; label: string; disabled?: boolean };
+  import type { SelectOption } from '@/types/select.type';
 
   const props = defineProps<{
     modelValue: unknown;
@@ -15,6 +14,7 @@
     label?: string;
     id?: string;
     invalid?: boolean;
+    describedby?: string;
     disabled?: boolean;
   }>();
   const emit = defineEmits<{ (e: 'update:modelValue', value: unknown): void }>();
@@ -57,6 +57,7 @@
     :value="selectedIndex"
     :aria-label="label"
     :aria-invalid="invalid || undefined"
+    :aria-describedby="describedby || undefined"
     :disabled="disabled"
     @input="onInput"
     @change="onChange">

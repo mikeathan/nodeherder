@@ -1,5 +1,6 @@
 /* eslint-disable no-console */
 import { hubStatePayload } from './state.mjs';
+import { appendAutomationRun } from './state.mjs';
 import { createMockToken } from './utils.mjs';
 import { registerHistoryRoute } from './history.mjs';
 import { getMetricsForDevice } from './metrics-mock.mjs';
@@ -343,6 +344,8 @@ export function registerRoutes(app) {
     const { triggerName, automationId } = req.body || {};
     console.log('triggerName:', triggerName);
     console.log('automationId:', automationId);
+    const run = appendAutomationRun({ automationId, triggerName, origin: 'manual', outcome: 'success' });
+    if (run) broadcastMessage('automationRun', run);
     res.json({ success: true });
   });
 

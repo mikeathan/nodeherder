@@ -451,7 +451,7 @@ func TestSaveAutomation(t *testing.T) {
 		err     error
 		message string
 	}{
-		{err: nil, message: ws.OperationSuccess},
+		{err: nil, message: ws.Automations},
 		{err: errors.New("error occurd"), message: ws.OperationFailed},
 	}
 
@@ -466,8 +466,8 @@ func TestSaveAutomation(t *testing.T) {
 	newItem := inputAutomations[0]
 
 	for _, testCase := range testCases {
-		wsHub.OnSaveAutomation(func(p interface{}) error {
-			return testCase.err
+		wsHub.OnSaveAutomation(func(p interface{}) (interface{}, error) {
+			return inputAutomations, testCase.err
 		})
 
 		wsData := &ws.EventMessage{Type: ws.SaveAutomation, Payload: newItem}
@@ -2399,4 +2399,114 @@ func TestCorrelatedSettingsSaveTargetsRequester(t *testing.T) {
 		t.Fatalf("unexpected settings result: %v", reply["payload"])
 	}
 	observer.expectNoFrame(t, 300*time.Millisecond)
+}
+
+func TestAutomationHistoryEvents(t *testing.T) {
+	wsHub := ws.NewWsHub()
+	wsHub.Start()
+	h := api.NewWsHandler(wsHub)
+	s, wsConn := NewTestWsServer(t, h)
+	t.Cleanup(func() {
+		_ = wsConn.Close()
+		s.Close()
+		_ = wsHub.Close()
+	})
+
+	wsHub.OnLoadAutomationHistory(func(p interface{}) (interface{}, error) {
+		if p.(map[string]interface{})["automationId"] != "a" {
+			return nil, errors.New("wrong id")
+		}
+		return map[string]interface{}{"automationId": "a", "records": []interface{}{}}, nil
+	})
+	SendMessage(t, wsConn, []byte(`{"type":"loadAutomationHistory","payload":{"automationId":"a"}}`))
+	_, raw, err := wsConn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event ws.EventMessage
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != ws.AutomationHistory {
+		t.Fatalf("event = %s, want %s", event.Type, ws.AutomationHistory)
+	}
+	if event.Payload.(map[string]interface{})["automationId"] != "a" {
+		t.Fatalf("payload = %+v", event.Payload)
+	}
+
+	wsHub.OnClearAutomationHistory(func(p interface{}) (interface{}, error) {
+		return map[string]interface{}{"automationId": "a", "records": []interface{}{}, "cleared": true}, nil
+	})
+	SendMessage(t, wsConn, []byte(`{"type":"clearAutomationHistory","payload":{"automationId":"a"}}`))
+	_, raw, err = wsConn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != ws.AutomationHistory {
+		t.Fatalf("clear event = %s", event.Type)
+	}
+	if event.Payload.(map[string]interface{})["automationId"] != "a" {
+		t.Fatalf("clear payload = %+v", event.Payload)
+	}
+
+	wsHub.OnRetargetAutomation(func(p interface{}) (interface{}, error) {
+		return []map[string]interface{}{{"id": "target", "status": "ready"}}, nil
+	})
+	SendMessage(t, wsConn, []byte(`{"type":"retargetAutomation","payload":{"fromId":"old","automation":{"id":"target"}}}`))
+	_, raw, err = wsConn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != ws.Automations {
+		t.Fatalf("retarget event = %s, want %s", event.Type, ws.Automations)
+	}
+}
+
+func TestAutomationHistoryErrorReplies(t *testing.T) {
+	wsHub := ws.NewWsHub()
+	wsHub.Start()
+	h := api.NewWsHandler(wsHub)
+	s, wsConn := NewTestWsServer(t, h)
+	t.Cleanup(func() {
+		_ = wsConn.Close()
+		s.Close()
+		_ = wsHub.Close()
+	})
+
+	wsHub.OnLoadAutomationHistory(func(interface{}) (interface{}, error) {
+		return nil, errors.New("history unavailable")
+	})
+	SendMessage(t, wsConn, []byte(`{"type":"loadAutomationHistory","payload":{"automationId":"a"}}`))
+	_, raw, err := wsConn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	var event ws.EventMessage
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != ws.OperationFailed || event.Payload != "history unavailable" {
+		t.Fatalf("history error = %s %+v", event.Type, event.Payload)
+	}
+
+	wsHub.OnRetargetAutomation(func(interface{}) (interface{}, error) {
+		return nil, errors.New("target occupied")
+	})
+	SendMessage(t, wsConn, []byte(`{"type":"retargetAutomation","payload":{"fromId":"old","automation":{"id":"target"}}}`))
+	_, raw, err = wsConn.ReadMessage()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &event); err != nil {
+		t.Fatal(err)
+	}
+	if event.Type != ws.OperationFailed || event.Payload != "target occupied" {
+		t.Fatalf("retarget error = %s %+v", event.Type, event.Payload)
+	}
 }

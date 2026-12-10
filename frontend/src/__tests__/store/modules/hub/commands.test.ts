@@ -120,9 +120,9 @@ describe('automation store commands (wire contract)', () => {
     capture.restore();
   });
 
-  test('save commits and sends saveAutomation with the automation unchanged', () => {
+  test('save commits and sends saveAutomation with the automation unchanged', async () => {
     const a = { id: 'a1', friendlyname: 'A', type: 'device', description: '', enabled: true, schedules: [], triggers: [] };
-    store.dispatch('automations/save', a);
+    await store.dispatch('automations/save', a);
     expect(store.getters['automations/find']('a1')).toEqual(a);
     expect(capture.frames).toEqual([{ type: 'saveAutomation', payload: a }]);
   });

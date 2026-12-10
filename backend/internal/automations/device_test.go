@@ -496,3 +496,72 @@ func TestConditionDependencyCancelsButDoesNotStartDelayedAction(t *testing.T) {
 	r.clock.Advance(5 * time.Second)
 	r.expectNothing(t)
 }
+
+func TestDependencyOnlyChangeRecordsNoRun(t *testing.T) {
+	r := newPresenceRig(t)
+	history := automations.NewRunHistory()
+	device, ok := r.automation.(*automations.Device)
+	if !ok {
+		t.Fatal("presence automation is not a device automation")
+	}
+	device.BindRunObserver(history)
+
+	r.report(map[string]any{"presence": true, "illuminance": 10.0})
+	before := len(history.List(presenceID))
+	if before == 0 {
+		t.Fatal("primary run was not recorded")
+	}
+	r.report(map[string]any{"illuminance": 100.0})
+	if got := len(history.List(presenceID)); got != before {
+		t.Fatalf("dependency-only change recorded a run: %d -> %d", before, got)
+	}
+}
+
+func TestDeviceRecordsRunOutcomes(t *testing.T) {
+	history := automations.NewRunHistory()
+	host := devices.NewDevice("host")
+	host.FriendlyName = "host"
+	entity := devices.NewEntity("action")
+	entity.Data.SetValue("pressed")
+	host.Exposes["action"] = entity
+
+	trigger := automations.NewDeviceTrigger("action")
+	trigger.Conditions = []automations.Condition{utils_test.NewExposeCondition("action", "pressed", utils.Equals)}
+	device := automations.NewDevice("host")
+	device.SetEnabled(true)
+	device.Triggers = automations.TriggerList{trigger}
+	device.BindRunObserver(history)
+
+	device.Evaluate(automations.NewDeviceEvent(host, map[string]interface{}{"action": "pressed"}))
+	records := history.List("host")
+	if len(records) != 1 || records[0].Origin != automations.AutomationOriginDevice || records[0].Outcome != automations.AutomationOutcomeSuccess {
+		t.Fatalf("device run = %+v", records)
+	}
+
+	// The action was never configured, so a manual run fails and must be recorded.
+	action := automations.NewTriggerAction()
+	action.Id = "target"
+	action.Exposes = []*automations.MqttTriggerActionExpose{{Name: "state", Data: "ON"}}
+	trigger.Actions = []automations.MqttAction{action}
+	if err := device.EvaluateTrigger(automations.NewManualEvent(host), "action"); err == nil {
+		t.Fatal("manual run unexpectedly succeeded")
+	}
+	records = history.List("host")
+	if len(records) != 2 || records[1].Origin != automations.AutomationOriginManual || records[1].Outcome != automations.AutomationOutcomeFailure {
+		t.Fatalf("manual run = %+v", records)
+	}
+	if records[1].Error == "" {
+		t.Fatal("failure reason not recorded")
+	}
+
+	sunDevice := automations.NewDevice("host-sun")
+	sunDevice.Triggers = automations.TriggerList{automations.NewSunTrigger("sunset", 0)}
+	sunDevice.BindRunObserver(history)
+	if err := sunDevice.EvaluateScheduledTrigger(automations.NewSunScheduledEvent(host), 0); err != nil {
+		t.Fatal(err)
+	}
+	sunRecords := history.List("host-sun")
+	if len(sunRecords) != 1 || sunRecords[0].Origin != automations.AutomationOriginSun || sunRecords[0].Outcome != automations.AutomationOutcomeSuccess {
+		t.Fatalf("sun run = %+v", sunRecords)
+	}
+}

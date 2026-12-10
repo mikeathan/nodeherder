@@ -7,7 +7,7 @@ import { ExposeAccessModes, ExposeCategories, ExposeTypes } from '@/types/device
 import { exposeDisplayLabel, exposeLabel } from '@/domain/exposes';
 import { isPresetExpose } from '@/configs/automation/device.config';
 import { EqualityOperators, NumericOperators } from '@/contracts/automations';
-import type { SelectOption } from '@/components/ui/UiSelect.vue';
+import type { SelectOption } from '@/types/select.type';
 
 export type ExposeFilter = (e: Expose) => boolean;
 
@@ -32,6 +32,17 @@ export function deviceOptions(devices: Device[], filter: ExposeFilter, keep?: st
   const list: SelectOption[] = devices.filter((d) => Object.values(d.exposes).some(filter)).map((d) => ({ value: d.id, label: d.friendly_name }));
   if (keep && !list.some((o) => o.value === keep)) list.unshift({ value: keep, label: `${keep} (not found)` });
   return list;
+}
+
+/** Replacement host choices for an orphaned recipe (spec 107); excludes ids that already own a recipe or are disabled. */
+export function sourceDeviceOptions(
+  devices: Device[],
+  occupiedIds: readonly string[],
+  isDisabled: (id: string) => boolean = () => false
+): SelectOption[] {
+  return devices
+    .filter((device) => !occupiedIds.includes(device.id) && !isDisabled(device.id))
+    .map((device) => ({ value: device.id, label: device.friendly_name }));
 }
 
 /** Binary and enum values only compare for equality (as in the previous editor). */

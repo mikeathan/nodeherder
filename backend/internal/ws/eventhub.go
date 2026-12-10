@@ -41,10 +41,16 @@ const (
 	SaveAutomation          = "saveAutomation"
 	DeleteAutomation        = "deleteAutomation"
 	DeleteAutomationTrigger = "deleteAutomationTrigger"
-	DeviceSetValue          = "deviceSetValue"
-	DeviceRename            = "deviceRename"
-	DeviceRemove            = "deviceRemove"
-	DeviceInterview         = "deviceInterview"
+	// LoadAutomationHistory requests one automation's bounded run snapshot.
+	LoadAutomationHistory = "loadAutomationHistory"
+	// ClearAutomationHistory clears one automation's in-memory run records.
+	ClearAutomationHistory = "clearAutomationHistory"
+	// RetargetAutomation moves a missing-device recipe to a replacement host.
+	RetargetAutomation = "retargetAutomation"
+	DeviceSetValue     = "deviceSetValue"
+	DeviceRename       = "deviceRename"
+	DeviceRemove       = "deviceRemove"
+	DeviceInterview    = "deviceInterview"
 
 	BridgePermitJoin           = "bridgePermitJoin"
 	SaveLoggerConfig           = "saveLoggerConfig"
@@ -90,6 +96,10 @@ const (
 	// DeviceConfigSaveResult carries correlated persistence results for opt-in settings saves.
 	DeviceConfigSaveResult = "deviceConfigSaveResult"
 	AutomationUpdated      = "automationUpdated" // returns back upated automation
+	// AutomationHistory carries a bounded run snapshot for one automation.
+	AutomationHistory = "automationHistory"
+	// AutomationRun carries one new run record to open history views.
+	AutomationRun = "automationRun"
 
 	Metrics         = "metrics"
 	AppConfig       = "appConfig"
@@ -119,9 +129,12 @@ type EventHub interface {
 	OnDeviceRemove(func(payload interface{}) error)
 	OnDeviceInterview(func(payload interface{}) error)
 	OnBridgePermitJoin(func(payload interface{}) error)
-	OnSaveAutomation(func(payload interface{}) error)
+	OnSaveAutomation(func(payload interface{}) (interface{}, error))
 	OnDeleteAutomation(func(payload interface{}) (interface{}, error))
 	OnDeleteAutomationTrigger(func(payload interface{}) (interface{}, error))
+	OnLoadAutomationHistory(func(payload interface{}) (interface{}, error))
+	OnClearAutomationHistory(func(payload interface{}) (interface{}, error))
+	OnRetargetAutomation(func(payload interface{}) (interface{}, error))
 	OnLoadMetrics(action func(interface{}) (interface{}, error))
 	OnLoadAppConfig(action func() (interface{}, error))
 	OnLoadBridgeConfig(action func() (interface{}, error))
@@ -157,7 +170,7 @@ type eventHubImpl struct {
 	onLoadDeviceList             (func([]string) interface{})
 	onLoadDevice                 func(id string) (interface{}, error)
 	onLoadMetrics                func(interface{}) (interface{}, error)
-	onSaveAutomation             func(interface{}) error
+	onSaveAutomation             func(interface{}) (interface{}, error)
 	onDeviceSetValue             func(interface{}) error
 	onDeviceRename               func(interface{}) error
 	onDeviceRemove               func(interface{}) error
@@ -165,6 +178,9 @@ type eventHubImpl struct {
 	onBridgePermitJoin           func(interface{}) error
 	onDeleteAutomation           func(interface{}) (interface{}, error)
 	onDeleteAutomationTrigger    func(interface{}) (interface{}, error)
+	onLoadAutomationHistory      func(interface{}) (interface{}, error)
+	onClearAutomationHistory     func(interface{}) (interface{}, error)
+	onRetargetAutomation         func(interface{}) (interface{}, error)
 	onLoadAppConfig              func() (interface{}, error)
 	onLoadBridgeConfig           func() (interface{}, error)
 	onSaveDeviceConfigOverride   func(interface{}) error
@@ -192,10 +208,13 @@ type eventHubImpl struct {
 func NewWsHub() EventHub {
 	return &eventHubImpl{
 		server:                       NewWebSocket(),
-		onSaveAutomation:             func(payload interface{}) error { return nil },
+		onSaveAutomation:             func(payload interface{}) (interface{}, error) { return nil, nil },
 		onLoadMetrics:                func(interface{}) (interface{}, error) { return nil, nil },
 		onDeleteAutomation:           func(payload interface{}) (interface{}, error) { return nil, nil },
 		onDeleteAutomationTrigger:    func(payload interface{}) (interface{}, error) { return nil, nil },
+		onLoadAutomationHistory:      func(interface{}) (interface{}, error) { return nil, nil },
+		onClearAutomationHistory:     func(interface{}) (interface{}, error) { return nil, nil },
+		onRetargetAutomation:         func(interface{}) (interface{}, error) { return nil, nil },
 		onDeviceSetValue:             func(payload interface{}) error { return nil },
 		onDeviceRename:               func(payload interface{}) error { return nil },
 		onDeviceRemove:               func(payload interface{}) error { return nil },
@@ -317,7 +336,7 @@ func (h *eventHubImpl) OnLoadDevices(action func() interface{}) {
 	h.onLoadDevices = action
 }
 
-func (h *eventHubImpl) OnSaveAutomation(action func(p interface{}) error) {
+func (h *eventHubImpl) OnSaveAutomation(action func(p interface{}) (interface{}, error)) {
 	h.onSaveAutomation = action
 }
 
@@ -327,6 +346,22 @@ func (h *eventHubImpl) OnDeleteAutomation(action func(p interface{}) (interface{
 
 func (h *eventHubImpl) OnDeleteAutomationTrigger(action func(p interface{}) (interface{}, error)) {
 	h.onDeleteAutomationTrigger = action
+}
+
+// OnLoadAutomationHistory registers the bounded run-history snapshot handler.
+func (h *eventHubImpl) OnLoadAutomationHistory(action func(p interface{}) (interface{}, error)) {
+	h.onLoadAutomationHistory = action
+}
+
+// OnClearAutomationHistory registers the in-memory run-history clear handler.
+// It returns the empty snapshot so every tab converges.
+func (h *eventHubImpl) OnClearAutomationHistory(action func(p interface{}) (interface{}, error)) {
+	h.onClearAutomationHistory = action
+}
+
+// OnRetargetAutomation registers the orphaned-recipe move handler.
+func (h *eventHubImpl) OnRetargetAutomation(action func(p interface{}) (interface{}, error)) {
+	h.onRetargetAutomation = action
 }
 
 func (h *eventHubImpl) OnSaveLoggerConfig(action func(payload interface{}) error) {
@@ -482,7 +517,19 @@ func (c *eventHubImpl) handleHubEvents(request wsRequest, message []byte) {
 		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onSaveHubSettings), AppConfig))
 
 	case SaveAutomation:
-		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveAutomation)))
+		// A save can change publication status; broadcast the inventory to every tab.
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onSaveAutomation), Automations))
+
+	case LoadAutomationHistory:
+		c.execute(request, eventExecutorOptionsWithResult(eventMsg.Payload, wrapPayloadWithResult(c.onLoadAutomationHistory), AutomationHistory))
+
+	case ClearAutomationHistory:
+		// Clear returns the empty snapshot so every open history view converges.
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onClearAutomationHistory), AutomationHistory))
+
+	case RetargetAutomation:
+		// A move changes the inventory for every tab; broadcast the full list.
+		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onRetargetAutomation), Automations))
 
 	case DeleteAutomation:
 		c.execute(request, eventExecutorOptionsWithBroadcastResult(eventMsg.Payload, wrapPayloadWithResult(c.onDeleteAutomation), Automations))

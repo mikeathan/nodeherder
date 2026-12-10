@@ -14,12 +14,13 @@ import { default as automation2 } from '../../../../../../backend/configs/automa
 
 import {
   Automation,
+  AutomationRun,
   Automations,
 } from '../../../../types/automation.type';
 
 describe('test automation module', () => {
   test('save uses the same canonical command for Vuex and the wire without changing the draft', async () => {
-    const emit = jest.fn();
+    const emit = jest.fn(async (_context: unknown, _payload: { event: string; message: unknown }) => true);
     const isolated = createStore({ modules: {
       automations: AutomationModule,
       ws: { namespaced: true, actions: { emit } },
@@ -188,5 +189,150 @@ describe('test automation module', () => {
       newAutomation.id
     ) as Automation;
     expect(result).toBeUndefined();
+  });
+
+  test('save keeps inventory status locally but strips it from the wire', async () => {
+    const emit = jest.fn(async (_context: unknown, _payload: { event: string; message: unknown }) => true);
+    const isolated = createStore({ modules: {
+      automations: AutomationModule,
+      ws: { namespaced: true, actions: { emit } },
+    } });
+    const unavailable: Automation = {
+      id: 'old', type: 'device', friendlyname: 'Dial', description: '', enabled: false, schedules: [], triggers: [],
+      status: 'unavailable', issue: 'action target missing',
+    };
+    await isolated.dispatch('automations/init', [unavailable]);
+    await isolated.dispatch('automations/save', unavailable);
+    expect(isolated.getters['automations/find']('old')).toMatchObject({ status: 'unavailable', issue: 'action target missing' });
+    expect((emit.mock.calls[0][1] as { message: Automation }).message).not.toHaveProperty('status');
+  });
+
+  test('retarget sends the move without optimistic local state', async () => {
+    const emit = jest.fn(async (_context: unknown, _payload: { event: string; message: unknown }) => true);
+    const isolated = createStore({ modules: {
+      automations: AutomationModule,
+      ws: { namespaced: true, actions: { emit } },
+    } });
+    const source: Automation = {
+      id: 'old', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+    };
+    await isolated.dispatch('automations/init', [source]);
+    const sent = await isolated.dispatch('automations/retarget', { fromId: 'old', automation: { ...source, id: 'new', enabled: false } });
+
+    expect(sent).toBe(true);
+    expect(isolated.getters['automations/find']('old')).toMatchObject({ id: 'old' });
+    expect(isolated.getters['automations/find']('new')).toBeUndefined();
+    expect(emit.mock.calls[0][1]).toEqual({
+      event: 'retargetAutomation',
+      message: { fromId: 'old', automation: expect.objectContaining({ id: 'new', enabled: false }) },
+    });
+
+    // The hub inventory broadcast is the confirmation.
+    await isolated.dispatch('automations/init', [{ ...source, id: 'new', enabled: false }]);
+    expect(isolated.getters['automations/find']('old')).toBeUndefined();
+    expect(isolated.getters['automations/find']('new')).toMatchObject({ id: 'new', enabled: false });
+  });
+
+  test('history is bounded, live only while open, deduped and clearable', async () => {
+    await store.dispatch('automations/init', []);
+    store.commit('automations/openHistory', 'a');
+    const run: AutomationRun = {
+      id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'success',
+    };
+    store.commit('automations/setHistory', { automationId: 'a', records: [run] });
+    expect(store.getters['automations/history']('a')).toEqual([run]);
+    expect(store.getters['automations/historyLoaded']('a')).toBe(true);
+
+    store.commit('automations/appendRun', { ...run, id: 2 });
+    store.commit('automations/appendRun', { ...run, id: 2 });
+    expect(store.getters['automations/history']('a')).toHaveLength(2);
+
+    // A closed or unloaded automation must not accumulate broadcasts.
+    store.commit('automations/appendRun', { ...run, automationId: 'b', id: 3 });
+    expect(store.getters['automations/history']('b')).toEqual([]);
+    store.commit('automations/closeHistory', 'a');
+    store.commit('automations/appendRun', { ...run, id: 4 });
+    expect(store.getters['automations/history']('a')).toEqual([]);
+
+    // Reopening and applying a snapshot merges any live records by id.
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/appendRun', { ...run, id: 4 });
+    store.commit('automations/setHistory', { automationId: 'a', records: [run, { ...run, id: 4 }] });
+    expect(store.getters['automations/history']('a').map((r: AutomationRun) => r.id)).toEqual([1, 4]);
+
+    for (let i = 0; i < 120; i++) {
+      store.commit('automations/appendRun', { ...run, id: 100 + i });
+    }
+    expect(store.getters['automations/history']('a')).toHaveLength(100);
+
+    // A live run arriving before the snapshot is buffered and merged, not dropped.
+    store.commit('automations/closeHistory', 'a');
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/appendRun', { ...run, id: 9 });
+    expect(store.getters['automations/history']('a')).toEqual([]);
+    store.commit('automations/setHistory', { automationId: 'a', records: [run] });
+    expect(store.getters['automations/history']('a').map((r: AutomationRun) => r.id)).toEqual([1, 9]);
+
+    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true });
+    expect(store.getters['automations/history']('a')).toEqual([]);
+  });
+
+  test('history generations drop stale snapshots and live records', async () => {
+    await store.dispatch('automations/init', []);
+    store.commit('automations/openHistory', 'a');
+    const run: AutomationRun = {
+      id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'success', generation: 2,
+    };
+    store.commit('automations/setHistory', { automationId: 'a', records: [run], generation: 2 });
+    store.commit('automations/appendRun', { ...run, id: 2, generation: 1 });
+    expect(store.getters['automations/history']('a')).toHaveLength(1);
+
+    store.commit('automations/setHistory', { automationId: 'a', records: [run], generation: 1 });
+    expect(store.getters['automations/history']('a')).toHaveLength(1);
+
+    store.commit('automations/appendRun', { ...run, id: 3, generation: 2 });
+    expect(store.getters['automations/history']('a')).toHaveLength(2);
+
+    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true, generation: 3 });
+    expect(store.getters['automations/history']('a')).toHaveLength(0);
+    store.commit('automations/appendRun', { ...run, id: 4, generation: 2 });
+    expect(store.getters['automations/history']('a')).toHaveLength(0);
+  });
+
+  test('history snapshot filters records from an older generation', async () => {
+    await store.dispatch('automations/init', []);
+    store.commit('automations/openHistory', 'a');
+    const run: AutomationRun = {
+      id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'success', generation: 1,
+    };
+    store.commit('automations/setHistory', { automationId: 'a', records: [run], generation: 2 });
+    expect(store.getters['automations/history']('a')).toEqual([]);
+  });
+
+  test('resetHistory drops cache but keeps open dialogs and shows offline', async () => {
+    await store.dispatch('automations/init', []);
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', { automationId: 'a', records: [{
+      id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'success',
+    }] });
+    store.commit('automations/resetHistory');
+    expect(store.getters['automations/history']('a')).toEqual([]);
+    expect(store.getters['automations/historyLoaded']('a')).toBe(false);
+    store.commit('automations/markHistoryOffline');
+    expect(store.getters['automations/historyError']('a')).toContain('Not connected');
+  });
+
+  test('inventory init preserves history for recipes that remain', async () => {
+    const source: Automation = {
+      id: 'old', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+    };
+    await store.dispatch('automations/init', [source]);
+    store.commit('automations/openHistory', 'old');
+    store.commit('automations/setHistory', { automationId: 'old', records: [{
+      id: 1, automationId: 'old', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'success',
+    }] });
+    await store.dispatch('automations/init', [{ ...source, issue: 'updated reason' }]);
+    expect(store.getters['automations/history']('old')).toHaveLength(1);
+    expect(store.getters['automations/historyLoaded']('old')).toBe(true);
   });
 });

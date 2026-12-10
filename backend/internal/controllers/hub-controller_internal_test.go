@@ -387,3 +387,41 @@ func TestHubLocationsEqual(t *testing.T) {
 		t.Fatal("different coordinates must differ")
 	}
 }
+
+func TestAutomationIDFromPayload(t *testing.T) {
+	cases := []struct {
+		name   string
+		value  interface{}
+		want   string
+		wantOK bool
+	}{
+		{name: "valid", value: map[string]interface{}{"automationId": "0x01"}, want: "0x01", wantOK: true},
+		{name: "missing", value: map[string]interface{}{}, wantOK: false},
+		{name: "empty", value: map[string]interface{}{"automationId": ""}, wantOK: false},
+		{name: "wrong type", value: map[string]interface{}{"automationId": 1}, wantOK: false},
+		{name: "oversized", value: map[string]interface{}{"automationId": strings.Repeat("x", maxAutomationIDLength+1)}, wantOK: false},
+		{name: "nil payload", value: nil, wantOK: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := automationIDFromPayload(tc.value)
+			if (err == nil) != tc.wantOK || got != tc.want {
+				t.Fatalf("got %q, err %v; want %q ok=%t", got, err, tc.want, tc.wantOK)
+			}
+		})
+	}
+}
+
+func TestBoundedAutomationError(t *testing.T) {
+	err := boundedAutomationError("move failed", errors.New("line one\nline two\t"+strings.Repeat("x", 400)))
+	text := err.Error()
+	if len([]rune(text)) > len("move failed: ")+maxAutomationErrorLength {
+		t.Fatalf("error not bounded: %d runes", len([]rune(text)))
+	}
+	if strings.ContainsAny(text, "\n\r\t") {
+		t.Fatalf("control characters survived: %q", text)
+	}
+	if !strings.HasPrefix(text, "move failed: line one line two ") {
+		t.Fatalf("error = %q", text)
+	}
+}

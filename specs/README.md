@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 104 spec directories on 2026-12-09.
+Generated from 105 spec directories on 2026-12-10.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -79,7 +79,7 @@ Generated from 104 spec directories on 2026-12-09.
 | 068 | [Automation feedback-loop guard](068-automation-feedback-loop-guard/spec.md) | Implemented (unreviewed) |
 | 069 | [WebSocket broadcast resilience](069-websocket-broadcast-resilience/spec.md) | Implemented (unreviewed) |
 | 070 | [UI trust and daily surfaces](070-ui-trust-and-surfaces/spec.md) | Draft |
-| 071 | [Automation run history and duplication](071-automation-run-history/spec.md) | Draft |
+| 071 | [Automation run history and duplication](071-automation-run-history/spec.md) | Implemented (local checks; maintainer review pending) |
 | 072 | [Home surface consolidation](072-home-surface-consolidation/spec.md) | Implemented (review recorded) |
 | 073 | [Panel device access](073-panel-device-access/spec.md) | Implemented (direction B selected) |
 | 074 | [Quiet connection transitions](074-quiet-connection-transitions/spec.md) | Implemented |
@@ -114,6 +114,7 @@ Generated from 104 spec directories on 2026-12-09.
 | 104 | [Sun-based automation triggers with a place-picked hub location](104-sun-based-triggers/spec.md) | Implemented (local checks; maintainer review pending) |
 | 105 | [Outbound notifications (ntfy) from automations and system health](105-outbound-notifications/spec.md) | Implemented (local checks; maintainer review pending) |
 | 106 | [Automation recipes move under DATA_DIR (single writable root)](106-automation-storage-data-dir/spec.md) | Implemented (local checks; maintainer review pending) |
+| 107 | [Orphaned automation recovery and re-targeting](107-orphaned-automation-recovery/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

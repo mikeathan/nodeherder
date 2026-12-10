@@ -147,6 +147,7 @@ export const ui = {
       await page.getByRole('dialog', { name: 'Delete trigger 1?' }).getByRole('button', { name: 'Delete trigger', exact: true }).click();
     },
     when: (page: Page) => page.getByRole('combobox', { name: 'Property that starts this trigger', exact: true }),
+    source: (page: Page) => page.getByRole('combobox', { name: 'Replacement device', exact: true }),
     triggerKind: (page: Page) => page.getByRole('combobox', { name: 'Trigger starts when', exact: true }),
     sunEvent: (page: Page) => page.getByRole('combobox', { name: 'Sun event', exact: true }),
     sunOffset: (page: Page) => page.getByLabel(/Offset in minutes/),

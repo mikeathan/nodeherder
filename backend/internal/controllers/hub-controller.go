@@ -27,6 +27,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+	"unicode"
 
 	"node-herder/utils"
 )
@@ -34,6 +35,51 @@ import (
 var (
 	ErrorEmptyPayload = fmt.Errorf("empty payload")
 )
+
+// maxAutomationIDLength bounds an automation/device id accepted from the wire.
+const maxAutomationIDLength = 256
+
+// maxAutomationErrorLength bounds an automation error echoed to the browser.
+const maxAutomationErrorLength = 300
+
+// boundedAutomationError prefixes a bounded diagnostic without exposing an
+// unbounded storage/provider path. The full error stays in the server log.
+func boundedAutomationError(prefix string, err error) error {
+	if err == nil {
+		return nil
+	}
+	text := strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+		return r
+	}, err.Error())
+	text = strings.Join(strings.Fields(text), " ")
+	runes := []rune(text)
+	if len(runes) > maxAutomationErrorLength {
+		text = string(runes[:maxAutomationErrorLength])
+	}
+	return fmt.Errorf("%s: %s", prefix, text)
+}
+
+// automationIDFromPayload decodes the `automationId` field used by history
+// requests/stores without accepting an oversized identifier.
+func automationIDFromPayload(p interface{}) (string, error) {
+	bytes, err := json.Marshal(p)
+	if err != nil {
+		return "", errors.New("invalid automation identifier")
+	}
+	var req struct {
+		AutomationID string `json:"automationId"`
+	}
+	if err := json.Unmarshal(bytes, &req); err != nil {
+		return "", errors.New("invalid automation identifier")
+	}
+	if req.AutomationID == "" || len(req.AutomationID) > maxAutomationIDLength {
+		return "", errors.New("invalid automation identifier")
+	}
+	return req.AutomationID, nil
+}
 
 const (
 	// ingressKey is the single lane that receives every message in arrival order.
@@ -137,7 +183,13 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 	}
 
 	h.registrar = services.NewHubRegisterService(store, eventHub, 3600) // 3600 - is not used!!!!!!!!!!!!!!!!
-	h.automationEngine = automations.NewEngine(h.automationHandlers, h.registrar, mqtt, automations.WithNotifier(h.automationNotifier))
+	runHistory := automations.NewRunHistory(automations.WithRunHistoryObserver(func(run automations.AutomationRun) {
+		if err := eventHub.Broadcast(ws.AutomationRun, run); err != nil {
+			utils.LogErrorf("broadcast automation run failed: %v", err)
+		}
+	}))
+	h.automationEngine = automations.NewEngine(h.automationHandlers, h.registrar, mqtt,
+		automations.WithNotifier(h.automationNotifier), automations.WithRunHistory(runHistory))
 
 	// Messages are routed on one ordered ingress lane, then handled on a lane per
 	// device topic (all bridge topics share one), so each device's messages are
@@ -354,7 +406,7 @@ func (h *HubController) registerEventHubEvents() {
 	})
 
 	h.eventHub.OnLoadAutomations(func() interface{} {
-		return h.automationEngine.GetAllTriggers()
+		return h.automationEngine.GetInventory()
 	})
 
 	h.eventHub.OnLoadDevices(func() interface{} {
@@ -550,26 +602,26 @@ func (h *HubController) registerEventHubEvents() {
 		return h.automationEngine.Load(automationId)
 	})
 
-	h.eventHub.OnSaveAutomation(func(p interface{}) error {
+	h.eventHub.OnSaveAutomation(func(p interface{}) (interface{}, error) {
 
 		bytes, _ := json.Marshal(p)
 		serializer := automations.NewAutomationSerialiser()
 		automation, err := serializer.Unmarshal(bytes)
 		if err != nil {
 			utils.LogErrorf("Save automation failed. Invalid payload type: %s", err.Error())
-			return errors.New("save automation failed. Invalid payload type")
+			return nil, errors.New("save automation failed. Invalid payload type")
 		}
 
 		err = h.automationEngine.Add(automation)
 		if err != nil {
-			return fmt.Errorf("save automation failed. %s", err.Error())
+			return nil, boundedAutomationError("save automation failed", err)
 		}
 
 		// NOTE: Do NOT trigger automation on save. The automation will
 		// naturally run on the next genuine device state change from MQTT.
 		// Triggering here causes a feedback loop: save → action → MQTT publish
 		// → bounce-back → device update → re-trigger → action → …
-		return nil
+		return h.automationEngine.GetInventory(), nil
 	})
 
 	h.eventHub.OnDeleteAutomation(func(p interface{}) (interface{}, error) {
@@ -595,7 +647,57 @@ func (h *HubController) registerEventHubEvents() {
 			return nil, fmt.Errorf("delete automation failed. %s", err.Error())
 		}
 
-		return h.automationEngine.GetAllTriggers(), nil
+		return h.automationEngine.GetInventory(), nil
+	})
+
+	h.eventHub.OnLoadAutomationHistory(func(p interface{}) (interface{}, error) {
+		id, err := automationIDFromPayload(p)
+		if err != nil {
+			return nil, err
+		}
+		records, generation := h.automationEngine.HistorySnapshot(id)
+		return automations.AutomationHistory{AutomationID: id, Records: records, Generation: generation}, nil
+	})
+
+	h.eventHub.OnClearAutomationHistory(func(p interface{}) (interface{}, error) {
+		id, err := automationIDFromPayload(p)
+		if err != nil {
+			return nil, err
+		}
+		records, generation := h.automationEngine.ClearHistorySnapshot(id)
+		return automations.AutomationHistory{
+			AutomationID: id,
+			Records:      records,
+			Generation:   generation,
+			Cleared:      true,
+		}, nil
+	})
+
+	h.eventHub.OnRetargetAutomation(func(p interface{}) (interface{}, error) {
+		bytes, err := json.Marshal(p)
+		if err != nil {
+			return nil, errors.New("re-target automation failed. Invalid payload type")
+		}
+		var req struct {
+			FromID     string          `json:"fromId"`
+			Automation json.RawMessage `json:"automation"`
+		}
+		if err := json.Unmarshal(bytes, &req); err != nil {
+			return nil, errors.New("re-target automation failed. Invalid payload type")
+		}
+		if req.FromID == "" || len(req.FromID) > maxAutomationIDLength || len(req.Automation) == 0 {
+			return nil, errors.New("re-target automation failed. Invalid source or recipe")
+		}
+		serializer := automations.NewAutomationSerialiser()
+		automation, err := serializer.Unmarshal(req.Automation)
+		if err != nil {
+			return nil, errors.New("re-target automation failed. Invalid recipe")
+		}
+		if err := h.automationEngine.Retarget(req.FromID, automation); err != nil {
+			utils.LogErrorf("re-target automation %s failed: %v", req.FromID, err)
+			return nil, boundedAutomationError("re-target automation failed", err)
+		}
+		return h.automationEngine.GetInventory(), nil
 	})
 
 	h.eventHub.OnSaveLoggerConfig(func(p interface{}) error {
@@ -682,6 +784,18 @@ func (h *HubController) registerEventHubEvents() {
 // we only use that to override the default automation storage, lame but we cant easily refactor as weget alot of cyclic dependencies
 func (h *HubController) WithAutomationStorage(storage storage.Storage[automations.Automation]) {
 	h.automationEngine.WithStorage(storage)
+}
+
+// ReloadAutomations re-reads the configured automation storage. Production
+// reloads on bridge registration; harnesses use this after replacing storage.
+func (h *HubController) ReloadAutomations() {
+	h.automationEngine.Initialize()
+}
+
+// ClearAutomationHistory removes one automation's in-memory run records.
+// Harnesses use it to isolate browser cases; the UI uses the WS clear request.
+func (h *HubController) ClearAutomationHistory(id string) {
+	h.automationEngine.ClearHistory(id)
 }
 
 func (c *HubController) Enqueue(id string, payload map[string]interface{}, connType string) error {

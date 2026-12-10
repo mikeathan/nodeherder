@@ -6,6 +6,8 @@ import {
   buildDeviceUpdatedPayload,
   automationMap,
   getAutomations,
+  getAutomationHistory,
+  clearAutomationHistory,
   appConfig,
   runPermitJoin,
 } from './state.mjs';
@@ -151,6 +153,34 @@ export function registerWebsocket(app, server) {
           automationMap.delete(obj.payload.id);
           // Shared state: the real backend broadcasts this untagged.
           sendMessage(ws, 'automations', getAutomations());
+          break;
+        }
+        case 'retargetAutomation': {
+          const { fromId, automation } = obj.payload || {};
+          if (!fromId || !automation?.id || !automationMap.has(fromId) || automationMap.has(automation.id)) {
+            sendOperationFailed(ws, obj, 'Re-target failed. Source or target automation is invalid');
+            return;
+          }
+          automationMap.delete(fromId);
+          automationMap.set(automation.id, automation);
+          // Shared state: the real backend broadcasts the full inventory.
+          sendMessage(ws, 'automations', getAutomations());
+          break;
+        }
+        case 'loadAutomationHistory':
+          sendReply(ws, obj, 'automationHistory', {
+            automationId: obj.payload?.automationId,
+            records: getAutomationHistory(obj.payload?.automationId),
+          });
+          break;
+        case 'clearAutomationHistory': {
+          const automationId = obj.payload?.automationId;
+          clearAutomationHistory(automationId);
+          sendMessage(ws, 'automationHistory', {
+            automationId,
+            records: [],
+            cleared: true,
+          });
           break;
         }
         case 'deleteAutomationTrigger': {

@@ -7,7 +7,7 @@
   import { computed, ref } from 'vue';
   import { onBeforeRouteLeave, useRouter } from 'vue-router';
   import { RouteName } from '@/types/router';
-  import { canTriggerManually } from '@/contracts/automations';
+  import { automationPayload, canTriggerManually } from '@/contracts/automations';
   import { moveItem } from '@/domain/dashboard';
   import { newTrigger } from '@/domain/automation';
   import { useAutomationDraft } from '@/composables/useAutomationDraft';
@@ -20,24 +20,55 @@
   import UiEmpty from '@/components/ui/UiEmpty.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import UiField from '@/components/ui/UiField.vue';
+  import UiSelect from '@/components/ui/UiSelect.vue';
   import TriggerCard from './TriggerCard.vue';
   import ScheduleCard from './ScheduleCard.vue';
+  import { sourceDeviceOptions } from './options';
 
   const props = defineProps<{ id: string }>();
   const router = useRouter();
-  const { initialized } = useHub();
+  const { initialized, devices, isDeviceDisabled } = useHub();
   const { loaded, run } = useAutomations();
-  const { draft, isNew, dirty, validation, discard, save, remove } = useAutomationDraft(() => props.id);
+  const { draft, stored, sourceChanged, status, originalId, occupiedIds, isNew, dirty, validation, discard, save, remove } = useAutomationDraft(() => props.id);
 
-  const device = computed(() => findDevice(props.id));
+  const device = computed(() => findDevice(draft.value?.id ?? props.id));
   const errors = computed(() => validation.value.errors);
   const warnings = computed(() => validation.value.warnings);
+  const needsSource = computed(() => status.value === 'missing-device');
+  const sourceIssue = computed(() => {
+    if (status.value === 'missing-device') {
+      return sourceChanged.value
+        ? 'Review the replacement device, then save. The recipe starts disabled.'
+        : 'The device that started this automation is no longer in the bridge inventory.';
+    }
+    return stored.value?.issue ?? '';
+  });
+  const sourceError = computed(() => errors.value.find((e) => e.path === 'id')?.message);
+  const sourceOptions = computed(() => sourceDeviceOptions(devices.value, occupiedIds.value, isDeviceDisabled));
+  const runnableStatus = computed(() => !status.value || status.value === 'ready');
   const triedToSave = ref(false);
   let leaving = false;
 
-  function onSave() {
+  /** Changing the source marks the recipe disabled; the hub enforces the same rule. */
+  function setSource(value: unknown) {
+    if (!draft.value || typeof value !== 'string') return;
+    draft.value.id = value;
+    draft.value.enabled = false;
+  }
+
+  async function onSave() {
     triedToSave.value = true;
-    if (!save()) return;
+    if (errors.value.length) return;
+    if (sourceChanged.value) {
+      const target = device.value?.friendly_name ?? draft.value?.id ?? 'the replacement device';
+      const ok = await confirm({
+        title: `Move “${draft.value?.friendlyname || originalId.value}” to ${target}?`,
+        message: 'The recipe keeps its triggers, conditions and actions. It is saved disabled so you can review the new device before enabling it.',
+        confirmLabel: 'Move automation',
+      });
+      if (!ok) return;
+    }
+    if (!(await save())) return;
     leaving = true;
     router.push({ name: RouteName.Viewer });
   }
@@ -69,7 +100,7 @@
     return confirm({ title: 'Leave without saving?', message: 'Your changes to this automation will be lost.', confirmLabel: 'Leave', danger: true });
   });
 
-  const json = computed(() => JSON.stringify(draft.value, null, 2));
+  const json = computed(() => (draft.value ? JSON.stringify(automationPayload(draft.value), null, 2) : ''));
 </script>
 
 <template>
@@ -77,9 +108,32 @@
     <div class="nh-editor-main">
       <UiPageHeader :title="draft.friendlyname || draft.id" :back="{ name: RouteName.Viewer }" back-label="Automations">
         <template #subtitle>
-          {{ isNew ? 'New automation for' : 'Started by' }} <RouterLink :to="{ name: RouteName.DevicePage, params: { id: draft.id } }">{{ device?.friendly_name ?? draft.id }}</RouterLink>
+          {{ isNew ? 'New automation for' : 'Started by' }}
+          <RouterLink v-if="device" :to="{ name: RouteName.DevicePage, params: { id: draft.id } }">{{ device.friendly_name }}</RouterLink>
+          <span v-else>{{ draft.id }} (source missing)</span>
         </template>
       </UiPageHeader>
+
+      <UiCard v-if="status && status !== 'ready'" title="Cannot run yet" icon="warn" class="nh-source-card">
+        <p class="nh-sum is-warn"><UiIcon name="warn" />{{ sourceIssue }}</p>
+        <UiField
+          v-if="needsSource"
+          label="Replacement device"
+          for="auto-source"
+          help="The recipe moves to this device and is saved disabled for review before it can run."
+          :error="sourceError">
+          <UiSelect
+            id="auto-source"
+            :model-value="draft.id"
+            :options="sourceOptions"
+            label="Replacement device"
+            placeholder="Choose a replacement device"
+            :invalid="!!sourceError"
+            :describedby="sourceError ? 'auto-source-err' : 'auto-source-help'"
+            @update:model-value="setSource" />
+        </UiField>
+        <p v-if="sourceChanged" class="nh-help">Saving moves this recipe and leaves it disabled.</p>
+      </UiCard>
 
       <UiCard title="Details" icon="info">
         <UiField label="Description" for="auto-desc" help="Optional. Shown in the automation list.">
@@ -98,7 +152,7 @@
         :warnings="warnings"
         :index="i"
         :count="draft.triggers.length"
-        :can-run="!isNew && !dirty && canTriggerManually(t)"
+        :can-run="!isNew && !dirty && runnableStatus && canTriggerManually(t)"
         @move="moveTrigger(i, $event)"
         @remove="removeTrigger(i)"
         @run="run(draft, t.name)" />

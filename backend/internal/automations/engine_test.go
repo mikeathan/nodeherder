@@ -11,6 +11,7 @@ import (
 	utils_test "node-herder/testing"
 	"node-herder/utils"
 	"node-herder/utils/storage"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1821,5 +1822,333 @@ func TestEngineRoutesOnlyConfiguredInputs(t *testing.T) {
 	}
 	if engine.ShouldEvaluateDevice("missing", map[string]interface{}{"action": "pressed"}) {
 		t.Fatal("missing recipe selected")
+	}
+}
+
+func retargetFixture(fromID string) *automations.Device {
+	recipe := reloadRecipe(false)
+	recipe.Id = fromID
+	return recipe
+}
+
+func TestEngineRetargetMovesOrphan(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	target := retargetFixture("target")
+	target.SetEnabled(true)
+	if err := engine.Retarget("old", target); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Load("old"); err == nil {
+		t.Fatal("old generation still executable")
+	}
+	got, err := engine.Load("target")
+	if err != nil {
+		t.Fatal("target not published", err)
+	}
+	if got.IsEnabled() {
+		t.Fatal("re-target did not force disabled")
+	}
+	if _, err := disk.Load("old"); err == nil {
+		t.Fatal("old recipe file remains")
+	}
+	stored, err := disk.Load("target")
+	if err != nil {
+		t.Fatal("target recipe not stored", err)
+	}
+	if stored.IsEnabled() {
+		t.Fatal("stored target recipe is enabled")
+	}
+	inventory := engine.GetInventory()
+	if len(inventory) != 1 || inventory[0].Status != automations.AutomationReady {
+		t.Fatalf("inventory after move = %+v", inventory)
+	}
+	// A restart must read the new recipe and no orphan.
+	engine.Initialize()
+	if _, err := engine.Load("target"); err != nil {
+		t.Fatalf("target lost after reload: %v", err)
+	}
+	if got := engine.GetInventory(); len(got) != 1 || got[0].Automation.GetId() != "target" {
+		t.Fatalf("inventory after reload = %+v", got)
+	}
+}
+
+func TestEngineRetargetRejectsOccupiedTarget(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	if err := disk.Store("target", retargetFixture("target")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	if err := engine.Retarget("old", retargetFixture("target")); err == nil || !strings.Contains(err.Error(), "already has an automation") {
+		t.Fatalf("occupied target error = %v", err)
+	}
+	if got := engine.GetInventory(); len(got) != 2 {
+		t.Fatalf("rejected move changed inventory: %+v", got)
+	}
+	if _, err := disk.Load("old"); err != nil {
+		t.Fatal("source recipe removed by rejected move")
+	}
+}
+
+func TestEngineRetargetRejectsMissingHostProperty(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	target := retargetFixture("target")
+	target.Triggers[0].(*automations.DeviceTrigger).Name = "missing-property"
+	if err := engine.Retarget("old", target); err == nil || !strings.Contains(err.Error(), "properties not available") {
+		t.Fatalf("missing property error = %v", err)
+	}
+	if _, err := disk.Load("target"); err == nil {
+		t.Fatal("invalid target recipe was written")
+	}
+	if _, err := disk.Load("old"); err != nil {
+		t.Fatal("source recipe lost after validation failure")
+	}
+}
+
+func TestEngineRetargetRejectsActiveSource(t *testing.T) {
+	r := &inventoryRegistrar{}
+	disk := reloadDisk(t)
+	if err := disk.Store("source", retargetFixture("source")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	if err := engine.Retarget("source", retargetFixture("target")); err == nil || !strings.Contains(err.Error(), "active") {
+		t.Fatalf("active source error = %v", err)
+	}
+}
+
+func TestEngineRetargetRejectsMissingTarget(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true, "gone": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	if err := engine.Retarget("old", retargetFixture("gone")); err == nil || !strings.Contains(err.Error(), "not found") {
+		t.Fatalf("missing target error = %v", err)
+	}
+	if _, err := disk.Load("old"); err != nil {
+		t.Fatal("source recipe removed by rejected move")
+	}
+}
+
+func TestEngineRetargetRejectsDisabledTarget(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}, disabled: map[string]bool{"target": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	if err := engine.Retarget("old", retargetFixture("target")); err == nil || !strings.Contains(err.Error(), "disabled") {
+		t.Fatalf("disabled target error = %v", err)
+	}
+}
+
+type deleteFailingStorage struct {
+	storage.Storage[automations.Automation]
+	failID string
+}
+
+func (s *deleteFailingStorage) Delete(id string) error {
+	if id == s.failID {
+		return errors.New("delete failed")
+	}
+	return s.Storage.Delete(id)
+}
+
+func TestEngineRetargetRollsBackWhenOldDeleteFails(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := &deleteFailingStorage{Storage: reloadDisk(t), failID: "old"}
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	if err := engine.Retarget("old", retargetFixture("target")); err == nil {
+		t.Fatal("delete failure was not reported")
+	}
+	if _, err := engine.Load("target"); err == nil {
+		t.Fatal("new generation still active after rollback")
+	}
+	if _, err := disk.Load("target"); err == nil {
+		t.Fatal("new recipe remains after rollback")
+	}
+	if _, err := disk.Load("old"); err != nil {
+		t.Fatal("source recipe lost after rollback", err)
+	}
+}
+
+func TestEngineRetargetRejectsInvalidAction(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true, "missing-target": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	target := retargetFixture("target")
+	target.Triggers[0].GetActions()[0].(*automations.MqttTriggerAction).Id = "missing-target"
+	if err := engine.Retarget("old", target); err == nil {
+		t.Fatal("invalid action target accepted")
+	}
+	if _, err := disk.Load("target"); err == nil {
+		t.Fatal("invalid target recipe was written")
+	}
+	if _, err := disk.Load("old"); err != nil {
+		t.Fatal("source recipe lost after action validation failure")
+	}
+}
+
+func TestEngineRetargetRejectsRetiredSource(t *testing.T) {
+	r := &sourceStateRegistrar{disabled: true}
+	disk := reloadDisk(t)
+	if err := disk.Store("source", retargetFixture("source")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	if err := engine.Retarget("source", retargetFixture("target")); err == nil || !strings.Contains(err.Error(), "retired") {
+		t.Fatalf("retired source error = %v", err)
+	}
+}
+
+func TestEngineRetargetRejectsMissingSunConditionProperty(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	target := retargetFixture("target")
+	sun := automations.NewSunTrigger("sunset", 0)
+	sun.Conditions = []automations.Condition{&automations.ExposeCondition{
+		BaseCondition: *automations.NewBaseCondition(automations.ExposeConditionType, utils.Equals),
+		Name:          "missing-condition",
+		Value:         "ON",
+	}}
+	target.Triggers = automations.TriggerList{sun}
+	if err := engine.Retarget("old", target); err == nil || !strings.Contains(err.Error(), "properties not available") {
+		t.Fatalf("missing sun condition error = %v", err)
+	}
+}
+
+func TestEngineRetargetClearsTargetHistory(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	history := automations.NewRunHistory()
+	history.Record(automations.AutomationRun{
+		AutomationID: "target",
+		TriggerName:  "action",
+		Origin:       automations.AutomationOriginDevice,
+		Outcome:      automations.AutomationOutcomeSuccess,
+	})
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{}, automations.WithRunHistory(history))
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	if err := engine.Retarget("old", retargetFixture("target")); err != nil {
+		t.Fatal(err)
+	}
+	if got := engine.History("target"); len(got) != 0 {
+		t.Fatalf("target history survived move: %+v", got)
+	}
+}
+
+func TestEngineRetargetRejectsReadyWithoutStoredFile(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	target := retargetFixture("target")
+	if err := engine.Add(target); err != nil {
+		t.Fatal(err)
+	}
+	if err := disk.Delete("target"); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Retarget("old", retargetFixture("target")); err == nil || !strings.Contains(err.Error(), "already has an automation") {
+		t.Fatalf("ready target error = %v", err)
+	}
+}
+
+func TestEngineRetargetSerialisesUpdates(t *testing.T) {
+	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
+	disk := reloadDisk(t)
+	if err := disk.Store("old", retargetFixture("old")); err != nil {
+		t.Fatal(err)
+	}
+	probe := &handlerProbe{}
+	engine := automations.NewEngine([]automations.AutomationHandler{probe}, r, &mocks.MockMqttClient{})
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	entered, release := make(chan struct{}), make(chan struct{})
+	var once sync.Once
+	probe.prepare = func() {
+		once.Do(func() {
+			close(entered)
+			<-release
+		})
+	}
+	done := make(chan error, 1)
+	go func() { done <- engine.Retarget("old", retargetFixture("target")) }()
+	awaitReload(t, entered)
+	if err := engine.Add(retargetFixture("other")); !errors.Is(err, automations.ErrAutomationUpdateInProgress) {
+		t.Fatalf("concurrent save error = %v", err)
+	}
+	close(release)
+	if err := <-done; err != nil {
+		t.Fatal(err)
+	}
+	if _, err := engine.Load("target"); err != nil {
+		t.Fatal("move did not publish target", err)
 	}
 }

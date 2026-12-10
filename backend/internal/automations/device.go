@@ -62,6 +62,11 @@ func (de *DeviceEvent) runContext(state *DeviceContext) AutomationContext {
 
 // Device Automation
 
+// ErrAutomationSourceMissing distinguishes a recipe whose host device is no
+// longer in the bridge inventory from a transient configuration failure. The
+// inventory exposes the former as recoverable; neither is executable.
+var ErrAutomationSourceMissing = errors.New("automation source device not found")
+
 // ErrAutomationSourceDisabled distinguishes an explicit source disable from a
 // transient configuration failure, which may retain the last working generation.
 var ErrAutomationSourceDisabled = errors.New("automation source is disabled")
@@ -70,6 +75,9 @@ type Device struct {
 	BaseAutomation
 	state  *DeviceContext
 	inputs *triggerDependencies
+	// runObserver is bound after Configure for the published generation. It is
+	// never marshalled; clones unmarshal unbound and are rebound on publish.
+	runObserver RunObserver
 }
 
 func newDevice() *Device {
@@ -154,7 +162,10 @@ func (d *Device) Evaluate(event TriggerEvent) bool {
 		if _, primary := payload[trigger.GetName()]; primary {
 			if err := trigger.Process(ctx); err != nil {
 				utils.LogErrorf("automation %s: %v", d.Id, err)
+				d.recordRun(trigger.GetName(), AutomationOriginDevice, AutomationOutcomeFailure, err)
 				success = false
+			} else {
+				d.recordRun(trigger.GetName(), AutomationOriginDevice, AutomationOutcomeSuccess, nil)
 			}
 			continue
 		}
@@ -183,7 +194,9 @@ func (d *Device) EvaluateScheduledTrigger(event TriggerEvent, index int) error {
 		return fmt.Errorf("scheduled trigger index %d is not a sun trigger", index)
 	}
 	ctx := sunEvent.runContext(d.state)
-	return d.Triggers[index].Process(ctx)
+	err := d.Triggers[index].Process(ctx)
+	d.recordRun(d.Triggers[index].GetName(), AutomationOriginSun, runOutcome(err), err)
+	return err
 }
 
 // runContext builds the sun run's view over persistent state: host-device
@@ -213,7 +226,9 @@ func (d *Device) EvaluateTrigger(event TriggerEvent, triggerName string) error {
 	for _, trigger := range d.Triggers {
 		if trigger.GetName() == triggerName {
 			matched = true
-			failures = errors.Join(failures, trigger.Process(ctx))
+			err := trigger.Process(ctx)
+			d.recordRun(trigger.GetName(), AutomationOriginManual, runOutcome(err), err)
+			failures = errors.Join(failures, err)
 		}
 	}
 
@@ -228,7 +243,7 @@ func (d *Device) Configure(registrar services.DeviceRegistrar, client mqtt.MqttC
 	//  check if device with automation id exists. friendyname can change
 	bridgeInfo, err := registrar.FindBridgeInfo(d.Id)
 	if err != nil {
-		return err
+		return fmt.Errorf("%w: %w", ErrAutomationSourceMissing, err)
 	}
 
 	if bridgeInfo.Disabled {
@@ -248,4 +263,33 @@ func (d *Device) Configure(registrar services.DeviceRegistrar, client mqtt.MqttC
 // Unconfigured instances intentionally keep the conservative full-selection path.
 func (d *Device) AcceptsDeviceUpdate(changes map[string]interface{}) bool {
 	return d.inputs.accepts(changes)
+}
+
+// BindRunObserver attaches the engine's run recorder to this published
+// generation. It is observational only and must be called before publication.
+func (d *Device) BindRunObserver(observer RunObserver) {
+	d.runObserver = observer
+}
+
+// recordRun reports one executed trigger. A nil observer is a no-op so unit
+// tests and unpublished recipes never require a recorder.
+func (d *Device) recordRun(triggerName string, origin AutomationOrigin, outcome AutomationOutcome, err error) {
+	if d.runObserver == nil {
+		return
+	}
+	d.runObserver.Record(AutomationRun{
+		AutomationID: d.Id,
+		TriggerName:  triggerName,
+		Origin:       origin,
+		Outcome:      outcome,
+		Error:        runErrorText(err),
+	})
+}
+
+// runOutcome maps an execution error to the recorded outcome.
+func runOutcome(err error) AutomationOutcome {
+	if err != nil {
+		return AutomationOutcomeFailure
+	}
+	return AutomationOutcomeSuccess
 }

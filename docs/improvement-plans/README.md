@@ -47,6 +47,9 @@ lightweight path. Nothing here records approval, ratification or an exception.
    spec 103) are implemented locally; FEAT-06 (spec 104) and FEAT-07 ntfy-only v1
    (spec 105), plus the spec-106 recipe-storage move their live testing exposed,
    are implemented locally; FEAT-03 (dropped with SEC-03) and FEAT-09…FEAT-11 remain.
+   Automation follow-ups are implemented locally: run history (spec 071) and
+   orphaned-recipe recovery/re-targeting (spec 107); maintainer review and full-suite
+   browser runs remain.
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.
 

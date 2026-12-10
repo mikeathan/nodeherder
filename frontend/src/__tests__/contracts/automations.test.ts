@@ -34,6 +34,12 @@ describe('automationPayload', () => {
       expect(JSON.stringify(automationPayload(a))).toBe(JSON.stringify(a));
     }
   );
+
+  it('does not echo inventory-only status or issue to the hub', () => {
+    const payload = automationPayload({ ...recipe(), status: 'missing-device', issue: 'source gone' });
+    expect(payload).not.toHaveProperty('status');
+    expect(payload).not.toHaveProperty('issue');
+  });
 });
 
 describe('notify actions and sun triggers (specs 104–105)', () => {
