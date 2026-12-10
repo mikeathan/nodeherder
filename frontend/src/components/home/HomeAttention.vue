@@ -149,6 +149,10 @@
         <span aria-hidden="true">·</span>
         <RouterLink :to="devicesLink('stale')">{{ freshnessCounts.stale }} stale</RouterLink>
       </template>
+      <template v-if="summary.notReporting">
+        <span aria-hidden="true">·</span>
+        <RouterLink :to="devicesLink('not-reporting')">{{ summary.notReporting }} not reporting</RouterLink>
+      </template>
       <template v-if="summary.offline">
         <span aria-hidden="true">·</span>
         <RouterLink :to="devicesLink('offline')">{{ summary.offline }} offline</RouterLink>

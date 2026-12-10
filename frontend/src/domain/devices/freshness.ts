@@ -8,6 +8,7 @@
  */
 import type { Device } from '@/types/device';
 import { isBatteryPowered, type DeviceStatus } from './index';
+import type { DevicePresentationStatus } from './presentation';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -40,7 +41,7 @@ export type FreshnessMode = 'updated' | 'seen';
  * — is reported as last-seen rather than updated, because its values are not
  * confirmed live in this session.
  */
-export function freshnessMode(status: DeviceStatus): FreshnessMode {
+export function freshnessMode(status: DeviceStatus | DevicePresentationStatus): FreshnessMode {
   return status === 'online' ? 'updated' : 'seen';
 }
 

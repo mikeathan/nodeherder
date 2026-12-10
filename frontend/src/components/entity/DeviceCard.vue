@@ -6,7 +6,8 @@
   import { measurementExposes } from '@/domain/exposes';
   import { freshnessMode } from '@/domain/devices/freshness';
   import { isKnownTime } from '@/domain/time';
-  import { statusOf } from '@/composables/useHub';
+  import { presentationStatusOf } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
   import { deviceIcon } from '@/components/ui/icons';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import RelativeTime from '@/components/ui/RelativeTime.vue';
@@ -16,12 +17,13 @@
   import FreshnessLabel from './FreshnessLabel.vue';
 
   const props = defineProps<{ device: Device }>();
-  const status = computed(() => statusOf(props.device));
+  const now = useNow();
+  const presentation = computed(() => presentationStatusOf(props.device, now.value));
   const rows = computed(() => measurementExposes(props.device).filter((e) => !e.name.startsWith('action')));
 </script>
 
 <template>
-  <article class="nh-dcard" :class="`is-${status}`" :data-device="device.id">
+  <article class="nh-dcard" :class="`is-${presentation}`" :data-device="device.id">
     <RouterLink
       :to="{ name: RouteName.DevicePage, params: { id: device.id } }"
       class="nh-dcard-head"
@@ -32,12 +34,12 @@
         <b>{{ device.friendly_name }}</b>
         <small>{{ device.description || device.id }}</small>
       </span>
-      <DeviceStatusChip v-if="status !== 'online'" :device="device" />
+      <DeviceStatusChip v-if="presentation !== 'online'" :device="device" />
       <UiIcon name="chevronRight" class="nh-muted" />
     </RouterLink>
-    <div v-if="status === 'offline' || status === 'disabled'" class="nh-overlay">
-      <UiIcon :name="status === 'offline' ? 'offline' : 'disabled'" />
-      <span v-if="status === 'offline'">Offline<template v-if="isKnownTime(device.last_seen)"> · last seen <RelativeTime :value="device.last_seen" /></template></span>
+    <div v-if="presentation === 'offline' || presentation === 'disabled'" class="nh-overlay">
+      <UiIcon :name="presentation === 'offline' ? 'offline' : 'disabled'" />
+      <span v-if="presentation === 'offline'">Offline<template v-if="isKnownTime(device.last_seen)"> · last seen <RelativeTime :value="device.last_seen" /></template></span>
       <span v-else>Disabled in device settings</span>
     </div>
     <div v-else-if="rows.length" class="nh-dcard-rows">
@@ -46,7 +48,7 @@
     <p v-else class="nh-dcard-none">No live values. Open the device for details.</p>
     <footer class="nh-dcard-foot">
       <DeviceChips :device="device" />
-      <FreshnessLabel :device="device" :mode="freshnessMode(status)" class="nh-dcard-seen" />
+      <FreshnessLabel :device="device" :mode="freshnessMode(presentation)" class="nh-dcard-seen" />
     </footer>
   </article>
 </template>
@@ -121,6 +123,13 @@
   }
   .is-offline .nh-overlay .nh-ic {
     color: var(--nh-danger);
+  }
+  .is-not-reporting {
+    border-color: color-mix(in srgb, var(--nh-warn) 38%, transparent);
+    background: linear-gradient(180deg, var(--nh-warn-soft), transparent 65%), var(--nh-surface);
+  }
+  .is-starting {
+    border-color: color-mix(in srgb, var(--nh-info) 32%, transparent);
   }
   .nh-dcard-none {
     margin: 0;

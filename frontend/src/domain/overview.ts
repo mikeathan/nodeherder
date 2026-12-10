@@ -15,16 +15,17 @@ export type OverviewIssue = { device: Device; reason: OverviewReason };
 
 const RANK: Record<OverviewReason, number> = {
   offline: 0,
-  stale: 1,
-  quiet: 2,
-  'low-battery': 3,
-  'weak-link': 4,
-  disabled: 5,
+  'not-reporting': 1,
+  stale: 2,
+  quiet: 3,
+  'low-battery': 4,
+  'weak-link': 5,
+  disabled: 6,
 };
 
 /** One row per device, most consequential first, then name. */
 export function overviewIssues(devices: Device[], isDisabled: (device: Device) => boolean, now: number): OverviewIssue[] {
-  const issues: OverviewIssue[] = needsAttention(devices, isDisabled).map((item) => ({ device: item.device, reason: item.reason }));
+  const issues: OverviewIssue[] = needsAttention(devices, isDisabled, now).map((item) => ({ device: item.device, reason: item.reason }));
   const claimed = new Set(issues.map((issue) => issue.device.id));
   for (const device of devices) {
     if (claimed.has(device.id)) continue;
@@ -40,7 +41,8 @@ export function overviewIssues(devices: Device[], isDisabled: (device: Device) =
 /** Human label for one reason; UI owns tone/icon mapping. */
 export const OVERVIEW_REASON_LABEL: Readonly<Record<OverviewReason, string>> = {
   offline: 'Offline',
-  stale: 'Not reporting',
+  'not-reporting': 'Not reporting',
+  stale: 'Stale report',
   quiet: 'Quiet',
   'low-battery': 'Low battery',
   'weak-link': 'Weak signal',

@@ -47,6 +47,6 @@ test('overview URL opens the attention lens on Home', async ({ page }) => {
 
 test('device list reads status and search from the URL', async ({ page }) => {
   await signIn(page, '/devicelist?status=quiet');
-  await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Quiet (not reporting)');
+  await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Quiet (online)');
   await expect(page.locator('.nh-filter-count:visible, .nh-filter-summary:visible').first()).toContainText('of 13');
 });

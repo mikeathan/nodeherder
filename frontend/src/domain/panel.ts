@@ -7,12 +7,13 @@ import { DashboardGroup } from '@/types/settings.type';
 import { Device } from '@/types/device';
 import { groupEntities, GroupEntity } from './dashboard';
 import type { DeviceStatus } from './devices';
+import type { DevicePresentationStatus } from './devices/presentation';
 import { exposeLabel, stateExposeOf } from './exposes';
 
 export type PanelButton = GroupEntity & { label: string };
 export type PanelRoom = { name: string; climate: GroupEntity | null; humidity: GroupEntity | null; buttons: PanelButton[] };
 /** A panel card can also reference a device that left the hub, hence `missing`. */
-export type PanelStatus = DeviceStatus | 'missing';
+export type PanelStatus = DeviceStatus | DevicePresentationStatus | 'missing';
 
 /** One status word for both the wall card and its detail sheet; `unknown` is not `missing`. */
 export function panelStatusLabel(status: PanelStatus, paused: boolean): string {
@@ -26,6 +27,10 @@ export function panelStatusLabel(status: PanelStatus, paused: boolean): string {
       return 'Disabled';
     case 'unknown':
       return 'Unknown';
+    case 'starting':
+      return 'Starting';
+    case 'not-reporting':
+      return 'Not reporting';
     default:
       return 'Removed';
   }

@@ -8,7 +8,8 @@
   import { useRoute, useRouter } from 'vue-router';
   import type { LocationQuery } from 'vue-router';
   import { RouteName } from '@/types/router';
-  import { statusOf, useHub } from '@/composables/useHub';
+  import { presentationStatusOf, useHub } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
   import { DEFAULT_FILTERS, DeviceFilters, DeviceSortKey, filterDevices, sortDevices } from '@/domain/network';
   import { freshnessMode } from '@/domain/devices/freshness';
   import { deviceIcon } from '@/components/ui/icons';
@@ -25,10 +26,11 @@
 
   type DeviceLayout = 'cards' | 'table';
 
-  const STATUS_VALUES: readonly DeviceFilters['status'][] = ['all', 'online', 'quiet', 'stale', 'offline', 'disabled', 'attention'];
+  const STATUS_VALUES: readonly DeviceFilters['status'][] = ['all', 'online', 'quiet', 'stale', 'not-reporting', 'offline', 'disabled', 'attention'];
   const POWER_VALUES: readonly DeviceFilters['power'][] = ['all', 'battery', 'mains'];
 
   const { devices, initialized, isDeviceDisabled } = useHub();
+  const now = useNow();
   const route = useRoute();
   const router = useRouter();
 
@@ -216,7 +218,7 @@
               </RouterLink>
             </td>
             <td class="hide-sm nh-chips-cell" colspan="2"><DeviceChips :device="d" /></td>
-            <td class="hide-sm"><FreshnessLabel :device="d" :mode="freshnessMode(statusOf(d))" /></td>
+            <td class="hide-sm"><FreshnessLabel :device="d" :mode="freshnessMode(presentationStatusOf(d, now))" /></td>
             <td><DeviceStatusChip :device="d" /></td>
             <td class="nh-row-actions"><DeviceActions :device="d" compact /></td>
           </tr>

@@ -37,13 +37,13 @@
 
   const props = defineProps<{ id: string }>();
   const router = useRouter();
-  const { findDevice, initialized, statusOf } = useHub();
+  const { findDevice, initialized, presentationStatusOf } = useHub();
   const { tabs, tab, selectTab, onTabKey } = useDeviceTabs(() => device.value);
 
   const device = computed(() => findDevice(props.id));
-  const status = computed(() => (device.value ? statusOf(device.value) : 'unknown'));
-  const isESPHome = computed(() => isESPHomeDevice(device.value));
   const now = useNow();
+  const status = computed(() => (device.value ? presentationStatusOf(device.value, now.value) : 'unknown'));
+  const isESPHome = computed(() => isESPHomeDevice(device.value));
   const freshness = computed(() =>
     device.value ? reportFreshness(device.value.last_seen, now.value, freshnessPolicy(device.value)) : 'unknown'
   );
@@ -108,6 +108,9 @@
     <div :id="`panel-${tab}`" role="tabpanel" :aria-labelledby="`tab-${tab}`">
       <template v-if="tab === 'controls'">
         <p v-if="status === 'offline'" class="nh-alert is-warn"><UiIcon name="offline" /><span>This device is offline. Values are the last ones it reported and controls are paused.</span></p>
+        <p v-else-if="status === 'not-reporting'" class="nh-alert is-warn"><UiIcon name="warn" /><span>This restored device is not reporting. Values are last known and controls are paused.</span></p>
+        <p v-else-if="status === 'starting'" class="nh-alert is-info"><UiIcon name="clock" /><span>Waiting for this restored device's first report. Controls resume after a live update.</span></p>
+        <p v-else-if="status === 'unknown'" class="nh-alert"><UiIcon name="unknown" /><span>No reading has been received for this device yet.</span></p>
         <p v-else-if="status === 'disabled'" class="nh-alert"><UiIcon name="disabled" /><span>This device is disabled in its settings, so the hub ignores its updates.</span></p>
         <div class="nh-dev-grid">
           <template v-if="isESPHome">

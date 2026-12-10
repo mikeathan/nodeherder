@@ -50,5 +50,7 @@ describe('reporting freshness', () => {
     expect(freshnessMode('unknown')).toBe('seen');
     expect(freshnessMode('offline')).toBe('seen');
     expect(freshnessMode('disabled')).toBe('seen');
+    expect(freshnessMode('starting')).toBe('seen');
+    expect(freshnessMode('not-reporting')).toBe('seen');
   });
 });

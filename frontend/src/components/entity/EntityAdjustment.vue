@@ -12,7 +12,7 @@
   import { useExposeEdit } from '@/composables/useExposeEdit';
   import UiRange from '@/components/ui/UiRange.vue';
   import ExposeControl from './ExposeControl.vue';
-  const props = defineProps<{ device: Device; expose: Expose }>();
+  const props = defineProps<{ device: Device; expose: Expose; lastKnown?: boolean }>();
   const edit = useExposeEdit(
     () => props.device,
     () => props.expose
@@ -64,6 +64,7 @@
         :class="{ 'is-unknown': unknown }"
         :aria-label="`${label} preview`"
         >{{ text }}</output>
+      <span v-if="lastKnown" class="entity-last-known">Last known</span>
       <p class="entity-adjustment-detail">{{ descriptor }}</p>
       <span class="adjustment-status" role="status">{{ status }}</span>
       <div class="entity-adjustment-track">
@@ -111,6 +112,18 @@
     font-size: clamp(1.9rem, 5vw, 2.5rem);
     font-weight: 500;
     color: var(--nh-text-muted);
+  }
+  .entity-last-known {
+    align-self: center;
+    border: 1px solid color-mix(in srgb, var(--nh-warn) 35%, transparent);
+    background: var(--nh-warn-soft);
+    color: var(--nh-warn);
+    border-radius: 999px;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .entity-adjustment-detail {
     min-height: 1.25rem;

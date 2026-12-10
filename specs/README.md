@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 108 spec directories on 2026-12-10.
+Generated from 109 spec directories on 2026-12-10.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -118,6 +118,7 @@ Generated from 108 spec directories on 2026-12-10.
 | 108 | [HTTPS out of the box (TLS profile)](108-https-tls-profile/spec.md) | Implemented (local checks; maintainer review pending) |
 | 109 | [Remove committed household data and syntheticise test fixtures](109-household-data-cleanup/spec.md) | Implemented (local checks; maintainer review pending) |
 | 110 | [Panel kiosk controls](110-panel-kiosk/spec.md) | Implemented (local checks; maintainer review pending) |
+| 111 | [Restored and offline device presentation](111-restored-device-availability/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

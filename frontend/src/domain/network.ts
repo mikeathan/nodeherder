@@ -3,13 +3,15 @@
  * Pure functions of the device list; `isDisabled` is injected so this module never reads the store.
  */
 import { Device } from '@/types/device';
-import { batteryLevel, compareByName, deviceStatus, hasLowBattery, hasWeakLink, isBatteryPowered, isOnline, linkQuality } from './devices';
+import { batteryLevel, compareByName, hasLowBattery, hasWeakLink, isBatteryPowered, isOnline, linkQuality } from './devices';
 import { freshnessPolicy, reportFreshness } from './devices/freshness';
+import { presentationStatus } from './devices/presentation';
 
 export type NetworkSummary = {
   total: number;
   online: number;
   offline: number;
+  notReporting: number;
   zigbeeRouters: number;
   zigbeeEndDevices: number;
   otherProtocols: number;
@@ -17,13 +19,18 @@ export type NetworkSummary = {
   lowBattery: number;
 };
 
-export function summarizeNetwork(devices: Device[]): NetworkSummary {
+export function summarizeNetwork(
+  devices: Device[],
+  isDisabled: (d: Device) => boolean = () => false,
+  now: number = Date.now()
+): NetworkSummary {
   const zigbee = devices.filter((d) => d.connection_type === 'mqtt');
   const online = devices.filter(isOnline).length;
   return {
     total: devices.length,
     online,
-    offline: devices.filter((d) => d.availability === 'offline').length,
+    offline: devices.filter((d) => presentationStatus(d, isDisabled(d), now) === 'offline').length,
+    notReporting: devices.filter((d) => presentationStatus(d, isDisabled(d), now) === 'not-reporting').length,
     zigbeeRouters: zigbee.filter((d) => !isBatteryPowered(d)).length,
     zigbeeEndDevices: zigbee.filter(isBatteryPowered).length,
     otherProtocols: devices.length - zigbee.length,
@@ -32,18 +39,18 @@ export function summarizeNetwork(devices: Device[]): NetworkSummary {
   };
 }
 
-export type AttentionReason = 'offline' | 'disabled' | 'low-battery' | 'weak-link';
+export type AttentionReason = 'offline' | 'not-reporting' | 'disabled' | 'low-battery' | 'weak-link';
 export type AttentionItem = { device: Device; reason: AttentionReason };
 
-const REASON_RANK: Record<AttentionReason, number> = { offline: 0, 'low-battery': 1, 'weak-link': 2, disabled: 3 };
+const REASON_RANK: Record<AttentionReason, number> = { offline: 0, 'not-reporting': 1, 'low-battery': 2, 'weak-link': 3, disabled: 4 };
 
 /** One entry per device, most severe reason first, then by name. */
-export function needsAttention(devices: Device[], isDisabled: (d: Device) => boolean): AttentionItem[] {
+export function needsAttention(devices: Device[], isDisabled: (d: Device) => boolean, now: number = Date.now()): AttentionItem[] {
   const items: AttentionItem[] = [];
   for (const d of devices) {
-    const status = deviceStatus(d, isDisabled(d));
+    const status = presentationStatus(d, isDisabled(d), now);
     const reason: AttentionReason | null =
-      status === 'offline' ? 'offline' : status === 'disabled' ? 'disabled' : hasLowBattery(d) ? 'low-battery' : hasWeakLink(d) ? 'weak-link' : null;
+      status === 'offline' ? 'offline' : status === 'not-reporting' ? 'not-reporting' : status === 'disabled' ? 'disabled' : hasLowBattery(d) ? 'low-battery' : hasWeakLink(d) ? 'weak-link' : null;
     if (reason) items.push({ device: d, reason });
   }
   return items.sort((a, b) => REASON_RANK[a.reason] - REASON_RANK[b.reason] || compareByName(a.device, b.device));
@@ -53,7 +60,7 @@ export type DeviceFilters = {
   query: string;
   protocol: 'all' | string;
   power: 'all' | 'battery' | 'mains';
-  status: 'all' | 'online' | 'quiet' | 'stale' | 'offline' | 'disabled' | 'attention';
+  status: 'all' | 'online' | 'quiet' | 'stale' | 'offline' | 'not-reporting' | 'disabled' | 'attention';
 };
 export type DeviceSortKey = 'name' | 'signal' | 'battery' | 'lastSeen';
 export const DEFAULT_FILTERS: DeviceFilters = { query: '', protocol: 'all', power: 'all', status: 'all' };
@@ -70,19 +77,20 @@ export function filterDevices(
     if (f.protocol !== 'all' && d.connection_type !== f.protocol) return false;
     if (f.power !== 'all' && (f.power === 'battery') !== isBatteryPowered(d)) return false;
     if (f.status !== 'all') {
-      const s = deviceStatus(d, isDisabled(d));
+      const presentation = presentationStatus(d, isDisabled(d), now);
       if (f.status === 'attention') {
-        if (s === 'offline' || s === 'disabled') return true;
+        if (presentation === 'offline' || presentation === 'not-reporting' || presentation === 'disabled') return true;
         if (hasLowBattery(d) || hasWeakLink(d)) return true;
+        if (presentation !== 'online') return false;
         const freshness = reportFreshness(d.last_seen, now, freshnessPolicy(d));
         if (freshness === 'quiet' || freshness === 'stale') return true;
         return false;
       }
       if (f.status === 'quiet' || f.status === 'stale') {
         // Freshness is orthogonal to availability; a quiet online device still counts.
-        if (s !== 'online') return false;
+        if (presentation !== 'online') return false;
         if (reportFreshness(d.last_seen, now, freshnessPolicy(d)) !== f.status) return false;
-      } else if (f.status === 'online' ? s !== 'online' : s !== f.status) {
+      } else if (f.status === 'online' ? presentation !== 'online' : presentation !== f.status) {
         return false;
       }
     }

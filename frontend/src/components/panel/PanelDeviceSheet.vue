@@ -15,7 +15,8 @@
     isBinaryOn,
     stateExposeOf,
   } from '@/domain/exposes';
-  import { findDevice, statusOf, useHub } from '@/composables/useHub';
+  import { findDevice, presentationStatusOf, useHub } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
   import { useDeviceCommand } from '@/composables/useDeviceCommand';
   import { panelStatusLabel } from '@/domain/panel';
   import { isKnownTime } from '@/domain/time';
@@ -39,27 +40,50 @@
 
   const device = computed(() => (props.deviceId ? findDevice(props.deviceId) : undefined));
   const entity = computed(() => (device.value && props.expose ? device.value.exposes[props.expose] : undefined));
-  const status = computed(() => (device.value ? statusOf(device.value) : 'missing'));
+  const now = useNow();
+  const presentation = computed(() => (device.value ? presentationStatusOf(device.value, now.value) : 'missing'));
   const sw = computed(() => {
     const current = entity.value;
     if (!device.value || !current) return undefined;
     return current.type === 'binary' && current.access_mode !== 'read' ? current : stateExposeOf(device.value);
   });
-  const on = computed(() => status.value === 'online' && !!sw.value && isBinaryOn(sw.value));
+  const on = computed(() => presentation.value === 'online' && !!sw.value && isBinaryOn(sw.value));
   const pending = computed(() => !!sw.value && isPending(props.deviceId ?? '', sw.value.name));
-  const paused = computed(() => status.value === 'online' && !isConnected.value);
-  const offline = computed(() => status.value !== 'online' || !isConnected.value);
+  const paused = computed(() => presentation.value === 'online' && !isConnected.value);
+  const offline = computed(() => presentation.value !== 'online' || !isConnected.value);
   const title = computed(() => device.value?.friendly_name ?? props.expose ?? 'Device');
   const entityLabel = computed(() => (entity.value ? exposeDisplayLabel(entity.value) : props.expose ?? ''));
   /** Offline and disabled devices still show their last reported reading, not a status word. */
   const value = computed(() => (entity.value ? formatExposeValue(entity.value) : 'Not reported'));
   const kicker = computed(() => {
     if (!sw.value) return 'Reading';
-    if (status.value !== 'online') return 'Last known';
+    if (presentation.value !== 'online') return 'Last known';
     return on.value ? 'On' : 'Off';
   });
   const lastSeen = computed(() => (device.value && isKnownTime(device.value.last_seen) ? device.value.last_seen : null));
-  const statusLabel = computed(() => panelStatusLabel(status.value, paused.value));
+  const statusLabel = computed(() => panelStatusLabel(presentation.value, paused.value));
+  const noteIcon = computed(() =>
+    !isConnected.value
+      ? 'offline'
+      : presentation.value === 'not-reporting'
+        ? 'warn'
+        : presentation.value === 'starting'
+          ? 'clock'
+          : presentation.value === 'unknown'
+            ? 'unknown'
+            : 'offline'
+  );
+  const noteText = computed(() =>
+    !isConnected.value
+      ? 'Hub offline.'
+      : presentation.value === 'not-reporting'
+        ? 'Not reporting.'
+        : presentation.value === 'starting'
+          ? 'Starting.'
+          : presentation.value === 'unknown'
+            ? 'No reading yet.'
+            : 'Offline.'
+  );
   const icon = computed(() => (device.value ? deviceIcon(device.value) : exposeIcon(props.expose ?? '', on.value)));
   const brightness = computed(() => device.value?.exposes['brightness']);
   const level = computed(() => {
@@ -68,7 +92,7 @@
   });
   const maxLevel = computed(() => (brightness.value ? exposeRange(brightness.value)?.max ?? 100 : 100));
   const levelPercent = computed(() => Math.round((level.value / Math.max(1, maxLevel.value)) * 100));
-  const hasBrightness = computed(() => !!brightness.value && status.value === 'online');
+  const hasBrightness = computed(() => !!brightness.value && presentation.value === 'online');
 
   const focusable = 'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -193,8 +217,8 @@
           </div>
 
           <p v-if="offline" class="nh-ps-note" role="status">
-            <UiIcon name="offline" />
-            Last-known state. Controls resume when the device and hub report again.
+            <UiIcon :name="noteIcon" />
+            {{ noteText }} Last-known state. Controls resume when the device and hub report again.
           </p>
 
           <div class="nh-ps-actions">

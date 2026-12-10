@@ -50,7 +50,7 @@
   const issues = computed(() =>
     overviewIssues(devices.value, (device) => isDeviceDisabled(device.id), now.value)
   );
-  const summary = computed(() => summarizeNetwork(devices.value));
+  const summary = computed(() => summarizeNetwork(devices.value, (device) => isDeviceDisabled(device.id), now.value));
   const lastSynced = computed(() => store.getters['hub/lastSyncedAt']() as number | null);
   const snapshot = computed(() =>
     lastSynced.value === null

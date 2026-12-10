@@ -1,6 +1,6 @@
 # Restored and offline device presentation — research and design note
 
-Status: Design investigation for review. No implementation is authorised by this note.
+Status: Implemented by [spec 111](../../specs/111-restored-device-availability/spec.md) (local checks; maintainer review pending).
 Related: [spec 102](../../specs/102-last-known-device-state/spec.md), [mock](mocks/restored-device-availability.html).
 
 ## Problem

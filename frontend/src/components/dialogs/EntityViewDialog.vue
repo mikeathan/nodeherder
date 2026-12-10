@@ -30,7 +30,7 @@
   const props = defineProps<{ show: boolean; title?: string; id: string; name: string }>();
   const emit = defineEmits<{ close: [value: boolean] }>();
   const model = useEntityDialog(props.id, props.name);
-  const { device, expose, adjustment, adjustable, selected, related, status } = model;
+  const { device, expose, adjustment, adjustable, selected, related, presentation } = model;
   const narrow = useMediaQuery('(max-width: 899px)');
   const now = ref(Date.now());
   const exists = computed(() => !!device.value?.exposes[selected.value]);
@@ -55,6 +55,23 @@
   const current = computed(() =>
     adjustment.value && !unknownCurrent.value ? formatExposeValue(adjustment.value) : 'Unknown'
   );
+  const lastKnown = computed(() => ['starting', 'not-reporting', 'offline'].includes(presentation.value));
+  const warningText = computed(() => {
+    switch (presentation.value) {
+      case 'offline':
+        return 'Offline';
+      case 'not-reporting':
+        return 'Not reporting';
+      case 'starting':
+        return 'Starting';
+      case 'unknown':
+        return 'No readings yet';
+      case 'disabled':
+        return 'Device disabled';
+      default:
+        return '';
+    }
+  });
   const latest = computed(() => {
     const data = series.value?.data ?? [];
     for (let i = data.length - 1; i >= 0; i--) if (data[i].value !== null) return data[i];
@@ -139,17 +156,18 @@
         <span>{{ device.friendly_name }}</span>
         <UiIcon name="chevronRight" />
       </RouterLink>
-      <p v-if="status !== 'online'" class="entity-warning" role="status">
-        {{ status === 'disabled' ? 'Device disabled' : 'Device offline' }} · controls unavailable
+      <p v-if="presentation !== 'online'" class="entity-warning" :class="`is-${presentation}`" role="status">
+        {{ warningText }} · controls unavailable
       </p>
       <div class="entity-primary">
-        <EntityAdjustment v-if="adjustable" :key="selected" :device="device" :expose="adjustment" />
+        <EntityAdjustment v-if="adjustable" :key="selected" :device="device" :expose="adjustment" :last-known="lastKnown" />
         <template v-else>
           <template v-if="adjustment.name === 'energy'">
             <EntityMeter :reading="current" />
             <p class="entity-seen">Device seen <RelativeTime :value="device.last_seen" /></p>
+            <p v-if="lastKnown" class="entity-last-known"><span>Last known</span> value</p>
           </template>
-          <EntityReadout v-else :expose="adjustment" :reading="current" :unknown="unknownCurrent" :seen="device.last_seen" />
+          <EntityReadout v-else :expose="adjustment" :reading="current" :unknown="unknownCurrent" :seen="device.last_seen" :last-known="lastKnown" />
           <p v-if="unknownCurrent && latest" class="entity-readout-note">
             Latest recorded {{ formatExposeValue(adjustment, latest.value) }} ·
             <RelativeTime :value="latest.timestamp" />
@@ -273,6 +291,30 @@
   }
   .entity-warning {
     color: var(--nh-warn);
+  }
+  .entity-warning.is-offline {
+    color: var(--nh-danger);
+  }
+  .entity-warning.is-starting {
+    color: var(--nh-info);
+  }
+  .entity-last-known {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    margin-top: 0.25rem;
+    color: var(--nh-warn);
+    font-size: 0.75rem;
+  }
+  .entity-last-known > span {
+    border: 1px solid color-mix(in srgb, var(--nh-warn) 35%, transparent);
+    background: var(--nh-warn-soft);
+    border-radius: 999px;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .entity-writable {
     display: flex;

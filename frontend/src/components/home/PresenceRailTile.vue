@@ -1,8 +1,10 @@
 <script setup lang="ts">
-  import { ref } from 'vue';
+  import { computed, ref } from 'vue';
   import type { Device } from '@/types/device';
   import { RouteName } from '@/types/router';
-  import { statusOf } from '@/composables/useHub';
+  import { presentationStatusOf } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
+  import { PRESENTATION_LABEL } from '@/domain/devices/presentation';
   import { useInViewport } from '@/composables/useInViewport';
   import { usePresenceTile } from '@/composables/spatial/usePresenceTile';
   import { PRESENCE_COPY } from '@/domain/spatial/presence';
@@ -12,6 +14,8 @@
 
   const props = withDefaults(defineProps<{ device: Device; showName?: boolean }>(), { showName: true });
   const root = ref<HTMLElement | null>(null);
+  const now = useNow();
+  const statusLabel = computed(() => PRESENTATION_LABEL[presentationStatusOf(props.device, now.value)]);
   const visible = useInViewport(root);
   const { preview, values, stateLabel, targetLabel, zoneLabel, referenceLabel } = usePresenceTile(
     () => props.device,
@@ -32,7 +36,7 @@
     <div class="nh-sensor-details">
       <header v-if="showName" class="nh-sensor-head">
         <strong class="nh-sensor-name">{{ device.friendly_name }}</strong>
-        <span class="nh-muted nh-sensor-status">{{ statusOf(device) }}</span>
+        <span class="nh-muted nh-sensor-status">{{ statusLabel }}</span>
       </header>
       <p class="nh-sensor-state">
         <span class="nh-sensor-state-label" :class="{ 'is-occupied': values.occupied }">{{ stateLabel }}</span>
