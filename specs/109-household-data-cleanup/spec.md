@@ -29,7 +29,8 @@ synthetic equivalents and updating every consumer.
 **Out of scope (maintainer/operations, recorded as required follow-up):**
 broker/Z2M credential rotation, git-history rewrite/purge and re-cloning every clone.
 Changing the current tree does not remove what is already in history. `SEC-01` and
-`DOC-01` remain open until the maintainer performs those steps.
+`DOC-01` remain open until the maintainer performs those steps; use the
+[SEC-01 rotation and history-purge runbook](../../docs/security/sec-01-rotation-and-history-purge.md).
 
 **Out of scope (product behavior):** no HTTP/WS/MQTT/MCP contract, automation,
 persistence or UI behavior changes. Tests and the mock must keep passing with the

@@ -48,6 +48,14 @@ The defaults are compatible with existing installs, not an internet-facing harde
 profile. If the hub is reachable from an untrusted network, put HTTPS and access control
 in front of it and review the hardening checklist below.
 
+## Rotating secrets and purging history
+
+If a credential, household dump, real device recipe or captured metric history was
+committed, rotate the affected credential first, then coordinate a history rewrite.
+Rotation is the real fix; a rewrite only limits further copies. Follow the
+[SEC-01 rotation and history-purge runbook](docs/security/sec-01-rotation-and-history-purge.md)
+and treat it as a maintainer/operations action, not a routine PR step.
+
 ## Exposure matrix
 
 | Surface | Default bind | Authentication | Notes |
