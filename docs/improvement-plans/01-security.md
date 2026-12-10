@@ -1,6 +1,6 @@
 # Plan: Security hardening
 
-Status: Implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); SEC-03 (roles) dropped by the maintainer | Updated: 2026-12-03
+Status: Implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); SEC-08 TLS profile by [spec 108](../../specs/108-https-tls-profile/spec.md); SEC-03 (roles) dropped by the maintainer | Updated: 2026-12-10
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Security (SEC)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -33,7 +33,8 @@ existing sign-in, MCP clients or the Compose deployment. Every exposure change f
   after a restart until they expire (24 h).
 - Mosquitto (1883) and the Zigbee2MQTT UI (8089) are published on 0.0.0.0
   ([compose.yml](../../compose.yml)).
-- nginx sends no security headers ([frontend/config/nginx.conf](../../frontend/config/nginx.conf)); there is no TLS option.
+- nginx sends no security headers ([frontend/config/nginx.conf](../../frontend/config/nginx.conf)); there is no TLS option
+  (headers resolved by spec 075; optional TLS profile by spec 108).
 - The remote log hook broadcasts every log level to every WS client ([utils/logger.go:162](../../backend/utils/logger.go));
   CORS logs each blocked origin through that hook ([internal/api/middleware.go](../../backend/internal/api/middleware.go)).
 - The Vite dev server listens on 0.0.0.0 with `allowedHosts: true` ([frontend/vite.config.js:31](../../frontend/vite.config.js)).
@@ -49,7 +50,7 @@ existing sign-in, MCP clients or the Compose deployment. Every exposure change f
 | SEC-05 | Service-token endpoint hardening | M | S | — |
 | SEC-06 | JWT validation and durable revocation | M | M | — |
 | SEC-07 | Unpublish broker and Z2M UI ports; Z2M auth token | M | S | DEP-03 |
-| SEC-08 | nginx security headers and optional TLS profile | M | M | DEP-03 |
+| SEC-08 | nginx security headers and optional TLS profile (implemented: spec 108) | M | M | DEP-03 |
 | SEC-09 | Remote log hook level/role filter; hook-free CORS warnings | L | S | SEC-03 for role part |
 | SEC-10 | Vite dev server host restriction | L | S | — |
 
@@ -97,11 +98,12 @@ compared with a persisted epoch (simpler; "sign out everywhere" bumps it). Prefe
 `127.0.0.1`; document an opt-in override file for LAN MQTT clients. Set `frontend.auth_token` in
 the generated Z2M config.
 
-**SEC-08.** Add `X-Content-Type-Options: nosniff`, `Referrer-Policy: same-origin`,
-`Content-Security-Policy` (start in `-Report-Only`; PrimeVue injects styles, so
-`style-src 'self' 'unsafe-inline'` is likely required — *needs check*), `frame-ancestors 'self'`.
-Offer a `docker-compose.tls.yml` profile with Caddy (internal CA or ACME) and set
-`AUTH_COOKIE_SECURE=true` in that profile.
+**SEC-08.** Security headers (`X-Content-Type-Options: nosniff`,
+`Referrer-Policy: same-origin`) are implemented in nginx (spec 075); CSP remains a
+follow-up. The optional TLS profile is implemented by
+[spec 108](../../specs/108-https-tls-profile/spec.md): a Caddy edge with an internal CA
+default or ACME, Secure cookies, HSTS only for ACME, and a documented root-certificate
+export. DNS-01 is excluded because stock Caddy lacks provider plugins.
 
 **SEC-09.** Hook levels configurable (default warn+); deliver log frames only to admin sessions once
 SEC-03 lands; switch the CORS blocked-origin warning to `LogLocalWarnf` with rate limiting.

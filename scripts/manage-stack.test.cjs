@@ -17,12 +17,12 @@ function fixture(t) {
   fs.writeFileSync(path.join(root, 'scripts/manage-stack.sh'), source);
   fs.writeFileSync(path.join(root, 'frontend/scripts/get-version.cjs'), versionSource);
   // Only explicitly supplied tools are visible: never fall through to real Docker/Node/Git.
-  for (const tool of ['dirname', 'basename', 'sed', 'tr', 'mkdir', 'grep', 'date', 'id']) {
+  for (const tool of ['dirname', 'basename', 'sed', 'tr', 'mkdir', 'grep', 'date', 'id', 'head', 'rm', 'mv']) {
     const found = spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
     assert.equal(found.status, 0);
     fs.symlinkSync(found.stdout.trim(), path.join(root, 'bin', tool));
   }
-  for (const file of ['compose.yml', 'docker-compose.connections.yml']) {
+  for (const file of ['compose.yml', 'docker-compose.tls.yml', 'docker-compose.connections.yml']) {
     fs.writeFileSync(path.join(root, file), 'services: {}\n');
   }
   fs.writeFileSync(path.join(root, 'frontend/package.json'), '{"version":"1.2.3"}\n');
@@ -30,13 +30,25 @@ function fixture(t) {
 if [[ -n "\${MOCK_ENV_LOG:-}" ]]; then
   printf '%s|%s|%s\\n' "\${NODEHERDER_BACKEND_IMAGE:-}" "\${NODEHERDER_FRONTEND_IMAGE:-}" "\${NODEHERDER_IMAGE_TAG:-}" >> "$MOCK_ENV_LOG"
 fi
+if [[ -n "\${MOCK_TLS_ENV_LOG:-}" ]]; then
+  printf '%s|%s|%s\\n' "\${FRONTEND_HTTP_PORT:-}" "\${NODEHERDER_HOSTNAME:-}" "\${TLS_MODE:-}" >> "$MOCK_TLS_ENV_LOG"
+fi
 printf '%s\\t' "$@" >> "$MOCK_LOG"
 printf '\\n' >> "$MOCK_LOG"
 if [[ " $* " == *" ps -q backend "* ]]; then
   if [[ "\${MOCK_BACKEND_RUNNING:-}" == "1" ]]; then printf 'backend-container-id\\n'; fi
   exit 0
 fi
+if [[ " $* " == *" ps -q --filter name=^/nodeherder-caddy$ "* ]]; then
+  if [[ "\${MOCK_CADDY_RUNNING:-}" == "1" ]]; then printf 'caddy-container-id\\n'; fi
+  exit 0
+fi
 if [[ -n "\${MOCK_FAIL:-}" && " $* " == *" $MOCK_FAIL "* ]]; then exit 17; fi
+if [[ " $* " == *" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt "* ]]; then
+  if [[ "\${MOCK_EMPTY_CA:-}" == "1" ]]; then exit 0; fi
+  printf '%s\\n' '-----BEGIN CERTIFICATE-----' 'fixture-certificate' '-----END CERTIFICATE-----'
+  exit 0
+fi
 if [[ " $* " == *" chown -R 65532:65532 /data /logs "* ]]; then : > "$MOCK_OWNED"; fi
 if [[ " $* " == *" config "* && " $* " != *" --quiet "* && -n "\${MOCK_PROJECT:-}" ]]; then printf 'name: %s\n' "$MOCK_PROJECT"; fi
 `, { mode: 0o755 });
@@ -99,6 +111,115 @@ test('frontend operations use only the ui profile', t => {
   assert.ok(up.includes('ui'));
   assert.ok(!up.includes('core'));
   assert.deepEqual(up.slice(-3), ['backend', 'mqtt', 'frontend']);
+});
+
+test('--tls adds the overlay, tls profile, Caddy and normalised hostname', t => {
+  const f = fixture(t);
+  const tlsLog = path.join(f.root, 'tls-env');
+  const r = f.run(['start', 'all', '--tls'], {
+    MOCK_TLS_ENV_LOG: tlsLog, NODEHERDER_HOSTNAME: 'Hub.Example.', TLS_MODE: 'internal',
+  });
+  assert.equal(r.status, 0, r.output);
+  const up = operation(r, 'up');
+  assert.ok(up.includes('tls'));
+  assert.ok(up.includes(path.join(f.root, 'docker-compose.tls.yml')));
+  assert.deepEqual(up.slice(-5), ['backend', 'mqtt', 'zigbee2mqtt', 'frontend', 'caddy']);
+  assert.equal(fs.readFileSync(tlsLog, 'utf8').trim().split('\n').at(-1), '8080|hub.example|internal');
+});
+
+test('--tls rejects malformed hostnames before Docker', t => {
+  for (const host of ['bad_host', '-leading.example', 'trailing-.example', 'a..b', '.leading']) {
+    const r = fixture(t).run(['start', 'all', '--tls'], { NODEHERDER_HOSTNAME: host });
+    assert.notEqual(r.status, 0, host);
+    assert.match(r.output, /NODEHERDER_HOSTNAME/, host);
+    assert.equal(r.calls.length, 0, host);
+  }
+});
+
+test('--tls rejects ports that collide with Caddy or are invalid', t => {
+  for (const port of ['80', '080', '443', 'nope', '70000']) {
+    const r = fixture(t).run(['start', 'all', '--tls'], { FRONTEND_HTTP_PORT: port });
+    assert.notEqual(r.status, 0, port);
+    assert.match(r.output, /FRONTEND_HTTP_PORT/, port);
+    assert.equal(r.calls.length, 0, port);
+  }
+});
+
+test('--tls needs the frontend stack', t => {
+  const r = fixture(t).run(['start', 'backend', '--tls']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /--tls needs frontend or all/);
+  assert.equal(r.calls.length, 0);
+});
+
+for (const [action, expected] of [
+  ['stop', ['stop', 'backend', 'mqtt', 'zigbee2mqtt', 'frontend', 'caddy']],
+  ['status', ['ps', '--all', 'backend', 'mqtt', 'zigbee2mqtt', 'frontend', 'caddy']],
+  ['logs', ['logs', '--tail', '100', '--timestamps', 'backend', 'mqtt', 'zigbee2mqtt', 'frontend', 'caddy']],
+]) {
+  test(`--tls ${action} includes the Caddy service`, t => {
+    const r = fixture(t).run([action, 'all', '--tls']);
+    assert.equal(r.status, 0, r.output);
+    const call = r.calls.find(args => args.includes('caddy') && args.includes(expected[0]));
+    assert.ok(call, `missing ${action} call`);
+    assert.deepEqual(call.slice(call.indexOf(expected[0])), expected);
+  });
+}
+
+test('--tls build does not try to build the Caddy image', t => {
+  const r = fixture(t).run(['build', 'all', '--tls']);
+  assert.equal(r.status, 0, r.output);
+  const build = operation(r, 'build');
+  assert.ok(build.includes('backend'));
+  assert.ok(build.includes('frontend'));
+  assert.ok(build.includes('mqtt'));
+  assert.ok(build.includes('zigbee2mqtt'));
+  assert.ok(!build.includes('caddy'));
+});
+
+test('without --tls, a leftover Caddy container produces a warning', t => {
+  const r = fixture(t).run(['status', 'all'], { MOCK_CADDY_RUNNING: '1' });
+  assert.equal(r.status, 0, r.output);
+  assert.match(r.output, /nodeherder-caddy is running from a previous --tls stack/);
+});
+
+test('tls-ca writes the internal root certificate and needs --to', t => {
+  const f = fixture(t);
+  const missing = f.run(['tls-ca']);
+  assert.notEqual(missing.status, 0);
+  assert.match(missing.output, /tls-ca needs --to FILE/);
+
+  const out = path.join(f.root, 'nodeherder-ca.crt');
+  const dry = f.run(['tls-ca', '--to', out, '--dry-run']);
+  assert.equal(dry.status, 0, dry.output);
+  assert.match(dry.output, /exec -T caddy cat \/data\/caddy\/pki\/authorities\/local\/root\.crt/);
+  assert.equal(fs.existsSync(out), false);
+
+  const r = f.run(['tls-ca', '--to', out]);
+  assert.equal(r.status, 0, r.output);
+  assert.ok(operation(r, 'exec').includes('caddy'));
+  assert.match(fs.readFileSync(out, 'utf8'), /^-----BEGIN CERTIFICATE-----/);
+});
+
+test('tls-ca failure leaves no partial certificate', t => {
+  const f = fixture(t);
+  const out = path.join(f.root, 'nodeherder-ca.crt');
+  const failed = f.run(['tls-ca', '--to', out], { MOCK_FAIL: 'exec' });
+  assert.notEqual(failed.status, 0);
+  assert.match(failed.output, /Could not read the internal CA/);
+  assert.equal(fs.existsSync(out), false);
+
+  const empty = f.run(['tls-ca', '--to', out], { MOCK_EMPTY_CA: '1' });
+  assert.notEqual(empty.status, 0);
+  assert.match(empty.output, /returned no certificate/);
+  assert.equal(fs.existsSync(out), false);
+
+  const dir = path.join(f.root, 'ca-dir');
+  fs.mkdirSync(dir);
+  const asDir = f.run(['tls-ca', '--to', dir]);
+  assert.notEqual(asDir.status, 0);
+  assert.match(asDir.output, /must be a file path/);
+  assert.deepEqual(fs.readdirSync(f.root).filter(name => name.startsWith('nodeherder-ca.crt')), []);
 });
 
 test('linux backend storage owned by another UID blocks start with the chown fix', t => {
@@ -267,7 +388,7 @@ for (const step of ['config', 'info']) {
 test('status includes stopped containers', t => {
   const r = fixture(t).run(['status', 'backend']);
   assert.equal(r.status, 0, r.output);
-  assert.ok(operation(r, 'ps').includes('--all'));
+  assert.ok(r.calls.find(args => args.includes('ps') && args.includes('--all')).includes('--all'));
 });
 
 test('build works without host Node using package version fallback', t => {
@@ -406,7 +527,7 @@ test('every scoped compose command carries the selected profile', t => {
   for (const [scope, expected] of [['backend', 'core'], ['frontend', 'ui'], ['all', 'core']]) {
     const r = fixture(t).run(['status', scope]);
     assert.equal(r.status, 0, r.output);
-    const ps = operation(r, 'ps');
+    const ps = r.calls.find(args => args.includes('ps') && args.includes('--all'));
     assert.ok(ps.includes('--profile'));
     assert.ok(ps.includes(expected));
     if (scope === 'all') assert.ok(ps.includes('ui'));

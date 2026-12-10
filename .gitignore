@@ -18,6 +18,9 @@ backend/e2e-hub.test
 # Default host backup destination; archives contain household data.
 /backups/
 
+# Exported internal CA certificate (public, but host-specific).
+/nodeherder-ca.crt
+
 # Private Connections keys/runtime backups; provider YAML remains shareable.
 **/integration-keyring*.json
 backend/data/integrations.db.*

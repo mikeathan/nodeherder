@@ -1,0 +1,35 @@
+{
+	admin off
+	email {$TLS_EMAIL}
+}
+
+{$NODEHERDER_HOSTNAME} {
+	header {
+		# Only public ACME certificates are stable enough for HSTS. The internal CA
+		# default deliberately omits it so a certificate change cannot lock a device out.
+		Strict-Transport-Security "max-age=31536000"
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy same-origin
+	}
+
+	encode zstd gzip
+
+	@events path /api/mcp/events
+	handle @events {
+		reverse_proxy backend:4110 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	@hub path /api/* /ws
+	handle @hub {
+		reverse_proxy backend:4110 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	handle {
+		reverse_proxy frontend:80
+	}
+}

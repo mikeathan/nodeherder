@@ -1,0 +1,40 @@
+{
+	admin off
+	# Clients trust the exported root certificate; the container does not need it in
+	# its own OS trust store.
+	skip_install_trust
+}
+
+{$NODEHERDER_HOSTNAME} {
+	tls internal
+
+	header {
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy same-origin
+	}
+
+	encode zstd gzip
+
+	# MCP event streams must not be buffered by the TLS edge.
+	@events path /api/mcp/events
+	handle @events {
+		reverse_proxy backend:4110 {
+			flush_interval -1
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# The backend is the immediate trusted peer, so it resolves the real client from
+	# Caddy's forwarding headers instead of seeing the edge proxy address.
+	@hub path /api/* /ws
+	handle @hub {
+		reverse_proxy backend:4110 {
+			header_up X-Real-IP {remote_host}
+		}
+	}
+
+	# Static shell, assets and SPA fallback stay on nginx.
+	handle {
+		reverse_proxy frontend:80
+	}
+}

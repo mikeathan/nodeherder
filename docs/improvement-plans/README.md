@@ -14,7 +14,7 @@ lightweight path. Nothing here records approval, ratification or an exception.
 
 | # | Plan | Prefix | Focus |
 | --- | --- | --- | --- |
-| 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075) |
+| 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075; optional TLS profile: spec 108) |
 | 02 | [Backend correctness](02-backend-correctness.md) | BEC | Concrete bugs: caches, MQTT, shutdown, timezone, status codes (implemented: spec 075) |
 | 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088; PERF-05/07/09 and PERF-08 round-trip spec 092; online compaction and registry topics spec 101) |
 | 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA (implemented: FEUI-07 spec 092) |
@@ -22,7 +22,7 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases (implemented: CI-01/02 spec 078; CI-07 release notes spec 099, live run UNRUN) |
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
 | 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene (implemented locally: DOC-02…DOC-09; TODO issue creation and DOC-01 deferred) |
-| 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092) |
+| 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092; FEAT-09 spec 108) |
 | 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077; E2E-06/07/08/10/11 spec 096; E2E-09 spec 101, local checks) |
 
 ## Suggested order
@@ -46,7 +46,8 @@ lightweight path. Nothing here records approval, ratification or an exception.
    FEAT-04 (last-known device state, spec 102) and FEAT-05 (backup UI/scheduling/staged restore,
    spec 103) are implemented locally; FEAT-06 (spec 104) and FEAT-07 ntfy-only v1
    (spec 105), plus the spec-106 recipe-storage move their live testing exposed,
-   are implemented locally; FEAT-03 (dropped with SEC-03) and FEAT-09…FEAT-11 remain.
+   are implemented locally; FEAT-09 (spec 108) HTTPS is implemented locally;
+   FEAT-03 (dropped with SEC-03) and FEAT-10…FEAT-11 remain.
    Automation follow-ups are implemented locally: run history (spec 071) and
    orphaned-recipe recovery/re-targeting (spec 107); maintainer review and full-suite
    browser runs remain.

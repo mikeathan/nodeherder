@@ -1,5 +1,21 @@
 import { getEnv } from '@/config/env';
 
+type WebSocketLocation = Pick<Location, 'protocol' | 'host'>;
+
+/**
+ * Returns the configured WebSocket URL, or derives one from the page when the build
+ * leaves it empty. Deriving at runtime keeps the production bundle independent of the
+ * deployment scheme and hostname (spec 108).
+ */
+export function resolveWebSocketUrl(raw: string, location?: WebSocketLocation): string {
+  const configured = raw.trim();
+  if (configured) return configured;
+  if (!location) throw new Error('VITE_WS_BASE_URL is empty and no browser location is available');
+
+  const scheme = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${scheme}//${location.host}/ws`;
+}
+
 export function getAllowedOrigins(): string[] {
   const envOrigins = getEnv('VITE_API_BASE_URL');
 

@@ -1,0 +1,55 @@
+# Optional TLS edge. Include this file with the `tls` profile:
+#
+#   docker compose --profile core --profile ui --profile tls \
+#     -f compose.yml -f docker-compose.tls.yml up -d
+#
+# This overlay owns the frontend port and binds it to loopback for debugging, so
+# Caddy can own 80/443. `!override` needs Compose 2.24+; scripts/manage-stack.sh
+# --tls sets the same port and is the supported path.
+#
+# NODEHERDER_HOSTNAME defaults to nodeherder.local. TLS_MODE is `internal`
+# (private CA, trust the exported root certificate) or `acme` (public
+# certificate; requires a public FQDN, TLS_EMAIL and inbound 80/443).
+
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "3"
+
+services:
+  frontend:
+    ports: !override
+      - "127.0.0.1:${FRONTEND_HTTP_PORT:-8080}:80"
+
+  backend:
+    environment:
+      FRONTEND_BASE_URL: https://${NODEHERDER_HOSTNAME:-nodeherder.local}
+      FRONTEND_ALLOWED_ORIGINS: https://${NODEHERDER_HOSTNAME:-nodeherder.local}
+      OAUTH_CALLBACK_URL: https://${NODEHERDER_HOSTNAME:-nodeherder.local}/api/auth/callback
+      AUTH_COOKIE_SECURE: "true"
+
+  caddy:
+    profiles: ["tls"]
+    image: caddy:2.10.2-alpine
+    container_name: nodeherder-caddy
+    restart: unless-stopped
+    logging: *default-logging
+    # The entrypoint validates TLS_MODE/hostname/email before selecting a Caddyfile.
+    entrypoint: ["/bin/sh", "/etc/caddy/entrypoint.sh"]
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      NODEHERDER_HOSTNAME: ${NODEHERDER_HOSTNAME:-nodeherder.local}
+      TLS_MODE: ${TLS_MODE:-internal}
+      TLS_EMAIL: ${TLS_EMAIL:-}
+    volumes:
+      - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/caddy/data:/data
+      - ${DATA_ROOT:?Set DATA_ROOT in the root .env}/caddy/config:/config
+      - ./deploy/caddy:/etc/caddy:ro
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - edge
