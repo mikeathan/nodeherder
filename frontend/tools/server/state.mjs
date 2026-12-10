@@ -25,11 +25,11 @@ export let metricsMap = {}; // deviceId -> metrics payload
 // In-memory automations used by the mock server
 export const automationMap = new Map([
   [
-    '0xa4c13894070052fc',
+    '0x0000000000000013',
     {
-      id: '0xa4c13894070052fc',
-      friendlyname: 'Human presence',
-      description: 'Attic light test automation',
+      id: '0x0000000000000013',
+      friendlyname: 'Test Presence Automation',
+      description: 'Test Light Automation',
       enabled: true,
       schedules: [
         { startAt: '11:30', type: 'enable' },
@@ -41,7 +41,7 @@ export const automationMap = new Map([
           conditions: [{ type: 'expose', name: 'presence', value: false, equality: '=' }],
           actions: [
             {
-              id: '0x00158d0005a23c38',
+              id: '0x0000000000000009',
               exposes: [{ name: 'state', data: 'OFF' }],
               delay: { value: 5, unit: 'minutes' },
               type: 'trigger',
@@ -53,7 +53,7 @@ export const automationMap = new Map([
           conditions: [],
           actions: [
             {
-              id: '0x00158d0005a23c38',
+              id: '0x0000000000000009',
               exposes: [{ name: 'state', data: 'OFF' }],
               delay: { value: 5, unit: 'minutes' },
               type: 'trigger',
@@ -68,7 +68,7 @@ export const automationMap = new Map([
           ],
           actions: [
             {
-              id: '0x00158d0005a23c38',
+              id: '0x0000000000000009',
               exposes: [{ name: 'state', data: 'ON' }],
               type: 'trigger',
             },
@@ -78,11 +78,11 @@ export const automationMap = new Map([
     },
   ],
   [
-    '0x001788010d7d9d3f',
+    '0x000000000000000d',
     {
-      id: '0x001788010d7d9d3f',
+      id: '0x000000000000000d',
       friendlyname: 'Hue tap dial switch',
-      description: 'Light switch automation',
+      description: 'Test Dial Automation',
       enabled: false,
       triggers: [
         {
@@ -90,7 +90,7 @@ export const automationMap = new Map([
           conditions: [{ type: 'expose', name: 'action', value: 'button_2_press', equality: '=' }],
           actions: [
             {
-              id: '0x00158d0005a23c38',
+              id: '0x0000000000000009',
               property: 'color_temp',
               data: null,
               delay: { value: 0, unit: 'seconds' },
@@ -104,7 +104,7 @@ export const automationMap = new Map([
           conditions: [{ type: 'expose', name: 'action', value: 'button_1_press_release', equality: '=' }],
           actions: [
             {
-              id: '0x00158d0005a23c38',
+              id: '0x0000000000000009',
               exposes: [{ name: 'state', data: 'TOGGLE' }],
               type: 'trigger',
             },
@@ -115,12 +115,12 @@ export const automationMap = new Map([
           conditions: [{ type: 'expose', name: 'action', value: 'dial_rotate_right_slow', equality: '=' }],
           actions: [
             {
-              id: '0x00158d0005a23c38',
+              id: '0x0000000000000009',
               property: 'brightness',
               data: 10,
               steps: [
-                { property: 'brightness', operator: '-', id: '0x00158d0005a23c38' },
-                { operator: '-', property: 'action_time', id: '0x001788010d7d9d3f' },
+                { property: 'brightness', operator: '-', id: '0x0000000000000009' },
+                { operator: '-', property: 'action_time', id: '0x000000000000000d' },
               ],
               type: 'step',
             },
@@ -131,12 +131,12 @@ export const automationMap = new Map([
           conditions: [{ type: 'expose', name: 'action', value: 'dial_rotate_left_slow', equality: '=' }],
           actions: [
             {
-              id: '0x00158d0005a23c38',
+              id: '0x0000000000000009',
               property: 'brightness',
               data: 10,
               steps: [
-                { property: 'brightness', operator: '+', id: '0x00158d0005a23c38' },
-                { operator: '+', property: 'action_time', id: '0x001788010d7d9d3f' },
+                { property: 'brightness', operator: '+', id: '0x0000000000000009' },
+                { operator: '+', property: 'action_time', id: '0x000000000000000d' },
               ],
               type: 'step',
             },
@@ -145,7 +145,7 @@ export const automationMap = new Map([
         {
           name: 'action',
           conditions: [{ type: 'expose', name: 'action', value: 'button_2_press_release', equality: '=' }],
-          actions: [{ id: '0x00158d0005a23c38', property: 'color_temp', steps: [], type: 'preset' }],
+          actions: [{ id: '0x0000000000000009', property: 'color_temp', steps: [], type: 'preset' }],
         },
       ],
     },
@@ -155,8 +155,8 @@ export const automationMap = new Map([
 // --- Device update simulation ---
 export const settings = [
   {
-    id: '0xa4c13894070052fc',
-    friendlyName: 'Human presence',
+    id: '0x0000000000000013',
+    friendlyName: 'Test Presence Automation',
     availability: 'offline',
     method: 'mqtt',
     luminance_offset: 12,
@@ -167,8 +167,8 @@ export const settings = [
     presence: false,
   },
   {
-    id: '0xa4c1389b273366c3',
-    friendlyName: 'Attic alarm',
+    id: '0x0000000000000014',
+    friendlyName: 'Test Alarm 1',
     availability: 'offline',
     method: 'mqtt',
     alarm: false,
@@ -179,7 +179,7 @@ export const settings = [
     presenceLastChanged: moment(),
   },
   {
-    id: '0x00124b0029207763',
+    id: '0x0000000000000005',
     friendlyName: 'TH01',
     availability: 'offline',
     method: 'mqtt',
@@ -192,7 +192,7 @@ export const settings = [
     humidityLastChanged: moment(),
   },
   {
-    id: '0x00158d0005a23c38',
+    id: '0x0000000000000009',
     friendlyName: 'Living room Light',
     availability: 'offline',
     method: 'mqtt',
@@ -202,7 +202,7 @@ export const settings = [
     delayInMs: 8000, // Should show "now"
   },
   {
-    id: '0xa4c138c383ac3fc8',
+    id: '0x0000000000000015',
     friendlyName: 'Smoke alarm',
     availability: 'offline',
     method: 'mqtt',
@@ -212,8 +212,8 @@ export const settings = [
     delayInMs: 120000, // 2 minutes - shows last seen time
   },
   {
-    id: '0x70ac08fffefafeca',
-    friendlyName: 'Attic Light',
+    id: '0x000000000000000e',
+    friendlyName: 'Test Light 1',
     availability: 'offline',
     method: 'mqtt',
     brightness: 120,
@@ -222,8 +222,8 @@ export const settings = [
     delayInMs: 35000, // 35 seconds - shows last seen time
   },
   {
-    id: '0x001788010d7d9d3f',
-    friendlyName: 'Living room switch dial',
+    id: '0x000000000000000d',
+    friendlyName: 'Test Dial',
     availability: 'offline',
     method: 'mqtt',
     battery: 95,
@@ -232,8 +232,8 @@ export const settings = [
     delayInMs: 55000, // 55 seconds - shows last seen time
   },
   {
-    id: '0x00124b002fa5844e',
-    friendlyName: 'Front door sensor',
+    id: '0x0000000000000007',
+    friendlyName: 'Test Door Sensor',
     availability: 'offline',
     method: 'mqtt',
     contact: true, // closed
@@ -242,8 +242,8 @@ export const settings = [
     delayInMs: 6000, // Should show "now" - active door
   },
   {
-    id: '0x70b3d52b60136661',
-    friendlyName: 'Kitchen power socket',
+    id: '0x000000000000000f',
+    friendlyName: 'Test Area 2 power socket',
     availability: 'offline',
     method: 'mqtt',
     state: 'ON',
@@ -254,8 +254,8 @@ export const settings = [
     delayInMs: 25000, // 25 seconds - moderate delay
   },
   {
-    id: '0xa4c13801b36effff',
-    friendlyName: 'TV power socket',
+    id: '0x0000000000000010',
+    friendlyName: 'Test TV Socket',
     availability: 'offline',
     method: 'mqtt',
     current: 0.35,
@@ -266,8 +266,8 @@ export const settings = [
     delayInMs: 20000, // 20 seconds - moderate delay
   },
   {
-    id: '0xa4c1381b6fd53fc4',
-    friendlyName: 'Attic room power socket',
+    id: '0x0000000000000011',
+    friendlyName: 'Test Socket 1',
     availability: 'offline',
     method: 'mqtt',
     state: 'ON',
@@ -278,8 +278,8 @@ export const settings = [
     delayInMs: 22000, // 22 seconds - moderate delay
   },
   {
-    id: '0xa4c1384582432edd',
-    friendlyName: 'Garden temperature',
+    id: '0x0000000000000012',
+    friendlyName: 'Test Garden Sensor',
     availability: 'offline',
     method: 'mqtt',
     temperature: 18.5,
@@ -292,8 +292,8 @@ export const settings = [
     delayInMs: 45000, // 45 seconds - outdoor sensor, less frequent
   },
   {
-    id: '0xa4c138e1b5658e68',
-    friendlyName: 'Attic air sensor',
+    id: '0x0000000000000016',
+    friendlyName: 'Test Air Sensor',
     availability: 'offline',
     method: 'mqtt',
     co2: 450,
@@ -307,19 +307,19 @@ export const settings = [
 ];
 
 const updateDeviceMap = {
-  '0x00124b0029207763': mockUpdateTH01v2,
-  '0xa4c13894070052fc': mockUpdateHumanPresencev2,
-  '0x00158d0005a23c38': mockUpdateLivingRoomLight,
-  '0xa4c1389b273366c3': mockUpdateAtticAlarm,
-  '0xa4c138c383ac3fc8': mockSmokeAlarm,
-  '0x70ac08fffefafeca': mockUpdateAtticLight,
-  '0x001788010d7d9d3f': mockUpdateSwitchDial,
-  '0x00124b002fa5844e': mockUpdateDoorSensor,
-  '0x70b3d52b60136661': mockUpdateKitchenSocket,
-  '0xa4c13801b36effff': mockUpdateTvSocket,
-  '0xa4c1381b6fd53fc4': mockUpdateAtticSocket,
-  '0xa4c1384582432edd': mockUpdateGardenTemp,
-  '0xa4c138e1b5658e68': mockUpdateAirSensor,
+  '0x0000000000000005': mockUpdateTH01v2,
+  '0x0000000000000013': mockUpdateHumanPresencev2,
+  '0x0000000000000009': mockUpdateLivingRoomLight,
+  '0x0000000000000014': mockUpdateAtticAlarm,
+  '0x0000000000000015': mockSmokeAlarm,
+  '0x000000000000000e': mockUpdateAtticLight,
+  '0x000000000000000d': mockUpdateSwitchDial,
+  '0x0000000000000007': mockUpdateDoorSensor,
+  '0x000000000000000f': mockUpdateTestArea2Socket,
+  '0x0000000000000010': mockUpdateTvSocket,
+  '0x0000000000000011': mockUpdateAtticSocket,
+  '0x0000000000000012': mockUpdateGardenTemp,
+  '0x0000000000000016': mockUpdateAirSensor,
 };
 
 export function buildDeviceUpdatedPayload(s) {
@@ -342,7 +342,7 @@ function mockUpdateAtticAlarm(settings) {
   const linkquality = 90 + Math.floor(Math.random() * 11);
 
   return {
-    id: '0xa4c1389b273366c3',
+    id: '0x0000000000000014',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -375,7 +375,7 @@ function mockUpdateLivingRoomLight(settings) {
   const linkquality = 85 + Math.floor(Math.random() * 16);
 
   return {
-    id: '0x00158d0005a23c38',
+    id: '0x0000000000000009',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -403,7 +403,7 @@ function mockSmokeAlarm(settings) {
   const battery = 85 + Math.floor(Math.random() * 16); // 85-100
 
   return {
-    id: '0xa4c138c383ac3fc8',
+    id: '0x0000000000000015',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -441,7 +441,7 @@ function mockUpdateHumanPresencev2(settings) {
   const linkquality = 75 + Math.floor(Math.random() * 26);
 
   return {
-    id: '0xa4c13894070052fc',
+    id: '0x0000000000000013',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -460,7 +460,7 @@ function mockUpdateTH01v2(settings) {
   const linkquality = 70 + Math.floor(Math.random() * 31);
 
   return {
-    id: '0x00124b0029207763',
+    id: '0x0000000000000005',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -546,7 +546,7 @@ function mockUpdateAtticLight(settings) {
   const linkquality = 82 + Math.floor(Math.random() * 19);
 
   return {
-    id: '0x70ac08fffefafeca',
+    id: '0x000000000000000e',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -597,7 +597,7 @@ function mockUpdateSwitchDial(settings) {
   }
 
   return {
-    id: '0x001788010d7d9d3f',
+    id: '0x000000000000000d',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data,
@@ -620,7 +620,7 @@ function mockUpdateDoorSensor(settings) {
   const voltage = 2800 + Math.floor(Math.random() * 300);
 
   return {
-    id: '0x00124b002fa5844e',
+    id: '0x0000000000000007',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -633,7 +633,7 @@ function mockUpdateDoorSensor(settings) {
   };
 }
 
-function mockUpdateKitchenSocket(settings) {
+function mockUpdateTestArea2Socket(settings) {
   // Occasionally toggle state (2% chance)
   if (Math.random() < 0.02) {
     settings.state = settings.state === 'ON' ? 'OFF' : 'ON';
@@ -661,7 +661,7 @@ function mockUpdateKitchenSocket(settings) {
   const linkquality = 80 + Math.floor(Math.random() * 21);
 
   return {
-    id: '0x70b3d52b60136661',
+    id: '0x000000000000000f',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -688,7 +688,7 @@ function mockUpdateTvSocket(settings) {
   const linkquality = 78 + Math.floor(Math.random() * 24);
 
   return {
-    id: '0xa4c13801b36effff',
+    id: '0x0000000000000010',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -719,7 +719,7 @@ function mockUpdateAtticSocket(settings) {
   const linkquality = 75 + Math.floor(Math.random() * 26);
 
   return {
-    id: '0xa4c1381b6fd53fc4',
+    id: '0x0000000000000011',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -766,7 +766,7 @@ function mockUpdateGardenTemp(settings) {
   const voltage = 2700 + Math.floor(Math.random() * 400);
 
   return {
-    id: '0xa4c1384582432edd',
+    id: '0x0000000000000012',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {
@@ -807,7 +807,7 @@ function mockUpdateAirSensor(settings) {
   const linkquality = 85 + Math.floor(Math.random() * 16);
 
   return {
-    id: '0xa4c138e1b5658e68',
+    id: '0x0000000000000016',
     last_seen: currentTime(),
     availability: setDeviceOnline(settings),
     data: {

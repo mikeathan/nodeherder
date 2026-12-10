@@ -1084,7 +1084,7 @@ func TestManualTriggerWithScheduleTurnsOnLight(t *testing.T) {
 	eventHub := &mocks.MockEventHub{}
 
 	id := "Light attic"
-	device := utils_test.CreatePresenceDevice(id, "Attic Light", "state", false)
+	device := utils_test.CreatePresenceDevice(id, "Test Light 1", "state", false)
 	deviceBridgeList := utils_test.CreateBridgeInfoList([]*devices.Device{device})
 
 	registrar := services.NewHubRegisterService(store, eventHub, 30000)

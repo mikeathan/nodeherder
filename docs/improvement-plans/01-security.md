@@ -1,6 +1,6 @@
 # Plan: Security hardening
 
-Status: Implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); SEC-08 TLS profile by [spec 108](../../specs/108-https-tls-profile/spec.md); SEC-03 (roles) dropped by the maintainer | Updated: 2026-12-10
+Status: Implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); SEC-08 TLS profile by [spec 108](../../specs/108-https-tls-profile/spec.md); current-tree household-data cleanup by [spec 109](../../specs/109-household-data-cleanup/spec.md) (credential rotation and history purge remain maintainer actions); SEC-03 (roles) dropped by the maintainer | Updated: 2026-12-10
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Security (SEC)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -62,7 +62,9 @@ the existing `setup-backend.sh` flow once BEC-07 fixes it, or `mosquitto_passwd`
 (invalidates sessions). Delete `docs/notes`, `docs/auth/jwt`, and replace `docs/*.json` with
 synthetic fixtures (or move needed ones under `frontend/tools/metrics`-style fixtures). Purge history
 with `git filter-repo` only after maintainer agreement, because it rewrites `main` and every clone;
-rotation is the real fix, the purge limits further spread. Add a secret scanner (CI-04).
+rotation is the real fix, the purge limits further spread. Add a secret scanner (CI-04). The
+current-tree cleanup is covered by spec 109; the remaining rotation/purge steps are in the
+[SEC-01 runbook](../security/sec-01-rotation-and-history-purge.md).
 
 **SEC-02.** Two steps so the UI never breaks:
 1. Put the public routes behind authentication with a compatibility window: accept a service

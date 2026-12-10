@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 106 spec directories on 2026-12-10.
+Generated from 108 spec directories on 2026-12-10.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -116,6 +116,8 @@ Generated from 106 spec directories on 2026-12-10.
 | 106 | [Automation recipes move under DATA_DIR (single writable root)](106-automation-storage-data-dir/spec.md) | Implemented (local checks; maintainer review pending) |
 | 107 | [Orphaned automation recovery and re-targeting](107-orphaned-automation-recovery/spec.md) | Implemented (local checks; maintainer review pending) |
 | 108 | [HTTPS out of the box (TLS profile)](108-https-tls-profile/spec.md) | Implemented (local checks; maintainer review pending) |
+| 109 | [Remove committed household data and syntheticise test fixtures](109-household-data-cleanup/spec.md) | Implemented (local checks; maintainer review pending) |
+| 110 | [Panel kiosk controls](110-panel-kiosk/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

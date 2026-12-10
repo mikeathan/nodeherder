@@ -17,7 +17,7 @@ import { ExposeCategories } from '@/types/device.type';
 import type { HomeCard } from '@/types/home';
 import type { HomeSourcePresentation } from '@/domain/home/cards';
 
-const lamp = device('lamp', { friendly_name: 'Kitchen light' }, [
+const lamp = device('lamp', { friendly_name: 'Test Area 2 light' }, [
   expose('state', { data: true }),
   expose('temperature', { data: 21.5 }),
   expose('calibration', { category: ExposeCategories.Config, data: 1 }),
@@ -33,7 +33,7 @@ test('picker excludes configuration, write-only and unreported values, and disab
     'temperature',
   ]);
   expect(choices.map((item) => item.alreadyShown)).toEqual([true, false]);
-  expect(homePickerOptions([lamp])[1]).toEqual({ value: 'device:lamp', label: 'Kitchen light' });
+  expect(homePickerOptions([lamp])[1]).toEqual({ value: 'device:lamp', label: 'Test Area 2 light' });
   expect(homePickerChoices('device:missing', [lamp], new Map(), [])).toEqual([]);
   const cards = selectedHomeCards(
     choices,
@@ -151,7 +151,7 @@ test('a presence overview is offered globally when a spatial sensor exists', () 
 
 describe('wireless observation shortcut', () => {
   const observer = device('observer', { friendly_name: 'Hall proxy', capabilities: ['wireless.observe'] });
-  const plain = device('plain', { friendly_name: 'Kitchen light' });
+  const plain = device('plain', { friendly_name: 'Test Area 2 light' });
 
   test('the source is offered only when a sensor can observe', () => {
     // A shortcut that opens an empty radar is a dead card, so the source is gated on the capability.

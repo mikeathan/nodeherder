@@ -1,7 +1,7 @@
 {
-  "id": "0x70ac08fffefafeca",
+  "id": "0x000000000000000e",
   "type": "device",
-  "friendlyname": "Attic room Light",
+  "friendlyname": "Test Light 2",
   "description": "test",
   "enabled": false,
   "triggers": [
@@ -9,7 +9,7 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x70ac08fffefafeca",
+          "id": "0x000000000000000e",
           "type": "trigger",
           "exposes": [
             {

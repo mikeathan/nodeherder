@@ -191,7 +191,7 @@ Live effective-configuration/timing evidence remains open; wider work is deferre
   from `internal/metrics/{query,services,storage}` and API; specify mock parity and verify
   API/MCP consumers; IDs: FR-16, AC-33…35, BE-04/05; depends: T200; done: checked producer/
   consumer types, required failure fixes and backend scan-cost assessment recorded.
-- [ ] T203 — Controlled delayed illuminance replay for Living room presence sensor; inspect
+- [ ] T203 — Controlled delayed illuminance replay for Test Presence Sensor; inspect
   effective category/device/expose sampling, metadata and UI latency; include final update
   followed by silence and unchanged next reports; paths: `device_lifetime.go`, settings
   cache/config, controllers/WS, hub store/entity views; IDs: FR-18, AC-40/41, BE-02/03;
@@ -199,7 +199,7 @@ Live effective-configuration/timing evidence remains open; wider work is deferre
   regression for application defect; timing ADR before any sampling/broadcast change.
 - [ ] T204 — Reproduce brightness slider failure with mouse/touch/keyboard and compare
   target/expose/type/range/MQTT payload against working dial fixtures; correlate supplied
-  `0xa4c13894070052fc` dispatch logs with matched triggers/actions/echoes; paths: entity
+  `0x0000000000000013` dispatch logs with matched triggers/actions/echoes; paths: entity
   controls/commands, hub/MQTT/controllers/automations; IDs: FR-19, AC-42/43, NH-02;
   depends: T200; done: diagnosed cause or bounded unresolved evidence, failing regressions
   for demonstrated defects, no assumption that dispatch logs prove action execution.

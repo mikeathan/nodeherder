@@ -7,7 +7,7 @@ Constitutions: parent/frontend proposed 1.0.0
 
 `HistoryView.vue` sends binary full-history series to `StateHistory.vue`. Today the component turns `stateSegments()` into a 2rem strip when there are up to 96 segments and a 64-bucket density strip above that threshold. It has three endpoint/midpoint labels, a legend and exact summary, but brief state changes are only narrow color slivers. `state.ts` already owns unknown intervals, expose-value semantics, exact stats and density. The history contract bounds decoded input at 10,000 samples; `RENDER_LIMIT` is 1,000 for numeric chart rendering. Existing tests include `state.test.ts`, expose palette assertions in `exposes.test.ts`, and browser history scenarios in `e2e/DeviceMetrics.spec.ts`.
 
-The reviewed throwaway prototype demonstrates Option A and its mobile/dense variants (`../../binary-chart-review.html`). It is evidence for geometry, not production code or a passed acceptance test.
+The reviewed throwaway prototype demonstrates Option A and its mobile/dense variants (`binary-chart-review.html`). It is evidence for geometry, not production code or a passed acceptance test.
 
 ### Proposed implementation
 

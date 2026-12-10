@@ -27,9 +27,9 @@ type mockQueryService struct {
 func TestIntentHandler_Handle(t *testing.T) {
 	store := &mockDeviceStore{
 		devices: []resolver.DeviceInfo{
-			{ID: "dev-001", Name: "Attic temperature sensor"},
-			{ID: "dev-002", Name: "Living room presence sensor"},
-			{ID: "dev-003", Name: "Kitchen power switch"},
+			{ID: "dev-001", Name: "Test Temperature Sensor"},
+			{ID: "dev-002", Name: "Test Presence Sensor"},
+			{ID: "dev-003", Name: "Test Area 2 power switch"},
 		},
 	}
 
@@ -106,8 +106,8 @@ func TestIntentHandler_DeviceResolution(t *testing.T) {
 	t.Run("device not found returns error", func(t *testing.T) {
 		store := &mockDeviceStore{
 			devices: []resolver.DeviceInfo{
-				{ID: "dev-001", Name: "Attic temperature sensor"},
-				{ID: "dev-002", Name: "Kitchen humidity sensor"},
+				{ID: "dev-001", Name: "Test Temperature Sensor"},
+				{ID: "dev-002", Name: "Test Area 2 humidity sensor"},
 			},
 		}
 		r := resolver.New(store)
@@ -314,7 +314,7 @@ func contains(s, substr string) bool {
 }
 
 func TestIntentHandler_InvalidRangePrecedesResolution(t *testing.T) {
-	store := &mockDeviceStore{devices: []resolver.DeviceInfo{{ID: "dev-001", Name: "Attic temperature sensor"}}}
+	store := &mockDeviceStore{devices: []resolver.DeviceInfo{{ID: "dev-001", Name: "Test Temperature Sensor"}}}
 	handler := tools.NewIntentHandler(resolver.New(store), nil, nil)
 
 	resp := handler.Handle(context.Background(), json.RawMessage(`{

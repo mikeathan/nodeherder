@@ -239,11 +239,11 @@ curl -X POST http://localhost:4110/api/mcp \
                               ▼
 ┌─────────────────────────────────────────────────────────────────┐
 │  3. RESOLVE (resolver/)                                          │
-│     "attic temp" → tokenize → score against all device names    │
-│     → best match: "Attic temperature sensor" (device_id)        │
+│     "temperature sensor" → tokenize → score all device names    │
+│     → best match: "Test Temperature Sensor" (device_id)          │
 │                                                                  │
 │     Scoring: token weights (common words like "sensor" = 0.15,  │
-│              specific words like "attic" = 1.0)                  │
+│              specific words like "temperature" = 1.0)           │
 │                                                                  │
 │     If ambiguous (multiple close scores) → return candidates    │
 └─────────────────────────────────────────────────────────────────┘
@@ -331,8 +331,8 @@ type ToolResponse struct {
 {
   "status": "ambiguous",
   "candidates": [
-    { "device_id": "...", "name": "Attic temperature sensor", "score": 0.85 },
-    { "device_id": "...", "name": "Attic air sensor", "score": 0.8 }
+    { "device_id": "...", "name": "Test Temperature Sensor", "score": 0.85 },
+    { "device_id": "...", "name": "Test Air Sensor", "score": 0.8 }
   ]
 }
 ```

@@ -34,7 +34,7 @@ test('activity search filters devices without changing recording, links or clear
   report!(MOCK.livingRoomLight.id, { brightness: 101 });
   report!(MOCK.atticSocket.id, { power: 12345 });
   await expect(rows).toHaveCount(2);
-  await search.fill('  LIVING ROOM LIGHT  ');
+  await search.fill('  TEST LIGHT  ');
   await expect(rows).toHaveCount(1);
   await expect(rows.first()).toHaveAttribute('href', `/devicepage/${MOCK.livingRoomLight.id}`);
   await expect(rows.first().locator('.nh-feed-dev')).toHaveText(MOCK.livingRoomLight.name);
@@ -49,9 +49,9 @@ test('activity search filters devices without changing recording, links or clear
   await expect(search).toBeFocused();
   await expect(search).toHaveValue('');
   await expect(rows).toHaveCount(4);
-  await search.fill('Attic'); await search.press('Escape');
+  await search.fill('Test Socket'); await search.press('Escape');
   await expect(search).toHaveValue(''); await expect(rows).toHaveCount(4);
-  await search.fill('Attic');
+  await search.fill('Test Socket');
   await expect(rows).toHaveCount(2);
   await search.scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('activity-device-filter.png'), fullPage: true, scale: 'css' });
@@ -60,7 +60,7 @@ test('activity search filters devices without changing recording, links or clear
   await expect(rows).toHaveCount(0);
   await expect(feed.getByText(/Waiting for device changes/)).toBeVisible();
   // Clearing all events did not erase the filter or turn recording off.
-  await expect(search).toHaveValue('Attic');
+  await expect(search).toHaveValue('Test Socket');
   report!(MOCK.livingRoomLight.id, { brightness: 103 });
   await expect(feed.getByText('No activity matches this device name.')).toBeVisible();
   report!(MOCK.atticSocket.id, { power: 12347 });

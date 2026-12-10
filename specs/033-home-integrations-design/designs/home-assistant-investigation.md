@@ -11,7 +11,7 @@ Inspected the supplied [live demo](https://demo.home-assistant.io/#/lovelace/hom
 including its desktop screenshot, accessibility hierarchy and edit mode:
 
 - Living room contains individual light, blinds and media-player cards, with temperature and
-  humidity beside its heading. Kitchen similarly combines different device functions.
+  humidity beside its heading. Test Area 2 similarly combines different device functions.
 - Energy contains separate EV, Last charge, Home power, Voltage, Fossil fuel and CO2 readings.
   Climate combines Sun, Rain and two thermostat cards. Grouping follows meaning/context.
 - Outdoor mixes normal tiles with a larger temperature graph. Individual cards need not all have
@@ -71,7 +71,7 @@ There is no compulsory Household page or group.
 
 | Result | Suggested card | Possible placement |
 | --- | --- | --- |
-| Black bin next collection | Standard tile with date/freshness | Kitchen, Garden or an optional Bin collections group |
+| Black bin next collection | Standard tile with date/freshness | Test Area 2, Garden or an optional Bin collections group |
 | Blue bin next collection | Another independently placeable tile | Same group or elsewhere; not tied to Black bin placement |
 | Brown bin next collection | Another standard tile | Garden next to outdoor sensor values |
 | Complete bin schedule | Optional composite card backed by the same connection | Standalone or inside a user-selected group |

@@ -81,4 +81,5 @@ already gates), with a one-time copy-not-move migration from the legacy
 stays exactly as this spec defined it (data + logs); affected installations
 recover by deploying spec 106 (migration is read-only against the legacy
 directory), or immediately by chowning `backend/configs/automations` to
-65532 as a stopgap on pre-106 builds.
+65532 as a stopgap on pre-106 builds. Spec 109 removed the committed sample
+recipes; an existing installation's own legacy directory is unaffected.

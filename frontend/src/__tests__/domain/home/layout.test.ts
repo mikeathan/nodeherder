@@ -20,7 +20,7 @@ const layout = (): HomeLayout => ({
     {
       id: 'kitchen',
       kind: 'group',
-      name: 'Kitchen',
+      name: 'Test Area 2',
       cards: [{ id: 'lamp', kind: 'device', device_id: 'device', expose: 'state', panel: true }],
     },
     {
@@ -75,7 +75,7 @@ test('area/card commands own proposals and reject transient reorder membership',
   expect(reorderHomeCards(current, 'kitchen', ['unknown'])).toEqual(current);
   expect(withoutHomeBlock(current, 'kitchen').blocks.map((block) => block.id)).toEqual(['standalone', 'garden']);
   expect(homeAreaNameError(current, 'Garden')).toBe('An area already has this name.');
-  expect(homeAreaNameError(current, 'Kitchen', 'kitchen')).toBeNull();
+  expect(homeAreaNameError(current, 'Test Area 2', 'kitchen')).toBeNull();
   expect(current).toEqual(before);
 });
 

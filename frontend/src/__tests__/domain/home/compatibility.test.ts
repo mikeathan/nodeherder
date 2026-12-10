@@ -10,7 +10,7 @@ const layout = (): HomeLayout => ({
     {
       id: 'kitchen',
       kind: 'group',
-      name: 'Kitchen',
+      name: 'Test Area 2',
       cards: [{ id: 'lamp', kind: 'device', device_id: 'device', expose: 'state', panel: true }],
     },
     {

@@ -8,7 +8,7 @@ const valid = () => ({
     {
       id: 'kitchen',
       kind: 'group',
-      name: 'Kitchen',
+      name: 'Test Area 2',
       cards: [{ id: 'one', kind: 'device', panel: true, device_id: 'lamp', expose: 'state' }],
     },
   ],
@@ -62,7 +62,7 @@ test('text ingress uses server byte bounds and full Unicode control checks', () 
   raw.blocks[0].id = '🏠'.repeat(65);
   expect(() => parseHomeLayout(raw)).toThrow();
   raw.blocks[0].id = 'group';
-  raw.blocks[0].name = 'Kitchen\u0085';
+  raw.blocks[0].name = 'Test Area 2\u0085';
   expect(() => parseHomeLayout(raw)).toThrow();
 });
 
@@ -85,14 +85,14 @@ test.each([
 
 test('legacy conversion ingress rejects null, duplicate values and unsafe order before mutation', () => {
   const good = {
-    Kitchen: { name: 'Kitchen', deviceGroup: { lamp: { deviceId: 'lamp', exposes: ['state'] } }, order: 0 },
+    'Test Area 2': { name: 'Test Area 2', deviceGroup: { lamp: { deviceId: 'lamp', exposes: ['state'] } }, order: 0 },
   };
   expect(parseLegacyHomeGroups(good)).toEqual(good);
   for (const value of [
     null,
-    { Kitchen: null },
-    { Kitchen: { ...good.Kitchen, order: 0.5 } },
-    { Kitchen: { ...good.Kitchen, deviceGroup: { lamp: { deviceId: 'other', exposes: ['state'] } } } },
+    { 'Test Area 2': null },
+    { 'Test Area 2': { ...good['Test Area 2'], order: 0.5 } },
+    { 'Test Area 2': { ...good['Test Area 2'], deviceGroup: { lamp: { deviceId: 'other', exposes: ['state'] } } } },
   ])
     expect(() => parseLegacyHomeGroups(value)).toThrow();
 });

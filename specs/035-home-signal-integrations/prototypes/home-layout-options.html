@@ -176,17 +176,17 @@
 <script>
 const devices = {
   'Living room': [
-    ['Brightness','76 %','Living room light','info'],['Energy today','0.28 kWh','TV power socket','ok'],
-    ['Power','116.1 W','TV power socket','warn'],['Presence','Clear','Living room presence sensor','info'],
-    ['Illuminance','3 lx','Living room presence sensor','info'],
+    ['Brightness','76 %','Test Light 4','info'],['Energy today','0.28 kWh','Test TV Socket','ok'],
+    ['Power','116.1 W','Test TV Socket','warn'],['Presence','Clear','Test Presence Sensor','info'],
+    ['Illuminance','3 lx','Test Presence Sensor','info'],
   ],
   'Attic room': [
     ['Temperature','19.9 °C','Attic room temperature sensor','warn'],['Humidity','78.1 %','Attic room temperature sensor','info'],
-    ['Brightness','100 %','Attic room light','info'],['State','On','Attic room power socket','ok'],
-    ['Alarm','Silent','Attic alarm','ok'],['Smoke','Offline','Attic smoke alarm','err',true],
+    ['Brightness','100 %','Attic room light','info'],['State','On','Test Socket 1','ok'],
+    ['Alarm','Silent','Test Alarm 1','ok'],['Smoke','Offline','Test Smoke Alarm','err',true],
   ],
-  'Garden': [['Humidity','88 %','Garden temperature','info'],['Temperature','12.8 °C','Garden temperature','warn']],
-  'Kitchen': [['Contact','Offline','Front door sensor','err',true],['Energy','296 kWh','kitchen power socket','ok']],
+  'Garden': [['Humidity','88 %','Test Garden Sensor','info'],['Temperature','12.8 °C','Test Garden Sensor','warn']],
+  'Test Area 2': [['Contact','Offline','Test Door Sensor','err',true],['Energy','296 kWh','Test Socket 2','ok']],
 };
 
 const integrations = [
@@ -325,7 +325,7 @@ const options = [
     key:'C', tag:'alternative', tagClass:'', title:'Integrations folded into existing areas',
     canvas:()=> {
       const buckets = Object.fromEntries(Object.entries(devices).map(([n,ds])=>[n,ds.map(deviceCard)]));
-      chosen().forEach((i,idx)=>{ const target = idx%2===0?'Garden':'Kitchen'; buckets[target].push(integrationCard(i,true)); });
+      chosen().forEach((i,idx)=>{ const target = idx%2===0?'Garden':'Test Area 2'; buckets[target].push(integrationCard(i,true)); });
       return pageChrome()+Object.entries(buckets).map(([n,cs])=>section(n,cs.join(''),{count:cs.length})).join('');
     },
     notes:['No extra section, but house-level data is scattered by room.','Only works for genuinely room-scoped integrations.'],

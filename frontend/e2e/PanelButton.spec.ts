@@ -23,7 +23,7 @@ test('panel card opens details without a command and keeps confirmed power state
     } }));
   });
   await signIn(page, '/panel');
-  await page.getByRole('tab', { name: 'living room group', exact: true }).click();
+  await page.getByRole('tab', { name: 'Test Area 1', exact: true }).click();
   const card = page.locator('.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
   const open = card.locator('.pb-open');
   const power = card.locator('.pb-power');

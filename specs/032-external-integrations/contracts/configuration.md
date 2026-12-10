@@ -30,8 +30,8 @@ The accepted example path is configs/integrations/waste_collection/whenisbins.ya
 IDs match directory/document identity; callers never supply arbitrary filesystem paths.
 The definition key is the (integration_type, provider id) pair; identical provider filenames in
 different type folders cannot overwrite the same definition/runtime binding.
-Default definition directory is relative to the backend working directory, matching the existing
-configs/automations convention. Optional INTEGRATIONS_CONFIG_DIR overrides the root. Current backend
+Default definition directory is relative to the backend working directory, matching the legacy
+configs/automations convention (fresh checkouts no longer ship sample recipes after spec 109). Optional INTEGRATIONS_CONFIG_DIR overrides the root. Current backend
 Compose mounts ./backend/configs at /backend/configs, so the default host directory persists without
 adding a new volume. Deployment docs must verify it is writable. Unlike EnsureDir's generic fallback,
 never silently save integration definitions in a temporary directory: report config_directory_unwritable.

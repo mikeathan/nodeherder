@@ -6,15 +6,15 @@ Part of [plan 007](plan.md); acceptance AC-10…AC-15. Current behaviour:
 ## Mental model shown to users
 
 ```text
-Automation "Living room switch dial"   [Enabled ▾]  [Schedule: on 07:00 · off 23:30]
+Automation "Test Dial"   [Enabled ▾]  [Schedule: on 07:00 · off 23:30]
 ┌ Trigger 1 ──────────────────────────────────────────────────── [Run] [⋯] ┐
-│ “When Living room switch dial · action changes, if action = brightness_step_up │
-│   and time is 07:00–23:30, then set Living Room Light brightness + 25.”        │
+│ “When Test Dial · action changes, if action = brightness_step_up │
+│   and time is 07:00–23:30, then set Test Light 3 brightness + 25.”        │
 │ WHEN  [source device: fixed = automation device] [expose: action ▾]            │
 │ IF    [action] [=] [brightness_step_up ▾]                    (+ condition)     │
 │       [time between] [07:00] – [23:30]                                         │
-│ THEN  1. [Step ▾] Living Room Light · brightness  + 25        ↑↓ 🗑           │
-│       2. [Set  ▾] Attic room Light · state = ON · after 2 min ↑↓ 🗑 (+ action) │
+│ THEN  1. [Step ▾] Test Light 3 · brightness  + 25        ↑↓ 🗑           │
+│       2. [Set  ▾] Test Light 2 · state = ON · after 2 min ↑↓ 🗑 (+ action) │
 └────────────────────────────────────────────────────────────────────────────────┘
 (+ trigger)                                [Discard] [View JSON] [Save]
 ```

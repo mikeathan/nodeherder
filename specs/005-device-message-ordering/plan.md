@@ -178,7 +178,8 @@ A trial ends when a probe message (`power_on_behavior`, delivered after the pair
 is broadcast; on current code the probe itself is also reordered, so "wrong" counts both a stale
 final state and work still unhandled when a later message on the same device was already broadcast.
 
-T005 on current code (`internal/automations/scenarios/dial_test.go`, real `0x001788010d7d9d3f.json`,
+T005 on current code (`internal/automations/scenarios/dial_test.go`, synthetic fixture
+`0x000000000000000d.json`; the original identifier was redacted by spec 109,
 light confirmations played by the test, Q-02 maths unchanged):
 `TestDialGoldenSequence` (slow/fast, left/right, clamp at 0 and 254, skip when unchanged, two
 identical events, TOGGLE ×2, `button_1_press` ignored, presets 250→153→370→454→500→250 wrap)

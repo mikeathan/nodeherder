@@ -163,7 +163,7 @@ test.describe('automations', () => {
   });
 
   test('an orphaned recipe is visible and re-targets to a replacement device', { tag: '@responsive' }, async ({ page, ws }) => {
-    const orphan = '0x00000000000000ff';
+    const orphan = '0x0000000000000004';
     const light = '0x0000000000000002';
     await signInAutomationHub(page, ui.automations.path);
     const seeded = await page.request.post(`${AUTOMATION_HUB_API}/__test/orphan`);

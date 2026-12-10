@@ -12,7 +12,7 @@ import (
 // (older data and older frontends), zero is a real position.
 func TestDashboardGroupOrderJSON(t *testing.T) {
 	var unordered settings.DashboardGroup
-	if err := json.Unmarshal([]byte(`{"name":"Kitchen","deviceGroup":{}}`), &unordered); err != nil {
+	if err := json.Unmarshal([]byte(`{"name":"Test Area 2","deviceGroup":{}}`), &unordered); err != nil {
 		t.Fatal(err)
 	}
 	if unordered.Order != nil {

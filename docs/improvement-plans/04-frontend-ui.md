@@ -1,6 +1,6 @@
 # Plan: Frontend and UI
 
-Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-06
+Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-06 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-10
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Frontend/UI (FEUI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 

@@ -11,7 +11,7 @@ describe('group ordering (FR-09)', () => {
     expect(sortGroups(groups).map((x) => x.name)).toEqual(['z', 'y', 'a', 'b']);
   });
   test('fixture groups without order sort by name case-insensitively', () => {
-    expect(sortGroups(hubConfig().hub.dashboardGroups).map((x: DashboardGroup) => x.name)).toEqual(['attic room', 'Kitchen', 'living room group']);
+    expect(sortGroups(hubConfig().hub.dashboardGroups).map((x: DashboardGroup) => x.name)).toEqual(['Test Area 1', 'Test Area 2', 'Test Area 3']);
   });
   test('moveItem moves and clamps, never mutates', () => {
     const list = ['a', 'b', 'c'];
@@ -47,10 +47,10 @@ describe('group content', () => {
     expect(group.deviceGroup.d1.exposes).toEqual(['temperature', 'humidity']);
   });
   test('name validation', () => {
-    const groups = { Kitchen: g('Kitchen') };
+    const groups = { 'Test Area 2': g('Test Area 2') };
     expect(validateGroupName('  ', groups)).toMatch(/Enter/);
-    expect(validateGroupName('kitchen', groups)).toMatch(/exists/);
-    expect(validateGroupName('Kitchen', groups, 'Kitchen')).toBeNull();
+    expect(validateGroupName('test area 2', groups)).toMatch(/exists/);
+    expect(validateGroupName('Test Area 2', groups, 'Test Area 2')).toBeNull();
     expect(validateGroupName('Garage', groups)).toBeNull();
     expect(validateGroupName('x'.repeat(61), groups)).toMatch(/60/);
   });

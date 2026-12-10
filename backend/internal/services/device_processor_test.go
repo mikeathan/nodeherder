@@ -528,7 +528,7 @@ func TestDeviceProcessor_CreateOrUpdateDevice_NewDevice(t *testing.T) {
 		},
 		AvailabilityTimeout: 1,
 	}
-	deviceName := "Attic room Light"
+	deviceName := "Test Light 2"
 
 	lastSeen := time.Now().Format(time.RFC3339)
 	payload := map[string]interface{}{}
@@ -622,7 +622,7 @@ func TestDeviceProcessor_CreateOrUpdateDevice_ExistingDevice(t *testing.T) {
 		},
 		AvailabilityTimeout: 1,
 	}
-	deviceName := "Attic room Light"
+	deviceName := "Test Light 2"
 
 	processor := services.NewDeviceProcessorBuilder().
 		WithRegistrar(registrar).
@@ -722,9 +722,9 @@ func TestOnDeviceConfigUpdated_WithDeviceOverride_ShouldDisableDevice(t *testing
 		Build()
 
 	//  Send payload 1
-	// "friendly_name": "Attic room Light",
-	// "ieee_address": "0x70ac08fffefafeca",
-	deviceName := "Attic room Light"
+	// "friendly_name": "Test Light 2",
+	// "ieee_address": "0x000000000000000e",
+	deviceName := "Test Light 2"
 	lastSeen := time.Now().Format(time.RFC3339)
 	updatePayload := map[string]interface{}{}
 	updatePayload["brightness"] = 10.1
@@ -735,9 +735,9 @@ func TestOnDeviceConfigUpdated_WithDeviceOverride_ShouldDisableDevice(t *testing
 	processor.CreateOrUpdateDevice(deviceName, "wifi", updatePayload)
 
 	//  Send payload 2
-	// "friendly_name": "Living room presence sensor",
-	// "ieee_address": "0xa4c13894070052fc",
-	deviceName2 := "Living room presence sensor"
+	// "friendly_name": "Test Presence Sensor",
+	// "ieee_address": "0x0000000000000013",
+	deviceName2 := "Test Presence Sensor"
 	lastSeen2 := time.Now().Format(time.RFC3339)
 	updatePayload2 := map[string]interface{}{}
 	updatePayload2["presence"] = true
@@ -745,7 +745,7 @@ func TestOnDeviceConfigUpdated_WithDeviceOverride_ShouldDisableDevice(t *testing
 	updatePayload2["last_seen"] = lastSeen2
 	processor.CreateOrUpdateDevice(deviceName2, "mqtt", updatePayload2)
 
-	cfg := settings.NewDeviceConfig("0xa4c13894070052fc")
+	cfg := settings.NewDeviceConfig("0x0000000000000013")
 	cfg.Disabled = true
 
 	processor.OnDeviceConfigUpdated(cfg)
@@ -810,9 +810,9 @@ func TestOnDeviceConfigUpdated_WithDeviceDefaults_ShouldDisableAllDevices(t *tes
 	// send two new devices before setting defaults
 
 	//  Send payload 1
-	// "friendly_name": "Attic room Light",
-	// "ieee_address": "0x70ac08fffefafeca",
-	deviceName := "Attic room Light"
+	// "friendly_name": "Test Light 2",
+	// "ieee_address": "0x000000000000000e",
+	deviceName := "Test Light 2"
 	lastSeen := time.Now().Format(time.RFC3339)
 	updatePayload := map[string]interface{}{}
 	updatePayload["brightness"] = 10.1
@@ -823,9 +823,9 @@ func TestOnDeviceConfigUpdated_WithDeviceDefaults_ShouldDisableAllDevices(t *tes
 	processor.CreateOrUpdateDevice(deviceName, "wifi", updatePayload)
 
 	//  Send payload 2
-	// "friendly_name": "Living room presence sensor",
-	// "ieee_address": "0xa4c13894070052fc",
-	deviceName2 := "Living room presence sensor"
+	// "friendly_name": "Test Presence Sensor",
+	// "ieee_address": "0x0000000000000013",
+	deviceName2 := "Test Presence Sensor"
 	lastSeen2 := time.Now().Format(time.RFC3339)
 	updatePayload2 := map[string]interface{}{}
 	updatePayload2["presence"] = true
@@ -852,9 +852,9 @@ func TestOnDeviceConfigUpdated_WithDeviceDefaults_ShouldDisableAllDevices(t *tes
 	// send new device and it should be ignored
 
 	//  Send payload 3
-	// "friendly_name": "Attic alarm",
-	// "ieee_address": "0xa4c1389b273366c3",
-	deviceName3 := "Attic alarm"
+	// "friendly_name": "Test Alarm 1",
+	// "ieee_address": "0x0000000000000014",
+	deviceName3 := "Test Alarm 1"
 	lastSeen3 := time.Now().Format(time.RFC3339)
 	updatePayload3 := map[string]interface{}{}
 	updatePayload3["alarm"] = true

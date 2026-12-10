@@ -65,14 +65,14 @@ func newIsolationAutomation() (*automations.Device, *parkingTrigger, *recordingA
 	unconditional := automations.NewDeviceTrigger("state")
 	unconditional.Actions = []automations.MqttAction{action}
 
-	automation := automations.NewDevice("0x70ac08fffefafeca")
+	automation := automations.NewDevice("0x000000000000000e")
 	automation.Enabled = true
 	automation.Triggers = automations.TriggerList{parking, unconditional}
 	return automation, parking, action
 }
 
 func isolationDevice() *devices.Device {
-	return utils_test.CreateDeviceWithExposes("0x70ac08fffefafeca", "Attic room Light", []*devices.Entity{
+	return utils_test.CreateDeviceWithExposes("0x000000000000000e", "Test Light 2", []*devices.Entity{
 		utils_test.CreateEntity("state", "binary", "OFF"),
 		utils_test.CreateEntity("linkquality", "numeric", 80.0),
 	})
@@ -148,9 +148,9 @@ func TestDeviceMessageNeverRunsUnconditionalTrigger(t *testing.T) {
 }
 
 const (
-	presenceID   = "0xa4c13894070052fc"
-	presenceName = "Living room presence sensor"
-	presenceLamp = "0x001788010ba4328e"
+	presenceID   = "0x0000000000000013"
+	presenceName = "Test Presence Sensor"
+	presenceLamp = "0x000000000000000c"
 )
 
 var presenceBridge = []byte(`[
@@ -158,7 +158,7 @@ var presenceBridge = []byte(`[
   "definition":{"exposes":[
    {"type":"binary","name":"presence","property":"presence","access":5,"value_on":true,"value_off":false},
    {"type":"numeric","name":"illuminance","property":"illuminance","access":5}]}},
- {"ieee_address":"` + presenceLamp + `","friendly_name":"Living Room Light","type":"Router","interview_completed":true,
+ {"ieee_address":"` + presenceLamp + `","friendly_name":"Test Light 3","type":"Router","interview_completed":true,
   "definition":{"exposes":[{"type":"light","features":[
    {"type":"binary","name":"state","property":"state","access":7,"value_on":"ON","value_off":"OFF","value_toggle":"TOGGLE"}]}]}}
 ]`)
@@ -188,7 +188,7 @@ type presenceRig struct {
 // a fake clock.
 func newPresenceRig(t *testing.T) *presenceRig {
 	t.Helper()
-	data, err := os.ReadFile("../../configs/automations/" + presenceID + ".json")
+	data, err := os.ReadFile("../../testing/hubharness/testdata/automations/" + presenceID + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -270,8 +270,8 @@ func (r *presenceRig) expectNothing(t *testing.T) {
 }
 
 const (
-	lampOff = "Living Room Light/set {\"state\":\"OFF\"}"
-	lampOn  = "Living Room Light/set {\"state\":\"ON\"}"
+	lampOff = "Test Light 3/set {\"state\":\"OFF\"}"
+	lampOn  = "Test Light 3/set {\"state\":\"ON\"}"
 )
 
 func TestPresenceConditionReportOrdering(t *testing.T) {
@@ -306,7 +306,7 @@ func TestPresenceConditionReportOrdering(t *testing.T) {
 	}
 }
 
-// countingCondition wraps a real recipe condition to record how often selection
+// countingCondition wraps a synthetic recipe condition to record how often selection
 // evaluates it, so a test can prove a dependency-only report was evaluated.
 type countingCondition struct {
 	automations.Condition

@@ -15,7 +15,7 @@ function fixture() {
       {
         id: 'area',
         kind: 'group',
-        name: 'Kitchen',
+        name: 'Test Area 2',
         cards: [{ id: 'light', kind: 'device', device_id: 'lamp', expose: 'state', panel: true }],
       },
       { id: 'garden', kind: 'group', name: 'Garden', cards: [] },
@@ -35,9 +35,9 @@ test('failed area saves preserve accepted state and dialog; accepted saves close
   expect(editing.value).toBe(true);
   editor.renameArea(accepted.value.blocks[0]);
   expect(editor.validateAreaName('Garden')).toBe('An area already has this name.');
-  expect(editor.validateAreaName('Kitchen')).toBeNull();
+  expect(editor.validateAreaName('Test Area 2')).toBeNull();
   await editor.saveAreaName('Lounge');
-  expect(accepted.value.blocks[0].name).toBe('Kitchen');
+  expect(accepted.value.blocks[0].name).toBe('Test Area 2');
   expect(editor.areaDialogOpen.value).toBe(true);
   expect(save.mock.calls[0][0].blocks[0]).toMatchObject({ id: 'area', name: 'Lounge' });
   save.mockResolvedValue(true);

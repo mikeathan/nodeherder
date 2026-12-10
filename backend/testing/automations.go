@@ -145,7 +145,7 @@ func CreateDialTriggerStepActionBrightness(lightDeviceId string, dialDeviceId st
 // ],
 //
 //	"action": {
-//	  "id": "0x00158d0005a23c38",
+//	  "id": "0x0000000000000009",
 //	  "friendlyname": "Living Room",
 //	  "property": "brightness",
 //	  "type": "step",
@@ -154,12 +154,12 @@ func CreateDialTriggerStepActionBrightness(lightDeviceId string, dialDeviceId st
 //		{
 //		  "property": "brightness",
 //		  "operator": "+",
-//		  "id": "0x00158d0005a23c38"
+//		  "id": "0x0000000000000009"
 //		},
 //		{
 //		  "property": "action_time",
 //		  "operator": "*",
-//		  "id": "0x001788010d7d9d3f"
+//		  "id": "0x000000000000000d"
 //		}
 //	  ]
 //	}

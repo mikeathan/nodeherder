@@ -1,7 +1,7 @@
 import 'jest';
 import { describe, expect, test } from '@jest/globals';
-import { default as automation_data1 } from '../../../../backend/configs/automations/0x001788010d7d9d3f.json';
-import { default as automation_data2 } from '../../../../backend/configs/automations/0xa4c13894070052fc.json';
+import { default as automation_data1 } from '../../../../backend/testing/hubharness/testdata/automations/0x000000000000000d.json';
+import { default as automation_data2 } from '../../../../backend/testing/hubharness/testdata/automations/0x0000000000000013.json';
 
 import { Automation } from '../../types/automation.type';
 

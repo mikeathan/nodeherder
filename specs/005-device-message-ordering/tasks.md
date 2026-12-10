@@ -18,7 +18,7 @@ Backend commands run from `backend/`. No routine test may command household devi
 - [x] T004 — Replay harness with fake Zigbee2MQTT (answers `/set` with stale-then-new pair) driving
   the real MQTT callback → ingestion → processor → broadcast; 2,000 randomised trials, both
   directions; IDs: AC-01, AC-02, SC-01; done: fails on current code, output recorded. Evidence: FAIL before (1804/2000, 436/500), PASS after; plan.
-- [x] T005 — Golden dial/button tests from the real automation JSON (`configs/automations/`):
+- [x] T005 — Golden dial/button tests from the synthetic automation JSON (`backend/testing/hubharness/testdata/automations/`):
   slow/fast left/right, min/max clamp, TOGGLE, preset cycling, identical repeated events; baseline
   first; IDs: AC-04–AC-07; done: baseline recorded, burst test (alternating directions) fails on
   current code. Evidence: golden PASS before/after; burst FAIL before (44–49 commands/40 events), PASS after. Traces are synthetic from the real JSON, not live captures.
@@ -55,7 +55,7 @@ Backend commands run from `backend/`. No routine test may command household devi
   `internal/automations`, `internal/api`, `utils`; benchmark vs T003 (≤ +10%); gate: NH-05; done:
   actual results recorded in plan. Evidence: plan "T014 after change" (all exit 0; NFR-01 met).
 - [ ] T015 — Live manual checks on approved targets only (Q-04): ten UI toggles each way on the
-  Attic room Light; dial rotation, button 1/2 and presence on the Living Room Light, with a read-only
+  Test Light 2; dial rotation, button 1/2 and presence on the Test Light 3, with a read-only
   Zigbee2MQTT feed capture; IDs: SC-02, Q-01 confirmation; done: results recorded.
 - [ ] T016 — Docs and final rule check: update `backend/docs/architecture.md`,
   `docs/sdd/repository-map.md`; plan Constitution Check "before merge" column; gates NH-01/04/05;

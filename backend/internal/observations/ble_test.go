@@ -143,8 +143,8 @@ func TestResolveIdentityReadsLocalNames(t *testing.T) {
 	}{
 		{
 			name: "complete name",
-			data: buildAD([2][]byte{{adCompleteLocalName}, []byte("Kitchen tag")}),
-			want: "Kitchen tag",
+			data: buildAD([2][]byte{{adCompleteLocalName}, []byte("Test Area 2 tag")}),
+			want: "Test Area 2 tag",
 		},
 		{
 			name: "short name when complete absent",
@@ -155,9 +155,9 @@ func TestResolveIdentityReadsLocalNames(t *testing.T) {
 			name: "complete preferred over short",
 			data: buildAD(
 				[2][]byte{{adShortLocalName}, []byte("Kit")},
-				[2][]byte{{adCompleteLocalName}, []byte("Kitchen tag")},
+				[2][]byte{{adCompleteLocalName}, []byte("Test Area 2 tag")},
 			),
-			want: "Kitchen tag",
+			want: "Test Area 2 tag",
 		},
 		{name: "absent", data: buildAD([2][]byte{{adFlags}, []byte{0x06}}), want: ""},
 	} {

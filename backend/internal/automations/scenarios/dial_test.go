@@ -1,5 +1,5 @@
-// Scenario test of the Living room switch dial automation using
-// backend/configs/automations/0x001788010d7d9d3f.json, driven through the hub.
+// Scenario test of the Test Dial automation using
+// backend/testing/hubharness/testdata/automations/0x000000000000000d.json, driven through the hub.
 package scenarios
 
 import (
@@ -15,10 +15,10 @@ import (
 )
 
 const (
-	dialID    = "0x001788010d7d9d3f"
-	dialName  = "Living room switch dial"
-	lightID   = "0x001788010ba4328e"
-	lightName = "Living Room Light"
+	dialID    = "0x000000000000000d"
+	dialName  = "Test Dial"
+	lightID   = "0x000000000000000c"
+	lightName = "Test Light 3"
 )
 
 // livingRoomBridge is a bridge/devices excerpt for the dial and the light it
@@ -147,7 +147,7 @@ func (r *dialRig) confirm(t *testing.T, cmd map[string]any, lightState *string) 
 }
 
 // dialGoldenCases are the golden commands for non-overlapping dial events using
-// the real automation 0x001788010d7d9d3f, starting from a light seeded with
+// the synthetic automation 0x000000000000000d, starting from a light seeded with
 // dialGoldenSeed. Expected values follow the current step maths: brightness ±
 // action_time × coefficient (slow 0.5, fast 1), clamped to the light's 0..254,
 // skipped when unchanged.

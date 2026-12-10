@@ -323,7 +323,7 @@ Actual verification:
   light/dark and scroll return. Screenshots are temporary QA outputs, not production assets.
 - Go build/vet, focused service/API suites and affected-package race checks passed.
 - The workspace full Go suite failed in internal/automations/scenarios because the already-modified
-  configs/automations/0x001788010d7d9d3f.json references a different dial ID than its committed fixture.
+  testing/hubharness/testdata/automations/0x000000000000000d.json references a different dial ID than its committed fixture.
   That unrelated user file was left untouched. The complete Go suite passed in a temporary source
   snapshot with the committed automation fixture and these Connections changes.
 

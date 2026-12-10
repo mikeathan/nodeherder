@@ -25,10 +25,10 @@ import { filterActivityEntries } from '@/domain/activity';
 
 describe('activity device filter', () => {
   const entries = [{ deviceId: 'lamp', id: 3 }, { deviceId: 'sensor', id: 2 }, { deviceId: 'lamp', id: 1 }, { deviceId: 'removed-id', id: 0 }];
-  const names: Record<string, string> = { lamp: 'Living room light', sensor: 'Attic temperature sensor' };
+  const names: Record<string, string> = { lamp: 'Test Light 4', sensor: 'Test Temperature Sensor' };
   const name = (id: string) => names[id];
   test('matches partial names without case or surrounding whitespace, preserving order', () => {
-    const result = filterActivityEntries(entries, '  LIVING ROOM  ', name);
+    const result = filterActivityEntries(entries, '  TEST LIGHT  ', name);
     expect(result.map((e) => e.id)).toEqual([3, 1]);
     expect(entries).toHaveLength(4);
     expect(filterActivityEntries(entries, '', name)).toBe(entries);

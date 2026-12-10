@@ -8,96 +8,144 @@
             "disabled": false,
             "metricsEnabled": false,
             "defaultDebounceByCategory": {
-              "diagnostic": { "value": 300, "unit": "seconds" }
+              "diagnostic": {
+                "value": 300,
+                "unit": "seconds"
+              }
             }
           },
           "overrides": {
-            "0x00124b0029207763": {
-              "id": "0x00124b0029207763",
+            "0x0000000000000005": {
+              "id": "0x0000000000000005",
               "disabled": true,
               "metricsEnabled": false,
               "debounceOverrides": {
-                "linkquality": { "value": 5, "unit": "seconds" }
+                "linkquality": {
+                  "value": 5,
+                  "unit": "seconds"
+                }
               }
             }
           }
         },
         "history": {
-          "sleepTimeout": { "value": 12, "unit": "hours" },
-          "expireAt": { "value": 10, "unit": "days" }
+          "sleepTimeout": {
+            "value": 12,
+            "unit": "hours"
+          },
+          "expireAt": {
+            "value": 10,
+            "unit": "days"
+          }
         },
         "assistant": {
           "url": "http://localhost:4001/api/conversation"
         },
-        "logger": { "enableRemoteLogger": false, "level": "info" },
-        "mcp": { "enabled": false },
+        "logger": {
+          "enableRemoteLogger": false,
+          "level": "info"
+        },
+        "mcp": {
+          "enabled": false
+        },
         "dashboardGroups": {
-          "living room group": {
-            "name": "living room group",
+          "Test Area 1": {
+            "name": "Test Area 1",
             "deviceGroup": {
-              "0x00158d0005a23c38": {
-                "deviceId": "0x00158d0005a23c38",
-                "exposes": ["brightness"]
+              "0x0000000000000009": {
+                "deviceId": "0x0000000000000009",
+                "exposes": [
+                  "brightness"
+                ]
               },
-              "0xa4c13894070052fc": {
-                "deviceId": "0xa4c13894070052fc",
-                "exposes": ["presence", "illuminance"]
+              "0x0000000000000013": {
+                "deviceId": "0x0000000000000013",
+                "exposes": [
+                  "presence",
+                  "illuminance"
+                ]
               },
-              "0xa4c1389b273366c3": {
-                "deviceId": "0xa4c1389b273366c3",
-                "exposes": ["alarm"]
+              "0x0000000000000014": {
+                "deviceId": "0x0000000000000014",
+                "exposes": [
+                  "alarm"
+                ]
               },
-              "0x00124b0029207763": {
-                "deviceId": "0x00124b0029207763",
-                "exposes": ["temperature", "humidity"]
+              "0x0000000000000005": {
+                "deviceId": "0x0000000000000005",
+                "exposes": [
+                  "temperature",
+                  "humidity"
+                ]
               }
             }
           },
-          "Kitchen": {
-            "name": "Kitchen",
+          "Test Area 2": {
+            "name": "Test Area 2",
             "deviceGroup": {
-              "0x70b3d52b60136661": {
-                "deviceId": "0x70b3d52b60136661",
-                "exposes": ["energy"]
+              "0x000000000000000f": {
+                "deviceId": "0x000000000000000f",
+                "exposes": [
+                  "energy"
+                ]
               },
-              "0x00124b002fa5844e": {
-                "deviceId": "0x00124b002fa5844e",
-                "exposes": ["contact"]
+              "0x0000000000000007": {
+                "deviceId": "0x0000000000000007",
+                "exposes": [
+                  "contact"
+                ]
               }
             }
           },
-          "attic room": {
-            "name": "attic room",
+          "Test Area 3": {
+            "name": "Test Area 3",
             "deviceGroup": {
-              "0x00124b0029207763": {
-                "deviceId": "0x00124b0029207763",
-                "exposes": ["temperature", "humidity"]
+              "0x0000000000000005": {
+                "deviceId": "0x0000000000000005",
+                "exposes": [
+                  "temperature",
+                  "humidity"
+                ]
               },
-              "0x70ac08fffefafeca": {
-                "deviceId": "0x70ac08fffefafeca",
-                "exposes": ["brightness"]
+              "0x000000000000000e": {
+                "deviceId": "0x000000000000000e",
+                "exposes": [
+                  "brightness"
+                ]
               },
-              "0xa4c13894070052fc": {
-                "deviceId": "0xa4c13894070052fc",
-                "exposes": ["presence", "illuminance", "target_distance"]
+              "0x0000000000000013": {
+                "deviceId": "0x0000000000000013",
+                "exposes": [
+                  "presence",
+                  "illuminance",
+                  "target_distance"
+                ]
               },
-              "0xa4c138c383ac3fc8": {
-                "deviceId": "0xa4c138c383ac3fc8",
-                "exposes": ["battery", "device_fault", "smoke", "silence"]
+              "0x0000000000000015": {
+                "deviceId": "0x0000000000000015",
+                "exposes": [
+                  "battery",
+                  "device_fault",
+                  "smoke",
+                  "silence"
+                ]
               }
             }
           }
         }
       },
       "bridge": {
-        "maxTimeAllowed": { "value": 120, "unit": "seconds" },
+        "maxTimeAllowed": {
+          "value": 120,
+          "unit": "seconds"
+        },
         "permitJoin": false
       }
     },
     "devices": [
       {
-        "id": "0x00124b0029207763",
-        "friendly_name": "Attic temperature sensor",
+        "id": "0x0000000000000005",
+        "friendly_name": "Test Temperature Sensor",
         "description": "Temperature and humidity sensor",
         "connection_type": "mqtt",
         "power_source": "battery",
@@ -109,7 +157,10 @@
             "data": 90.5,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 100, "min": 0 },
+            "attributes": {
+              "max": 100,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "humidity": {
@@ -128,13 +179,16 @@
             "data": 29,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "temperature": {
             "name": "temperature",
             "description": "Measured temperature value",
-            "unit": "°C",
+            "unit": "\u00b0C",
             "data": 26.26,
             "type": "numeric",
             "category": "measurement",
@@ -150,12 +204,12 @@
             "access_mode": "read"
           }
         },
-        "last_seen": "2025-06-22T19:32:38+01:00",
+        "last_seen": "2026-12-10T10:00:00Z",
         "availability": "online"
       },
       {
-        "id": "0x00124b002fa5844e",
-        "friendly_name": "Front door sensor",
+        "id": "0x0000000000000007",
+        "friendly_name": "Test Door Sensor",
         "description": "Contact sensor",
         "connection_type": "mqtt",
         "power_source": "battery",
@@ -167,7 +221,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 100, "min": 0 },
+            "attributes": {
+              "max": 100,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "battery_low": {
@@ -177,7 +234,10 @@
             "type": "binary",
             "category": "diagnostic",
             "access_mode": "read",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           },
           "contact": {
             "name": "contact",
@@ -186,7 +246,10 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "read",
-            "values": { "off": true, "on": false }
+            "values": {
+              "off": true,
+              "on": false
+            }
           },
           "linkquality": {
             "name": "linkquality",
@@ -195,7 +258,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "voltage": {
@@ -212,8 +278,8 @@
         "availability": "offline"
       },
       {
-        "id": "0x00158d0005a23c38",
-        "friendly_name": "Living room light",
+        "id": "0x0000000000000009",
+        "friendly_name": "Test Light 4",
         "description": "AOne 9.5W smart RGBW GLS E27/B22",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -224,7 +290,10 @@
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 254, "min": 0 },
+            "attributes": {
+              "max": 254,
+              "min": 0
+            },
             "access_mode": "readwrite"
           },
           "color": {
@@ -242,7 +311,10 @@
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 500, "min": 150 },
+            "attributes": {
+              "max": 500,
+              "min": 150
+            },
             "access_mode": "readwrite",
             "values": {
               "cool": 250,
@@ -259,7 +331,10 @@
             "data": null,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 500, "min": 150 },
+            "attributes": {
+              "max": 500,
+              "min": 150
+            },
             "access_mode": "readwrite",
             "values": {
               "cool": 250,
@@ -295,7 +370,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "power_on_behavior": {
@@ -305,7 +383,12 @@
             "type": "enum",
             "category": "config",
             "access_mode": "readwrite",
-            "values": { "0": "off", "1": "on", "2": "toggle", "3": "previous" }
+            "values": {
+              "0": "off",
+              "1": "on",
+              "2": "toggle",
+              "3": "previous"
+            }
           },
           "state": {
             "name": "state",
@@ -314,15 +397,19 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "readwrite",
-            "values": { "off": "OFF", "on": "ON", "toggle": "TOGGLE" }
+            "values": {
+              "off": "OFF",
+              "on": "ON",
+              "toggle": "TOGGLE"
+            }
           }
         },
         "last_seen": "",
         "availability": "offline"
       },
       {
-        "id": "0x001788010d7d9d3f",
-        "friendly_name": "Living room switch dial",
+        "id": "0x000000000000000d",
+        "friendly_name": "Test Dial",
         "description": "Hue Tap dial switch",
         "connection_type": "mqtt",
         "power_source": "battery",
@@ -368,7 +455,10 @@
             "type": "enum",
             "category": "measurement",
             "access_mode": "read",
-            "values": { "0": "right", "1": "left" }
+            "values": {
+              "0": "right",
+              "1": "left"
+            }
           },
           "action_step_size": {
             "name": "action_step_size",
@@ -376,7 +466,10 @@
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "action_time": {
@@ -385,7 +478,10 @@
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "action_type": {
@@ -395,7 +491,10 @@
             "type": "enum",
             "category": "measurement",
             "access_mode": "read",
-            "values": { "0": "step", "1": "rotate" }
+            "values": {
+              "0": "step",
+              "1": "rotate"
+            }
           },
           "battery": {
             "name": "battery",
@@ -404,7 +503,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 100, "min": 0 },
+            "attributes": {
+              "max": 100,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "brightness": {
@@ -413,7 +515,10 @@
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "linkquality": {
@@ -423,7 +528,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           }
         },
@@ -431,8 +539,8 @@
         "availability": "offline"
       },
       {
-        "id": "0x70ac08fffefafeca",
-        "friendly_name": "Attic Light",
+        "id": "0x000000000000000e",
+        "friendly_name": "Test Light 1",
         "description": "Automatically generated definition",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -443,7 +551,10 @@
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 254, "min": 0 },
+            "attributes": {
+              "max": 254,
+              "min": 0
+            },
             "access_mode": "readwrite"
           },
           "color_temp": {
@@ -453,7 +564,10 @@
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 370, "min": 153 },
+            "attributes": {
+              "max": 370,
+              "min": 153
+            },
             "access_mode": "readwrite",
             "values": {
               "cool": 250,
@@ -469,7 +583,10 @@
             "data": null,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 370, "min": 153 },
+            "attributes": {
+              "max": 370,
+              "min": 153
+            },
             "access_mode": "readwrite",
             "values": {
               "cool": 250,
@@ -502,7 +619,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "power_on_behavior": {
@@ -512,7 +632,12 @@
             "type": "enum",
             "category": "config",
             "access_mode": "readwrite",
-            "values": { "0": "off", "1": "on", "2": "toggle", "3": "previous" }
+            "values": {
+              "0": "off",
+              "1": "on",
+              "2": "toggle",
+              "3": "previous"
+            }
           },
           "state": {
             "name": "state",
@@ -521,15 +646,19 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "readwrite",
-            "values": { "off": "OFF", "on": "ON", "toggle": "TOGGLE" }
+            "values": {
+              "off": "OFF",
+              "on": "ON",
+              "toggle": "TOGGLE"
+            }
           }
         },
         "last_seen": "",
         "availability": "offline"
       },
       {
-        "id": "0x70b3d52b60136661",
-        "friendly_name": "kitchen power socket",
+        "id": "0x000000000000000f",
+        "friendly_name": "Test Socket 2",
         "description": "Smart plug (with power monitoring by polling)",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -541,7 +670,10 @@
             "type": "binary",
             "category": "config",
             "access_mode": "write",
-            "values": { "off": "UNLOCK", "on": "LOCK" }
+            "values": {
+              "off": "UNLOCK",
+              "on": "LOCK"
+            }
           },
           "current": {
             "name": "current",
@@ -568,7 +700,12 @@
             "type": "enum",
             "category": "config",
             "access_mode": "readwrite",
-            "values": { "0": "off", "1": "off/on", "2": "on/off", "3": "on" }
+            "values": {
+              "0": "off",
+              "1": "off/on",
+              "2": "on/off",
+              "3": "on"
+            }
           },
           "linkquality": {
             "name": "linkquality",
@@ -577,7 +714,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "power": {
@@ -596,7 +736,11 @@
             "type": "enum",
             "category": "config",
             "access_mode": "readwrite",
-            "values": { "0": "on", "1": "off", "2": "restore" }
+            "values": {
+              "0": "on",
+              "1": "off",
+              "2": "restore"
+            }
           },
           "state": {
             "name": "state",
@@ -605,7 +749,11 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "readwrite",
-            "values": { "off": "OFF", "on": "ON", "toggle": "TOGGLE" }
+            "values": {
+              "off": "OFF",
+              "on": "ON",
+              "toggle": "TOGGLE"
+            }
           },
           "voltage": {
             "name": "voltage",
@@ -621,8 +769,8 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c13801b36effff",
-        "friendly_name": "TV power socket",
+        "id": "0x0000000000000010",
+        "friendly_name": "Test TV Socket",
         "description": "Smart plug with energy counters",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -670,7 +818,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "voltage": {
@@ -687,8 +838,8 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c1381b6fd53fc4",
-        "friendly_name": "Attic room power socket",
+        "id": "0x0000000000000011",
+        "friendly_name": "Test Socket 1",
         "description": "Smart plug",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -718,7 +869,10 @@
             "data": 29,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "power": {
@@ -737,7 +891,12 @@
             "type": "enum",
             "category": "config",
             "access_mode": "readwrite",
-            "values": { "0": "off", "1": "on", "2": "toggle", "3": "previous" }
+            "values": {
+              "0": "off",
+              "1": "on",
+              "2": "toggle",
+              "3": "previous"
+            }
           },
           "state": {
             "name": "state",
@@ -746,7 +905,11 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "readwrite",
-            "values": { "off": "OFF", "on": "ON", "toggle": "TOGGLE" }
+            "values": {
+              "off": "OFF",
+              "on": "ON",
+              "toggle": "TOGGLE"
+            }
           },
           "voltage": {
             "name": "voltage",
@@ -758,13 +921,13 @@
             "access_mode": "read"
           }
         },
-        "last_seen": "2025-06-22T19:32:36+01:00",
+        "last_seen": "2026-12-10T10:00:00Z",
         "availability": "online"
       },
       {
-        "id": "0xa4c1384582432edd",
-        "friendly_name": "Garden temperature",
-        "description": "Temperature \u0026 humidity sensor with display",
+        "id": "0x0000000000000012",
+        "friendly_name": "Test Garden Sensor",
+        "description": "Temperature & humidity sensor with display",
         "connection_type": "mqtt",
         "power_source": "battery",
         "exposes": {
@@ -775,7 +938,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 100, "min": 0 },
+            "attributes": {
+              "max": 100,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "humidity": {
@@ -794,13 +960,16 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "temperature": {
             "name": "temperature",
             "description": "Measured temperature value",
-            "unit": "°C",
+            "unit": "\u00b0C",
             "data": null,
             "type": "numeric",
             "category": "measurement",
@@ -820,8 +989,8 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c13894070052fc",
-        "friendly_name": "Living room presence sensor",
+        "id": "0x0000000000000013",
+        "friendly_name": "Test Presence Sensor",
         "description": "Mini human breathe sensor",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -833,7 +1002,10 @@
             "data": 0.1,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 10, "min": 0 },
+            "attributes": {
+              "max": 10,
+              "min": 0
+            },
             "access_mode": "write"
           },
           "fading_time": {
@@ -843,7 +1015,10 @@
             "data": 30,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 1500, "min": 0.5 },
+            "attributes": {
+              "max": 1500,
+              "min": 0.5
+            },
             "access_mode": "write"
           },
           "illuminance": {
@@ -862,7 +1037,10 @@
             "data": 102,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "maximum_range": {
@@ -872,7 +1050,10 @@
             "data": 5,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 9.5, "min": 0 },
+            "attributes": {
+              "max": 9.5,
+              "min": 0
+            },
             "access_mode": "write"
           },
           "minimum_range": {
@@ -882,7 +1063,10 @@
             "data": 0.1,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 9.5, "min": 0 },
+            "attributes": {
+              "max": 9.5,
+              "min": 0
+            },
             "access_mode": "write"
           },
           "presence": {
@@ -892,7 +1076,10 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "read",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           },
           "radar_sensitivity": {
             "name": "radar_sensitivity",
@@ -900,7 +1087,10 @@
             "data": 5,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 9, "min": 0 },
+            "attributes": {
+              "max": 9,
+              "min": 0
+            },
             "access_mode": "write"
           },
           "target_distance": {
@@ -913,12 +1103,12 @@
             "access_mode": "read"
           }
         },
-        "last_seen": "2025-06-22T19:32:37+01:00",
+        "last_seen": "2026-12-10T10:00:00Z",
         "availability": "online"
       },
       {
-        "id": "0xa4c1389b273366c3",
-        "friendly_name": "Attic alarm",
+        "id": "0x0000000000000014",
+        "friendly_name": "Test Alarm 1",
         "description": "Alarm",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -929,7 +1119,10 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "write",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           },
           "battery_low": {
             "name": "battery_low",
@@ -938,7 +1131,10 @@
             "type": "binary",
             "category": "diagnostic",
             "access_mode": "read",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           },
           "battpercentage": {
             "name": "battpercentage",
@@ -954,7 +1150,10 @@
             "data": null,
             "type": "numeric",
             "category": "config",
-            "attributes": { "max": 1800, "min": 0 },
+            "attributes": {
+              "max": 1800,
+              "min": 0
+            },
             "access_mode": "write"
           },
           "linkquality": {
@@ -964,7 +1163,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "melody": {
@@ -1000,15 +1202,19 @@
             "type": "enum",
             "category": "config",
             "access_mode": "write",
-            "values": { "0": "low", "1": "medium", "2": "high" }
+            "values": {
+              "0": "low",
+              "1": "medium",
+              "2": "high"
+            }
           }
         },
         "last_seen": "",
         "availability": "offline"
       },
       {
-        "id": "0xa4c138c383ac3fc8",
-        "friendly_name": "Attic smoke alarm",
+        "id": "0x0000000000000015",
+        "friendly_name": "Test Smoke Alarm",
         "description": "Photoelectric smoke detector",
         "connection_type": "mqtt",
         "power_source": "battery",
@@ -1020,7 +1226,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 100, "min": 0 },
+            "attributes": {
+              "max": 100,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "device_fault": {
@@ -1030,7 +1239,10 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "read",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           },
           "linkquality": {
             "name": "linkquality",
@@ -1039,7 +1251,10 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "silence": {
@@ -1049,7 +1264,10 @@
             "type": "binary",
             "category": "config",
             "access_mode": "write",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           },
           "smoke": {
             "name": "smoke",
@@ -1058,7 +1276,10 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "read",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           },
           "smoke_concentration": {
             "name": "smoke_concentration",
@@ -1076,15 +1297,18 @@
             "type": "binary",
             "category": "measurement",
             "access_mode": "read",
-            "values": { "off": false, "on": true }
+            "values": {
+              "off": false,
+              "on": true
+            }
           }
         },
         "last_seen": "",
         "availability": "offline"
       },
       {
-        "id": "0xa4c138e1b5658e68",
-        "friendly_name": "Attic air sensor",
+        "id": "0x0000000000000016",
+        "friendly_name": "Test Air Sensor",
         "description": "Smart air house keeper",
         "connection_type": "mqtt",
         "power_source": "mains (single phase)",
@@ -1101,7 +1325,7 @@
           "formaldehyd": {
             "name": "formaldehyd",
             "description": "The measured formaldehyd value",
-            "unit": "µg/m³",
+            "unit": "\u00b5g/m\u00b3",
             "data": null,
             "type": "numeric",
             "category": "measurement",
@@ -1123,23 +1347,29 @@
             "data": null,
             "type": "numeric",
             "category": "diagnostic",
-            "attributes": { "max": 255, "min": 0 },
+            "attributes": {
+              "max": 255,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "pm25": {
             "name": "pm25",
             "description": "Measured PM2.5 (particulate matter) concentration",
-            "unit": "µg/m³",
+            "unit": "\u00b5g/m\u00b3",
             "data": null,
             "type": "numeric",
             "category": "measurement",
-            "attributes": { "max": 999, "min": 0 },
+            "attributes": {
+              "max": 999,
+              "min": 0
+            },
             "access_mode": "read"
           },
           "temperature": {
             "name": "temperature",
             "description": "Measured temperature value",
-            "unit": "°C",
+            "unit": "\u00b0C",
             "data": null,
             "type": "numeric",
             "category": "measurement",

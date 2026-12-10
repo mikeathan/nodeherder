@@ -4,98 +4,145 @@
     "endpoints": {
       "1": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "10": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "11": {
         "bindings": [],
         "clusters": {
-          "input": ["ssIasAce", "genTime"],
-          "output": ["ssIasZone", "ssIasWd"]
+          "input": [
+            "ssIasAce",
+            "genTime"
+          ],
+          "output": [
+            "ssIasZone",
+            "ssIasWd"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       },
       "110": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "12": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "13": {
         "bindings": [],
-        "clusters": { "input": ["genOta"], "output": [] },
+        "clusters": {
+          "input": [
+            "genOta"
+          ],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "2": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "3": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "4": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "47": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "5": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "6": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       },
       "8": {
         "bindings": [],
-        "clusters": { "input": [], "output": [] },
+        "clusters": {
+          "input": [],
+          "output": []
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
     "friendly_name": "Coordinator",
-    "ieee_address": "0x00124b0029daedd5",
+    "ieee_address": "0x0000000000000006",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
-    "network_address": 0,
+    "network_address": 1001,
     "supported": true,
     "type": "Coordinator"
   },
@@ -123,7 +170,7 @@
           "name": "temperature",
           "property": "temperature",
           "type": "numeric",
-          "unit": "°C"
+          "unit": "\u00b0C"
         },
         {
           "access": 1,
@@ -207,7 +254,7 @@
             "cluster": "msTemperatureMeasurement",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           },
@@ -215,7 +262,7 @@
             "cluster": "msRelativeHumidity",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           },
@@ -223,7 +270,7 @@
             "cluster": "genPowerCfg",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           }
@@ -236,7 +283,9 @@
             "msRelativeHumidity",
             "genPowerCfg"
           ],
-          "output": ["genIdentify"]
+          "output": [
+            "genIdentify"
+          ]
         },
         "configured_reportings": [
           {
@@ -271,14 +320,14 @@
         "scenes": []
       }
     },
-    "friendly_name": "Attic temperature sensor",
-    "ieee_address": "0x00124b0029207763",
+    "friendly_name": "Test Temperature Sensor",
+    "ieee_address": "0x0000000000000005",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "eWeLink",
     "model_id": "TH01",
-    "network_address": 52699,
+    "network_address": 1002,
     "power_source": "Battery",
     "supported": true,
     "type": "EndDevice"
@@ -295,7 +344,7 @@
           "name": "temperature",
           "property": "temperature",
           "type": "numeric",
-          "unit": "°C"
+          "unit": "\u00b0C"
         },
         {
           "access": 1,
@@ -331,7 +380,7 @@
           "name": "formaldehyd",
           "property": "formaldehyd",
           "type": "numeric",
-          "unit": "µg/m³"
+          "unit": "\u00b5g/m\u00b3"
         },
         {
           "access": 1,
@@ -340,7 +389,7 @@
           "name": "pm25",
           "property": "pm25",
           "type": "numeric",
-          "unit": "µg/m³",
+          "unit": "\u00b5g/m\u00b3",
           "value_max": 999,
           "value_min": 0,
           "value_step": 1
@@ -437,27 +486,40 @@
       "1": {
         "bindings": [],
         "clusters": {
-          "input": ["genGroups", "genScenes", "manuSpecificTuya", "genBasic"],
-          "output": ["genOta", "genTime"]
+          "input": [
+            "genGroups",
+            "genScenes",
+            "manuSpecificTuya",
+            "genBasic"
+          ],
+          "output": [
+            "genOta",
+            "genTime"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": ["greenPower"] },
+        "clusters": {
+          "input": [],
+          "output": [
+            "greenPower"
+          ]
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Attic air sensor",
-    "ieee_address": "0xa4c138e1b5658e68",
+    "friendly_name": "Test Air Sensor",
+    "ieee_address": "0x0000000000000016",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "_TZE200_dwcarsat",
     "model_id": "TS0601",
-    "network_address": 48907,
+    "network_address": 1003,
     "power_source": "Mains (single phase)",
     "supported": true,
     "type": "Router"
@@ -530,7 +592,11 @@
           "name": "volume",
           "property": "volume",
           "type": "enum",
-          "values": ["low", "medium", "high"]
+          "values": [
+            "low",
+            "medium",
+            "high"
+          ]
         },
         {
           "access": 1,
@@ -563,27 +629,40 @@
       "1": {
         "bindings": [],
         "clusters": {
-          "input": ["genGroups", "genScenes", "manuSpecificTuya", "genBasic"],
-          "output": ["genOta", "genTime"]
+          "input": [
+            "genGroups",
+            "genScenes",
+            "manuSpecificTuya",
+            "genBasic"
+          ],
+          "output": [
+            "genOta",
+            "genTime"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": ["greenPower"] },
+        "clusters": {
+          "input": [],
+          "output": [
+            "greenPower"
+          ]
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Attic alarm",
-    "ieee_address": "0xa4c1389b273366c3",
+    "friendly_name": "Test Alarm 1",
+    "ieee_address": "0x0000000000000014",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "_TZE204_t1blo2bj",
     "model_id": "TS0601",
-    "network_address": 42540,
+    "network_address": 1004,
     "power_source": "Mains (single phase)",
     "supported": true,
     "type": "Router"
@@ -712,27 +791,40 @@
       "1": {
         "bindings": [],
         "clusters": {
-          "input": ["genGroups", "genScenes", "manuSpecificTuya", "genBasic"],
-          "output": ["genOta", "genTime"]
+          "input": [
+            "genGroups",
+            "genScenes",
+            "manuSpecificTuya",
+            "genBasic"
+          ],
+          "output": [
+            "genOta",
+            "genTime"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": ["greenPower"] },
+        "clusters": {
+          "input": [],
+          "output": [
+            "greenPower"
+          ]
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Living room presence sensor",
-    "ieee_address": "0xa4c13894070052fc",
+    "friendly_name": "Test Presence Sensor",
+    "ieee_address": "0x0000000000000013",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "_TZE204_sxm7l9xa",
     "model_id": "TS0601",
-    "network_address": 25463,
+    "network_address": 1005,
     "power_source": "Mains (single phase)",
     "supported": true,
     "type": "Router"
@@ -811,14 +903,21 @@
             "cluster": "genPowerCfg",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           }
         ],
         "clusters": {
-          "input": ["genBasic", "genIdentify", "ssIasZone", "genPowerCfg"],
-          "output": ["genIdentify"]
+          "input": [
+            "genBasic",
+            "genIdentify",
+            "ssIasZone",
+            "genPowerCfg"
+          ],
+          "output": [
+            "genIdentify"
+          ]
         },
         "configured_reportings": [
           {
@@ -839,14 +938,14 @@
         "scenes": []
       }
     },
-    "friendly_name": "Front door sensor",
-    "ieee_address": "0x00124b002fa5844e",
+    "friendly_name": "Test Door Sensor",
+    "ieee_address": "0x0000000000000007",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "eWeLink",
     "model_id": "DS01",
-    "network_address": 53932,
+    "network_address": 1006,
     "power_source": "Battery",
     "supported": true,
     "type": "EndDevice"
@@ -910,7 +1009,10 @@
           "name": "action_direction",
           "property": "action_direction",
           "type": "enum",
-          "values": ["right", "left"]
+          "values": [
+            "right",
+            "left"
+          ]
         },
         {
           "access": 1,
@@ -919,7 +1021,10 @@
           "name": "action_type",
           "property": "action_type",
           "type": "enum",
-          "values": ["step", "rotate"]
+          "values": [
+            "step",
+            "rotate"
+          ]
         },
         {
           "access": 1,
@@ -1007,7 +1112,7 @@
             "cluster": "genOnOff",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           },
@@ -1015,7 +1120,7 @@
             "cluster": "genLevelCtrl",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           },
@@ -1023,7 +1128,7 @@
             "cluster": "manuSpecificPhilips",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           },
@@ -1031,7 +1136,7 @@
             "cluster": "genPowerCfg",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           }
@@ -1067,14 +1172,14 @@
         "scenes": []
       }
     },
-    "friendly_name": "Living room switch dial",
-    "ieee_address": "0x001788010d7d9d3f",
+    "friendly_name": "Test Dial",
+    "ieee_address": "0x000000000000000d",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "Signify Netherlands B.V.",
     "model_id": "RDM002",
-    "network_address": 9477,
+    "network_address": 1007,
     "power_source": "Battery",
     "software_build_id": "2.77.39",
     "supported": true,
@@ -1206,7 +1311,12 @@
           "name": "power_on_behavior",
           "property": "power_on_behavior",
           "type": "enum",
-          "values": ["off", "on", "toggle", "previous"]
+          "values": [
+            "off",
+            "on",
+            "toggle",
+            "previous"
+          ]
         },
         {
           "access": 1,
@@ -1271,26 +1381,33 @@
             "lightingColorCtrl",
             "touchlink"
           ],
-          "output": ["genOta"]
+          "output": [
+            "genOta"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": ["greenPower"] },
+        "clusters": {
+          "input": [],
+          "output": [
+            "greenPower"
+          ]
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Attic room Light",
-    "ieee_address": "0x70ac08fffefafeca",
+    "friendly_name": "Test Light 2",
+    "ieee_address": "0x000000000000000e",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "LDS",
     "model_id": "TWBulb03UK",
-    "network_address": 44399,
+    "network_address": 1008,
     "power_source": "Mains (single phase)",
     "software_build_id": "2.10.03",
     "supported": false,
@@ -1325,7 +1442,12 @@
           "name": "power_on_behavior",
           "property": "power_on_behavior",
           "type": "enum",
-          "values": ["off", "on", "toggle", "previous"]
+          "values": [
+            "off",
+            "on",
+            "toggle",
+            "previous"
+          ]
         },
         {
           "access": 5,
@@ -1472,7 +1594,7 @@
             "cluster": "haElectricalMeasurement",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           },
@@ -1480,7 +1602,7 @@
             "cluster": "seMetering",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           },
@@ -1488,7 +1610,7 @@
             "cluster": "genOnOff",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           }
@@ -1506,7 +1628,10 @@
             "haElectricalMeasurement",
             "manuSpecificTuya_3"
           ],
-          "output": ["genTime", "genOta"]
+          "output": [
+            "genTime",
+            "genOta"
+          ]
         },
         "configured_reportings": [
           {
@@ -1549,19 +1674,24 @@
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": ["greenPower"] },
+        "clusters": {
+          "input": [],
+          "output": [
+            "greenPower"
+          ]
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Attic room power socket",
-    "ieee_address": "0xa4c1381b6fd53fc4",
+    "friendly_name": "Test Socket 1",
+    "ieee_address": "0x0000000000000011",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "innr",
     "model_id": "SP 242",
-    "network_address": 1288,
+    "network_address": 1009,
     "power_source": "Mains (single phase)",
     "software_build_id": "1.9.29",
     "supported": true,
@@ -1656,21 +1786,29 @@
       "1": {
         "bindings": [],
         "clusters": {
-          "input": ["genGroups", "genScenes", "manuSpecificTuya", "genBasic"],
-          "output": ["genOta", "genTime"]
+          "input": [
+            "genGroups",
+            "genScenes",
+            "manuSpecificTuya",
+            "genBasic"
+          ],
+          "output": [
+            "genOta",
+            "genTime"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Attic smoke alarm",
-    "ieee_address": "0xa4c138c383ac3fc8",
+    "friendly_name": "Test Smoke Alarm",
+    "ieee_address": "0x0000000000000015",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "_TZE200_rccxox8p",
     "model_id": "TS0601",
-    "network_address": 50677,
+    "network_address": 1010,
     "power_source": "Battery",
     "supported": true,
     "type": "EndDevice"
@@ -1698,7 +1836,7 @@
           "name": "temperature",
           "property": "temperature",
           "type": "numeric",
-          "unit": "°C"
+          "unit": "\u00b0C"
         },
         {
           "access": 1,
@@ -1786,20 +1924,24 @@
             "msTemperatureMeasurement",
             "msRelativeHumidity"
           ],
-          "output": ["genIdentify", "genOta", "genTime"]
+          "output": [
+            "genIdentify",
+            "genOta",
+            "genTime"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Garden temperature",
-    "ieee_address": "0xa4c1384582432edd",
+    "friendly_name": "Test Garden Sensor",
+    "ieee_address": "0x0000000000000012",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "_TZ3000_v1w2k9dd",
     "model_id": "TS0201",
-    "network_address": 47159,
+    "network_address": 1011,
     "power_source": "Battery",
     "supported": true,
     "type": "EndDevice"
@@ -1832,7 +1974,11 @@
           "name": "power_outage_memory",
           "property": "power_outage_memory",
           "type": "enum",
-          "values": ["on", "off", "restore"]
+          "values": [
+            "on",
+            "off",
+            "restore"
+          ]
         },
         {
           "access": 7,
@@ -1841,7 +1987,12 @@
           "name": "indicator_mode",
           "property": "indicator_mode",
           "type": "enum",
-          "values": ["off", "off/on", "on/off", "on"]
+          "values": [
+            "off",
+            "off/on",
+            "on/off",
+            "on"
+          ]
         },
         {
           "access": 1,
@@ -2020,14 +2171,14 @@
         "scenes": []
       }
     },
-    "friendly_name": "kitchen power socket",
-    "ieee_address": "0x70b3d52b60136661",
+    "friendly_name": "Test Socket 2",
+    "ieee_address": "0x000000000000000f",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "_TZ3000_okaz9tjs",
     "model_id": "TS011F",
-    "network_address": 30042,
+    "network_address": 1012,
     "power_source": "Mains (single phase)",
     "software_build_id": "500+TZSKT31BS102",
     "supported": true,
@@ -2062,7 +2213,12 @@
           "name": "power_on_behavior",
           "property": "power_on_behavior",
           "type": "enum",
-          "values": ["off", "on", "toggle", "previous"]
+          "values": [
+            "off",
+            "on",
+            "toggle",
+            "previous"
+          ]
         },
         {
           "access": 5,
@@ -2384,7 +2540,7 @@
             "cluster": "genOnOff",
             "target": {
               "endpoint": 1,
-              "ieee_address": "0x00124b0029daedd5",
+              "ieee_address": "0x0000000000000006",
               "type": "endpoint"
             }
           }
@@ -2402,7 +2558,10 @@
             "manuSpecificAmazonWWAH",
             "customClusterEwelink"
           ],
-          "output": ["genTime", "genOta"]
+          "output": [
+            "genTime",
+            "genOta"
+          ]
         },
         "configured_reportings": [
           {
@@ -2417,19 +2576,24 @@
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": ["greenPower"] },
+        "clusters": {
+          "input": [],
+          "output": [
+            "greenPower"
+          ]
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "TV power socket",
-    "ieee_address": "0xa4c13801b36effff",
+    "friendly_name": "Test TV Socket",
+    "ieee_address": "0x0000000000000010",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "SONOFF",
     "model_id": "S60ZBTPG",
-    "network_address": 51434,
+    "network_address": 1013,
     "power_source": "Mains (single phase)",
     "software_build_id": "1.0.2",
     "supported": true,
@@ -2555,7 +2719,12 @@
           "name": "power_on_behavior",
           "property": "power_on_behavior",
           "type": "enum",
-          "values": ["off", "on", "toggle", "previous"]
+          "values": [
+            "off",
+            "on",
+            "toggle",
+            "previous"
+          ]
         },
         {
           "access": 2,
@@ -2638,26 +2807,33 @@
             "manuSpecificSamsungAccelerometer",
             "lightingColorCtrl"
           ],
-          "output": ["genOta"]
+          "output": [
+            "genOta"
+          ]
         },
         "configured_reportings": [],
         "scenes": []
       },
       "242": {
         "bindings": [],
-        "clusters": { "input": [], "output": ["greenPower"] },
+        "clusters": {
+          "input": [],
+          "output": [
+            "greenPower"
+          ]
+        },
         "configured_reportings": [],
         "scenes": []
       }
     },
-    "friendly_name": "Living Room Light",
-    "ieee_address": "0x001788010ba4328e",
+    "friendly_name": "Test Light 3",
+    "ieee_address": "0x000000000000000c",
     "interview_completed": true,
     "interview_state": "SUCCESSFUL",
     "interviewing": false,
     "manufacturer": "Signify Netherlands B.V.",
     "model_id": "LTA009",
-    "network_address": 59224,
+    "network_address": 1014,
     "power_source": "Mains (single phase)",
     "software_build_id": "1.122.2",
     "supported": true,

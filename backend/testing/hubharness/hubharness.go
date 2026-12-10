@@ -320,8 +320,8 @@ func (h *Harness) Deliver(tb testing.TB, friendlyName string, payload map[string
 	h.Paho.Deliver("zigbee2mqtt/"+friendlyName, data)
 }
 
-// LoadAutomationConfig loads backend/configs/automations/<id>.json, whatever the
-// calling test's working directory.
+// LoadAutomationConfig loads the synthetic testdata recipe testdata/automations/<id>.json,
+// whatever the calling test's working directory.
 func LoadAutomationConfig(tb testing.TB, id string) automations.Automation {
 	tb.Helper()
 	serializer := automations.NewAutomationSerialiser()
@@ -349,7 +349,7 @@ func readAutomationConfig(tb testing.TB, id string) []byte {
 	if !ok {
 		tb.Fatal("cannot locate the hubharness source directory")
 	}
-	path := filepath.Join(filepath.Dir(thisFile), "..", "..", "configs", "automations", fmt.Sprintf("%s.json", id))
+	path := filepath.Join(filepath.Dir(thisFile), "testdata", "automations", fmt.Sprintf("%s.json", id))
 	data, err := os.ReadFile(path)
 	if err != nil {
 		tb.Fatal(err)

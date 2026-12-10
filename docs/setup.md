@@ -61,7 +61,9 @@ Automation recipes are stored under `backend/data/automations` (spec 106), insid
 the gated data mount. On the first start of the version that moved them, recipes
 still found in the legacy `backend/configs/automations` are copied across once
 data/automations is empty; the legacy files are left untouched, so downgrading
-still reads them (stale after later edits in the new location).
+still reads them (stale after later edits in the new location). Fresh checkouts do
+not include sample recipes after spec 109; this migration applies to existing
+installations that still have their own legacy files.
 
 For a release upgrade, the manager can perform that bounded repair and the managed
 keyring volume repair explicitly:

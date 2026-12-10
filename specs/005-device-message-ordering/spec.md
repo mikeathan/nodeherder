@@ -38,8 +38,10 @@ year and began after the 1 October work.
   rotate/step operation state is already serialised per action; `ctx.currentData` is read only by
   `ExposeCondition.HasValueChanged` and `resolveValue` and does not influence published commands.
 
-**Automations in use** (`backend/configs/automations/`, four files): a dial that toggles, steps
-brightness and cycles colour-temp presets on the Living Room Light; a presence sensor that turns
+**Automations in use** (originally `backend/configs/automations/`, four household recipes
+removed with spec 109; synthetic copies live in
+`backend/testing/hubharness/testdata/automations/`): a dial that toggles, steps
+brightness and cycles colour-temp presets on the Test Light 3; a presence sensor that turns
 that light on (with an illuminance condition) or off after a 5-minute delayed action; a
 door-sensor alarm (batch publish); and a disabled test automation with enable/disable schedules
 and an unconditional manual-only trigger.
@@ -139,7 +141,7 @@ baseline recorded from current code for non-concurrent sequences.
 
 - Q-01 (blocks no design, may add a filter): does Zigbee2MQTT's `last_seen` cache publish ever
   re-emit `action` for the dial? If yes, event exposes need a snapshot filter because events
-  bypass dedupe. Evidence 2026-10-07: Zigbee2MQTT's cached state for "Living room switch dial"
+  bypass dedupe. Evidence 2026-10-07: Zigbee2MQTT's cached state for "Test Dial"
   (sent to a new frontend client) contains only `battery`, `last_seen`, `linkquality` and `update`;
   no `action`/`action_time`, so snapshots built from it cannot carry events. Status: likely
   resolved; confirm with one read-only capture while the dial is rotated (the live check in SC-02).
@@ -147,7 +149,7 @@ baseline recorded from current code for non-concurrent sequences.
 - Q-03: RESOLVED 2026-10-07 (user accepted recommendation): per-device lane cap 1,000 queued
   messages; beyond it reject the new message, log loudly and count it; never drop silently.
 - Q-04: RESOLVED 2026-10-07 (user accepted recommendation): live manual checks may use only the
-  Living Room Light (dial and presence sensor) and the Attic room Light (UI toggle, ten each way).
+  Test Light 3 (dial and presence sensor) and the Test Light 2 (UI toggle, ten each way).
   No other devices. Routine automated tests never command household devices (NH-05).
 - A-01: Zigbee2MQTT publishes the pair in the order old, new (observed on four toggles).
 - A-02: Household rate is below ~100 messages/s; dial bursts are the peak.

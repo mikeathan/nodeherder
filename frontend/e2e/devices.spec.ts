@@ -360,7 +360,7 @@ test.describe('devices', () => {
         id: `presence-${MOCK.livingRoomLight.id}`,
         provider: 'presence',
         connection_type: 'derived',
-        friendly_name: 'Living Room Light (presence)',
+        friendly_name: 'Test Light 3 (presence)',
         description: 'Derived presence',
         power_source: 'mains',
         availability: 'online',

@@ -300,7 +300,8 @@ See [Local and proxy settings](setup.md#local-and-proxy-settings) and
    (Automation recipes save under `data/automations`, inside that same gated
    mount since spec 106 — a permission failure there in older versions came
    from the legacy `backend/configs/automations` location, which no longer
-   needs ownership repair.)
+   needs ownership repair. Spec 109 removed the committed sample recipes;
+   existing installations may still have their own legacy files.)
 3. A database that failed to open at startup is absent from the archive; repair storage
    before relying on that backup.
 

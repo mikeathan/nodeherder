@@ -151,7 +151,7 @@ func TestCreateNewDevice(t *testing.T) {
 	registrar := services.NewHubRegisterService(store, eventHub, 30000)
 	registrar.RegisterBridge(bridgeInfoes)
 
-	deviceName := "Living room light"
+	deviceName := "Test Light 4"
 
 	lastSeen := time.Now().Format(time.RFC3339)
 	payload := map[string]interface{}{}
@@ -225,7 +225,7 @@ func TestRegisterBridgeReconcilesExistingDeviceSchema(t *testing.T) {
 		}
 	}
 	bridgeInfo := &devices.BridgeInfo{
-		FriendlyName: "Kitchen",
+		FriendlyName: "Test Area 2",
 		IeeeAddress:  "0xrecon",
 		Type:         "EndDevice",
 		PowerSource:  "Mains",

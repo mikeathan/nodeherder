@@ -36,7 +36,7 @@ function snapshot(identities: unknown[], facets = ['kind', 'vendor']): Observati
     sources: [
       {
         id: 'esp-1',
-        name: 'Kitchen proxy',
+        name: 'Test Area 2 proxy',
         media: ['ble.advertisement'],
         facets,
         diagnostics: { advertisements: 10, decoded: 10, dropped: 0 },
@@ -420,13 +420,13 @@ describe('search', () => {
   test('filters by key and title, and clearing restores the view', () => {
     const state = ref(
       snapshot([
-        identity('addr:aa:bb:cc:dd:ee:01', { label: 'Kitchen lamp' }),
+        identity('addr:aa:bb:cc:dd:ee:01', { label: 'Test Area 2 lamp' }),
         identity('addr:aa:bb:cc:dd:ee:02', { label: 'Hallway plug' }),
       ]),
     );
     const viewer = createViewer(() => state.value);
 
-    viewer.search.value = 'kitchen';
+    viewer.search.value = 'test area 2';
     expect(viewer.visible.value.map((entry) => entry.key)).toEqual(['addr:aa:bb:cc:dd:ee:01']);
 
     viewer.search.value = '';

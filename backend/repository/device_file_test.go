@@ -38,7 +38,7 @@ func TestFileDeviceRepoRestartRoundTrip(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "devices.db")
 
 	repo := openFileRepo(t, filename)
-	device := newFileRepoDevice(t, "0x1", "Kitchen", 21.5)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 21.5)
 	if _, err := repo.Store("0x1", device); err != nil {
 		t.Fatalf("store: %v", err)
 	}
@@ -72,11 +72,11 @@ func TestFileDeviceRepoLatestSnapshotWins(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "devices.db")
 	repo := openFileRepo(t, filename)
 
-	device := newFileRepoDevice(t, "0x1", "Kitchen", 20.0)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 20.0)
 	if _, err := repo.Store("0x1", device); err != nil {
 		t.Fatalf("store first: %v", err)
 	}
-	device = newFileRepoDevice(t, "0x1", "Kitchen", 22.5)
+	device = newFileRepoDevice(t, "0x1", "Test Area 2", 22.5)
 	if _, err := repo.Store("0x1", device); err != nil {
 		t.Fatalf("store second: %v", err)
 	}
@@ -100,7 +100,7 @@ func TestFileDeviceRepoRemoveTombstonesPendingWrite(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "devices.db")
 	repo := openFileRepo(t, filename)
 
-	device := newFileRepoDevice(t, "0x1", "Kitchen", 21.5)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 21.5)
 	if _, err := repo.Store("0x1", device); err != nil {
 		t.Fatalf("store: %v", err)
 	}
@@ -121,7 +121,7 @@ func TestFileDeviceRepoRemoveTombstonesPendingWrite(t *testing.T) {
 func TestFileDeviceRepoSkipsCorruptRecord(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "devices.db")
 	repo := openFileRepo(t, filename)
-	device := newFileRepoDevice(t, "0x1", "Kitchen", 21.5)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 21.5)
 	if _, err := repo.Store("0x1", device); err != nil {
 		t.Fatalf("store: %v", err)
 	}
@@ -159,7 +159,7 @@ func TestFileDeviceRepoFlushFailureDoesNotBreakStore(t *testing.T) {
 
 	// Storing after close still updates memory (the lane must never fail on disk)
 	// while the failed flush is counted rather than returned.
-	device := newFileRepoDevice(t, "0x1", "Kitchen", 21.5)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 21.5)
 	if _, err := repo.Store("0x1", device); err != nil {
 		t.Fatalf("store after close returned error: %v", err)
 	}
@@ -198,7 +198,7 @@ func TestFileDeviceRepoStoreNilRejected(t *testing.T) {
 func TestFileDeviceRepoSkipsSemanticallyCorruptRecords(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "devices.db")
 	repo := openFileRepo(t, filename)
-	device := newFileRepoDevice(t, "0x1", "Kitchen", 21.5)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 21.5)
 	if _, err := repo.Store("0x1", device); err != nil {
 		t.Fatalf("store: %v", err)
 	}
@@ -292,7 +292,7 @@ func TestFileDeviceRepoReloadsNilValuedExpose(t *testing.T) {
 func TestFileDeviceRepoConcurrentFlushStoreRemove(t *testing.T) {
 	filename := filepath.Join(t.TempDir(), "devices.db")
 	repo := openFileRepo(t, filename)
-	device := newFileRepoDevice(t, "0x1", "Kitchen", 21.5)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 21.5)
 
 	var wg sync.WaitGroup
 	for worker := 0; worker < 4; worker++ {

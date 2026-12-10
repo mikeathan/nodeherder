@@ -1345,20 +1345,20 @@ func TestImportDashboardGroupsMessage(t *testing.T) {
 	controllers.RegisterHubController(eventHub, store, mqtt)
 
 	// create new expose group
-	newGroup := settings.NewDashboardGroup("living room group")
-	newGroup.AddDeviceExpose("0x70ac08fffefafeca", "brightness")
-	newGroup.AddDeviceExpose("0x001788010d7d9d3f", "action")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "presence")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "illuminance")
+	newGroup := settings.NewDashboardGroup("Test Area 1")
+	newGroup.AddDeviceExpose("0x000000000000000e", "brightness")
+	newGroup.AddDeviceExpose("0x000000000000000d", "action")
+	newGroup.AddDeviceExpose("0x0000000000000013", "presence")
+	newGroup.AddDeviceExpose("0x0000000000000013", "illuminance")
 
-	newGroup2 := settings.NewDashboardGroup("attic room group")
-	newGroup2.AddDeviceExpose("0x00124b0029207763", "temperature")
-	newGroup2.AddDeviceExpose("0xa4c1389b273366c3", "alarm")
-	newGroup2.AddDeviceExpose("0xa4c1381b6fd53fc4", "energy")
+	newGroup2 := settings.NewDashboardGroup("Test Area 3 group")
+	newGroup2.AddDeviceExpose("0x0000000000000005", "temperature")
+	newGroup2.AddDeviceExpose("0x0000000000000014", "alarm")
+	newGroup2.AddDeviceExpose("0x0000000000000011", "energy")
 
 	wantDashboardGroups := map[string]*settings.DashboardGroup{
-		"living room group": newGroup,
-		"attic room group":  newGroup2,
+		"Test Area 1":       newGroup,
+		"Test Area 3 group": newGroup2,
 	}
 	eventHub.Broadcast(ws.ImportDashboardGroups, wantDashboardGroups)
 	wg.Wait()
@@ -1441,11 +1441,11 @@ func TestSaveDashboardGroupIsValidated(t *testing.T) {
 	controllers.RegisterHubController(eventHub, store, mqtt)
 
 	// create new expose group
-	newGroup := settings.NewDashboardGroup("living room group")
-	newGroup.AddDeviceExpose("0x70ac08fffefafeca", "brightness")
-	newGroup.AddDeviceExpose("0x001788010d7d9d3f", "action")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "presence")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "illuminance")
+	newGroup := settings.NewDashboardGroup("Test Area 1")
+	newGroup.AddDeviceExpose("0x000000000000000e", "brightness")
+	newGroup.AddDeviceExpose("0x000000000000000d", "action")
+	newGroup.AddDeviceExpose("0x0000000000000013", "presence")
+	newGroup.AddDeviceExpose("0x0000000000000013", "illuminance")
 
 	eventHub.Broadcast(ws.SaveDashboardGroup, newGroup)
 	wg.Wait()
@@ -1493,11 +1493,11 @@ func TestRenameDashboardGroup(t *testing.T) {
 	defer cleanup()
 
 	cfg := store.AppConfig()
-	newGroup := settings.NewDashboardGroup("living room group")
-	newGroup.AddDeviceExpose("0x70ac08fffefafeca", "brightness")
-	newGroup.AddDeviceExpose("0x001788010d7d9d3f", "action")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "presence")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "illuminance")
+	newGroup := settings.NewDashboardGroup("Test Area 1")
+	newGroup.AddDeviceExpose("0x000000000000000e", "brightness")
+	newGroup.AddDeviceExpose("0x000000000000000d", "action")
+	newGroup.AddDeviceExpose("0x0000000000000013", "presence")
+	newGroup.AddDeviceExpose("0x0000000000000013", "illuminance")
 
 	cfg.SaveDashboardGroup(newGroup)
 	mqtt := &mocks.MockMqttClient{}
@@ -1547,8 +1547,8 @@ func TestRenameDashboardGroup(t *testing.T) {
 	controllers.RegisterHubController(eventHub, store, mqtt)
 
 	req := &devices.DashboardGroupRenameRequest{}
-	req.OldName = "living room group"
-	req.NewName = "new living room group"
+	req.OldName = "Test Area 1"
+	req.NewName = "new Test Area 1"
 
 	eventHub.Broadcast(ws.RenameDashboardGroup, req)
 	wg.Wait()
@@ -1560,8 +1560,8 @@ func TestRenameDashboardGroup(t *testing.T) {
 	}
 
 	for _, group := range c.Hub.DashboardGroups {
-		if group.Name != "new living room group" {
-			t.Fatalf("want %v got %v", "new living room group", group.Name)
+		if group.Name != "new Test Area 1" {
+			t.Fatalf("want %v got %v", "new Test Area 1", group.Name)
 		}
 
 	}
@@ -1592,11 +1592,11 @@ func TestDeleteDashboardGroupRemovesGroup(t *testing.T) {
 	defer cleanup()
 
 	cfg := store.AppConfig()
-	newGroup := settings.NewDashboardGroup("living room group")
-	newGroup.AddDeviceExpose("0x70ac08fffefafeca", "brightness")
-	newGroup.AddDeviceExpose("0x001788010d7d9d3f", "action")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "presence")
-	newGroup.AddDeviceExpose("0xa4c13894070052fc", "illuminance")
+	newGroup := settings.NewDashboardGroup("Test Area 1")
+	newGroup.AddDeviceExpose("0x000000000000000e", "brightness")
+	newGroup.AddDeviceExpose("0x000000000000000d", "action")
+	newGroup.AddDeviceExpose("0x0000000000000013", "presence")
+	newGroup.AddDeviceExpose("0x0000000000000013", "illuminance")
 
 	cfg.SaveDashboardGroup(newGroup)
 	mqtt := &mocks.MockMqttClient{}
@@ -1638,7 +1638,7 @@ func TestDeleteDashboardGroupRemovesGroup(t *testing.T) {
 	controllers.RegisterHubController(eventHub, store, mqtt)
 
 	payload := map[string]string{
-		"groupName": "living room group",
+		"groupName": "Test Area 1",
 	}
 
 	eventHub.Broadcast(ws.DeleteDashboardGroup, payload)
@@ -1988,7 +1988,7 @@ func TestNewDeviceExposeValuesAreBroadcastedOnly(t *testing.T) {
 	registrar.RegisterBridge(bridgeInfoes)
 
 	appConfig := store.AppConfig()
-	config, err := appConfig.GetDeviceConfig("0xa4c13894070052fc")
+	config, err := appConfig.GetDeviceConfig("0x0000000000000013")
 	if err != nil {
 		t.Fatalf("error loading device config %s", err.Error())
 	}
@@ -2004,7 +2004,7 @@ func TestNewDeviceExposeValuesAreBroadcastedOnly(t *testing.T) {
 
 	wg := &sync.WaitGroup{}
 
-	presenceDeviceName := "Living room presence sensor"
+	presenceDeviceName := "Test Presence Sensor"
 
 	testCases := []struct {
 		deviceName string
@@ -2384,8 +2384,8 @@ func TestHubMCPStatusEvents(t *testing.T) {
 }
 
 const (
-	replayLightID   = "0x70ac08fffefafeca"
-	replayLightName = "Attic room Light"
+	replayLightID   = "0x000000000000000e"
+	replayLightName = "Test Light 2"
 	// The probe is an enum expose (never debounced) absent from the stale/new
 	// pair; its broadcast marks that everything delivered before it on the
 	// device topic has been handled.
@@ -2661,8 +2661,8 @@ func TestHubStopsIngestingWhenContextEnds(t *testing.T) {
 }
 
 const (
-	atticID   = "0x70ac08fffefafeca"
-	atticName = "Attic room Light"
+	atticID   = "0x000000000000000e"
+	atticName = "Test Light 2"
 )
 
 var atticBridge = []byte(`[
@@ -2672,7 +2672,7 @@ var atticBridge = []byte(`[
    {"type":"enum","name":"` + replayProbe + `","property":"` + replayProbe + `","access":7,"values":["off","on","previous"]}]}}
 ]`)
 
-// atticAutomation is the real 0x70ac08fffefafeca recipe (unconditional manual
+// atticAutomation is the synthetic 0x000000000000000e recipe (unconditional manual
 // "state" trigger) with its schedules removed and enabled as given.
 func atticAutomation(t *testing.T, enabled bool) automations.Automation {
 	t.Helper()
