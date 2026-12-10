@@ -419,6 +419,12 @@ Without `--tls`, Compose does not load the overlay: Caddy is treated as an orpha
 the frontend would try to publish port 80 again. The manager prints a warning when it
 detects a leftover `nodeherder-caddy`, but it still cannot manage it without the flag.
 
+Before pulling, building or touching containers, the manager validates the hostname,
+`TLS_MODE`, ACME `TLS_EMAIL` and the debug port. An invalid value stops with a non-zero
+exit and no containers changed. `tls-ca` also refuses ACME mode because that deployment
+has no internal CA. Build/pull failures stop before `up`; a failure during `up` is
+reported by Compose and later steps are not run.
+
 This is **one-off configuration, repeated flag**: the hostname/mode in `.env`, the CA
 and certificates under `${DATA_ROOT}/caddy`, and the trusted root certificate on each
 device survive restarts and image upgrades. You only re-import the CA if you delete that

@@ -17,7 +17,7 @@ function fixture(t) {
   fs.writeFileSync(path.join(root, 'scripts/manage-stack.sh'), source);
   fs.writeFileSync(path.join(root, 'frontend/scripts/get-version.cjs'), versionSource);
   // Only explicitly supplied tools are visible: never fall through to real Docker/Node/Git.
-  for (const tool of ['dirname', 'basename', 'sed', 'tr', 'mkdir', 'grep', 'date', 'id', 'head', 'rm', 'mv']) {
+  for (const tool of ['dirname', 'basename', 'sed', 'tr', 'mkdir', 'grep', 'date', 'id', 'head', 'rm', 'mv', 'tail']) {
     const found = spawnSync('/bin/sh', ['-c', `command -v ${tool}`], { encoding: 'utf8' });
     assert.equal(found.status, 0);
     fs.symlinkSync(found.stdout.trim(), path.join(root, 'bin', tool));
@@ -134,6 +134,43 @@ test('--tls rejects malformed hostnames before Docker', t => {
     assert.match(r.output, /NODEHERDER_HOSTNAME/, host);
     assert.equal(r.calls.length, 0, host);
   }
+});
+
+test('--tls rejects invalid modes and incomplete ACME settings before Docker', t => {
+  const cases = [
+    [{ TLS_MODE: 'off' }, /TLS_MODE must be internal or acme/],
+    [{ TLS_MODE: 'acme', NODEHERDER_HOSTNAME: 'hub.example', TLS_EMAIL: '' }, /TLS_EMAIL is required/],
+    [{ TLS_MODE: 'acme', NODEHERDER_HOSTNAME: 'nodeherder.local', TLS_EMAIL: 'ops@example.com' }, /\.local/],
+    [{ TLS_MODE: 'acme', NODEHERDER_HOSTNAME: '192.0.2.10', TLS_EMAIL: 'ops@example.com' }, /not an IP address/],
+    [{ TLS_MODE: 'acme', NODEHERDER_HOSTNAME: 'hub.example', TLS_EMAIL: 'not-an-email' }, /not a valid email/],
+  ];
+  for (const [overrides, pattern] of cases) {
+    const r = fixture(t).run(['start', 'all', '--tls'], overrides);
+    assert.notEqual(r.status, 0, JSON.stringify(overrides));
+    assert.match(r.output, pattern, JSON.stringify(overrides));
+    assert.equal(r.calls.length, 0, JSON.stringify(overrides));
+  }
+});
+
+test('--tls reads and validates TLS settings from the root .env', t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, '.env'), 'TLS_MODE=off\n');
+  const r = f.run(['start', 'all', '--tls'], { TLS_MODE: '' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /TLS_MODE must be internal or acme/);
+  assert.equal(r.calls.length, 0);
+});
+
+test('tls-ca refuses an ACME deployment before Docker', t => {
+  const f = fixture(t);
+  const out = path.join(f.root, 'ca.crt');
+  const r = f.run(['tls-ca', '--to', out], {
+    TLS_MODE: 'acme', TLS_EMAIL: 'ops@example.com', NODEHERDER_HOSTNAME: 'hub.example',
+  });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /tls-ca only exports the internal CA/);
+  assert.equal(r.calls.length, 0);
+  assert.equal(fs.existsSync(out), false);
 });
 
 test('--tls rejects ports that collide with Caddy or are invalid', t => {

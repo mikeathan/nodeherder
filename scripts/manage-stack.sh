@@ -166,14 +166,22 @@ if [[ "$ACTION" == backup || "$ACTION" == restore || "$ACTION" == compact ]] && 
 fi
 [[ "$TAIL" == all || "$TAIL" =~ ^[0-9]+$ ]] || die "Invalid --tail: $TAIL."
 
+# Read a setting with shell environment precedence over the root .env, matching Compose.
+env_value() {
+  local name="$1"
+  local value="${!name:-}"
+  if [[ -z "$value" && -f "$ROOT_DIR/.env" ]]; then
+    value=$(sed -n "s/^${name}=//p" "$ROOT_DIR/.env" | tail -n 1)
+  fi
+  printf '%s' "$value"
+}
+
 # Normalise the TLS hostname before Compose renders HTTPS origins. The backend compares
 # origins as exact strings, so an uppercase or trailing-dot name would load the UI but
 # 403 CSRF-protected writes.
 normalize_tls_hostname() {
-  local host="${NODEHERDER_HOSTNAME:-}" label old_ifs
-  if [[ -z "$host" && -f "$ROOT_DIR/.env" ]]; then
-    host=$(sed -n 's/^NODEHERDER_HOSTNAME=//p' "$ROOT_DIR/.env" | tail -n 1)
-  fi
+  local host label old_ifs
+  host=$(env_value NODEHERDER_HOSTNAME)
   host="${host:-nodeherder.local}"
   host="${host,,}"
   host="${host%.}"
@@ -191,8 +199,53 @@ normalize_tls_hostname() {
   export NODEHERDER_HOSTNAME="$host"
 }
 
-if $TLS; then
+# Fail before Compose pulls/builds/starts when the TLS settings cannot work. Caddy also
+# re-checks these for manual overlay users, but a manager start must not leave a
+# restarting edge behind.
+validate_tls_settings() {
+  local mode email
   normalize_tls_hostname
+
+  mode=$(env_value TLS_MODE)
+  mode="${mode:-internal}"
+  case "$mode" in
+    internal|acme) ;;
+    *) die "TLS_MODE must be internal or acme, got '$mode'." ;;
+  esac
+  export TLS_MODE="$mode"
+
+  [[ "$mode" == acme ]] || return 0
+
+  case "$NODEHERDER_HOSTNAME" in
+    *.*) ;;
+    *) die "TLS_MODE=acme needs a public FQDN, got $NODEHERDER_HOSTNAME." ;;
+  esac
+  case "$NODEHERDER_HOSTNAME" in
+    *.local) die "TLS_MODE=acme cannot issue a certificate for a .local hostname." ;;
+  esac
+  case "$NODEHERDER_HOSTNAME" in
+    *[!0-9.]*) ;;
+    *) die "TLS_MODE=acme needs a DNS name, not an IP address." ;;
+  esac
+
+  email=$(env_value TLS_EMAIL)
+  [[ -n "$email" ]] || die "TLS_EMAIL is required when TLS_MODE=acme."
+  case "$email" in
+    *[!A-Za-z0-9@._+-]*|*@*@*|@*|*@) die "TLS_EMAIL is not a valid email address: $email" ;;
+    *@*) ;;
+    *) die "TLS_EMAIL is not a valid email address: $email" ;;
+  esac
+  export TLS_EMAIL="$email"
+}
+
+if $TLS; then
+  if [[ "$ACTION" == tls-ca ]]; then
+    tls_mode=$(env_value TLS_MODE)
+    tls_mode="${tls_mode:-internal}"
+    [[ "$tls_mode" == internal ]] || die \
+      "tls-ca only exports the internal CA (TLS_MODE=$tls_mode)."
+  fi
+  validate_tls_settings
   # Caddy owns the public 80/443 listeners. The overlay binds nginx to loopback for
   # debugging; keep the port configurable but never on Caddy's ports.
   FRONTEND_HTTP_PORT="${FRONTEND_HTTP_PORT:-8080}"

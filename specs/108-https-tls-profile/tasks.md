@@ -18,7 +18,7 @@ with recorded evidence.
 - [x] T003 — Add Compose/manager regression coverage for the TLS overlay, `--tls`,
   runtime service set, HTTPS backend env, frontend bind, Caddy routing/headers and
   `tls-ca`; paths: `scripts/manage-stack.test.cjs`,
-  `scripts/manage-stack.compose.test.cjs`; IDs: FR-01…FR-09, AC-01…AC-15; done: manager suite 88 pass and Compose suite 24
+  `scripts/manage-stack.compose.test.cjs`; IDs: FR-01…FR-09, AC-01…AC-15; done: manager suite 91 pass and Compose suite 24
   pass, including hostname/port validation, TLS lifecycle, and `tls-ca` failure cases.
 - [x] T004 — Add the TLS overlay and Caddy entrypoint/configs; paths:
   `docker-compose.tls.yml`, `deploy/caddy/*`; IDs: FR-01, FR-04…FR-07, NFR-01/NFR-02;
@@ -26,8 +26,8 @@ with recorded evidence.
   `caddy validate` accepts both Caddyfiles; the overlay owns the loopback frontend port.
 - [x] T005 — Extend the stack manager with `--tls`, the TLS service set, frontend bind
   exports and `tls-ca`; path: `scripts/manage-stack.sh`; IDs: FR-01, FR-07…FR-09,
-  AC-01/04/08/11/13; depends: T004; done: `--tls` up/build/stop/status/logs, hostname normalisation, port
-  guards, leftover-Caddy warning and atomic `tls-ca` cases pass.
+  AC-01/04/08/11/13; depends: T004; done: `--tls` up/build/stop/status/logs, preflight hostname/mode/ACME email,
+  port guards, leftover-Caddy warning and atomic `tls-ca` cases pass.
 - [x] T006 — Make production frontend URLs same-origin and add runtime `ws`/`wss`
   resolution; paths: `frontend/.env.production`, `frontend/src/utils/env.utils.ts`,
   `frontend/src/store/modules/ws/index.ts`, `frontend/src/__tests__/utils/env.utils.test.ts`;
@@ -47,7 +47,7 @@ with recorded evidence.
 ## Handoff
 
 - [x] T009 — Run the planned checks: manager/Compose/static tests, `bash -n`/`sh -n`,
-  Jest, lint, build, `type-check:e2e`; gate: NH-05; done: exact commands/results recorded in `plan.md` (manager 88, Compose 24,
+  Jest, lint, build, `type-check:e2e`; gate: NH-05; done: exact commands/results recorded in `plan.md` (manager 91, Compose 24,
   Jest 183/1267, lint/build/type-check), including unrun checks and consequences.
 - [x] T010 — Run the local TLS smoke (HTTPS app, HTTP redirect, Secure cookie, WS, SSE)
   or record why it is unrun; IDs: SC-01, AC-01/03/04/06; done: HTTPS `200` (HTTP/2), HTTP `308`, local mode `200`, `Secure; HttpOnly` cookie,

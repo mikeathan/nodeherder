@@ -124,7 +124,7 @@ all traffic through nginx (loses the real client address). Rationale and costs a
 | FR-03/NFR-03/AC-03/09 | `frontend/.env.production`, `frontend/src/utils/env.utils.ts`, `frontend/src/store/modules/ws/index.ts`, `frontend/src/__tests__/utils/env.utils.test.ts`, `frontend/src/__tests__/store/modules/ws/index.test.ts` | Jest: explicit URL wins; `https`→`wss`; `http`→`ws`; store derives `wss`; production build contains same-origin `/api` | PASS: helper + ws-store suites and full Jest (183 suites/1267 tests) green; store test derives `wss` from `https` |
 | FR-04/AC-05/06/10 | `deploy/caddy/Caddyfile.*.caddy`, `frontend/config/nginx.conf` | Static config test: `/api/mcp/events` flush, `/api/*`+`/ws` direct to backend, fallback nginx, headers parity, compression; local smoke opens WS and requests the SSE route; spoofed-header check | PASS: static test green; local WS `101`, headers present, SSE reached backend (503 MCP stopped, buffering unrun); reviewer echo check showed spoofed `X-Real-IP`/`X-Forwarded-For` replaced by the real peer |
 | FR-05/AC-07/14 | `deploy/caddy/Caddyfile.acme.caddy`, `Caddyfile.internal.caddy` | Static test: HSTS only in ACME; local internal smoke checks no HSTS | PASS: static test green; internal HTTPS responses had no HSTS. Live ACME issuance unrun (no public DNS) |
-| FR-06/AC-08/15 | `deploy/caddy/entrypoint.sh`, `scripts/manage-stack.sh` | `sh -n`; tests for malformed/uppercase/trailing-dot hostnames, bad labels, ACME IP/.local/missing/invalid email, port conflicts; container failure is non-zero | PASS: manager/entrypoint cases green; `caddy validate` accepted both configs; manager normalises uppercase/trailing-dot names before Compose renders origins |
+| FR-06/AC-08/15 | `deploy/caddy/entrypoint.sh`, `scripts/manage-stack.sh` | `sh -n`; tests for malformed/uppercase/trailing-dot hostnames, bad labels, ACME IP/.local/missing/invalid email, port conflicts; container failure is non-zero | PASS: manager/entrypoint cases green; `caddy validate` accepted both configs; the manager preflights hostname/mode/ACME email/port before Docker and normalises names before Compose renders origins |
 | FR-07/AC-04/13 | `docker-compose.tls.yml`, docs | Compose test asserts `DATA_ROOT/caddy` mounts; local restart smoke reuses the CA | PASS: mount test green; restart kept the same CA SHA-256 fingerprint |
 | FR-09/AC-09/12 | `compose.yml`, `scripts/manage-stack.sh` | Existing Compose suite (no overlay) stays green; manager test without `--tls` has no overlay/caddy and port 80 unchanged | PASS: base-model assertions unchanged; rollback documented as `down --tls` then `start` |
 | FR-10/AC-02/07/12 | `docs/setup.md`, `docs/operations.md`, `docs/upgrade.md`, `.env.example`, `docs/service/README.md` | Review links/commands; documented rollback and trust steps | PASS (review): setup/operations/upgrade/native notes and env example updated |
@@ -134,7 +134,7 @@ all traffic through nginx (loses the real client address). Rationale and costs a
 
 Commands run (2026-12-10):
 
-- `node --test scripts/manage-stack.test.cjs` — 88 pass.
+- `node --test scripts/manage-stack.test.cjs` — 91 pass.
 - `NODEHERDER_COMPOSE_TESTS=1 node --test scripts/manage-stack.compose.test.cjs` — 24 pass.
 - `bash -n scripts/manage-stack.sh`, `sh -n deploy/caddy/entrypoint.sh` — pass.
 - `caddy validate` for both Caddyfiles — valid.
@@ -166,7 +166,7 @@ Commands run (2026-12-10):
 
 ## Completion
 
-Implemented locally on 2026-12-10; MINOR version 3.6.0. Manager (88) and Compose (24)
+Implemented locally on 2026-12-10; MINOR version 3.6.0. Manager (91) and Compose (24)
 tests, shellcheck, Caddy validation, frontend Jest/lint/build/type-check and a local
 internal-CA TLS smoke pass. Post-review corrections: hostname normalisation/validation,
 overlay-owned loopback frontend port (IPv6 HTTP unchanged), atomic `tls-ca` output with
