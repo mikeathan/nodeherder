@@ -9,8 +9,8 @@ import {
 import { createStore } from 'vuex';
 import { AutomationModule } from '@/store/modules/automation';
 import { store } from '../../../../store/index';
-import { default as automation1 } from '../../../../../../backend/configs/automations/0x001788010d7d9d3f.json';
-import { default as automation2 } from '../../../../../../backend/configs/automations/0xa4c13894070052fc.json';
+import { default as automation1 } from '../../../../../../backend/testing/hubharness/testdata/automations/0x000000000000000d.json';
+import { default as automation2 } from '../../../../../../backend/testing/hubharness/testdata/automations/0x0000000000000013.json';
 
 import {
   Automation,

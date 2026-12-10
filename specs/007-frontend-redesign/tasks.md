@@ -199,7 +199,7 @@ Live effective-configuration/timing evidence remains open; wider work is deferre
   regression for application defect; timing ADR before any sampling/broadcast change.
 - [ ] T204 — Reproduce brightness slider failure with mouse/touch/keyboard and compare
   target/expose/type/range/MQTT payload against working dial fixtures; correlate supplied
-  `0xa4c13894070052fc` dispatch logs with matched triggers/actions/echoes; paths: entity
+  `0x0000000000000013` dispatch logs with matched triggers/actions/echoes; paths: entity
   controls/commands, hub/MQTT/controllers/automations; IDs: FR-19, AC-42/43, NH-02;
   depends: T200; done: diagnosed cause or bounded unresolved evidence, failing regressions
   for demonstrated defects, no assumption that dispatch logs prove action execution.

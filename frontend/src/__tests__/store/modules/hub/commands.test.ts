@@ -25,8 +25,8 @@ describe('hub store commands (wire contract)', () => {
   });
 
   test('setDeviceValue sends deviceSetValue with id, name and value', () => {
-    store.dispatch('hub/setDeviceValue', { id: '0x70ac08fffefafeca', name: 'state', value: 'ON' });
-    expect(capture.frames).toEqual([{ type: 'deviceSetValue', payload: { id: '0x70ac08fffefafeca', name: 'state', value: 'ON' } }]);
+    store.dispatch('hub/setDeviceValue', { id: '0x000000000000000e', name: 'state', value: 'ON' });
+    expect(capture.frames).toEqual([{ type: 'deviceSetValue', payload: { id: '0x000000000000000e', name: 'state', value: 'ON' } }]);
   });
 
   test('renameDevice sends deviceRename from/to friendly names', () => {

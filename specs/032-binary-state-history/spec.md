@@ -7,7 +7,7 @@ Constitution: proposed 1.0.0 | Components: frontend
 
 The full-history binary chart in `frontend/src/components/chart/history/StateHistory.vue` is a 2rem-high strip. In a 24-hour range, a short opening can be a one- or two-pixel sliver; the state labels and summary sit below it, and the current range has only three time labels. On narrow phones the usable plot width makes the slivers harder to see. Dense histories also need a view bounded by screen width rather than by the number of reported transitions.
 
-User review selected **Option A** from the throwaway prototype at [`binary-chart-review.html`](../../binary-chart-review.html): labelled active/inactive lanes, visible transition markers, exact duration summary, and a higher inactive/closed lane. The prototype was checked at 320, 390 and 1180px and with up to 9,500 synthetic state intervals. That is design evidence, not production acceptance evidence.
+User review selected **Option A** from the throwaway prototype at [`binary-chart-review.html`](binary-chart-review.html): labelled active/inactive lanes, visible transition markers, exact duration summary, and a higher inactive/closed lane. The prototype was checked at 320, 390 and 1180px and with up to 9,500 synthetic state intervals. That is design evidence, not production acceptance evidence.
 
 **In scope:** replace the full History view's binary strip with Option A at desktop and phone widths; raise the lower/inactive lane; preserve the existing expose-specific state labels and palette; provide truthful dense-history aggregation and inspectable transitions; and add an in-place, one-chart zoom to recent activity when sparse activity is hard to read. Retain exact full-range statistics, sample access, and compact-dialog behavior.
 

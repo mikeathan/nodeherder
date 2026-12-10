@@ -1,5 +1,5 @@
 {
-  "id": "0x001788010d7d9d3f",
+  "id": "0x000000000000000d",
   "type": "device",
   "friendlyname": "Living room switch dial",
   "description": "Light switch automation",
@@ -9,7 +9,7 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "trigger",
           "exposes": [
             {
@@ -33,19 +33,19 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "step",
           "property": "brightness",
           "steps": [
             {
               "property": "brightness",
               "operator": "+",
-              "id": "0x001788010ba4328e"
+              "id": "0x000000000000000c"
             },
             {
               "property": "action_time",
               "operator": "*",
-              "id": "0x001788010d7d9d3f"
+              "id": "0x000000000000000d"
             }
           ],
           "data": 0.5
@@ -65,19 +65,19 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "step",
           "property": "brightness",
           "steps": [
             {
               "property": "brightness",
               "operator": "+",
-              "id": "0x001788010ba4328e"
+              "id": "0x000000000000000c"
             },
             {
               "property": "action_time",
               "operator": "*",
-              "id": "0x001788010d7d9d3f"
+              "id": "0x000000000000000d"
             }
           ],
           "data": 1
@@ -97,19 +97,19 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "step",
           "property": "brightness",
           "steps": [
             {
               "property": "brightness",
               "operator": "-",
-              "id": "0x001788010ba4328e"
+              "id": "0x000000000000000c"
             },
             {
               "property": "action_time",
               "operator": "*",
-              "id": "0x001788010d7d9d3f"
+              "id": "0x000000000000000d"
             }
           ],
           "data": 0.5
@@ -129,19 +129,19 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "step",
           "property": "brightness",
           "steps": [
             {
               "property": "brightness",
               "operator": "-",
-              "id": "0x001788010ba4328e"
+              "id": "0x000000000000000c"
             },
             {
               "property": "action_time",
               "operator": "*",
-              "id": "0x001788010d7d9d3f"
+              "id": "0x000000000000000d"
             }
           ],
           "data": 1
@@ -161,7 +161,7 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "preset",
           "property": "color_temp"
         }

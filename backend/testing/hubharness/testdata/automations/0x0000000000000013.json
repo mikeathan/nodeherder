@@ -1,5 +1,5 @@
 {
-  "id": "0xa4c13894070052fc",
+  "id": "0x0000000000000013",
   "type": "device",
   "friendlyname": "Living room presence sensor",
   "description": "Attic light test automation",
@@ -9,7 +9,7 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "trigger",
           "exposes": [
             {
@@ -37,7 +37,7 @@
       "type": "deviceTrigger",
       "actions": [
         {
-          "id": "0x001788010ba4328e",
+          "id": "0x000000000000000c",
           "type": "trigger",
           "exposes": [
             {

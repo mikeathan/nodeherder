@@ -1,6 +1,6 @@
 # Plan: New features
 
-Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending); FEAT-04 by [spec 102](../../specs/102-last-known-device-state/spec.md) and FEAT-05 by [spec 103](../../specs/103-backup-ui-and-scheduling/spec.md) (local checks; maintainer review pending); FEAT-06 by [spec 104](../../specs/104-sun-based-triggers/spec.md), FEAT-07 (ntfy-only v1) by [spec 105](../../specs/105-outbound-notifications/spec.md) and FEAT-09 by [spec 108](../../specs/108-https-tls-profile/spec.md) (local checks; maintainer review pending); automation recipes moved under `DATA_DIR/automations` by [spec 106](../../specs/106-automation-storage-data-dir/spec.md); spec 071 and spec 107 implemented locally (2026-12-10) | Updated: 2026-12-10
+Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending); FEAT-04 by [spec 102](../../specs/102-last-known-device-state/spec.md) and FEAT-05 by [spec 103](../../specs/103-backup-ui-and-scheduling/spec.md) (local checks; maintainer review pending); FEAT-06 by [spec 104](../../specs/104-sun-based-triggers/spec.md), FEAT-07 (ntfy-only v1) by [spec 105](../../specs/105-outbound-notifications/spec.md) and FEAT-09 by [spec 108](../../specs/108-https-tls-profile/spec.md) and FEAT-11 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); automation recipes moved under `DATA_DIR/automations` by [spec 106](../../specs/106-automation-storage-data-dir/spec.md); spec 071 and spec 107 implemented locally (2026-12-10) | Updated: 2026-12-10
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Features (FEAT)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -26,7 +26,7 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 8 | FEAT-08 | Fast long-range history (rollups) (implemented locally: spec 095) | Med | L | PERF-06 |
 | 9 | FEAT-09 | HTTPS out of the box (implemented: spec 108) | Med | M | SEC-08, DEP-03 |
 | 10 | FEAT-10 | Prometheus `/metrics` for operators | Low | S | PERF-00 |
-| 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell | Med | M | FEUI-06 |
+| 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell (implemented: spec 110) | Med | M | FEUI-06 |
 
 Already planned elsewhere (not duplicated): automation run history and duplicate —
 [spec 071](../../specs/071-automation-run-history/spec.md) (implemented locally: in-memory,

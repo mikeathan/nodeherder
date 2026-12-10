@@ -14,7 +14,7 @@ lightweight path. Nothing here records approval, ratification or an exception.
 
 | # | Plan | Prefix | Focus |
 | --- | --- | --- | --- |
-| 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075; optional TLS profile: spec 108) |
+| 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075; optional TLS profile: spec 108; current-tree household-data cleanup: spec 109) |
 | 02 | [Backend correctness](02-backend-correctness.md) | BEC | Concrete bugs: caches, MQTT, shutdown, timezone, status codes (implemented: spec 075) |
 | 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088; PERF-05/07/09 and PERF-08 round-trip spec 092; online compaction and registry topics spec 101) |
 | 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA (implemented: FEUI-07 spec 092) |
@@ -46,8 +46,8 @@ lightweight path. Nothing here records approval, ratification or an exception.
    FEAT-04 (last-known device state, spec 102) and FEAT-05 (backup UI/scheduling/staged restore,
    spec 103) are implemented locally; FEAT-06 (spec 104) and FEAT-07 ntfy-only v1
    (spec 105), plus the spec-106 recipe-storage move their live testing exposed,
-   are implemented locally; FEAT-09 (spec 108) HTTPS is implemented locally;
-   FEAT-03 (dropped with SEC-03) and FEAT-10…FEAT-11 remain.
+   are implemented locally; FEAT-09 (spec 108) HTTPS and FEAT-11 panel kiosk
+   (spec 110) are implemented locally; FEAT-03 (dropped with SEC-03) and FEAT-10 remain.
    Automation follow-ups are implemented locally: run history (spec 071) and
    orphaned-recipe recovery/re-targeting (spec 107); maintainer review and full-suite
    browser runs remain.

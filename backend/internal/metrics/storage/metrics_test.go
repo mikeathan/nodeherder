@@ -30,7 +30,7 @@ func TestGenerateMockMetrics(t *testing.T) {
 	tempfile := utils_test.Tempfile()
 	defer os.Remove(tempfile)
 
-	id := "0xa4c13894070052fc"
+	id := "0x0000000000000013"
 	timestamps := utils_test.CreateDateTimeTimestamps(2, 24, 1)
 	values := utils_test.CreateBinaryBooleanValues(len(timestamps))
 	from := time.Date(now.Year(), now.Month(), now.Day()-1, 0, 0, 0, 0, time.UTC)

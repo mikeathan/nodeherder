@@ -38,7 +38,7 @@ import (
 const (
 	browserDialID   = "0x0000000000000001"
 	browserLightID  = "0x0000000000000002"
-	browserOrphanID = "0x00000000000000ff"
+	browserOrphanID = "0x0000000000000004"
 )
 
 // drainChannel empties a buffered fixture queue without blocking.

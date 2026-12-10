@@ -1,5 +1,5 @@
 // Scenario test of the Living room presence sensor automation using
-// backend/configs/automations/0xa4c13894070052fc.json, including its delayed
+// backend/testing/hubharness/testdata/automations/0x0000000000000013.json, including its delayed
 // (presence off) actions on a fake clock.
 package scenarios
 
@@ -17,9 +17,9 @@ import (
 )
 
 const (
-	presenceID   = "0xa4c13894070052fc"
+	presenceID   = "0x0000000000000013"
 	presenceName = "Living room presence sensor"
-	presenceLamp = "0x001788010ba4328e"
+	presenceLamp = "0x000000000000000c"
 )
 
 var presenceBridge = []byte(`[
@@ -56,7 +56,7 @@ type presenceRig struct {
 // a fake clock.
 func newPresenceRig(t *testing.T) *presenceRig {
 	t.Helper()
-	data, err := os.ReadFile("../../../configs/automations/" + presenceID + ".json")
+	data, err := os.ReadFile("../../../testing/hubharness/testdata/automations/" + presenceID + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -89,7 +89,7 @@ Actual results (2026-12-09, local):
 
 | Workstream | Result |
 | --- | --- |
-| DOC-01 | Deferred: `docs/notes`, `docs/auth/jwt` and `docs/mqtt/info` are already absent (SEC-01/spec 075), but `binary-chart-review.html` and the `docs/*.json` device dumps remain. Replacing dumps with synthetic fixtures still needs SEC-01/maintainer review and was not part of this batch. |
+| DOC-01 | Moved to spec 109: unused dumps removed, the two live fixtures and mock/test IDs syntheticised, and `binary-chart-review.html` relocated beside spec 032. SEC-01 credential rotation and git-history purge remain maintainer actions. |
 | DOC-02 | Repository map fixed (Chart.js, docs paths, MCP access); `TODO.md` rewritten as a backlog pointer; `ci.md` already matched the current E2E config. Opening the remaining valid TODO items as GitHub issues is a maintainer action (no `gh` CLI in this environment). |
 | DOC-03 | `docs/operations.md` added and linked from setup/upgrade/service docs. |
 | DOC-04 | `SECURITY.md` added with exposure matrix, auth modes, reporting and hardening checklist. |

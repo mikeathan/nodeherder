@@ -445,7 +445,7 @@ root cause or permission to command household devices during routine tests.
 The owner also reports trouble changing brightness through the UI slider while the dial
 automation works. The affected light, gesture and observed result are not yet identified.
 Logs supplied for 2026-10-11 19:33:19…19:33:36 show repeated `triggering automation for
-changed exposes` on device `0xa4c13894070052fc`. Separate Attic air sensor metrics logs
+changed exposes` on device `0x0000000000000013`. Separate Attic air sensor metrics logs
 are not evidence that this device is the faulty light or that actions ran repeatedly.
 
 - AC-42: Given brightness slider operations by mouse, touch and keyboard, compare the UI

@@ -130,7 +130,7 @@ export const ui = {
     roomTabs: (page: Page): Locator => page.getByRole('tablist', { name: 'Rooms' }).getByRole('tab'),
     exit: (page: Page): Locator => page
       .getByRole('navigation', { name: 'Panel', exact: true })
-      .getByRole('link', { name: 'Exit panel', exact: true }),
+      .getByRole('button', { name: 'Exit panel', exact: true }),
   },
   automations: {
     path: '/viewer',

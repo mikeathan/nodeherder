@@ -12,8 +12,8 @@
             }
           },
           "overrides": {
-            "0x00124b0029207763": {
-              "id": "0x00124b0029207763",
+            "0x0000000000000005": {
+              "id": "0x0000000000000005",
               "disabled": true,
               "metricsEnabled": false,
               "debounceOverrides": {
@@ -35,20 +35,20 @@
           "living room group": {
             "name": "living room group",
             "deviceGroup": {
-              "0x00158d0005a23c38": {
-                "deviceId": "0x00158d0005a23c38",
+              "0x0000000000000009": {
+                "deviceId": "0x0000000000000009",
                 "exposes": ["brightness"]
               },
-              "0xa4c13894070052fc": {
-                "deviceId": "0xa4c13894070052fc",
+              "0x0000000000000013": {
+                "deviceId": "0x0000000000000013",
                 "exposes": ["presence", "illuminance"]
               },
-              "0xa4c1389b273366c3": {
-                "deviceId": "0xa4c1389b273366c3",
+              "0x0000000000000014": {
+                "deviceId": "0x0000000000000014",
                 "exposes": ["alarm"]
               },
-              "0x00124b0029207763": {
-                "deviceId": "0x00124b0029207763",
+              "0x0000000000000005": {
+                "deviceId": "0x0000000000000005",
                 "exposes": ["temperature", "humidity"]
               }
             }
@@ -56,12 +56,12 @@
           "Kitchen": {
             "name": "Kitchen",
             "deviceGroup": {
-              "0x70b3d52b60136661": {
-                "deviceId": "0x70b3d52b60136661",
+              "0x000000000000000f": {
+                "deviceId": "0x000000000000000f",
                 "exposes": ["energy"]
               },
-              "0x00124b002fa5844e": {
-                "deviceId": "0x00124b002fa5844e",
+              "0x0000000000000007": {
+                "deviceId": "0x0000000000000007",
                 "exposes": ["contact"]
               }
             }
@@ -69,20 +69,20 @@
           "attic room": {
             "name": "attic room",
             "deviceGroup": {
-              "0x00124b0029207763": {
-                "deviceId": "0x00124b0029207763",
+              "0x0000000000000005": {
+                "deviceId": "0x0000000000000005",
                 "exposes": ["temperature", "humidity"]
               },
-              "0x70ac08fffefafeca": {
-                "deviceId": "0x70ac08fffefafeca",
+              "0x000000000000000e": {
+                "deviceId": "0x000000000000000e",
                 "exposes": ["brightness"]
               },
-              "0xa4c13894070052fc": {
-                "deviceId": "0xa4c13894070052fc",
+              "0x0000000000000013": {
+                "deviceId": "0x0000000000000013",
                 "exposes": ["presence", "illuminance", "target_distance"]
               },
-              "0xa4c138c383ac3fc8": {
-                "deviceId": "0xa4c138c383ac3fc8",
+              "0x0000000000000015": {
+                "deviceId": "0x0000000000000015",
                 "exposes": ["battery", "device_fault", "smoke", "silence"]
               }
             }
@@ -96,7 +96,7 @@
     },
     "devices": [
       {
-        "id": "0x00124b0029207763",
+        "id": "0x0000000000000005",
         "friendly_name": "Attic temperature sensor",
         "description": "Temperature and humidity sensor",
         "connection_type": "mqtt",
@@ -154,7 +154,7 @@
         "availability": "online"
       },
       {
-        "id": "0x00124b002fa5844e",
+        "id": "0x0000000000000007",
         "friendly_name": "Front door sensor",
         "description": "Contact sensor",
         "connection_type": "mqtt",
@@ -212,7 +212,7 @@
         "availability": "offline"
       },
       {
-        "id": "0x00158d0005a23c38",
+        "id": "0x0000000000000009",
         "friendly_name": "Living room light",
         "description": "AOne 9.5W smart RGBW GLS E27/B22",
         "connection_type": "mqtt",
@@ -321,7 +321,7 @@
         "availability": "offline"
       },
       {
-        "id": "0x001788010d7d9d3f",
+        "id": "0x000000000000000d",
         "friendly_name": "Living room switch dial",
         "description": "Hue Tap dial switch",
         "connection_type": "mqtt",
@@ -431,7 +431,7 @@
         "availability": "offline"
       },
       {
-        "id": "0x70ac08fffefafeca",
+        "id": "0x000000000000000e",
         "friendly_name": "Attic Light",
         "description": "Automatically generated definition",
         "connection_type": "mqtt",
@@ -528,7 +528,7 @@
         "availability": "offline"
       },
       {
-        "id": "0x70b3d52b60136661",
+        "id": "0x000000000000000f",
         "friendly_name": "kitchen power socket",
         "description": "Smart plug (with power monitoring by polling)",
         "connection_type": "mqtt",
@@ -621,7 +621,7 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c13801b36effff",
+        "id": "0x0000000000000010",
         "friendly_name": "TV power socket",
         "description": "Smart plug with energy counters",
         "connection_type": "mqtt",
@@ -687,7 +687,7 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c1381b6fd53fc4",
+        "id": "0x0000000000000011",
         "friendly_name": "Attic room power socket",
         "description": "Smart plug",
         "connection_type": "mqtt",
@@ -762,7 +762,7 @@
         "availability": "online"
       },
       {
-        "id": "0xa4c1384582432edd",
+        "id": "0x0000000000000012",
         "friendly_name": "Garden temperature",
         "description": "Temperature \u0026 humidity sensor with display",
         "connection_type": "mqtt",
@@ -820,7 +820,7 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c13894070052fc",
+        "id": "0x0000000000000013",
         "friendly_name": "Living room presence sensor",
         "description": "Mini human breathe sensor",
         "connection_type": "mqtt",
@@ -917,7 +917,7 @@
         "availability": "online"
       },
       {
-        "id": "0xa4c1389b273366c3",
+        "id": "0x0000000000000014",
         "friendly_name": "Attic alarm",
         "description": "Alarm",
         "connection_type": "mqtt",
@@ -1007,7 +1007,7 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c138c383ac3fc8",
+        "id": "0x0000000000000015",
         "friendly_name": "Attic smoke alarm",
         "description": "Photoelectric smoke detector",
         "connection_type": "mqtt",
@@ -1083,7 +1083,7 @@
         "availability": "offline"
       },
       {
-        "id": "0xa4c138e1b5658e68",
+        "id": "0x0000000000000016",
         "friendly_name": "Attic air sensor",
         "description": "Smart air house keeper",
         "connection_type": "mqtt",

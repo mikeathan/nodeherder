@@ -1,5 +1,5 @@
 {
-  "deviceId": "0x00124b0029207763",
+  "deviceId": "0x0000000000000005",
   "exposes": [
     {
       "name": "humidity",

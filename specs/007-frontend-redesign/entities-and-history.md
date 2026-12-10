@@ -182,7 +182,7 @@ echo, store update and rendered value. Compare minimum/zero, midpoint, maximum, 
 gesture while pending, different/no echo, keyboard arrows and touch release with working
 dial fixtures. Never send to the real light just to reproduce a routine regression.
 
-The provided 19:33:19…19:33:36 debug lines for `0xa4c13894070052fc` originate from automation
+The provided 19:33:19…19:33:36 debug lines for `0x0000000000000013` originate from automation
 dispatch on changed exposes; `attemptToTriggerAutomation` logs before the automation engine
 matches conditions or performs actions. Do not infer executions from those lines or conflate
 them with Attic air sensor metrics logs. Capture controlled counts/timings of ingress,

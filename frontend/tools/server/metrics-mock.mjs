@@ -1,6 +1,6 @@
-// Mock metrics data for device 0xa4c13894070052fc
+// Mock metrics data for device 0x0000000000000013
 export const mockMetricsData = {
-  '0xa4c13894070052fc': {
+  '0x0000000000000013': {
     illuminance: {
       name: 'illuminance',
       type: 'numeric',
@@ -494,7 +494,7 @@ export const mockMetricsData = {
       ],
     },
   },
-  '0x00124b002fa5844e': {
+  '0x0000000000000007': {
     contact: {
       name: 'contact',
       type: 'binary',
@@ -594,7 +594,7 @@ export const mockMetricsData = {
       ],
     },
   },
-  '0xa4c138c383ac3fc8': {
+  '0x0000000000000015': {
     battery: {
       name: 'battery',
       type: 'numeric',
@@ -652,7 +652,7 @@ export const mockMetricsData = {
       ],
     },
   },
-  '0xa4c13801b36effff': {
+  '0x0000000000000010': {
     energy_today: {
       name: 'energy_today',
       type: 'numeric',
@@ -731,7 +731,7 @@ export const mockMetricsData = {
       ],
     },
   },
-  '0x70ac08fffefafeca': {
+  '0x000000000000000e': {
     brightness: {
       name: 'brightness',
       type: 'numeric',
@@ -778,7 +778,7 @@ export const mockMetricsData = {
       ],
     },
   },
-  '0xa4c1389b273366c3': {
+  '0x0000000000000014': {
     alarm: {
       name: 'alarm',
       type: 'binary',
@@ -793,7 +793,7 @@ export const mockMetricsData = {
       ],
     },
   },
-  '0x00124b0029207763': {
+  '0x0000000000000005': {
     humidity: {
       name: 'humidity',
       type: 'numeric',

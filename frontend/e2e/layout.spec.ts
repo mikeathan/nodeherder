@@ -77,7 +77,16 @@ test('mobile hamburger keeps all destinations without a bottom bar or reserved s
   await page.setViewportSize({ width: 390, height: 844 });
   expect(await content.evaluate((el) => parseFloat(getComputedStyle(el).paddingBottom))).toBe(32);
   expect(await page.locator('meta[name="viewport"]').getAttribute('content')).toContain('viewport-fit=cover');
-  expect(await (await page.request.get('/manifest.webmanifest')).json()).toMatchObject({ name: 'NodeHerder', icons: [{ type: 'image/svg+xml' }] });
+  const manifest = await (await page.request.get('/manifest.webmanifest')).json();
+  expect(manifest).toMatchObject({ name: 'NodeHerder' });
+  expect(manifest.icons).toEqual(
+    expect.arrayContaining([
+      expect.objectContaining({ src: '/icons/icon-192.png', sizes: '192x192', type: 'image/png' }),
+      expect.objectContaining({ src: '/icons/icon-512.png', sizes: '512x512', type: 'image/png' }),
+      expect.objectContaining({ src: '/icons/icon-maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' }),
+      expect.objectContaining({ src: '/nodeherder.svg', type: 'image/svg+xml' }),
+    ])
+  );
   await page.route('**/manifest.webmanifest', (route) => route.fulfill({ status: 404 }));
   await page.reload();
   await expect(menu).toBeVisible();

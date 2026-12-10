@@ -1,0 +1,77 @@
+/*
+ * Panel/app shell cache (FEAT-11). Caches only same-origin static assets and navigation
+ * HTML; API, WebSocket and test-only routes always go to the network. This keeps an
+ * installed panel usable across a brief network drop without caching household data.
+ */
+const CACHE = 'nodeherder-shell-v2';
+const SHELL = [
+  '/',
+  '/index.html',
+  '/manifest.webmanifest',
+  '/nodeherder.svg',
+  '/icons/icon-192.png',
+  '/icons/icon-512.png',
+  '/icons/icon-maskable-512.png',
+];
+
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(CACHE)
+      .then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
+      .then(() => self.skipWaiting())
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((key) => key.startsWith('nodeherder-shell-') && key !== CACHE).map((key) => caches.delete(key))))
+      .then(() => self.clients.claim())
+  );
+});
+
+function isCacheable(request) {
+  const url = new URL(request.url);
+  return (
+    url.origin === self.location.origin &&
+    !url.pathname.startsWith('/api/') &&
+    url.pathname !== '/ws' &&
+    !url.pathname.startsWith('/__')
+  );
+}
+
+function put(request, response) {
+  if (!response || !response.ok || response.type !== 'basic') return;
+  void caches.open(CACHE).then((cache) => cache.put(request, response.clone()));
+}
+
+self.addEventListener('fetch', (event) => {
+  const request = event.request;
+  if (request.method !== 'GET' || !isCacheable(request)) return;
+  const url = new URL(request.url);
+  if (url.protocol !== 'http:' && url.protocol !== 'https:') return;
+
+  if (request.mode === 'navigate') {
+    event.respondWith(
+      fetch(request)
+        .then((response) => {
+          put(request, response);
+          return response;
+        })
+        .catch(async () => (await caches.match(request)) ?? (await caches.match('/index.html')) ?? Response.error())
+    );
+    return;
+  }
+
+  event.respondWith(
+    caches.match(request).then((cached) => {
+      if (cached) return cached;
+      return fetch(request).then((response) => {
+        put(request, response);
+        return response;
+      });
+    })
+  );
+});

@@ -68,6 +68,7 @@ export const ICONS = {
   refresh: mdiRefresh,
   interview: mdiSync,
   signOut: mdiLogout,
+  lock: mdiLockOutline,
   chevronLeft: mdiChevronLeft,
   chevronRight: mdiChevronRight,
   chevronDown: mdiChevronDown,

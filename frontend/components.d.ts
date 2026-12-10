@@ -140,6 +140,8 @@ declare module 'vue' {
     PanelDeviceSheet: typeof import('./src/components/panel/PanelDeviceSheet.vue')['default']
     PanelDial: typeof import('./src/components/panel/PanelDial.vue')['default']
     PanelEssentialsDialog: typeof import('./src/components/panel/PanelEssentialsDialog.vue')['default']
+    PanelExitDialog: typeof import('./src/components/panel/PanelExitDialog.vue')['default']
+    PanelKioskDialog: typeof import('./src/components/panel/PanelKioskDialog.vue')['default']
     PanelMode: typeof import('./src/components/panel/PanelMode.vue')['default']
     PositionsCoverageBar: typeof import('./src/components/device/spatial/PositionsCoverageBar.vue')['default']
     PositionsSessionRail: typeof import('./src/components/device/spatial/PositionsSessionRail.vue')['default']

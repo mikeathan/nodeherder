@@ -723,7 +723,7 @@ func TestOnDeviceConfigUpdated_WithDeviceOverride_ShouldDisableDevice(t *testing
 
 	//  Send payload 1
 	// "friendly_name": "Attic room Light",
-	// "ieee_address": "0x70ac08fffefafeca",
+	// "ieee_address": "0x000000000000000e",
 	deviceName := "Attic room Light"
 	lastSeen := time.Now().Format(time.RFC3339)
 	updatePayload := map[string]interface{}{}
@@ -736,7 +736,7 @@ func TestOnDeviceConfigUpdated_WithDeviceOverride_ShouldDisableDevice(t *testing
 
 	//  Send payload 2
 	// "friendly_name": "Living room presence sensor",
-	// "ieee_address": "0xa4c13894070052fc",
+	// "ieee_address": "0x0000000000000013",
 	deviceName2 := "Living room presence sensor"
 	lastSeen2 := time.Now().Format(time.RFC3339)
 	updatePayload2 := map[string]interface{}{}
@@ -745,7 +745,7 @@ func TestOnDeviceConfigUpdated_WithDeviceOverride_ShouldDisableDevice(t *testing
 	updatePayload2["last_seen"] = lastSeen2
 	processor.CreateOrUpdateDevice(deviceName2, "mqtt", updatePayload2)
 
-	cfg := settings.NewDeviceConfig("0xa4c13894070052fc")
+	cfg := settings.NewDeviceConfig("0x0000000000000013")
 	cfg.Disabled = true
 
 	processor.OnDeviceConfigUpdated(cfg)
@@ -811,7 +811,7 @@ func TestOnDeviceConfigUpdated_WithDeviceDefaults_ShouldDisableAllDevices(t *tes
 
 	//  Send payload 1
 	// "friendly_name": "Attic room Light",
-	// "ieee_address": "0x70ac08fffefafeca",
+	// "ieee_address": "0x000000000000000e",
 	deviceName := "Attic room Light"
 	lastSeen := time.Now().Format(time.RFC3339)
 	updatePayload := map[string]interface{}{}
@@ -824,7 +824,7 @@ func TestOnDeviceConfigUpdated_WithDeviceDefaults_ShouldDisableAllDevices(t *tes
 
 	//  Send payload 2
 	// "friendly_name": "Living room presence sensor",
-	// "ieee_address": "0xa4c13894070052fc",
+	// "ieee_address": "0x0000000000000013",
 	deviceName2 := "Living room presence sensor"
 	lastSeen2 := time.Now().Format(time.RFC3339)
 	updatePayload2 := map[string]interface{}{}
@@ -853,7 +853,7 @@ func TestOnDeviceConfigUpdated_WithDeviceDefaults_ShouldDisableAllDevices(t *tes
 
 	//  Send payload 3
 	// "friendly_name": "Attic alarm",
-	// "ieee_address": "0xa4c1389b273366c3",
+	// "ieee_address": "0x0000000000000014",
 	deviceName3 := "Attic alarm"
 	lastSeen3 := time.Now().Format(time.RFC3339)
 	updatePayload3 := map[string]interface{}{}

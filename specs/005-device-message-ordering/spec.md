@@ -38,7 +38,9 @@ year and began after the 1 October work.
   rotate/step operation state is already serialised per action; `ctx.currentData` is read only by
   `ExposeCondition.HasValueChanged` and `resolveValue` and does not influence published commands.
 
-**Automations in use** (`backend/configs/automations/`, four files): a dial that toggles, steps
+**Automations in use** (originally `backend/configs/automations/`, four household recipes
+removed with spec 109; synthetic copies live in
+`backend/testing/hubharness/testdata/automations/`): a dial that toggles, steps
 brightness and cycles colour-temp presets on the Living Room Light; a presence sensor that turns
 that light on (with an illuminance condition) or off after a 5-minute delayed action; a
 door-sensor alarm (batch publish); and a disabled test automation with enable/disable schedules

@@ -1,6 +1,6 @@
 # Plan: Security hardening
 
-Status: Implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); SEC-08 TLS profile by [spec 108](../../specs/108-https-tls-profile/spec.md); SEC-03 (roles) dropped by the maintainer | Updated: 2026-12-10
+Status: Implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); SEC-08 TLS profile by [spec 108](../../specs/108-https-tls-profile/spec.md); current-tree household-data cleanup by [spec 109](../../specs/109-household-data-cleanup/spec.md) (credential rotation and history purge remain maintainer actions); SEC-03 (roles) dropped by the maintainer | Updated: 2026-12-10
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Security (SEC)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 

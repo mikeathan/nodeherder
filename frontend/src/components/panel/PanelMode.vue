@@ -5,7 +5,7 @@
    * Uses the same commands, themes and data as the rest of the app.
    */
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
-  import { useRoute } from 'vue-router';
+  import { useRoute, useRouter } from 'vue-router';
   import { RouteName } from '@/types/router';
   import { Automations } from '@/types/automation.type';
   import { useHomeLayout } from '@/composables/home/useHomeLayout';
@@ -36,7 +36,11 @@
   import PanelButton from './PanelButton.vue';
   import PanelDeviceSheet from './PanelDeviceSheet.vue';
   import PanelEssentialsDialog from './PanelEssentialsDialog.vue';
+  import PanelKioskDialog from './PanelKioskDialog.vue';
+  import PanelExitDialog from './PanelExitDialog.vue';
   import { usePanelEssentials } from '@/composables/usePanelEssentials';
+  import { usePanelKiosk } from '@/composables/usePanelKiosk';
+  import { useWakeLock } from '@/composables/useWakeLock';
   import { usePanelAmbient } from '@/composables/usePanelAmbient';
   import { isAmbientNight, type PanelAmbientLight } from '@/domain/panel-ambient';
   import { exposeDisplayLabel } from '@/domain/exposes';
@@ -51,6 +55,7 @@
     if (typeof returnTo === 'string' && returnTo.startsWith('/') && !returnTo.startsWith('//')) return returnTo;
     return { name: RouteName.GroupDashboard };
   });
+  const router = useRouter();
 
   const ROOM_KEY = 'nodeherder_panel_room';
   const home = useHomeLayout();
@@ -103,7 +108,37 @@
 
   const { essentials, save: saveEssentials } = usePanelEssentials();
   const { ambient, save: saveAmbient } = usePanelAmbient();
+  const { settings: kiosk, setWakeLock, saveExitPin, verifyExitPin } = usePanelKiosk();
+  const wakeLock = useWakeLock(computed(() => kiosk.value.wakeLock));
+  const kioskOpen = ref(false);
+  const exitOpen = ref(false);
+  const exitError = ref('');
   const essentialsOpen = ref(false);
+
+  /** Saves kiosk preferences; an omitted exitPin leaves the current PIN unchanged. */
+  async function saveKiosk(value: { wakeLock: boolean; exitPin?: string | null }) {
+    setWakeLock(value.wakeLock);
+    if (value.exitPin !== undefined && !(await saveExitPin(value.exitPin))) return;
+    kioskOpen.value = false;
+  }
+
+  function requestExit() {
+    if (!kiosk.value.exitPinHash) {
+      void router.push(exitTarget.value);
+      return;
+    }
+    exitError.value = '';
+    exitOpen.value = true;
+  }
+
+  async function confirmExit(pin: string) {
+    if (await verifyExitPin(pin)) {
+      exitOpen.value = false;
+      void router.push(exitTarget.value);
+      return;
+    }
+    exitError.value = 'That PIN is not correct.';
+  }
   const page = ref<'rooms' | 'status'>('rooms');
   const roomIndex = ref(Number(safeStorage.getItem(ROOM_KEY)) || 0);
   type PanelSelection = { deviceId: string; expose: string; label: string };
@@ -273,9 +308,9 @@
 <template>
   <div class="hp" :class="{ 'is-night': night }">
     <header class="hp-strip">
-      <RouterLink :to="exitTarget" class="hp-logo" aria-label="Exit panel mode to Home">
+      <button type="button" class="hp-logo" aria-label="Exit panel mode to Home" @click="requestExit">
         <AppLogo :size="46" :wordmark="false" />
-      </RouterLink>
+      </button>
       <div class="hp-clock">
         <b>{{ time }}</b>
         <span>{{ date }}</span>
@@ -300,6 +335,7 @@
         :label="mode === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'"
         @click="toggleMode" />
       <UiButton variant="ghost" icon="palette" label="Appearance" @click="$emit('open-appearance')" />
+      <UiButton variant="ghost" icon="lock" label="Panel kiosk settings" @click="kioskOpen = true" />
     </header>
     <div class="hp-notices">
       <StatusBanners />
@@ -450,6 +486,19 @@
       @save="saveEssentials"
       @save-ambient="(value: PanelAmbientLight | null) => saveAmbient(value)" />
 
+    <PanelKioskDialog
+      :open="kioskOpen"
+      :settings="kiosk"
+      :wake-lock-supported="wakeLock.supported"
+      @close="kioskOpen = false"
+      @save="saveKiosk" />
+
+    <PanelExitDialog
+      :open="exitOpen"
+      :error="exitError"
+      @close="exitOpen = false"
+      @confirm="confirmExit" />
+
     <nav class="hp-dock" aria-label="Panel">
       <DefaultViewButton dock />
       <button type="button" :aria-pressed="page === 'rooms'" @click="page = 'rooms'">
@@ -460,10 +509,10 @@
         <UiIcon name="gauge" />
         <span>Status</span>
       </button>
-      <RouterLink :to="exitTarget">
+      <button type="button" @click="requestExit">
         <UiIcon name="signOut" />
         <span>Exit panel</span>
-      </RouterLink>
+      </button>
     </nav>
   </div>
 </template>
@@ -511,6 +560,11 @@
   .hp-logo {
     display: block;
     flex: none;
+    background: none;
+    border: 0;
+    padding: 0;
+    color: inherit;
+    cursor: pointer;
   }
   .hp-clock {
     display: flex;

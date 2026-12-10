@@ -106,7 +106,7 @@ describe('ws inbound routing', () => {
   });
 
   test('deviceUpdated merges known exposes, last_seen and availability', () => {
-    const id = '0xa4c1381b6fd53fc4';
+    const id = '0x0000000000000011';
     FakeSocket.last!.receive('deviceUpdated', { id, last_seen: '2026-10-10T10:00:00Z', availability: 'offline', data: { power: 77, unknown_key: 1 } });
     const d = store.getters['hub/deviceMap'][id];
     expect(d.exposes.power.data).toBe(77);
@@ -433,7 +433,7 @@ describe('spatial target frames', () => {
   });
 
   test('a validated frame is stored for a known device', () => {
-    const id = '0xa4c1381b6fd53fc4';
+    const id = '0x0000000000000011';
     store.commit('hub/setDevices', (hubState.payload as any).devices);
     store.commit('hub/updateSpatialTargets', {
       id,
@@ -454,7 +454,7 @@ describe('spatial target frames', () => {
     store.commit('hub/updateSpatialTargets', { id: 'missing', at: '2026-11-03T10:00:00.000Z', targets: [] });
     expect(store.getters['hub/spatialFrame']('missing')).toBeUndefined();
 
-    store.commit('hub/updateSpatialTargets', { id: '0xa4c1381b6fd53fc4', at: 'not-a-date', targets: [] });
-    expect(store.getters['hub/spatialFrame']('0xa4c1381b6fd53fc4')).toBeUndefined();
+    store.commit('hub/updateSpatialTargets', { id: '0x0000000000000011', at: 'not-a-date', targets: [] });
+    expect(store.getters['hub/spatialFrame']('0x0000000000000011')).toBeUndefined();
   });
 });

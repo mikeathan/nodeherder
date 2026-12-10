@@ -611,7 +611,7 @@ commands, deployments, dependencies or live-configuration changes were made.
   disabled automation produced 100 skip lines and no dispatches. Metrics added routine write
   chatter. Dispatch frequency did not prove repeated actions, loops or duplicate subscriptions.
 - Supplied approximately 60-second measurement callbacks support the sampling diagnosis
-  without identifying changed keys. Repository configuration for `0xa4c13894070052fc`
+  without identifying changed keys. Repository configuration for `0x0000000000000013`
   listens for presence, with illuminance used as a condition; deployed configuration was
   not verified. Termination signals and WS departure code 1001 do not establish the restart
   cause or explain earlier slider failures. No WebSocket departure handler was changed.

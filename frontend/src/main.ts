@@ -21,6 +21,7 @@ import { store, key } from './store/index';
 import ClickOutside from './directives/click-outside';
 import { NodeHerderPreset, PRIMEVUE_THEME_OPTIONS } from '@/theme/primevue-preset';
 import { startThemeSettings } from '@/composables/useThemeSettings';
+import { registerServiceWorker } from '@/utils/service-worker';
 
 // Apply the stored appearance before the first paint so there is no flash of the wrong theme.
 startThemeSettings();
@@ -33,4 +34,7 @@ app.directive('click-outside', ClickOutside);
 app.use(store, key);
 app.use(router);
 // Session checks and OAuth cleanup need the resolved initial route.
-void router.isReady().then(() => app.mount('#app'));
+void router.isReady().then(() => {
+  app.mount('#app');
+  registerServiceWorker();
+});

@@ -18,6 +18,12 @@ Toolchain files supersede older setup versions: [go.mod](../../backend/go.mod),
 | API/contract docs | `docs/api/openapi.yaml`, `docs/api/websocket-events.md`, `docs/integrations.md` | Route/event tests; verify handlers |
 | Programme docs | `docs/improvement-plans/`, `specs/README.md`, `SECURITY.md`, `CONTRIBUTING.md`, `CHANGELOG.md` | Review and link checks |
 
+Test fixtures must be synthetic. `docs/device_bridge.json` and `docs/hub_state.json`
+feed backend/frontend tests and the mock hub; `frontend/tools/{server,metrics}` and
+`backend/testing/hubharness/testdata/automations/` hold the remaining shared fixture
+data. Never commit a household dump or a real recipe; replace identifiers before
+adding a fixture (spec 109).
+
 Braces group directories, not literal paths. Backend layers: models, repositories/
 store, services/controllers, transports. MCP separates transport/server/resources/
 intent/resolver/metrics. Frontend: Vue 3, Vuex, Vue Router, PrimeVue, PrimeFlex, Vite, TypeScript,

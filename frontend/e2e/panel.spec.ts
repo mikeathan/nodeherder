@@ -196,7 +196,7 @@ test('panel dock stays compact with accessible touch targets and keyboard naviga
   await expect(dock.getByRole('button', { name: 'Unpin view as the default on this browser' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Switch to dark mode', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('compact-panel-dark-pinned.png'), fullPage: true, scale: 'css' });
-  await dock.getByRole('link', { name: 'Exit panel', exact: true }).click();
+  await dock.getByRole('button', { name: 'Exit panel', exact: true }).click();
   await expect(page).toHaveURL(/\/groupdashboard$/);
 });
 
@@ -268,7 +268,7 @@ test('panel disconnect status leaves the dock usable in narrow and short viewpor
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog', { name: 'Connection' })).toHaveCount(0);
   await expect(chip).toHaveClass(/is-reconnecting/);
-  await page.getByRole('navigation', { name: 'Panel', exact: true }).getByRole('link', { name: 'Exit panel', exact: true }).click();
+  await page.getByRole('navigation', { name: 'Panel', exact: true }).getByRole('button', { name: 'Exit panel', exact: true }).click();
   await expect(page).toHaveURL(/\/groupdashboard$/);
 });
 
@@ -315,4 +315,61 @@ test('night essentials are selectable and persist', async ({ page }) => {
   await page.reload();
   await expect(page.getByRole('button', { name: 'Switch to day mode' })).toBeVisible();
   await expect(page.locator('.hp-buttons > .pb')).toHaveCount(1);
+});
+
+// Spec 110 (FEAT-11 / FEUI-06): kiosk settings, exit lock, wake lock and offline shell.
+test('sets a panel PIN and requires it to exit', { tag: '@smoke' }, async ({ page }) => {
+  await signIn(page, ui.panel.path);
+  await page.getByRole('button', { name: 'Panel kiosk settings' }).click();
+  const settings = page.getByRole('dialog', { name: 'Panel kiosk' });
+  await settings.getByLabel('Set PIN').fill('4821');
+  await settings.getByRole('button', { name: 'Save kiosk settings' }).click();
+  await expect(settings).toBeHidden();
+
+  await ui.panel.exit(page).click();
+  const exit = page.getByRole('dialog', { name: 'Exit panel?' });
+  await exit.getByLabel('PIN').fill('0000');
+  await exit.getByRole('button', { name: 'Exit panel' }).click();
+  await expect(exit.getByRole('alert')).toContainText('not correct');
+
+  await exit.getByLabel('PIN').fill('4821');
+  await exit.getByRole('button', { name: 'Exit panel' }).click();
+  await expect(page).toHaveURL(/\/groupdashboard$/);
+});
+
+test('requests a screen wake lock on the panel and releases it on exit', async ({ page }) => {
+  await page.addInitScript(() => {
+    const state = { requests: 0, releases: 0 };
+    (window as unknown as { __wake: typeof state }).__wake = state;
+    Object.defineProperty(navigator, 'wakeLock', {
+      configurable: true,
+      value: {
+        request: async () => {
+          state.requests += 1;
+          return { released: false, release: async () => { state.releases += 1; } };
+        },
+      },
+    });
+  });
+  await signIn(page, ui.panel.path);
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __wake: { requests: number } }).__wake.requests)).toBeGreaterThan(0);
+  await ui.panel.exit(page).click();
+  await expect.poll(() => page.evaluate(() => (window as unknown as { __wake: { releases: number } }).__wake.releases)).toBeGreaterThan(0);
+});
+
+test('reloads the cached app shell while offline', async ({ page, context }) => {
+  await signIn(page, ui.panel.path);
+  await page.goto(`${ui.panel.path}?sw=1`);
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBeGreaterThan(0);
+  await page.evaluate(async () => {
+    await navigator.serviceWorker.ready;
+  });
+  await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  try {
+    await context.setOffline(true);
+    await page.reload();
+    await expect.poll(async () => (await page.locator('#app').innerHTML()).length).toBeGreaterThan(0);
+  } finally {
+    await context.setOffline(false);
+  }
 });

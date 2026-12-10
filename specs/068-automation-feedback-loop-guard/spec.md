@@ -10,9 +10,9 @@ recipe turn it back on within about one second. Evidence:
 
 - `backend/internal/automations/trigger.go` (`BaseTrigger.AffectedBy`) selects a trigger
   when either its primary property or any declared condition dependency changes.
-- `backend/configs/automations/0xa4c13894070052fc.json` defines trigger `presence` with
+- `backend/testing/hubharness/testdata/automations/0x0000000000000013.json` defines trigger `presence` with
   conditions `presence == true AND illuminance <= 45` and action `state: ON`.
-- The committed dial recipe `backend/configs/automations/0x001788010d7d9d3f.json` maps
+- The synthetic dial recipe `backend/testing/hubharness/testdata/automations/0x000000000000000d.json` maps
   `button_1_press_release` to `state: TOGGLE` on the same Living Room Light;
   `backend/internal/automations/scenarios/dial_test.go` covers it. Turning the light off
   darkens the room; the next illuminance report from the presence sensor changes only

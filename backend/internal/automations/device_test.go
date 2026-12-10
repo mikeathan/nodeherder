@@ -65,14 +65,14 @@ func newIsolationAutomation() (*automations.Device, *parkingTrigger, *recordingA
 	unconditional := automations.NewDeviceTrigger("state")
 	unconditional.Actions = []automations.MqttAction{action}
 
-	automation := automations.NewDevice("0x70ac08fffefafeca")
+	automation := automations.NewDevice("0x000000000000000e")
 	automation.Enabled = true
 	automation.Triggers = automations.TriggerList{parking, unconditional}
 	return automation, parking, action
 }
 
 func isolationDevice() *devices.Device {
-	return utils_test.CreateDeviceWithExposes("0x70ac08fffefafeca", "Attic room Light", []*devices.Entity{
+	return utils_test.CreateDeviceWithExposes("0x000000000000000e", "Attic room Light", []*devices.Entity{
 		utils_test.CreateEntity("state", "binary", "OFF"),
 		utils_test.CreateEntity("linkquality", "numeric", 80.0),
 	})
@@ -148,9 +148,9 @@ func TestDeviceMessageNeverRunsUnconditionalTrigger(t *testing.T) {
 }
 
 const (
-	presenceID   = "0xa4c13894070052fc"
+	presenceID   = "0x0000000000000013"
 	presenceName = "Living room presence sensor"
-	presenceLamp = "0x001788010ba4328e"
+	presenceLamp = "0x000000000000000c"
 )
 
 var presenceBridge = []byte(`[
@@ -188,7 +188,7 @@ type presenceRig struct {
 // a fake clock.
 func newPresenceRig(t *testing.T) *presenceRig {
 	t.Helper()
-	data, err := os.ReadFile("../../configs/automations/" + presenceID + ".json")
+	data, err := os.ReadFile("../../testing/hubharness/testdata/automations/" + presenceID + ".json")
 	if err != nil {
 		t.Fatal(err)
 	}
