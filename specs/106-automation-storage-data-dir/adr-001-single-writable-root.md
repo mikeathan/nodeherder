@@ -23,8 +23,8 @@ the same way.
    writable host path is introduced; `configs/` becomes read-only inputs
    (definitions) for the backend.
 2. Migration is copy-not-move, marker-gated, at production startup only
-   (`hub.Register`), so test harnesses with temp DATA_DIRs never ingest a
-   developer checkout's real recipes. Legacy files stay for downgrade and
+   (`hub.Register`), so test harnesses with temp DATA_DIRs never ingest
+   legacy recipes present in a checkout. Legacy files stay for downgrade and
    recovery; post-migration edits in the new location are never
    overwritten (marker + non-empty target both gate).
 3. Backups: live archives include `data/automations/` via directory

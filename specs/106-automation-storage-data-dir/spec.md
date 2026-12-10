@@ -132,6 +132,6 @@ Independent verification: full backend suite + automations/settings e2e.
 - Q2 — Migration placement. Resolution: `hub.Register` (production
   composition root) only — the e2e hub harness builds its engine through
   the controller directly with temp DATA_DIRs, so test fixtures can never
-  copy the developer checkout's real recipes into isolated workers.
+  copy legacy recipes present in a checkout into isolated workers.
 - Q3 — Copy vs move. Resolution: copy. Move would break downgrade and
   destroy the recovery source if the target is later wiped.

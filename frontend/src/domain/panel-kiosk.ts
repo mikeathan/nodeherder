@@ -4,6 +4,7 @@
  * wall panel, and is never sent to the hub. The PIN is stored as a salted digest so
  * the preference file does not contain it verbatim.
  */
+/** Browser-local panel kiosk preferences. `exitPinHash` is null when no PIN is set. */
 export type PanelKioskSettings = {
   wakeLock: boolean;
   exitPinHash: string | null;
@@ -16,6 +17,7 @@ export const EXIT_PIN_MIN_LENGTH = 4;
 /** Maximum accepted exit-PIN length. */
 export const EXIT_PIN_MAX_LENGTH = 8;
 
+/** Default kiosk preference: keep the panel awake and leave the exit lock off. */
 export const DEFAULT_PANEL_KIOSK: PanelKioskSettings = {
   wakeLock: true,
   exitPinHash: null,

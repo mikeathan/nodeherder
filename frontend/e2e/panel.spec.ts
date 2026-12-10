@@ -385,6 +385,8 @@ test('reloads the cached app shell while offline', async ({ page, context }) => 
     await navigator.serviceWorker.ready;
   });
   await expect.poll(() => page.evaluate(() => Boolean(navigator.serviceWorker.controller))).toBe(true);
+  const cacheNames = await page.evaluate(() => caches.keys());
+  expect(cacheNames.some((name) => name.startsWith('nodeherder-shell-') && name !== 'nodeherder-shell-dev')).toBe(true);
   const apiCached = await page.evaluate(async () => {
     const names = await caches.keys();
     for (const name of names) {
