@@ -105,7 +105,8 @@ The restore grace is the one open decision:
 Implemented by [spec 111](../../specs/111-restored-device-availability/spec.md). The
 shipped UI keeps the existing status select rather than introducing filter chips, and
 the detail dialog keeps last-known values visible with an explicit **Last known** chip
-for offline devices. The mock has been updated to reflect both decisions.
+for offline devices. The header summary also breaks out Starting, Unknown and Disabled
+when present so the counts add up. The mock has been updated to reflect these decisions.
 
 ## Mock
 
