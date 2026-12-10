@@ -236,6 +236,9 @@ and keep the `.restore-old-<timestamp>` directories until the hub is healthy.
 
 ## 7. Post-upgrade verification
 
+For a `--tls` deployment, add `--tls` to every manager command in this section and in
+the upgrade-order examples above; otherwise Compose does not manage the Caddy edge.
+
 ```bash
 # Compose
 ./scripts/manage-stack.sh status

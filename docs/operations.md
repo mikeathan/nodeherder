@@ -45,6 +45,10 @@ docker compose --profile core exec backend /backend/nodeherder -healthcheck
 ./scripts/manage-stack.sh logs backend --tail 100
 ```
 
+For a `--tls` deployment, add `--tls` to every manager command (`status all --tls`,
+`logs frontend --tls`, and so on). Without it the manager does not load the overlay and
+only warns that `nodeherder-caddy` is still running.
+
 A healthy hub shows:
 
 - the core containers running (four, plus `nodeherder-caddy` with `--tls`) or the

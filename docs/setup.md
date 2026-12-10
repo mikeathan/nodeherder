@@ -402,6 +402,29 @@ Then start or rebuild both stacks:
 ./scripts/manage-stack.sh start all --tls
 ```
 
+**Keep `--tls` on every manager command for this stack**, including routine upgrades,
+restarts, status and logs:
+
+```bash
+./scripts/manage-stack.sh pull all --tls          # refresh images
+./scripts/manage-stack.sh rebuild all --tls       # pull/build and recreate
+./scripts/manage-stack.sh status all --tls
+./scripts/manage-stack.sh logs frontend --tls
+./scripts/manage-stack.sh restart all --tls
+./scripts/manage-stack.sh stop all --tls
+./scripts/manage-stack.sh down all --tls
+```
+
+Without `--tls`, Compose does not load the overlay: Caddy is treated as an orphan and
+the frontend would try to publish port 80 again. The manager prints a warning when it
+detects a leftover `nodeherder-caddy`, but it still cannot manage it without the flag.
+
+This is **one-off configuration, repeated flag**: the hostname/mode in `.env`, the CA
+and certificates under `${DATA_ROOT}/caddy`, and the trusted root certificate on each
+device survive restarts and image upgrades. You only re-import the CA if you delete that
+data directory, change the hostname, or recreate the CA. ACME certificates renew
+automatically.
+
 In TLS mode the manager binds nginx to `127.0.0.1:${FRONTEND_HTTP_PORT:-8080}` for
 debugging and gives ports 80/443 to Caddy. `http://<hostname>/` redirects to HTTPS. The
 overlay owns that loopback port itself, so a manual Compose invocation does not need
