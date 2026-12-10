@@ -141,6 +141,18 @@
       <RouterLink :to="devicesLink()">{{ summary.total }} devices</RouterLink>
       <span aria-hidden="true">·</span>
       <RouterLink :to="devicesLink('online')">{{ summary.online }} online</RouterLink>
+      <template v-if="summary.starting">
+        <span aria-hidden="true">·</span>
+        <RouterLink :to="devicesLink('starting')">{{ summary.starting }} starting</RouterLink>
+      </template>
+      <template v-if="summary.unknown">
+        <span aria-hidden="true">·</span>
+        <RouterLink :to="devicesLink('unknown')">{{ summary.unknown }} unknown</RouterLink>
+      </template>
+      <template v-if="summary.disabled">
+        <span aria-hidden="true">·</span>
+        <RouterLink :to="devicesLink('disabled')">{{ summary.disabled }} disabled</RouterLink>
+      </template>
       <template v-if="freshnessCounts.quiet">
         <span aria-hidden="true">·</span>
         <RouterLink :to="devicesLink('quiet')">{{ freshnessCounts.quiet }} quiet</RouterLink>
@@ -148,6 +160,10 @@
       <template v-if="freshnessCounts.stale">
         <span aria-hidden="true">·</span>
         <RouterLink :to="devicesLink('stale')">{{ freshnessCounts.stale }} stale</RouterLink>
+      </template>
+      <template v-if="summary.notReporting">
+        <span aria-hidden="true">·</span>
+        <RouterLink :to="devicesLink('not-reporting')">{{ summary.notReporting }} not reporting</RouterLink>
       </template>
       <template v-if="summary.offline">
         <span aria-hidden="true">·</span>
@@ -293,6 +309,7 @@
     background: var(--nh-danger-soft);
     color: var(--nh-danger);
   }
+  .nh-start-ic.is-not-reporting,
   .nh-start-ic.is-quiet,
   .nh-start-ic.is-low-battery,
   .nh-start-ic.is-weak-link {

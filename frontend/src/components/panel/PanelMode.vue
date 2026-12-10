@@ -340,7 +340,7 @@
   const batteries = computed(() => devices.value.filter((d) => isBatteryPowered(d) && batteryLevel(d) !== null));
   const healthyBatteries = computed(() => batteries.value.filter((d) => !hasLowBattery(d)).length);
   const rulesOn = computed(() => (automations.value as Automations).filter((a) => a.enabled).length);
-  const attention = computed(() => needsAttention(devices.value, (d) => isDeviceDisabled(d.id)).slice(0, 8));
+  const attention = computed(() => needsAttention(devices.value, (d) => isDeviceDisabled(d.id), now.value).slice(0, 8));
 
   function modifiedKey(e: KeyboardEvent) {
     return e.defaultPrevented || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey;
@@ -542,7 +542,9 @@
               {{
                 a.reason === 'offline'
                   ? 'Offline'
-                  : a.reason === 'low-battery'
+                  : a.reason === 'not-reporting'
+                    ? 'Not reporting'
+                    : a.reason === 'low-battery'
                     ? 'Low battery'
                     : a.reason === 'weak-link'
                       ? 'Weak signal'

@@ -12,25 +12,33 @@
   import { hasCompleteSpatialMapping, mergeSpatialMappings } from '@/domain/spatial';
   import { spatialHeadline } from '@/domain/spatial/summary';
   import { useDeviceSettings } from '@/composables/useDeviceSettings';
-  import { useHub } from '@/composables/useHub';
+  import { presentationStatusOf, useHub } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
+  import { PRESENTATION_LABEL, PRESENTATION_TONE } from '@/domain/devices/presentation';
   import UiIcon from '@/components/ui/UiIcon.vue';
 
   const props = defineProps<{ device: Device }>();
   const emit = defineEmits<{ open: [] }>();
 
   const { settings } = useDeviceSettings(() => props.device.id);
-  const { isConnected, statusOf } = useHub();
+  const { isConnected } = useHub();
+  const now = useNow();
+  const presentation = computed(() => presentationStatusOf(props.device, now.value));
   const configured = computed(() =>
     hasCompleteSpatialMapping(mergeSpatialMappings(settings.value?.spatial?.mappings))
   );
-  const online = computed(() => isConnected.value && statusOf(props.device) === 'online');
+  const online = computed(() => isConnected.value && presentation.value === 'online');
   const activeSlots = computed(() => {
     const frame = store.getters['hub/spatialFrame'](props.device.id) as SpatialFrame | undefined;
     return frame ? frame.targets.filter((target) => target.active && target.x && target.y).length : 0;
   });
-  const headline = computed(() =>
-    spatialHeadline({ online: online.value, configured: configured.value, activeSlots: activeSlots.value })
-  );
+  const headline = computed(() => {
+    if (!isConnected.value) return { tone: 'danger', label: 'Offline' };
+    if (presentation.value !== 'online') {
+      return { tone: PRESENTATION_TONE[presentation.value], label: PRESENTATION_LABEL[presentation.value] };
+    }
+    return spatialHeadline({ online: true, configured: configured.value, activeSlots: activeSlots.value });
+  });
 </script>
 
 <template>

@@ -9,6 +9,7 @@ import { Device, DeviceMap } from '@/types/device';
 import { DeviceConfig } from '@/types/settings.type';
 import { ConnectionStatusType } from '@/types/connection.type';
 import { compareByName, deviceStatus, DeviceStatus, isOnline } from '@/domain/devices';
+import { presentationStatus, type DevicePresentationStatus } from '@/domain/devices/presentation';
 
 /** Read one device from the cached index; no per-call array/lookup allocation. */
 export function findDevice(id: string): Device | undefined {
@@ -23,6 +24,11 @@ export function statusOf(device: Device): DeviceStatus {
   return deviceStatus(device, isDeviceDisabled(device.id));
 }
 
+/** Presentation state for tiles/cards/dialogs; `statusOf` remains command-gating truth. */
+export function presentationStatusOf(device: Device, now: number = Date.now()): DevicePresentationStatus {
+  return presentationStatus(device, isDeviceDisabled(device.id), now);
+}
+
 export function useHub() {
   const devices = computed(() => [...(store.getters['hub/devices'] as Device[])].sort(compareByName));
   const connection = computed(() => store.getters['ws/getConnectionStatus'] as ConnectionStatusType);
@@ -33,5 +39,5 @@ export function useHub() {
   const canControl = (device: Device | undefined): boolean =>
     !!device && isConnected.value && isOnline(device) && !isDeviceDisabled(device.id);
 
-  return { devices, connection, isConnected, initialized, findDevice, isDeviceDisabled, statusOf, canControl };
+  return { devices, connection, isConnected, initialized, findDevice, isDeviceDisabled, statusOf, presentationStatusOf, canControl };
 }

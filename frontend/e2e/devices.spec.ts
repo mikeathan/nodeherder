@@ -13,10 +13,9 @@ test.describe('devices', () => {
     await expect(ui.devices.pageTitle(page)).toContainText(MOCK.atticSocket.name);
   });
 
-  // Spec 102 AC-03: a device restored from disk after restart is served with
-  // availability unknown; its card shows values, an Unknown chip, and
-  // last-known (not updated) freshness wording.
-  test('restored unknown device shows values as last seen', async ({ page }) => {
+  // Spec 111: a restored device past the restore grace is Not reporting, not
+  // Unknown or Offline; its values remain visible and clearly labelled last-known.
+  test('restored unknown device becomes not reporting with last-known values', async ({ page }) => {
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();
       const state = await response.json();
@@ -28,12 +27,17 @@ test.describe('devices', () => {
     await signIn(page, ui.devices.listPath);
     const card = page.locator(`[data-device="${MOCK.livingRoomLight.id}"]`);
     await expect(card).toBeVisible();
-    await expect(card.getByText('Unknown', { exact: true })).toBeVisible();
+    await expect(card.getByText('Not reporting', { exact: true })).toBeVisible();
     await expect(card).toContainText('Last known');
     await expect(card).not.toContainText('Updated');
-    // Values stay visible for unknown (restored) devices — no offline overlay.
+    // Values stay visible for not-reporting (restored) devices — no offline overlay.
     await expect(card).not.toContainText('Offline');
     await expect(card).not.toContainText('No live values');
+
+    await page.goto('/groupdashboard?lens=devices&status=not-reporting');
+    await expect(card).toBeVisible();
+    await page.goto('/groupdashboard?lens=devices&status=offline');
+    await expect(card).toHaveCount(0);
   });
 
   test('ESPHome enrollment and management use the existing device flow', { tag: '@smoke' }, async ({ page }) => {
@@ -994,7 +998,7 @@ test.describe('devices', () => {
     await expect(zoneSlots.getByRole('option',{name:/exclusion/i})).toHaveCount(1);
     await expect(zoneSlots.getByRole('option',{name:/entry/i})).toHaveCount(1);
     sendUpdate!({ id: MOCK.livingRoomLight.id, availability: 'offline', data: {} });
-    await expect(page.getByText('Device or hub connection is offline.')).toBeVisible();
+    await expect(page.getByText('Device or hub is not reporting.')).toBeVisible();
     await expect(page.getByText(/Track \d+ \(/)).toHaveCount(0);
   });
 });
@@ -1077,4 +1081,20 @@ test('ESPHome About and unnamed management rows use discovered metadata', async 
   await page.getByRole('button', { name: 'Manage ESPHome connection' }).click();
   const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });
   await expect(dialog.getByRole('button', { name: `Edit ${MOCK.livingRoomLight.name}` })).toBeVisible();
+});
+
+test('unknown restore without a timestamp does not show values', async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.availability = 'unknown';
+    device.last_seen = '';
+    await route.fulfill({ status: 200, contentType: 'application/json', json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  await expect(card.getByText('Unknown', { exact: true })).toBeVisible();
+  await expect(card).toContainText('No live values');
+  await expect(card.locator('.nh-dcard-rows')).toHaveCount(0);
 });

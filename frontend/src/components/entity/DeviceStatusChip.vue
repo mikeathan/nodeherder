@@ -1,19 +1,24 @@
 <script setup lang="ts">
   import { computed } from 'vue';
   import { Device } from '@/types/device';
-  import { statusOf } from '@/composables/useHub';
+  import { presentationStatusOf } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
+  import { PRESENTATION_LABEL, PRESENTATION_TONE, type DevicePresentationStatus } from '@/domain/devices/presentation';
   import UiChip from '@/components/ui/UiChip.vue';
 
-  const props = defineProps<{ device: Device }>();
-  const status = computed(() => statusOf(props.device));
-  const view = {
-    online: { tone: 'ok', icon: 'check', text: 'Online' },
-    offline: { tone: 'danger', icon: 'offline', text: 'Offline' },
-    disabled: { tone: 'muted', icon: 'disabled', text: 'Disabled' },
-    unknown: { tone: 'muted', icon: 'unknown', text: 'Unknown' },
-  } as const;
+  const props = defineProps<{ device: Device; presentation?: DevicePresentationStatus }>();
+  const now = useNow();
+  const status = computed(() => props.presentation ?? presentationStatusOf(props.device, now.value));
+  const icons: Record<DevicePresentationStatus, 'check' | 'offline' | 'disabled' | 'unknown' | 'clock' | 'warn'> = {
+    online: 'check',
+    offline: 'offline',
+    disabled: 'disabled',
+    unknown: 'unknown',
+    starting: 'clock',
+    'not-reporting': 'warn',
+  };
 </script>
 
 <template>
-  <UiChip :tone="view[status].tone" :icon="view[status].icon">{{ view[status].text }}</UiChip>
+  <UiChip :tone="PRESENTATION_TONE[status]" :icon="icons[status]">{{ PRESENTATION_LABEL[status] }}</UiChip>
 </template>

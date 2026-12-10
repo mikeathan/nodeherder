@@ -1,0 +1,486 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NodeHerder — restored and offline device states</title>
+    <style>
+      :root {
+        --bg: #0f1115;
+        --surface: #171a20;
+        --surface-2: #1f242c;
+        --surface-3: #252b34;
+        --border: #2b323d;
+        --border-strong: #3b4553;
+        --text: #e8edf3;
+        --muted: #9aa6b2;
+        --faint: #6f7b88;
+        --accent: #26a69a;
+        --accent-soft: rgb(38 166 154 / 16%);
+        --green: #4fd1a1;
+        --green-soft: rgb(79 209 161 / 14%);
+        --amber: #f0b44c;
+        --amber-soft: rgb(240 180 76 / 14%);
+        --red: #ef6b78;
+        --red-soft: rgb(239 107 120 / 14%);
+        --blue: #82b7ff;
+        --blue-soft: rgb(130 183 255 / 14%);
+        --radius: 18px;
+        --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+      * { box-sizing: border-box; }
+      html { color-scheme: dark; }
+      body {
+        margin: 0;
+        font-family: var(--font);
+        color: var(--text);
+        background:
+          radial-gradient(70rem 45rem at 8% -10%, rgb(38 166 154 / 12%), transparent 65%),
+          radial-gradient(55rem 40rem at 110% 110%, rgb(130 183 255 / 9%), transparent 70%),
+          var(--bg);
+        line-height: 1.45;
+      }
+      .page { width: min(1280px, calc(100% - 48px)); margin: 0 auto; padding: 34px 0 70px; }
+      .eyebrow { color: var(--accent); font-size: .76rem; font-weight: 700; letter-spacing: .12em; text-transform: uppercase; }
+      h1 { font-size: clamp(1.7rem, 4vw, 2.6rem); line-height: 1.1; margin: .35rem 0 .7rem; letter-spacing: -.03em; }
+      h2 { font-size: 1.15rem; margin: 0; letter-spacing: -.01em; }
+      h3 { font-size: .95rem; margin: 0; }
+      p { margin: 0; }
+      .lede { color: var(--muted); max-width: 72ch; font-size: .95rem; }
+      .meta { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: 1.1rem; }
+      .pill {
+        display: inline-flex; align-items: center; gap: .4rem;
+        border: 1px solid var(--border); background: var(--surface);
+        color: var(--muted); border-radius: 999px; padding: .35rem .65rem; font-size: .74rem;
+      }
+      .pill strong { color: var(--text); font-weight: 600; }
+      .section { margin-top: 38px; }
+      .section-head { display: flex; align-items: end; justify-content: space-between; gap: 1rem; margin-bottom: 14px; }
+      .section-head p { color: var(--muted); font-size: .82rem; }
+      .grid { display: grid; gap: 14px; }
+      .tiles { grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+      .cards { grid-template-columns: repeat(auto-fit, minmax(270px, 1fr)); }
+      .panel {
+        background: linear-gradient(180deg, rgb(255 255 255 / 2.5%), transparent 45%), var(--surface);
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        box-shadow: 0 12px 30px rgb(0 0 0 / 18%);
+      }
+      .tile {
+        position: relative; display: flex; gap: .75rem; align-items: center;
+        min-height: 104px; padding: .85rem .9rem;
+        background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+        box-shadow: 0 10px 26px rgb(0 0 0 / 16%);
+      }
+      .tile.is-not-reporting { border-color: rgb(240 180 76 / 45%); background: linear-gradient(180deg, var(--amber-soft), transparent 70%), var(--surface); }
+      .tile.is-offline { border-color: rgb(239 107 120 / 42%); background: linear-gradient(180deg, var(--red-soft), transparent 70%), var(--surface); }
+      .tile.is-unknown { opacity: .9; }
+      .tile-icon {
+        width: 46px; height: 46px; flex: none; display: grid; place-items: center;
+        border-radius: 50%; background: var(--surface-2); color: var(--accent); border: 1px solid var(--border);
+      }
+      .tile.is-not-reporting .tile-icon { color: var(--amber); background: var(--amber-soft); border-color: rgb(240 180 76 / 30%); }
+      .tile.is-offline .tile-icon { color: var(--red); background: var(--red-soft); border-color: rgb(239 107 120 / 30%); }
+      .tile-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: .18rem; }
+      .tile-label { font-size: .82rem; font-weight: 650; }
+      .tile-value { display: flex; align-items: center; gap: .4rem; font-size: 1.05rem; font-weight: 600; }
+      .tile.is-offline .tile-value { color: var(--red); }
+      .tile.is-not-reporting .tile-value { color: #d9c39a; }
+      .tile-meta { display: flex; align-items: center; gap: .3rem; color: var(--muted); font-size: .72rem; }
+      .tile-meta svg { width: 13px; height: 13px; }
+      .status {
+        position: absolute; top: .7rem; right: .7rem;
+        display: inline-flex; align-items: center; gap: .32rem;
+        font-size: .66rem; font-weight: 650; letter-spacing: .02em;
+        border: 1px solid var(--border); border-radius: 999px; padding: .18rem .45rem;
+        background: var(--surface-2); color: var(--muted);
+      }
+      .status i { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+      .status.online { color: var(--green); border-color: rgb(79 209 161 / 28%); background: var(--green-soft); }
+      .status.not-reporting { color: var(--amber); border-color: rgb(240 180 76 / 30%); background: var(--amber-soft); }
+      .status.offline { color: var(--red); border-color: rgb(239 107 120 / 30%); background: var(--red-soft); }
+      .status.starting { color: var(--blue); border-color: rgb(130 183 255 / 30%); background: var(--blue-soft); }
+      .status.unknown { color: var(--muted); }
+      .last-known {
+        font-size: .6rem; font-weight: 700; letter-spacing: .04em; text-transform: uppercase;
+        color: var(--amber); border: 1px solid rgb(240 180 76 / 30%); background: var(--amber-soft);
+        border-radius: 999px; padding: .08rem .35rem;
+      }
+      .device-card {
+        position: relative; overflow: hidden; padding: .9rem;
+        background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+      }
+      .device-card.is-not-reporting { border-color: rgb(240 180 76 / 40%); }
+      .device-card.is-offline { border-color: rgb(239 107 120 / 40%); }
+      .card-top { display: flex; align-items: flex-start; gap: .65rem; }
+      .card-icon { width: 42px; height: 42px; flex: none; display: grid; place-items: center; border-radius: 50%; background: var(--surface-2); color: var(--accent); border: 1px solid var(--border); }
+      .device-card.is-not-reporting .card-icon { color: var(--amber); background: var(--amber-soft); }
+      .device-card.is-offline .card-icon { color: var(--red); background: var(--red-soft); }
+      .card-title { min-width: 0; flex: 1; }
+      .card-title h3 { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+      .card-title p { color: var(--muted); font-size: .72rem; margin-top: .1rem; }
+      .card-status { font-size: .66rem; font-weight: 650; border-radius: 999px; padding: .18rem .45rem; border: 1px solid var(--border); color: var(--muted); background: var(--surface-2); white-space: nowrap; }
+      .device-card.is-not-reporting .card-status { color: var(--amber); border-color: rgb(240 180 76 / 30%); background: var(--amber-soft); }
+      .device-card.is-offline .card-status { color: var(--red); border-color: rgb(239 107 120 / 30%); background: var(--red-soft); }
+      .device-card.is-online .card-status { color: var(--green); border-color: rgb(79 209 161 / 28%); background: var(--green-soft); }
+      .card-reading { display: flex; align-items: baseline; gap: .5rem; margin-top: 1rem; }
+      .card-reading strong { font-size: 1.5rem; letter-spacing: -.03em; }
+      .card-reading span { color: var(--muted); font-size: .75rem; }
+      .device-card.is-not-reporting .card-reading strong { color: #d9c39a; }
+      .device-card.is-offline .card-reading strong { color: var(--red); }
+      .card-foot { display: flex; justify-content: space-between; align-items: center; gap: .5rem; margin-top: .8rem; padding-top: .7rem; border-top: 1px solid var(--border); color: var(--muted); font-size: .72rem; }
+      .card-foot svg { width: 13px; height: 13px; vertical-align: -2px; margin-right: .15rem; }
+      .compare { display: grid; grid-template-columns: 1fr auto 1fr; gap: 14px; align-items: stretch; }
+      .compare-card { padding: 1rem; border-radius: var(--radius); border: 1px solid var(--border); background: var(--surface); }
+      .compare-card.current { border-color: rgb(239 107 120 / 22%); }
+      .compare-card.proposed { border-color: rgb(240 180 76 / 38%); background: linear-gradient(180deg, var(--amber-soft), transparent 65%), var(--surface); }
+      .compare-card .tag { display: inline-flex; font-size: .65rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 700; margin-bottom: .7rem; }
+      .compare-card.proposed .tag { color: var(--amber); }
+      .compare-arrow { display: grid; place-items: center; color: var(--faint); font-size: 1.4rem; }
+      .mini-tile { display: flex; align-items: center; gap: .6rem; padding: .65rem; border-radius: 12px; background: var(--surface-2); border: 1px solid var(--border); }
+      .mini-tile .mini-dot { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--surface-3); color: var(--accent); flex: none; }
+      .mini-tile .mini-body { flex: 1; min-width: 0; }
+      .mini-tile .mini-body b { display: block; font-size: .78rem; }
+      .mini-tile .mini-body span { display: block; color: var(--muted); font-size: .7rem; margin-top: .08rem; }
+      .mini-tile .mini-body span.amber { color: var(--amber); }
+      .compare-card p { color: var(--muted); font-size: .76rem; margin-top: .7rem; }
+      .dialog-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 18px; }
+      .dialog { overflow: hidden; border-radius: 20px; border: 1px solid var(--border-strong); background: var(--surface); box-shadow: 0 18px 46px rgb(0 0 0 / 28%); }
+      .dialog-head { display: flex; align-items: center; justify-content: space-between; padding: .8rem 1rem; border-bottom: 1px solid var(--border); }
+      .dialog-head h3 { font-size: .98rem; }
+      .close { width: 28px; height: 28px; display: grid; place-items: center; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font-size: 1.1rem; }
+      .dialog-body { padding: 1rem; display: grid; gap: .9rem; }
+      .device-line { color: var(--muted); font-size: .76rem; display: flex; align-items: center; gap: .35rem; }
+      .banner { display: flex; gap: .6rem; align-items: flex-start; padding: .65rem .75rem; border-radius: 12px; border: 1px solid; }
+      .banner svg { width: 18px; height: 18px; flex: none; margin-top: .1rem; }
+      .banner strong { display: block; font-size: .78rem; }
+      .banner span { display: block; color: var(--muted); font-size: .72rem; margin-top: .1rem; }
+      .banner.amber { border-color: rgb(240 180 76 / 30%); background: var(--amber-soft); color: var(--amber); }
+      .banner.red { border-color: rgb(239 107 120 / 30%); background: var(--red-soft); color: var(--red); }
+      .big-reading { display: flex; align-items: baseline; gap: .6rem; }
+      .big-reading strong { font-size: 2.8rem; line-height: 1; letter-spacing: -.05em; }
+      .big-reading.is-last-known strong { color: #d9c39a; }
+      .big-reading .unit { color: var(--muted); font-size: .9rem; }
+      .chart {
+        position: relative; height: 150px; border: 1px solid var(--border); border-radius: 12px;
+        background: linear-gradient(180deg, rgb(255 255 255 / 2%), transparent), var(--surface-2);
+        overflow: hidden;
+      }
+      .chart svg { width: 100%; height: 100%; display: block; }
+      .chart .grid-line { stroke: rgb(255 255 255 / 6%); stroke-width: 1; }
+      .chart .line { fill: none; stroke: var(--accent); stroke-width: 2.2; }
+      .chart .last-segment { fill: none; stroke: var(--amber); stroke-width: 2.2; stroke-dasharray: 4 5; }
+      .chart .last-dot { fill: var(--amber); }
+      .chart .gap-label { fill: var(--amber); font: 600 10px var(--font); }
+      .chart .axis { fill: var(--muted); font: 10px var(--font); }
+      .chart .note { position: absolute; top: .55rem; right: .65rem; color: var(--muted); font-size: .64rem; background: rgb(15 17 21 / 68%); padding: .15rem .35rem; border-radius: 999px; }
+      .stats { display: grid; grid-template-columns: 1fr auto; gap: .35rem .8rem; padding-top: .2rem; font-size: .76rem; }
+      .stats dt { color: var(--muted); }
+      .stats dd { margin: 0; text-align: right; font-weight: 600; }
+      .dialog-actions { display: flex; flex-wrap: wrap; gap: .5rem; padding-top: .2rem; }
+      .btn { border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text); border-radius: 10px; padding: .5rem .7rem; font: 600 .74rem var(--font); }
+      .btn.primary { background: var(--accent); border-color: var(--accent); color: #07100f; }
+      .btn:disabled { opacity: .45; }
+      .attention { padding: 1rem; }
+      .attention-head { display: flex; justify-content: space-between; align-items: center; padding-bottom: .7rem; border-bottom: 1px solid var(--border); }
+      .attention-head span { color: var(--muted); font-size: .75rem; }
+      .attention ul { list-style: none; margin: 0; padding: 0; }
+      .attention li { display: flex; align-items: center; gap: .65rem; padding: .6rem 0; border-bottom: 1px solid var(--border); font-size: .78rem; }
+      .attention li:last-child { border-bottom: 0; }
+      .attention li strong { min-width: 10rem; }
+      .attention li .reason { color: var(--muted); flex: 1; }
+      .attention li .reason.amber { color: var(--amber); }
+      .attention li .reason.red { color: var(--red); }
+      .attention li button { border: 0; background: transparent; color: var(--accent); font: 600 .74rem var(--font); }
+      .chips { display: flex; flex-wrap: wrap; gap: .45rem; }
+      .chip { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; padding: .35rem .65rem; font: 600 .72rem var(--font); display: inline-flex; gap: .4rem; align-items: center; }
+      .chip span { color: var(--faint); font-weight: 500; }
+      .chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+      .chip.amber { border-color: rgb(240 180 76 / 30%); color: var(--amber); background: var(--amber-soft); }
+      .chip.red { border-color: rgb(239 107 120 / 30%); color: var(--red); background: var(--red-soft); }
+      .research { display: grid; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); gap: 14px; }
+      .research-card { padding: .9rem; }
+      .research-card h3 { margin-bottom: .35rem; }
+      .research-card p { color: var(--muted); font-size: .76rem; }
+      .research-card .source { display: inline-block; margin-top: .55rem; color: var(--accent); font-size: .7rem; text-decoration: none; }
+      table { width: 100%; border-collapse: collapse; font-size: .75rem; }
+      th, td { text-align: left; padding: .55rem .5rem; border-bottom: 1px solid var(--border); vertical-align: top; }
+      th { color: var(--muted); font-weight: 600; font-size: .68rem; text-transform: uppercase; letter-spacing: .06em; }
+      td code { color: var(--text); background: var(--surface-2); border-radius: 4px; padding: .08rem .25rem; font-size: .7rem; }
+      .footer { margin-top: 40px; padding-top: 1rem; border-top: 1px solid var(--border); color: var(--faint); font-size: .72rem; }
+      @media (max-width: 760px) {
+        .page { width: min(100% - 28px, 1280px); padding-top: 22px; }
+        .compare { grid-template-columns: 1fr; }
+        .compare-arrow { display: none; }
+        .dialog-grid { grid-template-columns: 1fr; }
+        .attention li { flex-wrap: wrap; }
+        .attention li strong { min-width: 0; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <p class="eyebrow">Design mock · restored &amp; offline devices</p>
+      <h1>Make “last known” unmistakable</h1>
+      <p class="lede">
+        Spec 102 restores the last value after a restart with availability <code>unknown</code>.
+        Today the dashboard tile still looks current while the detail dialog calls the device
+        offline. This mock keeps the useful last-known value but gives the state its own,
+        explicit presentation.
+      </p>
+      <div class="meta">
+        <span class="pill"><strong>Home Assistant</strong> unknown vs unavailable</span>
+        <span class="pill"><strong>openHAB</strong> NULL vs UNDEF / Thing OFFLINE</span>
+        <span class="pill"><strong>NodeHerder</strong> online / offline / unknown + last seen</span>
+      </div>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Current vs proposed</h2>
+          <p>Same restored value, clearer truth.</p>
+        </div>
+        <div class="compare">
+          <div class="compare-card current">
+            <span class="tag">Today</span>
+            <div class="mini-tile">
+              <span class="mini-dot">L</span>
+              <span class="mini-body"><b>Brightness · Living room light</b><span>100% · 22 min ago</span></span>
+            </div>
+            <p>Looks like a normal, current reading. Only the detail dialog reveals the device is not reachable.</p>
+          </div>
+          <div class="compare-arrow">→</div>
+          <div class="compare-card proposed">
+            <span class="tag">Proposed</span>
+            <div class="mini-tile" style="border-color: rgb(240 180 76 / 35%); background: var(--amber-soft);">
+              <span class="mini-dot" style="color: var(--amber); background: rgb(240 180 76 / 12%);">!</span>
+              <span class="mini-body"><b>Brightness · Living room light</b><span class="amber">Not reporting · last known 22 min ago</span></span>
+            </div>
+            <p>Last-known value is preserved, but the tile is visibly not current and controls are disabled.</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Dashboard tiles</h2>
+          <p>Online, starting, not reporting, offline and no-value states.</p>
+        </div>
+        <div class="grid tiles">
+          <article class="tile is-online">
+            <div class="tile-icon">◐</div>
+            <div class="tile-main">
+              <span class="tile-label">Brightness</span>
+              <span class="tile-value">100%</span>
+              <span class="tile-meta">Updated just now</span>
+            </div>
+            <span class="status online"><i></i>Online</span>
+          </article>
+
+          <article class="tile">
+            <div class="tile-icon" style="color: var(--blue); background: var(--blue-soft);">◌</div>
+            <div class="tile-main">
+              <span class="tile-label">Temperature</span>
+              <span class="tile-value">19.4 °C <span class="last-known" style="color: var(--blue); border-color: rgb(130 183 255 / 30%); background: var(--blue-soft);">Starting</span></span>
+              <span class="tile-meta">Waiting for first report</span>
+            </div>
+            <span class="status starting"><i></i>Starting</span>
+          </article>
+
+          <article class="tile is-not-reporting">
+            <div class="tile-icon">!</div>
+            <div class="tile-main">
+              <span class="tile-label">Brightness</span>
+              <span class="tile-value">100% <span class="last-known">Last known</span></span>
+              <span class="tile-meta">Last known 22 min ago · controls off</span>
+            </div>
+            <span class="status not-reporting"><i></i>Not reporting</span>
+          </article>
+
+          <article class="tile is-offline">
+            <div class="tile-icon">×</div>
+            <div class="tile-main">
+              <span class="tile-label">Humidity</span>
+              <span class="tile-value">Offline</span>
+              <span class="tile-meta">Last seen 1 h ago</span>
+            </div>
+            <span class="status offline"><i></i>Offline</span>
+          </article>
+
+          <article class="tile is-unknown">
+            <div class="tile-icon" style="color: var(--muted);">?</div>
+            <div class="tile-main">
+              <span class="tile-label">Contact</span>
+              <span class="tile-value">—</span>
+              <span class="tile-meta">No updates yet</span>
+            </div>
+            <span class="status unknown"><i></i>Unknown</span>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Device cards</h2>
+          <p>The same distinction in the Devices lens.</p>
+        </div>
+        <div class="grid cards">
+          <article class="device-card is-online">
+            <div class="card-top">
+              <div class="card-icon">◐</div>
+              <div class="card-title"><h3>Living room light</h3><p>Light · mains</p></div>
+              <span class="card-status">Online</span>
+            </div>
+            <div class="card-reading"><strong>100%</strong><span>brightness</span></div>
+            <div class="card-foot"><span>Updated just now</span><span>1 automation</span></div>
+          </article>
+
+          <article class="device-card is-not-reporting">
+            <div class="card-top">
+              <div class="card-icon">!</div>
+              <div class="card-title"><h3>Attic light</h3><p>Light · mains</p></div>
+              <span class="card-status">Not reporting</span>
+            </div>
+            <div class="card-reading"><strong>100%</strong><span class="last-known">Last known</span></div>
+            <div class="card-foot"><span>Last known 22 min ago · controls unavailable</span><span>Review</span></div>
+          </article>
+
+          <article class="device-card is-offline">
+            <div class="card-top">
+              <div class="card-icon">×</div>
+              <div class="card-title"><h3>Garden humidity</h3><p>Sensor · battery</p></div>
+              <span class="card-status">Offline</span>
+            </div>
+            <div class="card-reading"><strong>Offline</strong><span>last value hidden</span></div>
+            <div class="card-foot"><span>Last seen 1 h ago</span><span>History</span></div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Detail dialog</h2>
+          <p>Last-known values stay useful, but are labelled and the controls are disabled.</p>
+        </div>
+        <div class="dialog-grid">
+          <article class="dialog">
+            <div class="dialog-head"><h3>Brightness</h3><button class="close" aria-label="Close">×</button></div>
+            <div class="dialog-body">
+              <div class="device-line">Living room light <span>›</span></div>
+              <div class="banner amber">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 3 2 21h20L12 3z"/><path d="M12 9v5m0 3v.5" stroke-linecap="round"/></svg>
+                <div><strong>Not reporting</strong><span>Last seen 22 min ago · controls unavailable</span></div>
+              </div>
+              <div class="big-reading is-last-known"><strong>100%</strong><span class="last-known">Last known</span><span class="unit">brightness</span></div>
+              <div class="chart">
+                <span class="note">Last 4 hours</span>
+                <svg viewBox="0 0 560 150" preserveAspectRatio="none" aria-label="Last-known history with a gap">
+                  <line class="grid-line" x1="0" y1="38" x2="560" y2="38"/>
+                  <line class="grid-line" x1="0" y1="75" x2="560" y2="75"/>
+                  <line class="grid-line" x1="0" y1="112" x2="560" y2="112"/>
+                  <polyline class="line" points="0,90 70,86 140,92 210,80 280,84 350,78 420,84"/>
+                  <line class="last-segment" x1="420" y1="84" x2="500" y2="84"/>
+                  <circle class="last-dot" cx="420" cy="84" r="4"/>
+                  <text class="gap-label" x="432" y="74">no samples after 18:44</text>
+                  <text class="axis" x="6" y="145">15:06</text>
+                  <text class="axis" x="260" y="145">17:06</text>
+                  <text class="axis" x="510" y="145">19:06</text>
+                </svg>
+              </div>
+              <dl class="stats">
+                <dt>Range</dt><dd>100% – 100%</dd>
+                <dt>Sample average</dt><dd>100%</dd>
+                <dt>Last sample</dt><dd>100% · 18:44</dd>
+              </dl>
+              <div class="dialog-actions">
+                <button class="btn" disabled>Power</button>
+                <button class="btn" disabled>Brightness</button>
+                <button class="btn">View full history</button>
+              </div>
+            </div>
+          </article>
+
+          <article class="dialog">
+            <div class="dialog-head"><h3>Humidity</h3><button class="close" aria-label="Close">×</button></div>
+            <div class="dialog-body">
+              <div class="device-line">Garden sensor <span>›</span></div>
+              <div class="banner red">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="8"/><path d="m7 17 10-10" stroke-linecap="round"/></svg>
+                <div><strong>Offline</strong><span>Last seen 1 h ago · controls unavailable</span></div>
+              </div>
+              <div class="big-reading is-last-known"><strong>41%</strong><span class="last-known">Last known</span><span class="unit">humidity</span></div>
+              <div class="chart" style="display:grid; place-items:center;">
+                <span style="color: var(--muted); font-size: .78rem;">No current reading. History remains available.</span>
+              </div>
+              <dl class="stats">
+                <dt>Last known</dt><dd>41% · 17:12</dd>
+                <dt>Device</dt><dd>Battery sensor</dd>
+              </dl>
+              <div class="dialog-actions">
+                <button class="btn" disabled>Controls unavailable</button>
+                <button class="btn">View full history</button>
+              </div>
+            </div>
+          </article>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head">
+          <h2>Needs a look &amp; filters</h2>
+          <p>“Not reporting” is a first-class attention bucket, separate from “Offline”.</p>
+        </div>
+        <div class="grid" style="grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);">
+          <div class="panel attention">
+            <div class="attention-head"><h3>Needs a look</h3><span>6 items</span></div>
+            <ul>
+              <li><span class="status not-reporting" style="position:static;">Not reporting</span><strong>Attic light</strong><span class="reason amber">Last known 22 min ago</span><button>Review</button></li>
+              <li><span class="status offline" style="position:static;">Offline</span><strong>Garden humidity</strong><span class="reason red">Last seen 1 h ago</span><button>Review</button></li>
+              <li><span class="status online" style="position:static; color: var(--red); border-color: rgb(239 107 120 / 30%); background: var(--red-soft);">Low battery</span><strong>Kitchen contact</strong><span class="reason">Battery 16%</span><button>Review</button></li>
+              <li><span class="status starting" style="position:static;">Quiet</span><strong>Hall sensor</strong><span class="reason">No report for 3 h</span><button>Review</button></li>
+            </ul>
+          </div>
+          <div class="panel" style="padding: 1rem;">
+            <h3 style="margin-bottom: .7rem;">Device filters</h3>
+            <div class="chips">
+              <button class="chip active">All <span>19</span></button>
+              <button class="chip">Online <span>12</span></button>
+              <button class="chip amber">Not reporting <span>3</span></button>
+              <button class="chip red">Offline <span>2</span></button>
+              <button class="chip">Disabled <span>1</span></button>
+              <button class="chip">Needs a look <span>6</span></button>
+            </div>
+            <p style="color: var(--muted); font-size: .74rem; margin-top: .9rem;">
+              The header summary should read “12 online · 3 not reporting · 2 offline” rather than
+              counting only confirmed offline devices. The implementation also breaks out starting,
+              unknown and disabled when present, keeps the existing status select, and shows
+              the chips above as a visual grouping of the same buckets.
+            </p>
+          </div>
+        </div>
+      </section>
+
+      <section class="section">
+        <div class="section-head"><h2>State mapping</h2><p>No first-step wire contract change.</p></div>
+        <div class="panel" style="padding: .5rem 1rem 1rem;">
+          <table>
+            <thead><tr><th>Backend</th><th>Condition</th><th>UI</th><th>Value</th><th>Controls</th></tr></thead>
+            <tbody>
+              <tr><td><code>online</code></td><td>—</td><td>Online</td><td>current</td><td>enabled</td></tr>
+              <tr><td><code>offline</code></td><td>—</td><td>Offline</td><td>hidden; last seen</td><td>disabled</td></tr>
+              <tr><td><code>disabled</code></td><td>—</td><td>Disabled</td><td>hidden</td><td>disabled</td></tr>
+              <tr><td><code>unknown</code></td><td>no <code>last_seen</code></td><td>Unknown</td><td>“No updates yet”</td><td>disabled</td></tr>
+              <tr><td><code>unknown</code></td><td>recent restore grace</td><td>Starting</td><td>“Waiting for first report”</td><td>disabled</td></tr>
+              <tr><td><code>unknown</code></td><td>older than grace</td><td>Not reporting</td><td>last known, labelled</td><td>disabled</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <p class="footer">
+        Synthetic design mock. Values, names and counts are illustrative. Sources: Home Assistant
+        state object / entity availability / MQTT availability docs; openHAB Things status and
+        Items states. See the accompanying research note for links and open questions.
+      </p>
+    </main>
+  </body>
+</html>

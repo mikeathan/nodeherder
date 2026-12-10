@@ -67,6 +67,7 @@ test('unknown availability is not labelled removed', { tag: '@responsive' }, asy
     const body = await response.json();
     const light = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
     light.availability = 'unknown';
+    light.last_seen = '';
     light.exposes.state.data = 'ON';
     await route.fulfill({ response, json: body });
   });
@@ -79,4 +80,24 @@ test('unknown availability is not labelled removed', { tag: '@responsive' }, asy
   const sheet = page.getByRole('dialog', { name: `${MOCK.livingRoomLight.name} details` });
   await expect(sheet.locator('.nh-ps-state')).toContainText('Unknown');
   await expect(sheet.locator('.nh-ps-state')).not.toContainText('Removed');
+  await expect(sheet.locator('.nh-ps-hero strong')).toHaveText('No reading yet');
+});
+
+test('restored unknown past the grace is not reporting on the panel', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const light = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
+    light.availability = 'unknown';
+    light.last_seen = new Date(Date.now() - 22 * 60 * 1000).toISOString();
+    await route.fulfill({ response, json: body });
+  });
+  await signIn(page, '/panel');
+  await page.getByRole('tab', { name: 'Test Area 1', exact: true }).click();
+  const card = page.locator('.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
+  await expect(card.locator('.pb-status')).toHaveText('Not reporting');
+  await card.locator('.pb-open').click();
+  const sheet = page.getByRole('dialog', { name: `${MOCK.livingRoomLight.name} details` });
+  await expect(sheet.locator('.nh-ps-state')).toContainText('Not reporting');
+  await expect(sheet.locator('.nh-ps-note')).toContainText('Not reporting');
 });

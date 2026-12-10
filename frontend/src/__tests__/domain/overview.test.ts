@@ -26,6 +26,18 @@ describe('overview priorities', () => {
     ]);
   });
 
+  test('restored unknown devices become not-reporting, not stale or offline', () => {
+    const issues = overviewIssues(
+      [
+        device('restored', { availability: 'unknown' as never, last_seen: at(0.5) }),
+        device('starting', { availability: 'unknown' as never, last_seen: at(0.01) }),
+      ],
+      () => false,
+      NOW
+    );
+    expect(issues).toEqual([expect.objectContaining({ device: expect.objectContaining({ id: 'restored' }), reason: 'not-reporting' })]);
+  });
+
   test('does not duplicate a device that is both offline and quiet', () => {
     const issues = overviewIssues([device('x', { availability: 'offline' as never, last_seen: at(12) })], () => false, NOW);
     expect(issues).toHaveLength(1);

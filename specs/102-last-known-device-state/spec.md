@@ -1,6 +1,7 @@
 # Spec: Persisted last-known device state across restarts
 
-ID: 102 | Status: Implemented (local checks; maintainer review pending) | Owner: engineering | Updated: 2026-12-09
+ID: 102 | Status: Implemented (local checks; maintainer review pending) | Owner: engineering | Updated: 2026-12-10
+Follow-up: [spec 111](../111-restored-device-availability/spec.md) refines the presentation of restored `unknown` devices (Starting / Not reporting), without changing this spec's persistence or availability contract.
 Constitution: 1.0.0 (proposed) | Components: backend, frontend
 
 ## Problem, scope, exclusions

@@ -6,7 +6,8 @@
    */
   import { computed } from 'vue';
   import { binaryOffValue, binaryOnValue, exposeKind, exposeRange, formatExposeValue, isBinaryOn, stateExposeOf } from '@/domain/exposes';
-  import { findDevice, statusOf, useHub } from '@/composables/useHub';
+  import { findDevice, presentationStatusOf, useHub } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
   import { useDeviceCommand } from '@/composables/useDeviceCommand';
   import { panelStatusLabel } from '@/domain/panel';
   import { deviceIcon, exposeIcon } from '@/components/ui/icons';
@@ -20,13 +21,14 @@
 
   const device = computed(() => findDevice(props.deviceId));
   const entity = computed(() => device.value?.exposes[props.expose]);
-  const status = computed(() => (device.value ? statusOf(device.value) : 'missing'));
+  const now = useNow();
+  const presentation = computed(() => (device.value ? presentationStatusOf(device.value, now.value) : 'missing'));
   const sw = computed(() => {
     const e = entity.value;
     if (!device.value || !e) return undefined;
     return e.type === 'binary' && e.access_mode !== 'read' ? e : stateExposeOf(device.value);
   });
-  const on = computed(() => status.value === 'online' && !!sw.value && isBinaryOn(sw.value));
+  const on = computed(() => presentation.value === 'online' && !!sw.value && isBinaryOn(sw.value));
   const pending = computed(() => !!sw.value && isPending(props.deviceId, sw.value.name));
   const brightness = computed(() => device.value?.exposes['brightness']);
   const ring = computed(() => {
@@ -35,11 +37,12 @@
     return Math.round((b.data / (exposeRange(b)?.max || 254)) * 100);
   });
   /** Last-known state remains readable while the hub link is down; the control is disabled. */
-  const paused = computed(() => status.value === 'online' && !isConnected.value);
+  const paused = computed(() => presentation.value === 'online' && !isConnected.value);
   const text = computed(() => {
-    if (status.value === 'missing') return 'Removed';
-    if (status.value === 'offline') return 'Offline';
-    if (status.value === 'disabled') return 'Disabled';
+    if (presentation.value === 'missing') return 'Removed';
+    if (presentation.value === 'offline') return 'Offline';
+    if (presentation.value === 'disabled') return 'Disabled';
+    if (presentation.value === 'unknown') return 'No updates yet';
     const value = sw.value
       ? (on.value ? 'On' : 'Off') + (ring.value !== null && brightness.value ? ` · ${formatExposeValue(brightness.value)}` : '')
       : entity.value
@@ -47,7 +50,7 @@
         : '—';
     return paused.value ? `Paused · ${value}` : value;
   });
-  const statusLabel = computed(() => panelStatusLabel(status.value, paused.value));
+  const statusLabel = computed(() => panelStatusLabel(presentation.value, paused.value));
   const icon = computed(() => (sw.value && device.value ? deviceIcon(device.value) : exposeIcon(props.expose, on.value)));
 
   function toggle() {
@@ -64,7 +67,7 @@
 <template>
   <article
     class="pb"
-    :class="[`kind-${exposeKind(expose)}`, { 'is-on': on, 'is-off': status !== 'online' }]"
+    :class="[`kind-${exposeKind(expose)}`, { 'is-on': on, 'is-off': presentation !== 'online' }]"
     :data-device="deviceId">
     <button
       type="button"
@@ -79,7 +82,7 @@
       </span>
       <b>{{ label }}</b>
       <span class="pb-txt">{{ text }}</span>
-      <span class="pb-status" :class="{ 'is-warn': status !== 'online' || paused }">
+      <span class="pb-status" :class="{ 'is-warn': presentation !== 'online' || paused }">
         <span class="pb-dot" aria-hidden="true" />
         {{ statusLabel }}
       </span>

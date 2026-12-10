@@ -7,6 +7,7 @@ test('Home tile footer shows only the report age', async ({ page }) => {
     const response = await route.fetch();
     const body = await response.json();
     const light = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
+    light.availability = 'online';
     light.last_seen = new Date().toISOString();
     await route.fulfill({ response, json: body });
   });
@@ -15,7 +16,7 @@ test('Home tile footer shows only the report age', async ({ page }) => {
   const meta = tile.locator('.nh-tile-meta');
   await expect(meta).toBeVisible();
   await expect(meta).not.toContainText(/Test Light 4/i);
-  await expect(meta).toContainText('Last known');
+  await expect(meta).toContainText('Report age');
   await expect(meta.locator('time')).toBeVisible();
   await expect(meta.locator('svg.nh-ic')).toHaveCount(1);
 });
@@ -60,4 +61,27 @@ test('Home tile retains its confirmed reading and appearance while a toggle awai
   confirm();
   await expect(toggle).toHaveAttribute('aria-pressed', 'false');
   await expect(toggle).not.toHaveAttribute('aria-busy', 'true');
+});
+
+test('restored device past the grace is not reporting, not live', async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const body = await response.json();
+    const light = body.devices.find((device: { id: string }) => device.id === MOCK.livingRoomLight.id);
+    light.availability = 'unknown';
+    light.last_seen = new Date(Date.now() - 22 * 60 * 1000).toISOString();
+    light.exposes.brightness.data = 184;
+    await route.fulfill({ response, json: body });
+  });
+  await signIn(page, ui.home.path);
+  const tile = ui.home.tile(page, 'Test Area 1', 'Brightness');
+  await expect(tile.getByText('Not reporting', { exact: true })).toBeVisible();
+  await expect(tile.getByText('Last known', { exact: true })).toBeVisible();
+  await expect(tile.locator('button.nh-tile-ic')).toBeDisabled();
+
+  await tile.locator('.nh-tile-body').click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog.locator('.entity-warning')).toContainText('Not reporting');
+  await expect(dialog.locator('.entity-last-known')).toContainText('Last known');
+  await expect(dialog.getByRole('slider')).toBeDisabled();
 });

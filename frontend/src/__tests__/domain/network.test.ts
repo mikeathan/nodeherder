@@ -3,6 +3,9 @@ import { DEFAULT_FILTERS, filterDevices, needsAttention, sortDevices, summarizeN
 import { device, expose, hubDevices } from '../helpers/devices';
 import { deviceStatus } from '@/domain/devices';
 
+const NOW = Date.parse('2026-12-10T12:00:00Z');
+const ago = (ms: number) => new Date(NOW - ms).toISOString();
+
 const never = () => false;
 
 describe('network summary', () => {
@@ -10,6 +13,10 @@ describe('network summary', () => {
     const s = summarizeNetwork(hubDevices());
     expect(s.total).toBe(13);
     expect(s.online + s.offline).toBe(13);
+    expect(s.notReporting).toBe(0);
+    expect(s.starting).toBe(0);
+    expect(s.unknown).toBe(0);
+    expect(s.disabled).toBe(0);
     expect(s.zigbeeRouters + s.zigbeeEndDevices).toBe(13);
     expect(s.otherProtocols).toBe(0);
   });
@@ -43,6 +50,24 @@ describe('filter and sort', () => {
     expect(filterDevices(list, { ...DEFAULT_FILTERS, status: 'disabled' }, (d) => d.id === 'z3').map((d) => d.id)).toEqual(['z3']);
     expect(filterDevices(list, { ...DEFAULT_FILTERS, status: 'online' }, (d) => d.id === 'z3').map((d) => d.id)).toEqual(['z1']);
   });
+  test('not-reporting is separate from offline and included in attention', () => {
+    const notReporting = device('nr', { availability: 'unknown' as never, last_seen: ago(22 * 60 * 1000) });
+    const starting = device('st', { availability: 'unknown' as never, last_seen: ago(2 * 60 * 1000) });
+    const unknown = device('u', { availability: 'unknown' as never, last_seen: '' });
+    expect(summarizeNetwork([notReporting, starting, unknown], never, NOW)).toMatchObject({
+      total: 3,
+      notReporting: 1,
+      starting: 1,
+      unknown: 1,
+      offline: 0,
+    });
+    expect(needsAttention([notReporting, starting, unknown], never, NOW)).toEqual([
+      expect.objectContaining({ device: expect.objectContaining({ id: 'nr' }), reason: 'not-reporting' }),
+    ]);
+    expect(filterDevices([notReporting, starting, unknown], { ...DEFAULT_FILTERS, status: 'not-reporting' }, never, NOW).map((d) => d.id)).toEqual(['nr']);
+    expect(filterDevices([notReporting, starting, unknown], { ...DEFAULT_FILTERS, status: 'attention' }, never, NOW).map((d) => d.id)).toEqual(['nr']);
+  });
+
   test('freshness filters never reclassify availability', () => {
     const now = Date.parse('2026-10-10T12:00:00Z');
     const quiet = device('q', { last_seen: '2026-10-10T09:00:00Z' });

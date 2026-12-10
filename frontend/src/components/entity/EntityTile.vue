@@ -20,7 +20,9 @@
   import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
   import { useNow } from '@/composables/useClock';
   import FreshnessLabel from './FreshnessLabel.vue';
-  import { findDevice, statusOf } from '@/composables/useHub';
+  import RelativeTime from '@/components/ui/RelativeTime.vue';
+  import { findDevice, presentationStatusOf } from '@/composables/useHub';
+  import { isLastKnownStatus, PRESENTATION_DETAIL, PRESENTATION_LABEL, type DevicePresentationStatus } from '@/domain/devices/presentation';
   import { useDeviceCommand } from '@/composables/useDeviceCommand';
   import { emitOpenEntityViewDialog } from '@/contracts/dialog-events';
   import UiIcon from '@/components/ui/UiIcon.vue';
@@ -32,8 +34,19 @@
 
   const device = computed(() => findDevice(props.deviceId));
   const entity = computed<Expose | undefined>(() => device.value?.exposes[props.expose]);
-  const status = computed(() => (device.value ? statusOf(device.value) : 'missing'));
   const now = useNow();
+  const presentation = computed<DevicePresentationStatus | 'missing'>(() =>
+    device.value ? presentationStatusOf(device.value, now.value) : 'missing'
+  );
+  const displayValue = computed(() => (entity.value ? formatExposeValue(entity.value) : '—'));
+  const hasReading = computed(() => displayValue.value !== '—' && displayValue.value !== 'Unknown');
+  const lastKnown = computed(() => {
+    if (presentation.value === 'missing' || presentation.value === 'offline') return false;
+    return isLastKnownStatus(presentation.value) && hasReading.value;
+  });
+  const statusLabel = computed(() =>
+    presentation.value === 'missing' ? 'Removed' : PRESENTATION_LABEL[presentation.value]
+  );
   const freshness = computed(() =>
     device.value ? reportFreshness(device.value.last_seen, now.value, freshnessPolicy(device.value)) : 'unknown'
   );
@@ -47,7 +60,7 @@
   });
   const isOn = computed(() => {
     const e = entity.value;
-    if (!e || status.value !== 'online') return false;
+    if (!e || presentation.value !== 'online') return false;
     if (e.type === 'binary') return isBinaryOn(e);
     return switchExpose.value ? isBinaryOn(switchExpose.value) : false;
   });
@@ -59,10 +72,11 @@
 
   const label = computed(() => (entity.value ? exposeDisplayLabel(entity.value) : exposeLabel(props.expose)));
   const value = computed(() => {
-    if (status.value === 'missing') return 'Device removed';
-    if (status.value === 'offline') return 'Offline';
-    if (status.value === 'disabled') return 'Disabled';
-    return entity.value ? formatExposeValue(entity.value) : 'Not reported';
+    if (presentation.value === 'missing') return 'Device removed';
+    if (presentation.value === 'offline') return 'Offline';
+    if (presentation.value === 'disabled') return 'Disabled';
+    if (presentation.value === 'unknown') return '—';
+    return displayValue.value;
   });
 
   function toggle() {
@@ -88,8 +102,8 @@
     class="nh-tile"
     :class="[
       `kind-${exposeKind(expose)}`,
-      `is-${status}`,
-      `is-${freshness}`,
+      `is-${presentation}`,
+      presentation === 'online' ? `is-${freshness}` : '',
       { 'is-on': isOn, 'is-alert': isAlert },
     ]"
     :data-device="deviceId"
@@ -109,18 +123,40 @@
     <button type="button" class="nh-tile-body" :disabled="editing" @click="openHistory">
       <span class="nh-tile-label">{{ label }}</span>
       <span class="nh-tile-value">
-        <UiIcon v-if="status === 'offline'" name="offline" />
-        <UiIcon v-else-if="status === 'disabled'" name="disabled" />
+        <UiIcon v-if="presentation === 'offline'" name="offline" />
+        <UiIcon v-else-if="presentation === 'disabled'" name="disabled" />
+        <UiIcon v-else-if="presentation === 'unknown'" name="unknown" />
+        <UiIcon v-else-if="presentation === 'not-reporting'" name="warn" />
         {{ value }}
+        <span v-if="lastKnown" class="nh-tile-last-known">{{ PRESENTATION_DETAIL['not-reporting'] }}</span>
       </span>
       <span v-if="device" class="nh-tile-meta">
         <UiIcon name="clock" class="nh-tile-age-icon" />
-        <span class="sr-only">Last known </span>
-        <FreshnessLabel
-          class="nh-tile-age"
-          :device="device"
-          short
-          mode="seen" />
+        <template v-if="presentation === 'online'">
+          <span class="sr-only">Report age </span>
+          <FreshnessLabel class="nh-tile-age" :device="device" short mode="updated" />
+        </template>
+        <template v-else-if="presentation === 'starting'">
+          <span class="nh-tile-state is-starting">{{ statusLabel }}</span>
+          <span>· {{ PRESENTATION_DETAIL.starting }}</span>
+        </template>
+        <template v-else-if="presentation === 'not-reporting'">
+          <span class="nh-tile-state is-not-reporting">{{ statusLabel }}</span>
+          <span>· last known <RelativeTime :value="device.last_seen" /></span>
+        </template>
+        <template v-else-if="presentation === 'offline'">
+          <span class="nh-tile-state is-offline">{{ statusLabel }}</span>
+          <span>· last seen <RelativeTime :value="device.last_seen" /></span>
+        </template>
+        <template v-else-if="presentation === 'disabled'">
+          <span>{{ statusLabel }}</span>
+        </template>
+        <template v-else-if="presentation === 'unknown'">
+          <span>{{ statusLabel }} · {{ PRESENTATION_DETAIL.unknown }}</span>
+        </template>
+        <template v-else>
+          <span>{{ statusLabel }}</span>
+        </template>
       </span>
     </button>
     <button
@@ -248,6 +284,51 @@
   .nh-tile.is-stale {
     box-shadow: inset 3px 0 0 var(--nh-danger);
     border-color: color-mix(in srgb, var(--nh-danger) 30%, transparent);
+  }
+  .nh-tile.is-not-reporting {
+    box-shadow: inset 3px 0 0 var(--nh-warn);
+    border-color: color-mix(in srgb, var(--nh-warn) 45%, transparent);
+    background: linear-gradient(180deg, var(--nh-warn-soft), transparent 70%), var(--nh-surface);
+  }
+  .nh-tile.is-not-reporting .nh-tile-ic {
+    color: var(--nh-warn);
+    background: var(--nh-warn-soft);
+  }
+  .nh-tile.is-starting {
+    border-color: color-mix(in srgb, var(--nh-info) 35%, transparent);
+  }
+  .nh-tile.is-starting .nh-tile-ic {
+    color: var(--nh-info);
+    background: var(--nh-info-soft);
+  }
+  .nh-tile.is-unknown {
+    opacity: 0.9;
+  }
+  .nh-tile-last-known {
+    display: inline-flex;
+    align-items: center;
+    border: 1px solid color-mix(in srgb, var(--nh-warn) 35%, transparent);
+    background: var(--nh-warn-soft);
+    color: var(--nh-warn);
+    border-radius: 999px;
+    padding: 0 0.3rem;
+    font-size: 0.58rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: nowrap;
+  }
+  .nh-tile-state {
+    font-weight: 650;
+  }
+  .nh-tile-state.is-not-reporting {
+    color: var(--nh-warn);
+  }
+  .nh-tile-state.is-starting {
+    color: var(--nh-info);
+  }
+  .nh-tile-state.is-offline {
+    color: var(--nh-danger);
   }
   .nh-tile.is-on {
     background: color-mix(in srgb, var(--nh-kc, var(--nh-accent)) 9%, var(--nh-surface));

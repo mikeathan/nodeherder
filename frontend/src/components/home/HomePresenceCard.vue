@@ -2,7 +2,9 @@
   import { computed, ref } from 'vue';
   import type { HomePresenceCard } from '@/types/home';
   import { RouteName } from '@/types/router';
-  import { findDevice, statusOf } from '@/composables/useHub';
+  import { findDevice, presentationStatusOf } from '@/composables/useHub';
+  import { useNow } from '@/composables/useClock';
+  import { PRESENTATION_LABEL } from '@/domain/devices/presentation';
   import { useDerivedPresence } from '@/composables/spatial/useDerivedPresence';
   import { useInViewport } from '@/composables/useInViewport';
   import { useSpatialPreview } from '@/composables/spatial/useSpatialPreview';
@@ -26,7 +28,9 @@
   const device = computed(() => findDevice(props.card.device_id));
   const derived = useDerivedPresence(() => device.value);
   const zones = computed(() => presenceZoneChips(derived.derived.value));
-  const status = computed(() => (device.value ? statusOf(device.value) : 'missing'));
+  const now = useNow();
+  const status = computed(() => (device.value ? presentationStatusOf(device.value, now.value) : 'missing'));
+  const statusLabel = computed(() => (status.value === 'missing' ? 'Removed' : PRESENTATION_LABEL[status.value]));
   const values = computed(() => derived.values.value);
   const display = computed(() => derivedPresenceDisplay(values.value));
   const stateLabel = computed(() => presenceStateLabel(display.value, 'card'));
@@ -53,7 +57,7 @@
     <header>
       <div>
         <strong>{{ device?.friendly_name ?? PRESENCE_COPY.card.unknownDevice }}</strong>
-        <span class="nh-muted"> · {{ status }}</span>
+        <span class="nh-muted"> · {{ statusLabel }}</span>
       </div>
       <label v-if="!editing" class="nh-presence-live">
         <input v-model="livePreview" type="checkbox" /> {{ PRESENCE_COPY.card.live }}

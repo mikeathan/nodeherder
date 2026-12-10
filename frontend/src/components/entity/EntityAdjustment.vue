@@ -10,9 +10,10 @@
   } from '@/domain/exposes';
   import { displayNumber, numericStep, sliderValue } from '@/domain/controls';
   import { useExposeEdit } from '@/composables/useExposeEdit';
+  import { PRESENTATION_DETAIL } from '@/domain/devices/presentation';
   import UiRange from '@/components/ui/UiRange.vue';
   import ExposeControl from './ExposeControl.vue';
-  const props = defineProps<{ device: Device; expose: Expose }>();
+  const props = defineProps<{ device: Device; expose: Expose; lastKnown?: boolean; forceUnknown?: boolean }>();
   const edit = useExposeEdit(
     () => props.device,
     () => props.expose
@@ -24,7 +25,7 @@
   const temperature = computed(() => props.expose.name === 'color_temp');
   /** Missing data is a state, not a value: never draw it as a minimum fill or a fake dash handle. */
   const unknown = computed(
-    () => displayValue.value === null || displayValue.value === undefined || displayValue.value === ''
+    () => props.forceUnknown === true || displayValue.value === null || displayValue.value === undefined || displayValue.value === ''
   );
   const text = computed(() => (unknown.value ? 'Unknown' : formatExposeValue(props.expose, displayValue.value)));
   const descriptor = computed(() => {
@@ -64,6 +65,7 @@
         :class="{ 'is-unknown': unknown }"
         :aria-label="`${label} preview`"
         >{{ text }}</output>
+      <span v-if="lastKnown" class="entity-last-known">{{ PRESENTATION_DETAIL['not-reporting'] }}</span>
       <p class="entity-adjustment-detail">{{ descriptor }}</p>
       <span class="adjustment-status" role="status">{{ status }}</span>
       <div class="entity-adjustment-track">
@@ -111,6 +113,18 @@
     font-size: clamp(1.9rem, 5vw, 2.5rem);
     font-weight: 500;
     color: var(--nh-text-muted);
+  }
+  .entity-last-known {
+    align-self: center;
+    border: 1px solid color-mix(in srgb, var(--nh-warn) 35%, transparent);
+    background: var(--nh-warn-soft);
+    color: var(--nh-warn);
+    border-radius: 999px;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .entity-adjustment-detail {
     min-height: 1.25rem;

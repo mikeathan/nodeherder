@@ -5,11 +5,13 @@
   import { exposeIcon } from '@/components/ui/icons';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import RelativeTime from '@/components/ui/RelativeTime.vue';
+  import { PRESENTATION_DETAIL } from '@/domain/devices/presentation';
   const props = defineProps<{
     expose: Expose;
     reading: string;
     unknown: boolean;
     seen: string | number | null | undefined;
+    lastKnown?: boolean;
   }>();
   // Activity/alert/event views have a state badge; environmental readings retain
   // the quieter typography-first layout from the accepted environmental design.
@@ -35,7 +37,10 @@
         <UiIcon :path="exposeIcon(expose.name)" />
       </span>
       <div class="readout-text">
-        <div class="readout-value" :class="{ 'is-unknown': unknown }">{{ reading }}</div>
+        <div class="readout-value" :class="{ 'is-unknown': unknown }">
+          {{ reading }}
+          <span v-if="lastKnown" class="readout-last-known">{{ PRESENTATION_DETAIL['not-reporting'] }}</span>
+        </div>
         <p>Device seen <RelativeTime :value="seen" /></p>
       </div>
     </div>
@@ -82,6 +87,20 @@
     line-height: 1.2;
     letter-spacing: -0.04em;
     overflow-wrap: anywhere;
+  }
+  .readout-last-known {
+    display: inline-flex;
+    vertical-align: middle;
+    margin-left: 0.45rem;
+    border: 1px solid color-mix(in srgb, var(--nh-warn) 35%, transparent);
+    background: var(--nh-warn-soft);
+    color: var(--nh-warn);
+    border-radius: 999px;
+    padding: 0.05rem 0.35rem;
+    font-size: 0.6rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
   }
   .readout-value.is-unknown {
     font-size: 1.9rem;
