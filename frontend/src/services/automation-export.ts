@@ -1,4 +1,5 @@
 import type { Automation, Automations } from '@/types/automation.type';
+import { automationPayload } from '@/contracts/automations';
 import { downloadTextFile } from '@/services/logs';
 
 /** Versioned client export envelope; import is intentionally not added in this branch. */
@@ -13,7 +14,7 @@ export function serializeAutomations(automations: readonly Automation[], exporte
   const envelope: AutomationExport = {
     version: 1,
     exportedAt: exportedAt.toISOString(),
-    automations: [...automations],
+    automations: automations.map((automation) => automationPayload(automation)),
   };
   return JSON.stringify(envelope, null, 2);
 }

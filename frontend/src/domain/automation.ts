@@ -29,6 +29,16 @@ export type DeviceLookup = (id: string) => Device | undefined;
 export type Issue = { path: string; message: string };
 export type Validation = { errors: Issue[]; warnings: Issue[] };
 
+/** Extra checks used when editing an orphan or re-targeting its host (spec 107). */
+export type ValidationOptions = {
+  /** Require the recipe's id to resolve to a current host device. */
+  requireSource?: boolean;
+  /** Verify device-trigger and expose-condition names against the host exposes. */
+  checkSourceProperties?: boolean;
+  /** Ids that already own an automation; the edited id is excluded by the caller. */
+  occupiedIds?: readonly string[];
+};
+
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
 const blank = (v: unknown) => v === null || v === undefined || v === '';
 
@@ -146,12 +156,35 @@ export function describeTrigger(automation: Automation, t: AutomationTrigger | u
   return `${when}${ifs}${thens}.`;
 }
 
+/** Whether an inventory entry cannot execute (spec 107). */
+export function isAutomationUnready(a: Automation): boolean {
+  return a.status === 'missing-device' || a.status === 'unavailable';
+}
+
+/** Short status label for an inventory row. */
+export function automationStatusLabel(a: Automation): string {
+  return a.status === 'missing-device' ? 'Device missing' : 'Unavailable';
+}
+
+/** Count automations that are both enabled and runnable. */
+export function enabledRunnableCount(automations: readonly Automation[]): number {
+  return automations.filter((a) => a.enabled && !isAutomationUnready(a)).length;
+}
+
 /** Validates editor payloads against current targets, including null-only stateless buttons; returns field errors without mutation. */
-export function validateAutomation(a: Automation, lookup: DeviceLookup): Validation {
+export function validateAutomation(a: Automation, lookup: DeviceLookup, options: ValidationOptions = {}): Validation {
   const errors: Issue[] = [];
   const warnings: Issue[] = [];
   const err = (path: string, message: string) => errors.push({ path, message });
   const warn = (path: string, message: string) => warnings.push({ path, message });
+  const source = lookup(a.id);
+
+  if (options.requireSource && !source) {
+    err('id', 'Choose a replacement device for this automation.');
+  }
+  if (options.occupiedIds?.includes(a.id)) {
+    err('id', 'This device already has an automation.');
+  }
 
   if (!a.triggers.length) warn('triggers', 'This automation has no triggers, so it never runs.');
   a.triggers.forEach((t, i) => {
@@ -166,6 +199,8 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup): Validat
       }
     } else if (!t.name) {
       err(`${tp}.name`, 'Choose which property starts this trigger.');
+    } else if (options.checkSourceProperties && source && !source.exposes[t.name]) {
+      err(`${tp}.name`, 'This property is not available on the selected device.');
     }
     if (t.conditions.length === 0 && !isSunTrigger(t)) {
       // backend/internal/automations/trigger.go: device-triggered runs without conditions are blocked
@@ -178,7 +213,9 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup): Validat
         if (!HH_MM.test(c.timeRange.endAt)) err(`${cp}.timeRange.endAt`, 'Enter an end time.');
       } else if (isExposeCondition(c)) {
         if (!c.name) err(`${cp}.name`, 'Choose a property to compare.');
-        else if (blank(c.value)) err(`${cp}.value`, 'Enter a value to compare with.');
+        else if (options.checkSourceProperties && source && !source.exposes[c.name]) {
+          err(`${cp}.name`, 'This property is not available on the selected device.');
+        } else if (blank(c.value)) err(`${cp}.value`, 'Enter a value to compare with.');
       }
     });
     if (!t.actions.length) err(`${tp}.actions`, 'Add at least one action.');

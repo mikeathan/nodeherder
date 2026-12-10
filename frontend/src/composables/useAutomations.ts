@@ -29,6 +29,8 @@ export function useAutomations() {
     loaded,
     find: (id: string) => store.getters['automations/find'](id) as Automation | undefined,
     save: (automation: Automation) => store.dispatch('automations/save', automation),
+    /** Move an orphaned recipe to a replacement host id (spec 107). */
+    retarget: (fromId: string, automation: Automation) => store.dispatch('automations/retarget', { fromId, automation }),
     remove: (id: string) => store.dispatch('automations/delete', id),
     setEnabled: (automation: Automation, enabled: boolean) => store.dispatch('automations/save', { ...automation, enabled }),
     /** Runs one trigger's actions now (POST automation/trigger). */

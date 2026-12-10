@@ -30,6 +30,7 @@ declare module 'vue' {
     AssistantView: typeof import('./src/components/assistant/AssistantView.vue')['default']
     AutomationCreator: typeof import('./src/components/automations/AutomationCreator.vue')['default']
     AutomationEditor: typeof import('./src/components/automations/editor/AutomationEditor.vue')['default']
+    AutomationHistoryDialog: typeof import('./src/components/automations/AutomationHistoryDialog.vue')['default']
     AutomationList: typeof import('./src/components/automations/AutomationList.vue')['default']
     BaseBubble: typeof import('./src/components/assistant/chat/BaseBubble.vue')['default']
     Button: typeof import('primevue/button')['default']

@@ -879,6 +879,36 @@ export function getAutomations() {
   return items;
 }
 
+// In-memory run history for the development server. Tests use the Go fixture.
+export const automationHistoryMap = new Map();
+let historyRunID = 0;
+
+/** Record one mock run and return the frame the hub would broadcast. */
+export function appendAutomationRun({ automationId, triggerName, origin, outcome, error = '' }) {
+  if (!automationId) return null;
+  const run = {
+    id: ++historyRunID,
+    automationId,
+    triggerName: triggerName || 'Trigger',
+    at: new Date().toISOString(),
+    origin,
+    outcome,
+    ...(error ? { error } : {}),
+  };
+  const records = automationHistoryMap.get(automationId) ?? [];
+  records.push(run);
+  automationHistoryMap.set(automationId, records.slice(-100));
+  return run;
+}
+
+export function getAutomationHistory(automationId) {
+  return automationHistoryMap.get(automationId) ?? [];
+}
+
+export function clearAutomationHistory(automationId) {
+  automationHistoryMap.delete(automationId);
+}
+
 // Bridge permit join mock impl
 let permitJoinTimer = null;
 export function runPermitJoin(ws, bridgeConfig) {

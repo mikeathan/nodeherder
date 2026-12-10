@@ -135,6 +135,21 @@ the sun handler's computed timer (or a manual run) executes it, through the same
 gate. Automation recipes persist under `$DATA_DIR/automations` (spec 106), inside the single
 deployment-gated writable root.
 
+`AutomationEngine.ready` remains the only executable read model. The inventory
+(`GetInventory`, spec 107) additionally exposes stored recipes that failed to configure:
+a missing host is `missing-device`, another rejection is `unavailable`, and an explicitly
+disabled host stays retired and omitted (spec 075). Unready recipes never execute. A
+re-target is a guarded move of the same recipe to a replacement host id: it validates every
+device-trigger and expose-condition name, forces the moved recipe disabled, writes the new
+file before deleting the old one, and rolls back the new generation if the old file cannot
+be removed. It does not change the one-recipe-per-device identity model.
+
+Run history (spec 071) is an observational, bounded in-memory recorder owned by the engine.
+`Device` records device, manual and sun trigger outcomes after execution returns; it never
+feeds selection, conditions or device state. Dependency-only updates record nothing. A
+success record means the trigger completed without an execution error, not that a command
+was published (conditions may intentionally block actions).
+
 ### WebSocket fan-out
 
 `ws.WebSocket.Broadcast` is the single fan-out owner. It marshals once, enforces

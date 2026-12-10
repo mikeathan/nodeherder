@@ -55,6 +55,8 @@ export const AutomationConditionTypes = {
 } as const;
 
 // Automations
+export type AutomationStatus = 'ready' | 'missing-device' | 'unavailable';
+
 export type Automation = {
   id: string;
   friendlyname: string;
@@ -63,6 +65,38 @@ export type Automation = {
   enabled: boolean;
   schedules: TimeSchedule[];
   triggers: AutomationTriggers;
+  /** Inventory publication state (spec 107); absent means ready. */
+  status?: AutomationStatus;
+  /** Bounded diagnostic for an unready inventory entry (spec 107). */
+  issue?: string;
+};
+
+/** What started one recorded automation run (spec 071). */
+export type AutomationOrigin = 'device' | 'manual' | 'sun';
+/** Whether the trigger completed without an execution error (spec 071). */
+export type AutomationOutcome = 'success' | 'failure';
+
+/** One bounded in-memory automation run record (spec 071). */
+export type AutomationRun = {
+  id: number;
+  automationId: string;
+  triggerName: string;
+  /** RFC3339 timestamp from the hub. */
+  at: string;
+  origin: AutomationOrigin;
+  outcome: AutomationOutcome;
+  error?: string;
+  /** History generation; older records are dropped after a clear. */
+  generation?: number;
+};
+
+export type AutomationHistorySnapshot = {
+  automationId: string;
+  records: AutomationRun[];
+  /** Monotonic generation for ordering against live run frames. */
+  generation?: number;
+  /** True for the empty snapshot returned by a clear request. */
+  cleared?: boolean;
 };
 
 export type TimeRange = {

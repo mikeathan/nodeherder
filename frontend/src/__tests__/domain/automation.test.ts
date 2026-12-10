@@ -1,7 +1,10 @@
 import {
+  automationStatusLabel,
   cloneAutomation,
   describeCondition,
   describeTrigger,
+  enabledRunnableCount,
+  isAutomationUnready,
   issuesUnder,
   newAutomation,
   parseSunOffsetDraft,
@@ -125,6 +128,39 @@ describe('validateAutomation', () => {
   it('flags actions targeting removed devices', () => {
     const t = trigger({ actions: [{ id: 'gone', type: 'preset', property: 'mode' } as never] });
     expect(validateAutomation(automation([t]), lookup).errors).toEqual([{ path: 'triggers.0.actions.0.id', message: 'This device no longer exists.' }]);
+  });
+
+  it('requires a replacement source for an orphaned recipe', () => {
+    const orphan = { ...automation([trigger()]), id: 'gone', status: 'missing-device' as const };
+    expect(validateAutomation(orphan, lookup, { requireSource: true }).errors)
+      .toContainEqual({ path: 'id', message: 'Choose a replacement device for this automation.' });
+    expect(validateAutomation({ ...orphan, id: 'pir' }, lookup, { requireSource: true }).errors).toEqual([]);
+  });
+
+  it('checks trigger and condition names against the selected source', () => {
+    const t = trigger({ name: 'unknown', conditions: [{ type: 'expose', name: 'other', value: true, equality: '=' }] });
+    const errors = validateAutomation(automation([t]), lookup, { checkSourceProperties: true }).errors;
+    expect(errors.map((e) => e.path)).toEqual(['triggers.0.name', 'triggers.0.conditions.0.name']);
+  });
+
+  it('rejects a replacement source that already has an automation', () => {
+    expect(validateAutomation(automation([trigger()]), lookup, { occupiedIds: ['pir'] }).errors)
+      .toContainEqual({ path: 'id', message: 'This device already has an automation.' });
+  });
+});
+
+describe('inventory presentation helpers', () => {
+  it('identifies unready inventory rows and counts only runnable enabled automations', () => {
+    const ready = { ...automation([trigger()]), enabled: true };
+    const missing = { ...automation([trigger()]), enabled: true, status: 'missing-device' as const };
+    const unavailable = { ...automation([trigger()]), enabled: true, status: 'unavailable' as const };
+    const disabled = { ...automation([trigger()]), enabled: false };
+    expect(isAutomationUnready(ready)).toBe(false);
+    expect(isAutomationUnready(missing)).toBe(true);
+    expect(isAutomationUnready(unavailable)).toBe(true);
+    expect(automationStatusLabel(missing)).toBe('Device missing');
+    expect(automationStatusLabel(unavailable)).toBe('Unavailable');
+    expect(enabledRunnableCount([ready, missing, unavailable, disabled])).toBe(1);
   });
 });
 

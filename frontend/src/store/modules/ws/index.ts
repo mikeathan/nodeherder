@@ -35,9 +35,12 @@ const replyTypes: Readonly<Record<string, readonly string[]>> = {
   loadMetrics: ['metrics', 'operationFailed'],
   loadAppConfig: ['appConfig', 'operationFailed'],
   loadDashboardGroups: ['dashboardGroups', 'operationFailed'],
-  saveAutomation: operationAck,
+  saveAutomation: ['automations', 'operationFailed'],
   deleteAutomation: ['automations', 'operationFailed'],
   deleteAutomationTrigger: ['automationUpdated', 'operationFailed'],
+  retargetAutomation: ['automations', 'operationFailed'],
+  loadAutomationHistory: ['automationHistory', 'operationFailed'],
+  clearAutomationHistory: ['automationHistory', 'operationFailed'],
   deleteDeviceConfigOverride: operationAck,
   saveObservationIdentity: operationAck,
   deleteObservationIdentity: operationAck,
@@ -57,7 +60,7 @@ const requestTimeoutMs = 30_000;
 /** Bounds untrusted-reply memory; the oldest pending request is evicted first. */
 const maxPendingRequests = 128;
 
-type PendingRequest = { expected: readonly string[]; timer: Timer };
+type PendingRequest = { expected: readonly string[]; timer: Timer; event: string; automationId?: string };
 // Pending replies are transport bookkeeping, so they follow the module instance like the
 // reconnect resources and never enter Vuex state.
 const pendingByState = new WeakMap<WSClientState, Map<string, PendingRequest>>();
@@ -83,42 +86,82 @@ function releaseRequest(pending: Map<string, PendingRequest>, id: string) {
  * still reports connected raises one error after 30 s (spec 076 AC-09); a request lost to a
  * disconnect is released silently because the reconnect snapshot reloads the state.
  */
-function trackRequest(context: Context, id: string, event: string) {
+function trackRequest(context: Context, id: string, event: string, message: unknown) {
   if (!trackedRequests.has(event)) return;
   const pending = pendingRequests(context.state);
   if (pending.size >= maxPendingRequests) {
     const oldest = pending.keys().next().value;
     if (oldest !== undefined) releaseRequest(pending, oldest);
   }
+  const automationId =
+    message && typeof message === 'object' && 'automationId' in message && typeof (message as { automationId?: unknown }).automationId === 'string'
+      ? (message as { automationId: string }).automationId
+      : undefined;
   const timer = setTimeout(() => {
-    if (!pending.delete(id)) return;
+    const entry = pending.get(id);
+    if (!entry || !pending.delete(id)) return;
+    if (entry.event === 'loadAutomationHistory' && entry.automationId) {
+      const text = context.state.connectionStatus === 'connected'
+        ? 'The hub did not answer the history request in time. Try again.'
+        : 'Not connected to the hub. Reconnect and retry.';
+      context.dispatch('automations/setHistoryError', { id: entry.automationId, error: text }, { root: true });
+    }
     if (context.state.connectionStatus === 'connected') {
       context.dispatch('alerts/showError', `The hub did not answer the ${event} request in time. Try again.`, { root: true });
     }
   }, requestTimeoutMs);
-  pending.set(id, { expected: replyTypes[event] ?? [], timer });
+  pending.set(id, { expected: replyTypes[event] ?? [], timer, event, automationId });
 }
 
 /** Releases the matching pending request; an older hub that omits `replyTo` releases the
- * oldest entry expecting this response type, so an in-flight request is not falsely timed out. */
+ * oldest entry expecting this response type, preferring the request kind that produced the
+ * frame (a clear snapshot must not cancel an in-flight load timeout). */
 function settleRequest(context: Context, message: HubMessage) {
   const pending = pendingRequests(context.state);
   if (message.replyTo) {
     releaseRequest(pending, message.replyTo);
     return;
   }
-  for (const [id, entry] of pending) {
-    if (entry.expected.includes(message.type)) {
-      releaseRequest(pending, id);
-      return;
-    }
-  }
+  const candidates = [...pending.entries()].filter(([, entry]) => entry.expected.includes(message.type));
+  const preferred = message.type === 'automationHistory'
+    ? (message.payload && typeof message.payload === 'object' && (message.payload as { cleared?: unknown }).cleared
+      ? 'clearAutomationHistory'
+      : 'loadAutomationHistory')
+    : undefined;
+  const match = candidates.find(([, entry]) => entry.event === preferred) ?? candidates[0];
+  if (match) releaseRequest(pending, match[0]);
+}
+
+/** Drop cached history and show the offline state for open dialogs on a lost hub. */
+function resetHistoryOnDisconnect(context: Context) {
+  context.commit('automations/resetHistory', null, { root: true });
+  context.commit('automations/markHistoryOffline', null, { root: true });
 }
 
 /** Releases every pending request and its timer without user-visible noise. */
 function clearPendingRequests(context: Context) {
   const pending = pendingRequests(context.state);
+  for (const entry of pending.values()) {
+    if (entry.event === 'loadAutomationHistory' && entry.automationId) {
+      context.dispatch(
+        'automations/setHistoryError',
+        { id: entry.automationId, error: 'Not connected to the hub. Reconnect and retry.' },
+        { root: true }
+      );
+    }
+  }
   for (const id of [...pending.keys()]) releaseRequest(pending, id);
+}
+
+/** Maps a correlated failed history request to its bounded per-automation error state.
+ * Returns true when the frame was handled so the generic error toast is not duplicated. */
+function failPendingHistory(context: Context, message: HubMessage): boolean {
+  if (message.type !== 'operationFailed' || !message.replyTo) return false;
+  const entry = pendingRequests(context.state).get(message.replyTo);
+  if (!entry || (entry.event !== 'loadAutomationHistory' && entry.event !== 'clearAutomationHistory') || !entry.automationId) return false;
+  const text = typeof message.payload === 'string' && message.payload ? message.payload : 'History request failed.';
+  context.dispatch('automations/setHistoryError', { id: entry.automationId, error: text }, { root: true });
+  return true;
 }
 
 /** Spreads reconnects by ±20 % so several open tabs do not hit a restarting hub together. */
@@ -189,11 +232,12 @@ function isSilentWhenOffline(event: string): boolean {
 const actionEvents = new Map([
   ['automations', 'automations/init'], ['deviceList', 'hub/setDevices'],
   ['appConfig', 'hub/setAppConfig'], ['metrics', 'metrics/store'],
-  ['logger', 'console/addMessage'],
+  ['logger', 'console/addMessage'], ['automationHistory', 'automations/setHistory'],
 ]);
 const mutationEvents = new Map([
   [DEVICE_CONFIG_SAVE_RESULT, 'ws/setDeviceConfigSaveResult'],
-  ['automationUpdated', 'automations/update'], ['deviceUpdated', 'hub/updateDevice'],
+  ['automationUpdated', 'automations/update'], ['automationRun', 'automations/appendRun'],
+  ['deviceUpdated', 'hub/updateDevice'],
   // Complete, synchronized spatial snapshots; additive to deviceUpdated (spec 040).
   ['spatialTargets', 'hub/updateSpatialTargets'],
   // Validated wireless observation snapshot; unknown facets are ignored, not rejected (spec 064).
@@ -233,6 +277,7 @@ function decodeMessage(raw: string): HubMessage | null {
 
 function routeMessage(context: Context, message: HubMessage) {
   touchLastSynced(context);
+  const historyFailure = failPendingHistory(context, message);
   settleRequest(context, message);
   const action = actionEvents.get(message.type);
   if (action) {
@@ -245,6 +290,7 @@ function routeMessage(context: Context, message: HubMessage) {
     return;
   }
   if (message.type === 'operationFailed') {
+    if (historyFailure) return;
     const text = typeof message.payload === 'string' && message.payload ? message.payload : 'Operation failed';
     context.dispatch('alerts/showError', text, { root: true });
     context.dispatch(
@@ -287,6 +333,7 @@ function bindSocket(context: Context, socket: WebSocket) {
   socket.onclose = () => {
     if (!isCurrent()) return;
     clearPendingRequests(context);
+    resetHistoryOnDisconnect(context);
     scheduleReconnect(context);
   };
   // Browsers follow a failed handshake with close; close owns retry scheduling.
@@ -320,6 +367,7 @@ function disconnect(context: Context) {
   const current = resources(context.state);
   clearTimers(current);
   clearPendingRequests(context);
+  resetHistoryOnDisconnect(context);
   current.attempts = 0;
   const socket = context.state.socket;
   context.commit('setSocket', null);
@@ -368,7 +416,7 @@ export const WSClientModule: Module<WSClientState, RootState> = {
       const open = state.socket?.readyState === WebSocket.OPEN;
       const id = createUUID();
       commit('sendMessage', { event, message, id });
-      if (open) trackRequest(context, id, event);
+      if (open) trackRequest(context, id, event, message);
       if (!open && !isSilentWhenOffline(event)) {
         dispatch('alerts/showError', 'Not connected to the hub — the change was not sent. Try again once it reconnects.', { root: true });
       }

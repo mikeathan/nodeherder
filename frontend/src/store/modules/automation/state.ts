@@ -1,6 +1,18 @@
-import { AutomationMap } from '../../../types/automation.type';
+import { AutomationMap, AutomationRun } from '../../../types/automation.type';
 
 export interface AutomationModuleState {
   automationsMap: AutomationMap;
   initialized: boolean;
+  /** Bounded run history per automation id (spec 071); in-memory only. */
+  history: Record<string, AutomationRun[]>;
+  /** Automation ids whose history has been requested by this tab. */
+  historyLoaded: Record<string, boolean>;
+  /** Bounded read failure per automation id; cleared by a snapshot/retry. */
+  historyError: Record<string, string>;
+  /** Number of mounted history dialogs per id; live appends are gated on this. */
+  historyOpen: Record<string, number>;
+  /** Last applied history generation per id. */
+  historyGeneration: Record<string, number>;
+  /** Live records received after open but before the snapshot was applied. */
+  historyPending: Record<string, AutomationRun[]>;
 }

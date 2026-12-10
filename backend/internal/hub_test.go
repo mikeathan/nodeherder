@@ -23,6 +23,8 @@ import (
 	observationsmodel "node-herder/models/observations"
 	"node-herder/repository"
 	"node-herder/testing/hubharness"
+	"node-herder/utils"
+	"node-herder/utils/storage"
 	"os"
 	"os/signal"
 	"strconv"
@@ -33,7 +35,11 @@ import (
 	"time"
 )
 
-const browserDialID = "0x0000000000000001"
+const (
+	browserDialID   = "0x0000000000000001"
+	browserLightID  = "0x0000000000000002"
+	browserOrphanID = "0x00000000000000ff"
+)
 
 // drainChannel empties a buffered fixture queue without blocking.
 func drainChannel[T any](ch <-chan T) {
@@ -65,12 +71,10 @@ func TestAutomationBrowserHub(t *testing.T) {
 	if os.Getenv("NODEHERDER_BROWSER_HUB") != "1" {
 		t.Skip("only run as an isolated Playwright fixture")
 	}
-	if os.Getenv("DATA_DIR") == "" {
-		t.Setenv("DATA_DIR", t.TempDir())
-	}
-	if os.Getenv("LOGS_DIR") == "" {
-		t.Setenv("LOGS_DIR", t.TempDir())
-	}
+	// The browser fixture owns isolated data/log roots even when the caller
+	// exported DATA_DIR or LOGS_DIR for another purpose.
+	t.Setenv("DATA_DIR", t.TempDir())
+	t.Setenv("LOGS_DIR", t.TempDir())
 	hubPort := envInt("NODEHERDER_E2E_HUB_PORT", 4120)
 	frontendOrigin := envString("NODEHERDER_E2E_FRONTEND_ORIGIN", "http://localhost:4100")
 	for key, value := range map[string]string{
@@ -88,6 +92,12 @@ func TestAutomationBrowserHub(t *testing.T) {
 	t.Cleanup(func() { _ = bus.Close() })
 	h := hubharness.NewFromBridgeWithEventHub(t, browserBridge, 2, bus,
 		controllers.WithContext(ctx), controllers.WithAutomationHandlers(automations.DefaultAutomationHandlers(ctx)))
+	// Use the real disk-backed recipe store so the test routes can seed an
+	// orphaned recipe and survive a reload (spec 107).
+	serializer := automations.NewAutomationSerialiser()
+	automationStorage := storage.NewJsonDiskStorage(automations.AutomationsDir(), nil, serializer.Unmarshal)
+	h.Hub.WithAutomationStorage(automationStorage)
+	h.Hub.ReloadAutomations()
 	h.Seed(t, map[string]map[string]any{
 		"Test dial":  {"action": "idle", "linkquality": 100.0},
 		"Test light": {"state": "OFF", "brightness": 100.0},
@@ -190,11 +200,13 @@ func TestAutomationBrowserHub(t *testing.T) {
 		drainChannel(commands)
 		drainChannel(reports)
 		drainChannel(dialDone)
-		err := h.EventHub.DeleteAutomation(map[string]any{"id": browserDialID})
-		if err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+		// Remove recipes created by the automation browser specs and reload so
+		// their handlers are retired too.
+		for _, id := range []string{browserDialID, browserOrphanID, browserLightID} {
+			_ = automationStorage.Delete(id)
+			h.Hub.ClearAutomationHistory(id)
 		}
+		h.Hub.ReloadAutomations()
 		// A failed run can leave the light ON. Report it OFF through the same lane
 		// as a device confirmation so the next case starts from the seeded state.
 		lightMu.Lock()
@@ -219,6 +231,54 @@ func TestAutomationBrowserHub(t *testing.T) {
 				return
 			}
 		}
+	}))
+	router.POST("/api/__test/orphan", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controlMu.Lock()
+		defer controlMu.Unlock()
+		recipe := automations.NewDevice(browserOrphanID)
+		recipe.FriendlyName = "Orphaned dial"
+		recipe.SetEnabled(true)
+		trigger := automations.NewDeviceTrigger("state")
+		trigger.Conditions = []automations.Condition{&automations.ExposeCondition{
+			BaseCondition: *automations.NewBaseCondition(automations.ExposeConditionType, utils.Equals),
+			Name:          "state",
+			Value:         "ON",
+		}}
+		action := automations.NewTriggerAction()
+		action.Id = browserLightID
+		action.Exposes = []*automations.MqttTriggerActionExpose{{Name: "state", Data: "OFF"}}
+		trigger.Actions = []automations.MqttAction{action}
+		recipe.Triggers = automations.TriggerList{trigger}
+		if err := automationStorage.Store(browserOrphanID, recipe); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		h.Hub.ReloadAutomations()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	router.POST("/api/__test/seed-dial", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controlMu.Lock()
+		defer controlMu.Unlock()
+		recipe := automations.NewDevice(browserDialID)
+		recipe.FriendlyName = "Seeded dial"
+		recipe.SetEnabled(true)
+		trigger := automations.NewDeviceTrigger("action")
+		trigger.Conditions = []automations.Condition{&automations.ExposeCondition{
+			BaseCondition: *automations.NewBaseCondition(automations.ExposeConditionType, utils.Equals),
+			Name:          "action",
+			Value:         "button_1_press_release",
+		}}
+		action := automations.NewTriggerAction()
+		action.Id = browserLightID
+		action.Exposes = []*automations.MqttTriggerActionExpose{{Name: "state", Data: "TOGGLE"}}
+		trigger.Actions = []automations.MqttAction{action}
+		recipe.Triggers = automations.TriggerList{trigger}
+		if err := automationStorage.Store(browserDialID, recipe); err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		h.Hub.ReloadAutomations()
+		w.WriteHeader(http.StatusNoContent)
 	}))
 	router.POST("/api/__test/dial", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		controlMu.Lock()

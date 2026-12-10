@@ -1,10 +1,10 @@
 <script setup lang="ts">
   /* Automations list (spec 007 US-04): summary sentence, on/off, run, edit and delete. */
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { RouteName } from '@/types/router';
   import { Automation } from '@/types/automation.type';
   import { canTriggerManually } from '@/contracts/automations';
-  import { describeTrigger } from '@/domain/automation';
+  import { automationStatusLabel, describeTrigger, enabledRunnableCount, isAutomationUnready } from '@/domain/automation';
   import { useAutomations } from '@/composables/useAutomations';
   import { findDevice } from '@/composables/useHub';
   import { confirm } from '@/composables/useConfirm';
@@ -15,12 +15,19 @@
   import UiIcon from '@/components/ui/UiIcon.vue';
   import UiToggle from '@/components/ui/UiToggle.vue';
   import UiChip from '@/components/ui/UiChip.vue';
+  import AutomationHistoryDialog from './AutomationHistoryDialog.vue';
   import { downloadAutomations } from '@/services/automation-export';
   import { copyToClipboard } from '@/utils/clipboard.utils';
   import { store } from '@/store';
 
   const { automations, loaded, setEnabled, remove, run } = useAutomations();
   const query = ref('');
+  const historyFor = ref<Automation | null>(null);
+
+  // Another tab may delete or re-target the recipe while its history is open.
+  watch(automations, (list) => {
+    if (historyFor.value && !list.some((automation) => automation.id === historyFor.value!.id)) historyFor.value = null;
+  });
 
   const rows = computed(() => {
     const q = query.value.trim().toLowerCase();
@@ -29,15 +36,20 @@
       .sort((a, b) => a.friendlyname.localeCompare(b.friendlyname, undefined, { sensitivity: 'base' }))
       .map((a) => {
         const device = findDevice(a.id);
-        const runnable = a.triggers?.length === 1 && canTriggerManually(a.triggers[0]) ? a.triggers[0] : null;
+        const unready = isAutomationUnready(a);
+        const runnable = !unready && a.triggers?.length === 1 && canTriggerManually(a.triggers[0]) ? a.triggers[0] : null;
         return {
           automation: a,
           icon: device ? deviceIcon(device) : ICONS.automation,
-          deviceName: device?.friendly_name ?? 'Device not found',
+          deviceName: device?.friendly_name ?? (a.status === 'missing-device' ? 'Source device missing' : 'Device not found'),
           summary: describeTrigger(a, a.triggers?.[0], findDevice),
           more: Math.max(0, (a.triggers?.length ?? 0) - 1),
           scheduled: (a.schedules?.length ?? 0) > 0,
           runnable,
+          unready,
+          statusLabel: automationStatusLabel(a),
+          statusTone: a.status === 'missing-device' ? ('danger' as const) : ('warn' as const),
+          issue: a.issue ?? '',
         };
       });
   });
@@ -63,11 +75,16 @@
     const ok = await confirm({ title: `Delete “${a.friendlyname}”?`, message: 'The automation and all its triggers are removed from the hub.', confirmLabel: 'Delete', danger: true });
     if (ok) remove(a.id);
   }
+
+  /** Close the row's secondary-action disclosure after a choice. */
+  function closeActions(event: Event) {
+    (event.currentTarget as HTMLElement).closest('details')?.removeAttribute('open');
+  }
 </script>
 
 <template>
   <div>
-    <UiPageHeader title="Automations" :subtitle="`${automations.length} automations · ${automations.filter((a) => a.enabled).length} on`">
+    <UiPageHeader title="Automations" :subtitle="`${automations.length} automations · ${enabledRunnableCount(automations)} on`">
       <template #actions>
         <UiButton v-if="automations.length" icon="export" @click="exportAll">Export all</UiButton>
         <UiButton variant="primary" icon="add" :to="{ name: RouteName.Creator }">New automation</UiButton>
@@ -94,19 +111,31 @@
           <span class="nh-auto-t">
             <b class="nh-auto-name">{{ r.automation.friendlyname }}</b>
             <small>{{ r.automation.description || r.deviceName }}</small>
+            <small v-if="r.unready && r.issue" class="nh-auto-issue">{{ r.issue }}</small>
             <span class="nh-auto-sum">{{ r.summary }}<em v-if="r.more"> +{{ r.more }} more trigger{{ r.more === 1 ? '' : 's' }}</em></span>
           </span>
         </RouterLink>
         <div class="nh-auto-side">
+          <UiChip v-if="r.unready" :tone="r.statusTone" icon="warn">{{ r.statusLabel }}</UiChip>
           <UiChip v-if="r.scheduled" icon="schedule" tone="info">Scheduled</UiChip>
           <UiButton v-if="r.runnable" size="sm" icon="run" @click="run(r.automation, r.runnable.name)">Run</UiButton>
-          <UiButton size="sm" variant="ghost" icon="export" :label="`Export ${r.automation.friendlyname}`" @click="exportOne(r.automation)" />
-          <UiButton size="sm" variant="ghost" icon="copy" :label="`Copy ${r.automation.friendlyname} ID`" @click="copyId(r.automation)" />
-          <UiToggle :model-value="r.automation.enabled" :label="`${r.automation.friendlyname} on`" @update:model-value="setEnabled(r.automation, $event)" />
-          <UiButton size="sm" variant="ghost" icon="delete" class="is-danger" :label="`Delete ${r.automation.friendlyname}`" @click="onDelete(r.automation)" />
+          <UiToggle v-if="!r.unready" :model-value="r.automation.enabled" :label="`${r.automation.friendlyname} on`" @update:model-value="setEnabled(r.automation, $event)" />
+          <details class="nh-auto-more">
+            <summary class="nh-btn is-sm is-icon" :aria-label="`More actions for ${r.automation.friendlyname}`" title="More actions">
+              <UiIcon name="more" />
+            </summary>
+            <div class="nh-auto-more-menu">
+              <UiButton size="sm" variant="ghost" icon="history" :label="`History for ${r.automation.friendlyname}`" @click="closeActions($event); historyFor = r.automation" />
+              <UiButton size="sm" variant="ghost" icon="export" :label="`Export ${r.automation.friendlyname}`" @click="closeActions($event); exportOne(r.automation)" />
+              <UiButton size="sm" variant="ghost" icon="copy" :label="`Copy ${r.automation.friendlyname} ID`" @click="closeActions($event); copyId(r.automation)" />
+              <UiButton size="sm" variant="ghost" icon="delete" class="is-danger" :label="`Delete ${r.automation.friendlyname}`" @click="closeActions($event); onDelete(r.automation)" />
+            </div>
+          </details>
         </div>
       </li>
     </ul>
+
+    <AutomationHistoryDialog v-if="historyFor" :key="historyFor.id" :automation="historyFor" @close="historyFor = null" />
   </div>
 </template>
 
@@ -123,10 +152,35 @@
   .nh-auto-ic { display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: var(--nh-radius-m); background: var(--nh-accent-soft); color: var(--nh-accent); flex: none; }
   .nh-auto-t { display: flex; flex-direction: column; min-width: 0; }
   .nh-auto-t small { color: var(--nh-text-muted); }
+  .nh-auto-issue { overflow-wrap: anywhere; }
   .nh-auto-sum { margin-top: 0.3rem; font-size: 0.82rem; color: var(--nh-text-muted); }
   .nh-auto-sum em { color: var(--nh-accent); font-style: normal; }
   .nh-auto-side { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; }
+  .nh-auto-more { position: relative; }
+  .nh-auto-more > summary { list-style: none; }
+  .nh-auto-more > summary::-webkit-details-marker { display: none; }
+  .nh-auto-more-menu {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.35rem);
+    z-index: 30;
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    min-width: 10rem;
+    padding: 0.4rem;
+    background: var(--nh-surface);
+    border: var(--nh-border-w) solid var(--nh-border-strong);
+    border-radius: var(--nh-radius-m);
+    box-shadow: var(--nh-shadow-2);
+  }
   .nh-skel-card { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem; }
+  @media (pointer: coarse) {
+    .nh-auto-side :deep(.nh-btn.is-sm) { min-width: 2.5rem; min-height: 2.5rem; }
+    .nh-auto :deep(.nh-toggle) { height: 2.5rem; }
+    .nh-auto :deep(.nh-toggle-knob) { top: 50%; transform: translateY(-50%); }
+    .nh-auto :deep(.nh-toggle[aria-checked='true'] .nh-toggle-knob) { transform: translate(1.3rem, -50%); }
+  }
   @media (max-width: 640px) {
     .nh-auto-side { flex-basis: 100%; justify-content: flex-end; padding-top: 0.5rem; border-top: var(--nh-border-w) solid var(--nh-border); }
   }

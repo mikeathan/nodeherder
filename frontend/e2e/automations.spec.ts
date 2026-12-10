@@ -37,8 +37,9 @@ test.describe('automations', () => {
     await signInAutomationHub(page, ui.editor.path(dial));
     // An empty saved recipe must reopen as an editable list, not crash on null.
     await ui.editor.removeTrigger(page);
+    const beforeEmptySave = ws.received.length;
     await ui.editor.save(page);
-    await ws.waitForReceived('operationSuccess');
+    await expect.poll(() => ws.received.slice(beforeEmptySave).some((frame) => frame.type === 'automations')).toBeTruthy();
     await ui.automations.open(page, 'Test dial');
     await page.reload();
     await expect(ui.editor.enabled(page)).toBeVisible();
@@ -68,8 +69,8 @@ test.describe('automations', () => {
     expect(saved.payload.triggers).toHaveLength(1);
     expect(saved.payload.triggers[0].actions[0].exposes).toEqual([{ name: 'state', data: 'TOGGLE' }]);
     expect(saved.payload.triggers[0].actions[0]).not.toHaveProperty('delay');
-    await expect.poll(() => ws.received.slice(beforeSave).filter((f) => f.type === 'operationSuccess' || f.type === 'operationFailed')
-      .map((f) => f.type === 'operationFailed' ? f.payload : f.type)).toEqual(['operationSuccess']);
+    await expect.poll(() => ws.received.slice(beforeSave).filter((f) => f.type === 'automations' || f.type === 'operationFailed')
+      .map((f) => f.type === 'operationFailed' ? f.payload : f.type)).toEqual(['automations']);
 
     // Reopen and reload from the backend, proving persistence through its real serializer.
     await expect(page).toHaveURL(/\/viewer$/);
@@ -107,8 +108,9 @@ test.describe('automations', () => {
     const dial = '0x0000000000000001';
     await signInAutomationHub(page, ui.editor.path(dial));
     await ui.editor.removeTrigger(page);
+    const beforeEmptySave = ws.received.length;
     await ui.editor.save(page);
-    await ws.waitForReceived('operationSuccess');
+    await expect.poll(() => ws.received.slice(beforeEmptySave).some((frame) => frame.type === 'automations')).toBeTruthy();
     await ui.automations.open(page, 'Test dial');
     await page.reload();
     await ui.editor.addTrigger(page).click();
@@ -136,8 +138,8 @@ test.describe('automations', () => {
       message: 'The sunset lamp turned on',
       priority: 3,
     });
-    await expect.poll(() => ws.received.slice(beforeSave).filter((f) => f.type === 'operationSuccess' || f.type === 'operationFailed')
-      .map((f) => f.type === 'operationFailed' ? f.payload : f.type)).toEqual(['operationSuccess']);
+    await expect.poll(() => ws.received.slice(beforeSave).filter((f) => f.type === 'automations' || f.type === 'operationFailed')
+      .map((f) => f.type === 'operationFailed' ? f.payload : f.type)).toEqual(['automations']);
 
     // Reopen from the hub: sun WHEN + notify THEN survive the round-trip.
     await expect(page).toHaveURL(/\/viewer$/);
@@ -158,5 +160,76 @@ test.describe('automations', () => {
     await ui.editor.save(page);
     const saved = await ws.waitForSent('saveAutomation');
     expect(saved.payload).toEqual(original);
+  });
+
+  test('an orphaned recipe is visible and re-targets to a replacement device', { tag: '@responsive' }, async ({ page, ws }) => {
+    const orphan = '0x00000000000000ff';
+    const light = '0x0000000000000002';
+    await signInAutomationHub(page, ui.automations.path);
+    const seeded = await page.request.post(`${AUTOMATION_HUB_API}/__test/orphan`);
+    expect(seeded.status()).toBe(204);
+    await page.reload();
+
+    const orphanRow = page.locator(`[data-automation="${orphan}"]`);
+    await expect(orphanRow).toBeVisible();
+    await expect(orphanRow).toContainText('Device missing');
+    await expect(orphanRow.getByRole('button', { name: /^Run/ })).toHaveCount(0);
+    await expect(orphanRow.getByRole('switch')).toHaveCount(0);
+
+    await orphanRow.locator('.nh-auto-name').click();
+    await expect(page).toHaveURL(new RegExp(`/editor/${orphan}$`));
+    await expect(page.getByText('Cannot run yet')).toBeVisible();
+    await expect(ui.editor.source(page)).toBeVisible();
+
+    // Saving without a source is blocked and sends nothing.
+    await ui.editor.save(page);
+    await expect(page.locator('#auto-source-err')).toContainText('Choose a replacement device for this automation.');
+    expect(ws.sentOf('retargetAutomation')).toHaveLength(0);
+
+    await ui.editor.source(page).selectOption({ label: 'Test light' });
+    await ui.editor.save(page);
+    await page.getByRole('dialog', { name: /Move .*Test light/ }).getByRole('button', { name: 'Move automation' }).click();
+    await expect(page).toHaveURL(/\/viewer$/);
+
+    const movedRow = page.locator(`[data-automation="${light}"]`);
+    await expect(movedRow).toBeVisible();
+    await expect(movedRow).toContainText('Test light');
+    await expect(page.locator(`[data-automation="${orphan}"]`)).toHaveCount(0);
+
+    // The move is persistent and saves the recipe disabled for review.
+    await page.reload();
+    await expect(page.locator(`[data-automation="${light}"]`)).toContainText('Test light');
+    await page.locator(`[data-automation="${light}"] .nh-auto-name`).click();
+    await expect(page.getByRole('switch', { name: 'Automation on' })).not.toBeChecked();
+    await expect(page.getByRole('link', { name: 'Test light' })).toBeVisible();
+  });
+
+  test('run history shows device runs live and clears', { tag: '@smoke' }, async ({ page }) => {
+    const dial = '0x0000000000000001';
+    await signInAutomationHub(page, ui.automations.path);
+    const seeded = await page.request.post(`${AUTOMATION_HUB_API}/__test/seed-dial`);
+    expect(seeded.status()).toBe(204);
+    await page.reload();
+
+    const row = page.locator(`[data-automation="${dial}"]`);
+    await expect(row).toBeVisible();
+    expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/dial`)).ok()).toBeTruthy();
+    await row.locator('summary').click();
+    await row.getByRole('button', { name: 'History for Test dial' }).click();
+
+    const dialog = page.getByRole('dialog', { name: 'Run history' });
+    await expect(dialog).toBeVisible();
+    await expect(dialog.locator('.nh-history-row')).toHaveCount(1);
+    await expect(dialog.locator('.nh-history-row')).toContainText('Device');
+    await expect(dialog.locator('.nh-history-row')).toContainText('Completed');
+
+    // A run while the dialog is open arrives over the automationRun event.
+    expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/dial`)).ok()).toBeTruthy();
+    await expect(dialog.locator('.nh-history-row')).toHaveCount(2);
+
+    await dialog.getByRole('button', { name: 'Clear history' }).click();
+    await expect(dialog.getByText('Clear all run records? The automation stays enabled.')).toBeVisible();
+    await dialog.getByRole('button', { name: 'Clear history' }).click();
+    await expect(dialog.getByText('No runs since hub start.')).toBeVisible();
   });
 });

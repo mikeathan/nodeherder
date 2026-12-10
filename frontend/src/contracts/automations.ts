@@ -47,8 +47,12 @@ export class DeviceAutomation implements Automation {
 
 /** The editor represents no wait as zero; the hub expects the optional delay absent. */
 export function automationPayload(automation: Automation): Automation {
+  const recipe = { ...automation };
+  // Inventory-only fields are not recipe data; never echo them to the hub/mock.
+  delete recipe.status;
+  delete recipe.issue;
   return {
-    ...automation,
+    ...recipe,
     triggers: automation.triggers.map((trigger) => ({
       ...trigger,
       actions: trigger.actions.map((action) => {

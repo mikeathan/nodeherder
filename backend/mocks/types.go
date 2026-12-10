@@ -145,7 +145,7 @@ func (w *MockEventHub) OnBridgePermitJoin(action func(p interface{}) error) {
 	fmt.Println("MockEventHub: OnBridgePermitJoin")
 }
 
-func (w *MockEventHub) OnSaveAutomation(action func(p interface{}) error) {
+func (w *MockEventHub) OnSaveAutomation(action func(p interface{}) (interface{}, error)) {
 	fmt.Println("MockEventHub: OnSaveAutomation")
 }
 
@@ -155,6 +155,18 @@ func (w *MockEventHub) OnDeleteAutomation(action func(p interface{}) (interface{
 
 func (w *MockEventHub) OnDeleteAutomationTrigger(action func(p interface{}) (interface{}, error)) {
 	fmt.Println("MockEventHub: OnDeleteAutomationTrigger")
+}
+
+func (w *MockEventHub) OnLoadAutomationHistory(action func(p interface{}) (interface{}, error)) {
+	fmt.Println("MockEventHub: OnLoadAutomationHistory")
+}
+
+func (w *MockEventHub) OnClearAutomationHistory(action func(p interface{}) (interface{}, error)) {
+	fmt.Println("MockEventHub: OnClearAutomationHistory")
+}
+
+func (w *MockEventHub) OnRetargetAutomation(action func(p interface{}) (interface{}, error)) {
+	fmt.Println("MockEventHub: OnRetargetAutomation")
 }
 
 func (w *MockEventHub) OnLoadMetrics(action func(interface{}) (interface{}, error)) {
@@ -491,7 +503,7 @@ func (w *NopWsServer) OnLoadDevices(action func() interface{}) {
 	fmt.Println("WsServer: Mocked OnLoadDevices")
 }
 
-func (w *NopWsServer) OnSaveAutomation(action func(p interface{}) error) {
+func (w *NopWsServer) OnSaveAutomation(action func(p interface{}) (interface{}, error)) {
 	fmt.Println("WsServer: Mocked OnSaveAutomation")
 }
 
@@ -501,6 +513,18 @@ func (w *NopWsServer) OnDeleteAutomation(action func(p interface{}) (interface{}
 
 func (w *NopWsServer) OnDeleteAutomationTrigger(action func(p interface{}) (interface{}, error)) {
 	fmt.Println("Empty OnDeleteAutomationTrigger")
+}
+
+func (w *NopWsServer) OnLoadAutomationHistory(action func(p interface{}) (interface{}, error)) {
+	fmt.Println("Empty OnLoadAutomationHistory")
+}
+
+func (w *NopWsServer) OnClearAutomationHistory(action func(p interface{}) (interface{}, error)) {
+	fmt.Println("Empty OnClearAutomationHistory")
+}
+
+func (w *NopWsServer) OnRetargetAutomation(action func(p interface{}) (interface{}, error)) {
+	fmt.Println("Empty OnRetargetAutomation")
 }
 
 func (w *NopWsServer) OnLoadAppConfig(action func() (interface{}, error)) {

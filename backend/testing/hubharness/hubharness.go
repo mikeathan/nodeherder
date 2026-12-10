@@ -35,14 +35,14 @@ type EventHub struct {
 	ws.EventHub
 	mu               sync.Mutex
 	setValue         func(p interface{}) error
-	saveAutomation   func(p interface{}) error
+	saveAutomation   func(p interface{}) (interface{}, error)
 	saveHubSettings  func(p interface{}) (interface{}, error)
 	deleteAutomation func(p interface{}) (interface{}, error)
 	broadcast        func(eventName string, data interface{})
 	broadcastErr     error
 }
 
-func (h *EventHub) OnSaveAutomation(action func(p interface{}) error) {
+func (h *EventHub) OnSaveAutomation(action func(p interface{}) (interface{}, error)) {
 	h.mu.Lock()
 	h.saveAutomation = action
 	h.mu.Unlock()
@@ -54,7 +54,8 @@ func (h *EventHub) SaveAutomation(p interface{}) error {
 	h.mu.Lock()
 	action := h.saveAutomation
 	h.mu.Unlock()
-	return action(p)
+	_, err := action(p)
+	return err
 }
 
 func (h *EventHub) OnSaveHubSettings(action func(p interface{}) (interface{}, error)) {
