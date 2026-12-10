@@ -1,7 +1,7 @@
 # Restored and offline device presentation — research and design note
 
 Status: Design investigation for review. No implementation is authorised by this note.
-Related: [spec 102](../specs/102-last-known-device-state/spec.md), [mock](mocks/restored-device-availability.html).
+Related: [spec 102](../../specs/102-last-known-device-state/spec.md), [mock](mocks/restored-device-availability.html).
 
 ## Problem
 
@@ -103,9 +103,10 @@ The restore grace is the one open decision:
 ## Mock
 
 Open [restored-device-availability.html](mocks/restored-device-availability.html) in a
-browser. It shows the current-vs-proposed tile, online / starting / not-reporting /
-offline / unknown tiles, device cards, the detail dialog, the attention list and the
-filter chips. All values and names are synthetic.
+browser, or view the [rendered screenshot](mocks/restored-device-availability.png). It
+shows the current-vs-proposed tile, online / starting / not-reporting / offline /
+unknown tiles, device cards, the detail dialog, the attention list and the filter chips.
+All values and names are synthetic.
 
 ## Follow-up
 
