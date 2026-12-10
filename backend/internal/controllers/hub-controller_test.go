@@ -1357,8 +1357,8 @@ func TestImportDashboardGroupsMessage(t *testing.T) {
 	newGroup2.AddDeviceExpose("0x0000000000000011", "energy")
 
 	wantDashboardGroups := map[string]*settings.DashboardGroup{
-		"Test Area 1": newGroup,
-		"Test Area 3 group":  newGroup2,
+		"Test Area 1":       newGroup,
+		"Test Area 3 group": newGroup2,
 	}
 	eventHub.Broadcast(ws.ImportDashboardGroups, wantDashboardGroups)
 	wg.Wait()
