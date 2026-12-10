@@ -288,6 +288,21 @@ describe('connection lifecycle', () => {
   await store.dispatch('ws/connect');
   expect(FakeSocket.instances).toHaveLength(1);
  });
+ test('production without an explicit URL derives wss from the page', async () => {
+  const previousUrl = process.env.VITE_WS_BASE_URL;
+  const previousWindow = (globalThis as any).window;
+  process.env.VITE_WS_BASE_URL = '';
+  (globalThis as any).window = { location: { protocol: 'https:', host: 'hub.example' } };
+  try {
+   await store.dispatch('ws/connect');
+   expect(FakeSocket.last!.url).toBe('wss://hub.example/ws');
+  } finally {
+   if (previousUrl === undefined) delete process.env.VITE_WS_BASE_URL;
+   else process.env.VITE_WS_BASE_URL = previousUrl;
+   if (previousWindow === undefined) delete (globalThis as any).window;
+   else (globalThis as any).window = previousWindow;
+  }
+ });
  test('hung first handshake times out at ten seconds and recovers', async () => {
   await store.dispatch('ws/connect');
   jest.advanceTimersByTime(9999);

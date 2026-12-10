@@ -12,14 +12,16 @@ exposing it beyond the LAN.
 
 | Component | Container (Compose) | Default host port | Purpose |
 | --- | --- | --- | --- |
-| nginx / SPA | `nodeherder-frontend` | `80` | Serves the UI and proxies `/api/`, `/api/mcp*` and `/ws` to the backend |
+| nginx / SPA | `nodeherder-frontend` | `80` (HTTP mode); `127.0.0.1:8080` with `--tls` | Serves the UI; in HTTP mode proxy `/api/`, `/api/mcp*` and `/ws` to the backend (Caddy does this with `--tls`) |
+| Caddy (optional) | `nodeherder-caddy` | `80/443` | TLS termination and HTTP→HTTPS redirect with `--tls` |
 | Backend | `nodeherder-backend` | none (internal `:4110`) | HTTP/WebSocket/MCP, automations, storage, health |
 | Mosquitto | `nodeherder-mqtt` | `1883` | MQTT broker for Zigbee2MQTT and the backend |
 | Zigbee2MQTT | `zigbee2mqtt` | `8089` | Zigbee bridge and device network |
 
 Compose uses the `core` and `ui` profiles under one project (default `nodeherder`).
 `manage-stack.sh` combines them for `all`; `backend` includes Mosquitto and Zigbee2MQTT.
-The backend port is deliberately unpublished; use the frontend proxy or container exec.
+The backend port is deliberately unpublished; use the frontend proxy (or Caddy with
+`--tls`) or container exec.
 
 Persistent state:
 
@@ -30,6 +32,7 @@ Persistent state:
 | `backend/logs/` | Application log files |
 | `${DATA_ROOT}/mqtt/` | Broker configuration, credentials, data and logs |
 | `${DATA_ROOT}/zigbee2mqtt-data/` | Zigbee network and Zigbee2MQTT configuration |
+| `${DATA_ROOT}/caddy/` | Optional TLS CA/certificates and Caddy autosave (not in backend backups) |
 | Docker volumes `nodeherder_integration-secrets`, `nodeherder_device-provider-secrets` | Managed keyrings (excluded from backups by default) |
 
 ## Daily checks
@@ -42,9 +45,14 @@ docker compose --profile core exec backend /backend/nodeherder -healthcheck
 ./scripts/manage-stack.sh logs backend --tail 100
 ```
 
+For a `--tls` deployment, add `--tls` to every manager command (`status all --tls`,
+`logs frontend --tls`, and so on). Without it the manager does not load the overlay and
+only warns that `nodeherder-caddy` is still running.
+
 A healthy hub shows:
 
-- the four containers running (or the native target active);
+- the core containers running (four, plus `nodeherder-caddy` with `--tls`) or the
+  native target active;
 - `manage-stack.sh status` exit 0;
 - the backend healthcheck exit 0;
 - no repeating error/reconnect loop in the backend or Zigbee2MQTT logs.
@@ -196,6 +204,26 @@ window unless you can separate failures during verification.
    start also starts the backend and mqtt for this reason.
 4. Check host port 80 and any upstream reverse proxy.
 5. If the backend is up but unhealthy, check MQTT/broker readiness below.
+
+### TLS certificate, redirect or trust problems
+
+1. Confirm the deployment uses `--tls` and `./scripts/manage-stack.sh status` includes
+   `nodeherder-caddy`; read `./scripts/manage-stack.sh logs frontend --tls --tail 100`.
+2. A browser warning in internal-CA mode is expected until the client trusts the root
+   certificate. Export it with `./scripts/manage-stack.sh tls-ca --to nodeherder-ca.crt`
+   and follow [HTTPS with the TLS profile](setup.md#https-with-the-tls-profile). Check
+   that the URL hostname exactly matches `NODEHERDER_HOSTNAME`.
+3. If HTTP does not redirect, another process owns port 80 or Caddy failed to start.
+   Check `docker compose ... ps caddy` and the container logs.
+4. In ACME mode, check public DNS for `NODEHERDER_HOSTNAME`, inbound ports 80/443 and
+   `TLS_EMAIL`. HSTS is sent only after a publicly trusted certificate is issued. DNS-01
+   is not supported by the stock image.
+5. Mixed-content or `wss` failures usually mean the frontend bundle still contains an
+   absolute HTTP `VITE_*` override; rebuild the frontend with the same-origin default or
+   an HTTPS override.
+6. Do not delete `${DATA_ROOT}/caddy` to fix a warning unless re-trusting every device is
+   acceptable; it contains the internal CA and certificates, including the CA private
+   key. Copying it is sensitive; use `tls-ca` when you only need the public certificate.
 
 ### Sign-in loops, CORS or callback errors
 

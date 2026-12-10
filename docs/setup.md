@@ -131,7 +131,9 @@ OFFLINE_STRICT_LOCAL=false
 ```
 
 Use a strong random JWT secret, for example output from `openssl rand -base64 32`.
-For HTTPS deployments, replace both URLs with the actual HTTPS origin/callback.
+For HTTPS deployments, replace both URLs with the actual HTTPS origin/callback. The
+Compose TLS profile does this automatically (spec 108); native/manual terminators still
+need the values updated here.
 
 Optional machine-to-machine credentials:
 
@@ -168,6 +170,7 @@ For local sign-in, use OFFLINE_STRICT_LOCAL=true and the matching configuration:
 | Direct localhost/LAN over HTTP, without Nginx | Unset/empty | Unset/false |
 | Docker Nginx over HTTP via `scripts/manage-stack.sh` | Edge subnet default (`172.30.0.0/24`) | Unset/false |
 | Docker Nginx over HTTP started by hand | Edge subnet default | Unset/false |
+| Docker Caddy TLS via `--tls` | Edge subnet default | true (set by the overlay) |
 | Nginx terminating HTTPS | Edge subnet default | true |
 
 The code defaults are empty proxy trust and false for the Secure-cookie override;
@@ -238,6 +241,7 @@ Host Node/Git are optional for deployment; Node from `.nvmrc` is needed for scri
 | `backup` | Stop the backend, write an archive, restart it |
 | `restore` | Stop the backend, replace data/config from an archive, restart it |
 | `compact` | Stop the backend, compact its databases, restart it |
+| `tls-ca` | Write the internal CA certificate to `--to FILE` (TLS mode) |
 | `status` | Show running and stopped containers |
 | `logs` | Last 100 lines per service; optional `--tail N\|all`/`--follow` |
 | `validate` | Quiet configuration check; no Docker daemon needed |
@@ -256,6 +260,9 @@ nginx can resolve the upstream, and the one Compose file still interpolates the 
 it is a preview, not validation. `validate` avoids printing resolved configuration;
 service logs may still contain sensitive information. `--no-color`/`NO_COLOR` disable
 terminal colors; redirected output is plain. `--no-cache` applies to build/rebuild.
+`--tls` adds the Caddy HTTPS edge for `frontend`/`all` scope (see
+[HTTPS with the TLS profile](#https-with-the-tls-profile)); `tls-ca` writes the
+internal root certificate to the path given with `--to`.
 
 Partial `down` uses stop/remove, retaining the shared network for the other stack.
 Full `down` removes the combined project's containers/network. Neither deletes
@@ -268,8 +275,8 @@ Node helper derives it from Git/package metadata; without host Node, package ver
 is used. `start` does not inject a version when building missing images. Docker builds
 use Node 24 and the Go version pinned in `go.mod` (the backend builder and the
 `golang` image tag are checked in CI). Runtime images are pinned in the Compose files:
-Mosquitto `2.0.23`, Zigbee2MQTT `2.14.4`, nginx `1.31.10-alpine`; Renovate updates
-them through pull requests.
+Mosquitto `2.0.23`, Zigbee2MQTT `2.14.4`, nginx `1.31.10-alpine`, Caddy
+`2.10.2-alpine` (TLS profile); Renovate updates them through pull requests.
 Context-specific `.dockerignore` files exclude backend secrets/data and frontend
 dependencies/output; production Vite env files remain build inputs. Never put secrets
 in browser configuration.
@@ -370,12 +377,124 @@ Bash syntax checks on Ubuntu. Real container builds/device startup remain separa
 deployment-host checks. Lifecycle choices follow
 [Docker Compose](https://docs.docker.com/reference/cli/docker/compose/).
 
+### HTTPS with the TLS profile
+
+The default Compose deployment is HTTP. `--tls` adds a Caddy edge on ports 80/443,
+redirects HTTP to HTTPS, terminates TLS and proxies `/api/*` and `/ws` to the backend
+while nginx keeps serving the SPA. The application contract does not change.
+
+Configure the root `.env`:
+
+```dotenv
+# Lowercase DNS name, no trailing dot, resolving to this host (mDNS .local, router DNS
+# or /etc/hosts).
+NODEHERDER_HOSTNAME=nodeherder.local
+# internal = Caddy private CA; acme = public certificate (needs TLS_EMAIL).
+TLS_MODE=internal
+# TLS_EMAIL=ops@example.com
+```
+
+Then start or rebuild both stacks:
+
+```bash
+./scripts/manage-stack.sh rebuild all --tls
+# or, when images already exist:
+./scripts/manage-stack.sh start all --tls
+```
+
+**Keep `--tls` on every manager command for this stack**, including routine upgrades,
+restarts, status and logs:
+
+```bash
+./scripts/manage-stack.sh pull all --tls          # refresh images
+./scripts/manage-stack.sh rebuild all --tls       # pull/build and recreate
+./scripts/manage-stack.sh status all --tls
+./scripts/manage-stack.sh logs frontend --tls
+./scripts/manage-stack.sh restart all --tls
+./scripts/manage-stack.sh stop all --tls
+./scripts/manage-stack.sh down all --tls
+```
+
+Without `--tls`, Compose does not load the overlay: Caddy is treated as an orphan and
+the frontend would try to publish port 80 again. The manager prints a warning when it
+detects a leftover `nodeherder-caddy`, but it still cannot manage it without the flag.
+
+Before pulling, building or touching containers, the manager validates the hostname,
+`TLS_MODE`, ACME `TLS_EMAIL` and the debug port. An invalid value stops with a non-zero
+exit and no containers changed. `tls-ca` also refuses ACME mode because that deployment
+has no internal CA. Build/pull failures stop before `up`; a failure during `up` is
+reported by Compose and later steps are not run.
+
+This is **one-off configuration, repeated flag**: the hostname/mode in `.env`, the CA
+and certificates under `${DATA_ROOT}/caddy`, and the trusted root certificate on each
+device survive restarts and image upgrades. You only re-import the CA if you delete that
+data directory, change the hostname, or recreate the CA. ACME certificates renew
+automatically.
+
+In TLS mode the manager binds nginx to `127.0.0.1:${FRONTEND_HTTP_PORT:-8080}` for
+debugging and gives ports 80/443 to Caddy. `http://<hostname>/` redirects to HTTPS. The
+overlay owns that loopback port itself, so a manual Compose invocation does not need
+extra variables; it requires Compose 2.24+ for the `!override` merge.
+
+Export and trust the internal root certificate:
+
+```bash
+./scripts/manage-stack.sh tls-ca --to nodeherder-ca.crt
+```
+
+Only the public certificate is copied; the CA key stays in
+`${DATA_ROOT}/caddy/data`. Trust the file on each client:
+
+- **Linux / Chrome / Edge:** import it into the OS trust store (or use
+  `curl --cacert nodeherder-ca.crt` for scripted checks).
+- **Firefox:** it has its own store: Settings → Privacy & Security → Certificates →
+  View Certificates → Authorities → Import.
+- **Android:** Settings → Security → Encryption & credentials → Install a certificate →
+  CA certificate. Some Chrome versions only trust the system store; policy varies.
+- **iOS/iPadOS:** install the profile (AirDrop/email → Settings → General → VPN & Device
+  Management), then enable full trust in Settings → General → About → Certificate Trust
+  Settings.
+- **macOS:** Keychain Access → System → import → Always Trust.
+
+Restart the browser or device after installing. A certificate warning before trust is
+expected for the internal CA.
+
+ACME mode (`TLS_MODE=acme`) requires a public FQDN in `NODEHERDER_HOSTNAME`, `TLS_EMAIL`
+and inbound 80/443. Caddy obtains and renews a publicly trusted certificate using the
+standard HTTP-01/TLS-ALPN challenges and sends HSTS. DNS-01 is not supported by the
+stock Caddy image. Check `./scripts/manage-stack.sh logs frontend --tls` if issuance fails.
+
+The overlay sets `FRONTEND_BASE_URL`, `FRONTEND_ALLOWED_ORIGINS` and
+`OAUTH_CALLBACK_URL` to `https://<hostname>`. Add
+`https://<hostname>/api/auth/callback` to the Google OAuth client and remove the old HTTP
+entry once HTTP no longer serves the app. The built frontend uses same-origin API calls
+and derives `ws`/`wss` at runtime, so switching schemes does not need an image rebuild;
+explicit `VITE_API_BASE_URL`/`VITE_WS_BASE_URL` overrides still win.
+
+Caddy data persists under `${DATA_ROOT}/caddy/{data,config}`. Losing it regenerates the
+CA and requires re-trusting devices; it is not part of the backend backup archive. If
+you copy it to keep the trust relationship, treat the copy as a secret: the directory
+contains the internal CA private key, while `tls-ca` exports only the public root
+certificate. To return to HTTP, remove the Caddy containers and start without the overlay:
+
+```bash
+./scripts/manage-stack.sh down all --tls
+./scripts/manage-stack.sh start all
+```
+
+Caddy data stays on disk for a later re-enable. Remove HTTPS-only values from
+`backend/.env` if they were added by hand. Troubleshooting: a certificate warning usually
+means the CA is untrusted or the hostname does not match; mixed-content errors usually
+mean an old image built with absolute `http://` Vite URLs; 502/504 means the backend or
+frontend is not ready.
+
 ## Persistent data
 
 | Host path | Contents |
 | --- | --- |
 | `${DATA_ROOT}/mqtt/{config,data,log}/` | Broker configuration, credentials, data, logs |
 | `${DATA_ROOT}/zigbee2mqtt-data/` | Zigbee network/configuration |
+| `${DATA_ROOT}/caddy/{data,config}/` | Optional TLS CA/certificates and Caddy autosave |
 | `backend/configs/` | Application configuration |
 | `backend/data/` | Metrics and assistant history databases |
 | `backend/logs/` | Application logs |
@@ -453,10 +572,15 @@ docker compose --profile ui -f compose.yml up -d --build
 
 Alternatively, use `./scripts/manage-stack.sh rebuild frontend` from the repository root.
 
-It serves nginx on host port 80 and proxies `/api/` and `/ws` to `backend:4110` on the
-Compose edge network. Vite variables are embedded at build time; changing
-container environment alone does not update them. For a Node preview rather than the native nginx template, `npm run build` then `npm start`,
+In HTTP mode it serves nginx on host port 80 and proxies `/api/` and `/ws` to
+`backend:4110` on the Compose edge network; with `--tls`, Caddy owns 80/443 and nginx
+listens on loopback (see [HTTPS with the TLS profile](#https-with-the-tls-profile)).
+Vite variables are embedded at build time; the production default is same-origin, and
+changing container environment alone does not update explicit `VITE_*` overrides. For a
+Node preview rather than the native nginx template, `npm run build` then `npm start`,
 which requires `.env.production` and uses `PORT` (default 9080); it has no nginx API proxy.
+Because the production default is same-origin `/api`, add a `.env.production.local` with
+an absolute `VITE_API_BASE_URL`/`VITE_WS_BASE_URL` when previewing without a proxy.
 The supported native layout is in [`docs/service/`](service/README.md).
 
 ## Panel navigation
@@ -526,12 +650,14 @@ Upgrade native and Compose installs with the [upgrade runbook](upgrade.md).
 | Service | Host port | Interface |
 | --- | --- | --- |
 | Vite development UI | 4100 | HTTP |
-| Backend | none (Compose internal) | HTTP/WebSocket/MCP via nginx |
+| Backend | none (Compose internal) | HTTP/WebSocket/MCP via nginx or Caddy |
 | Mosquitto | 1883 | MQTT, published by Compose |
 | Zigbee2MQTT UI | 8089 | HTTP |
-| Container frontend | 80 | HTTP/nginx |
+| Container frontend | 80 (HTTP mode); `127.0.0.1:8080` with `--tls` | HTTP/nginx |
+| Caddy (optional, `--tls`) | 80/443 | HTTP redirect and HTTPS |
 
-Use HTTPS/WSS and appropriate reverse-proxy/firewall controls for deployment.
+Use the [TLS profile](#https-with-the-tls-profile) for HTTPS/WSS and appropriate
+reverse-proxy/firewall controls for deployment.
 Device context and MCP routes are open to loopback, private (RFC1918/ULA) and IPv6
 link-local callers and need a bearer token from anywhere else (`MCP_ACCESS`, see
 [integrations](integrations.md#mcp));

@@ -7,6 +7,7 @@ import type { RootState } from '../../state';
 import type { WSClientState } from './state';
 import type { ConnectionStatusType } from '@/types/connection.type';
 import { getEnv } from '@/config/env';
+import { resolveWebSocketUrl } from '@/utils/env.utils';
 import { restoreSession } from '@/services/auth.service';
 import { createUUID } from '@/utils/unique';
 
@@ -355,7 +356,10 @@ function connect(context: Context, { automatic = false } = {}) {
   const status = previous === 'idle' ? 'connecting' : automatic && previous === 'disconnected' ? 'disconnected' : 'reconnecting';
   context.commit('setConnectionStatus', status);
   try {
-    const next = markRaw(new WebSocket(getEnv('VITE_WS_BASE_URL')));
+    const next = markRaw(new WebSocket(resolveWebSocketUrl(
+      getEnv('VITE_WS_BASE_URL'),
+      typeof window === 'undefined' ? undefined : window.location,
+    )));
     context.commit('setSocket', next);
     bindSocket(context, next);
   } catch {

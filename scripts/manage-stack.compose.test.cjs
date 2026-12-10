@@ -12,12 +12,16 @@ test('real Compose configuration', {
   function fixture(t) {
     const root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'nodeherder compose ')));
     t.after(() => fs.rmSync(root, { recursive: true, force: true }));
-    for (const dir of ['scripts', 'backend', 'frontend', 'elsewhere', 'bin', '.docker']) {
-      fs.mkdirSync(path.join(root, dir));
+    for (const dir of ['scripts', 'backend', 'frontend', 'elsewhere', 'bin', '.docker', 'deploy/caddy']) {
+      fs.mkdirSync(path.join(root, dir), { recursive: true });
     }
-    for (const file of ['scripts/manage-stack.sh', 'compose.yml', 'docker-compose.backend-dev.yml', 'docker-compose.connections.yml']) {
+    for (const file of ['scripts/manage-stack.sh', 'compose.yml', 'docker-compose.tls.yml', 'docker-compose.backend-dev.yml', 'docker-compose.connections.yml']) {
       fs.copyFileSync(path.join(__dirname, '..', file), path.join(root, file));
     }
+    for (const file of ['entrypoint.sh', 'Caddyfile.internal.caddy', 'Caddyfile.acme.caddy']) {
+      fs.copyFileSync(path.join(__dirname, '..', 'deploy/caddy', file), path.join(root, 'deploy/caddy', file));
+    }
+    fs.chmodSync(path.join(root, 'deploy/caddy/entrypoint.sh'), 0o755);
     fs.writeFileSync(path.join(root, 'backend/.env'), 'MQTT_USER=test\nMQTT_PASS=fixture-only\n');
     fs.writeFileSync(path.join(root, 'backend/.env.production'), 'APP_ENV=production\n');
     fs.writeFileSync(path.join(root, 'backend/.env.development'), 'APP_ENV=development\n');
@@ -39,8 +43,9 @@ exec "$NODEHERDER_COMPOSE_BINARY" "$@"
     const run = (cmd, args, overrides = {}) => spawnSync(cmd, args, {
       cwd: path.join(root, 'elsewhere'), env: { ...env, ...overrides }, encoding: 'utf8', timeout: 15000,
     });
-    const composeConfig = (overrides = {}, extraFiles = []) => run('docker', [
-      'compose', '--project-directory', root, '--profile', 'core', '--profile', 'ui',
+    const composeConfig = (overrides = {}, extraFiles = [], profiles = ['core', 'ui']) => run('docker', [
+      'compose', '--project-directory', root,
+      ...profiles.flatMap(profile => ['--profile', profile]),
       '-f', path.join(root, 'compose.yml'),
       ...extraFiles.flatMap(file => ['-f', path.join(root, file)]),
       'config', '--format', 'json',
@@ -225,5 +230,89 @@ exec "$NODEHERDER_COMPOSE_BINARY" "$@"
     assert.match(compose, new RegExp(`timeout: ${timeout}`));
     assert.match(compose, new RegExp(`start_period: ${startPeriod}`));
     assert.match(compose, new RegExp(`retries: ${retries}`));
+  });
+
+  await t.test('TLS overlay adds pinned Caddy, HTTPS backend origins and owns the frontend port', t => {
+    const f = fixture(t);
+    const r = f.composeConfig({
+      NODEHERDER_HOSTNAME: 'hub.example', TLS_MODE: 'internal',
+    }, ['docker-compose.tls.yml'], ['core', 'ui', 'tls']);
+    assert.equal(r.status, 0, r.stderr);
+    const model = JSON.parse(r.stdout), services = model.services;
+    assert.deepEqual(services.caddy.profiles, ['tls']);
+    assert.equal(services.caddy.image, 'caddy:2.10.2-alpine');
+    assert.deepEqual(services.caddy.ports.map(p => String(p.published)).sort(), ['443', '80']);
+    assert.ok(services.caddy.volumes.some(v => v.source === path.join(f.env.DATA_ROOT, 'caddy/data') && v.target === '/data'));
+    assert.ok(services.caddy.volumes.some(v => v.target === '/etc/caddy' && v.read_only === true));
+    assert.ok(services.caddy.depends_on.backend);
+    assert.ok(services.caddy.depends_on.frontend);
+    assert.ok(Object.hasOwn(services.caddy.networks, 'edge'));
+    assert.equal(services.backend.environment.FRONTEND_BASE_URL, 'https://hub.example');
+    assert.equal(services.backend.environment.FRONTEND_ALLOWED_ORIGINS, 'https://hub.example');
+    assert.equal(services.backend.environment.OAUTH_CALLBACK_URL, 'https://hub.example/api/auth/callback');
+    assert.equal(services.backend.environment.AUTH_COOKIE_SECURE, 'true');
+    // The overlay replaces the base :80 publish even without manager env variables.
+    assert.deepEqual(services.frontend.ports.map(p => `${p.host_ip}:${p.published}:${p.target}`), ['127.0.0.1:8080:80']);
+    assert.equal(services.caddy.logging.driver, 'json-file');
+    assert.equal(services.caddy.logging.options['max-size'], '10m');
+  });
+
+  await t.test('TLS Caddy configs keep routing, streaming and HSTS boundaries', () => {
+    const dir = path.join(__dirname, '..', 'deploy', 'caddy');
+    const internal = fs.readFileSync(path.join(dir, 'Caddyfile.internal.caddy'), 'utf8');
+    const acme = fs.readFileSync(path.join(dir, 'Caddyfile.acme.caddy'), 'utf8');
+    for (const [name, config] of [['internal', internal], ['acme', acme]]) {
+      assert.match(config, /@events path \/api\/mcp\/events/, name);
+      assert.match(config, /flush_interval -1/, name);
+      assert.match(config, /@hub path \/api\/\* \/ws/, name);
+      assert.match(config, /reverse_proxy backend:4110/, name);
+      assert.match(config, /reverse_proxy frontend:80/, name);
+      assert.match(config, /header_up X-Real-IP \{remote_host\}/, name);
+      assert.match(config, /encode zstd gzip/, name);
+      assert.match(config, /X-Content-Type-Options nosniff/, name);
+      assert.match(config, /Referrer-Policy same-origin/, name);
+    }
+    assert.match(internal, /tls internal/);
+    assert.doesNotMatch(internal, /Strict-Transport-Security/);
+    assert.match(acme, /email \{\$TLS_EMAIL\}/);
+    assert.match(acme, /Strict-Transport-Security "max-age=31536000"/);
+    assert.doesNotMatch(acme, /tls internal/);
+  });
+
+  await t.test('Caddy entrypoint rejects unsafe host/mode settings before serving', t => {
+    const f = fixture(t);
+    const log = path.join(f.root, 'caddy-args');
+    fs.writeFileSync(path.join(f.root, 'bin/caddy'), `#!/bin/sh
+printf '%s\\n' "$@" > "$MOCK_CADDY_LOG"
+`, { mode: 0o755 });
+    const runEntry = (overrides) => f.run('/bin/sh', [path.join(f.root, 'deploy/caddy/entrypoint.sh')], {
+      PATH: `${path.join(f.root, 'bin')}:${process.env.PATH}`, MOCK_CADDY_LOG: log, ...overrides,
+    });
+    const badMode = runEntry({ NODEHERDER_HOSTNAME: 'hub.example', TLS_MODE: 'off', TLS_EMAIL: '' });
+    assert.notEqual(badMode.status, 0);
+    assert.match(badMode.stderr, /TLS_MODE must be internal or acme/);
+    const badHost = runEntry({ NODEHERDER_HOSTNAME: 'https://hub.example', TLS_MODE: 'internal' });
+    assert.notEqual(badHost.status, 0);
+    assert.match(badHost.stderr, /lowercase DNS name/);
+    for (const host of ['Hub.Example', 'hub.example.', 'bad_host', '-bad.example', 'bad-.example', 'a..b']) {
+      const invalid = runEntry({ NODEHERDER_HOSTNAME: host, TLS_MODE: 'internal' });
+      assert.notEqual(invalid.status, 0, host);
+      assert.match(invalid.stderr, /NODEHERDER_HOSTNAME/, host);
+    }
+    const acmeLocal = runEntry({ NODEHERDER_HOSTNAME: 'nodeherder.local', TLS_MODE: 'acme', TLS_EMAIL: 'ops@example.com' });
+    assert.notEqual(acmeLocal.status, 0);
+    assert.match(acmeLocal.stderr, /\.local/);
+    const acmeIp = runEntry({ NODEHERDER_HOSTNAME: '192.0.2.10', TLS_MODE: 'acme', TLS_EMAIL: 'ops@example.com' });
+    assert.notEqual(acmeIp.status, 0);
+    assert.match(acmeIp.stderr, /not an IP address/);
+    const noEmail = runEntry({ NODEHERDER_HOSTNAME: 'hub.example', TLS_MODE: 'acme', TLS_EMAIL: '' });
+    assert.notEqual(noEmail.status, 0);
+    assert.match(noEmail.stderr, /TLS_EMAIL is required/);
+    const badEmail = runEntry({ NODEHERDER_HOSTNAME: 'hub.example', TLS_MODE: 'acme', TLS_EMAIL: 'not-an-email' });
+    assert.notEqual(badEmail.status, 0);
+    assert.match(badEmail.stderr, /not a valid email/);
+    const ok = runEntry({ NODEHERDER_HOSTNAME: 'hub.example', TLS_MODE: 'internal', TLS_EMAIL: '' });
+    assert.equal(ok.status, 0, ok.stderr);
+    assert.match(fs.readFileSync(log, 'utf8'), /run\n--config\n\/etc\/caddy\/Caddyfile\.internal\.caddy\n--adapter\ncaddyfile/);
   });
 });

@@ -135,11 +135,12 @@ sudo chown -R root:root /opt/nodeherder/frontend/dist
 sudo nginx -t && sudo systemctl reload nginx
 ```
 
-### Third-party pins (Mosquitto, Zigbee2MQTT, nginx)
+### Third-party pins (Mosquitto, Zigbee2MQTT, nginx, Caddy)
 
 [`compose.yml`](../compose.yml) pins Mosquitto `2.0.23` and Zigbee2MQTT `2.14.4`;
-[`frontend/Dockerfile`](../frontend/Dockerfile) pins nginx `1.31.10-alpine`. Renovate opens
-PRs for updates; prefer those over hand-edits. To bump deliberately:
+[`frontend/Dockerfile`](../frontend/Dockerfile) pins nginx `1.31.10-alpine`;
+[`docker-compose.tls.yml`](../docker-compose.tls.yml) pins Caddy `2.10.2-alpine`.
+Renovate opens PRs for updates; prefer those over hand-edits. To bump deliberately:
 
 1. Change only the relevant image tag or Dockerfile base (one component per change).
 2. `docker compose config -q` and `./scripts/manage-stack.sh validate all`.
@@ -235,6 +236,9 @@ and keep the `.restore-old-<timestamp>` directories until the hub is healthy.
 
 ## 7. Post-upgrade verification
 
+For a `--tls` deployment, add `--tls` to every manager command in this section and in
+the upgrade-order examples above; otherwise Compose does not manage the Caddy edge.
+
 ```bash
 # Compose
 ./scripts/manage-stack.sh status
@@ -258,6 +262,12 @@ Then check, in order:
 6. Integrations and MCP still respond (if enabled).
 7. The sidebar/version label shows the expected release.
 8. Take a fresh backup and only then delete old rollback directories and `.restore-old-*`.
+
+With `--tls`, also confirm `nodeherder-caddy` is running, HTTPS loads without a
+certificate warning on a trusted device, HTTP still redirects, and the WebSocket
+reconnects. Caddy data under `${DATA_ROOT}/caddy` is not rebuilt by an upgrade; leave it
+in place to keep the existing internal CA. A Caddy image bump does not require re-trust,
+but recreating that directory does.
 
 If a check fails, capture `status`/logs, roll back the component, and do not overwrite the
 pre-upgrade backup. Restore data only after identifying what changed.

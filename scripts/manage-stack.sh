@@ -10,6 +10,7 @@ NO_CACHE=false
 CONNECTIONS=false
 FIX_OWNERSHIP=false
 FOLLOW=false
+TLS=false
 TAIL=100
 TAIL_SET=false
 COLOR=true
@@ -37,6 +38,7 @@ usage() {
     '  backup     Stop the backend, write an archive and restart it' \
     '  restore    Stop the backend, replace data/config from an archive and restart it' \
     '  compact    Stop the backend, compact its databases and restart it' \
+    '  tls-ca     Write the internal CA certificate to --to PATH (TLS mode)' \
     '  status     Show selected containers, including stopped ones' \
     '  logs       Show selected logs (last 100 lines per service)' \
     '  validate   Validate Compose configuration without a daemon' \
@@ -44,8 +46,9 @@ usage() {
     '  --dry-run    Print commands only; no Docker/config/daemon checks' \
     '  --no-cache   Disable build cache (build/rebuild only)' \
     '  --connections Use a pre-provisioned read-only host keyring instead of managed Docker keys' \
+    '  --tls        Add the Caddy HTTPS edge (frontend/all only)' \
     '  --fix-ownership Repair managed data/log and keyring ownership (start/rebuild only)' \
-    '  --to DIR     Backup destination (backup only; default backups/)' \
+    '  --to PATH    Backup destination (backup) or CA output file (tls-ca)' \
     '  --from FILE  Archive to restore (restore only)' \
     '  --include-keys Include managed keyring volumes in a backup' \
     '  --image-tag TAG Use a published application image tag (start/pull only)' \
@@ -58,6 +61,8 @@ usage() {
     'backend includes backend, mqtt, zigbee2mqtt; frontend includes frontend.' \
     'all uses compose.yml core/ui profiles as one project. Run from any directory.' \
     'Backend 4110 is internal; use the frontend proxy for /api, /mcp and /ws.' \
+    'TLS: NODEHERDER_HOSTNAME (default nodeherder.local), TLS_MODE=internal|acme, TLS_EMAIL.' \
+    '  --tls moves the public listener to Caddy on 80/443; export the root CA with tls-ca.' \
     'TRUSTED_PROXY_CIDRS defaults to the edge subnet NODEHERDER_EDGE_SUBNET.' \
     'start/rebuild check backend/data and backend/logs ownership on Linux (container UID 65532).' \
     'backup/restore/compact stop the backend; they require an existing stack.' \
@@ -89,12 +94,13 @@ while (($#)); do
     --dry-run) DRY_RUN=true ;;
     --no-cache) NO_CACHE=true ;;
     --connections) CONNECTIONS=true ;;
+    --tls) TLS=true ;;
     --fix-ownership) FIX_OWNERSHIP=true ;;
     --follow) FOLLOW=true ;;
     --no-color) COLOR=false ;;
     --include-keys) INCLUDE_KEYS=true ;;
     --to)
-      (($# >= 2)) || die "--to needs a directory."
+      (($# >= 2)) || die "--to needs a value."
       BACKUP_TO=$2; BACKUP_TO_SET=true; shift ;;
     --from)
       (($# >= 2)) || die "--from needs an archive path."
@@ -116,10 +122,14 @@ done
 
 case "$ACTION" in
   help) usage; exit 0 ;;
-  start|stop|down|restart|pull|build|rebuild|backup|restore|compact|status|logs|validate) ;;
+  start|stop|down|restart|pull|build|rebuild|backup|restore|compact|tls-ca|status|logs|validate) ;;
   *) die "Unknown action: $ACTION. Use --help." ;;
 esac
 case "$STACK" in all|backend|frontend) ;; *) die "Unknown stack: $STACK." ;; esac
+if [[ "$ACTION" == tls-ca ]]; then TLS=true; fi
+if $TLS && [[ "$STACK" == backend ]]; then
+  die "--tls needs frontend or all (Caddy serves the UI and API)."
+fi
 if $CONNECTIONS && [[ "$STACK" == frontend ]]; then die "--connections needs backend or all."; fi
 if $FIX_OWNERSHIP && [[ "$ACTION" != start && "$ACTION" != rebuild ]]; then
   die "--fix-ownership applies only to start/rebuild."
@@ -130,8 +140,11 @@ fi
 if { $FOLLOW || $TAIL_SET; } && [[ "$ACTION" != logs ]]; then
   die "--follow and --tail apply only to logs."
 fi
-if $BACKUP_TO_SET && [[ "$ACTION" != backup ]]; then
-  die "--to applies only to backup."
+if $BACKUP_TO_SET && [[ "$ACTION" != backup && "$ACTION" != tls-ca ]]; then
+  die "--to applies only to backup and tls-ca."
+fi
+if [[ "$ACTION" == tls-ca && "$BACKUP_TO_SET" != true ]]; then
+  die "tls-ca needs --to FILE."
 fi
 if [[ -n "$RESTORE_FROM" && "$ACTION" != restore ]]; then
   die "--from applies only to restore."
@@ -152,6 +165,97 @@ if [[ "$ACTION" == backup || "$ACTION" == restore || "$ACTION" == compact ]] && 
   die "$ACTION needs backend or all."
 fi
 [[ "$TAIL" == all || "$TAIL" =~ ^[0-9]+$ ]] || die "Invalid --tail: $TAIL."
+
+# Read a setting with shell environment precedence over the root .env, matching Compose.
+env_value() {
+  local name="$1"
+  local value="${!name:-}"
+  if [[ -z "$value" && -f "$ROOT_DIR/.env" ]]; then
+    value=$(sed -n "s/^${name}=//p" "$ROOT_DIR/.env" | tail -n 1)
+  fi
+  printf '%s' "$value"
+}
+
+# Normalise the TLS hostname before Compose renders HTTPS origins. The backend compares
+# origins as exact strings, so an uppercase or trailing-dot name would load the UI but
+# 403 CSRF-protected writes.
+normalize_tls_hostname() {
+  local host label old_ifs
+  host=$(env_value NODEHERDER_HOSTNAME)
+  host="${host:-nodeherder.local}"
+  host="${host,,}"
+  host="${host%.}"
+  [[ ${#host} -le 253 ]] || die "NODEHERDER_HOSTNAME is longer than 253 characters."
+  [[ "$host" =~ ^[a-z0-9]([a-z0-9.-]*[a-z0-9])?$ ]] || die \
+    "NODEHERDER_HOSTNAME must be a lowercase DNS name without a scheme, port or path."
+  [[ "$host" != *..* ]] || die "NODEHERDER_HOSTNAME must not contain empty labels."
+  old_ifs=$IFS
+  IFS=.
+  for label in $host; do
+    [[ ${#label} -le 63 && "$label" != -* && "$label" != *- ]] || die \
+      "NODEHERDER_HOSTNAME has an invalid DNS label: $label"
+  done
+  IFS=$old_ifs
+  export NODEHERDER_HOSTNAME="$host"
+}
+
+# Fail before Compose pulls/builds/starts when the TLS settings cannot work. Caddy also
+# re-checks these for manual overlay users, but a manager start must not leave a
+# restarting edge behind.
+validate_tls_settings() {
+  local mode email
+  normalize_tls_hostname
+
+  mode=$(env_value TLS_MODE)
+  mode="${mode:-internal}"
+  case "$mode" in
+    internal|acme) ;;
+    *) die "TLS_MODE must be internal or acme, got '$mode'." ;;
+  esac
+  export TLS_MODE="$mode"
+
+  [[ "$mode" == acme ]] || return 0
+
+  case "$NODEHERDER_HOSTNAME" in
+    *.*) ;;
+    *) die "TLS_MODE=acme needs a public FQDN, got $NODEHERDER_HOSTNAME." ;;
+  esac
+  case "$NODEHERDER_HOSTNAME" in
+    *.local) die "TLS_MODE=acme cannot issue a certificate for a .local hostname." ;;
+  esac
+  case "$NODEHERDER_HOSTNAME" in
+    *[!0-9.]*) ;;
+    *) die "TLS_MODE=acme needs a DNS name, not an IP address." ;;
+  esac
+
+  email=$(env_value TLS_EMAIL)
+  [[ -n "$email" ]] || die "TLS_EMAIL is required when TLS_MODE=acme."
+  case "$email" in
+    *[!A-Za-z0-9@._+-]*|*@*@*|@*|*@) die "TLS_EMAIL is not a valid email address: $email" ;;
+    *@*) ;;
+    *) die "TLS_EMAIL is not a valid email address: $email" ;;
+  esac
+  export TLS_EMAIL="$email"
+}
+
+if $TLS; then
+  if [[ "$ACTION" == tls-ca ]]; then
+    tls_mode=$(env_value TLS_MODE)
+    tls_mode="${tls_mode:-internal}"
+    [[ "$tls_mode" == internal ]] || die \
+      "tls-ca only exports the internal CA (TLS_MODE=$tls_mode)."
+  fi
+  validate_tls_settings
+  # Caddy owns the public 80/443 listeners. The overlay binds nginx to loopback for
+  # debugging; keep the port configurable but never on Caddy's ports.
+  FRONTEND_HTTP_PORT="${FRONTEND_HTTP_PORT:-8080}"
+  [[ "$FRONTEND_HTTP_PORT" =~ ^[1-9][0-9]*$ ]] || die \
+    "FRONTEND_HTTP_PORT must be a number between 1 and 65535 without leading zeros."
+  (( FRONTEND_HTTP_PORT <= 65535 )) || die "FRONTEND_HTTP_PORT must be at most 65535."
+  (( FRONTEND_HTTP_PORT != 80 && FRONTEND_HTTP_PORT != 443 )) || die \
+    "FRONTEND_HTTP_PORT=${FRONTEND_HTTP_PORT} conflicts with the TLS edge; use another port."
+  export FRONTEND_HTTP_PORT
+fi
 
 CYAN=''
 GREEN=''
@@ -181,7 +285,9 @@ fi
 if [[ "$STACK" == frontend || "$STACK" == all ]]; then
   PROFILE_ARGS+=(--profile ui)
 fi
+if $TLS; then PROFILE_ARGS+=(--profile tls); fi
 COMPOSE+=("${PROFILE_ARGS[@]}" -f "$ROOT_DIR/compose.yml")
+if $TLS; then COMPOSE+=(-f "$ROOT_DIR/docker-compose.tls.yml"); fi
 SERVICES=()
 if [[ "$STACK" == backend || "$STACK" == all ]]; then
   SERVICES+=(backend mqtt zigbee2mqtt)
@@ -189,11 +295,12 @@ if [[ "$STACK" == backend || "$STACK" == all ]]; then
 fi
 if [[ "$STACK" == frontend || "$STACK" == all ]]; then
   SERVICES+=(frontend)
+  if $TLS; then SERVICES+=(caddy); fi
 fi
 # nginx resolves the static backend name at startup, so frontend starts its upstream
 # dependency. Stop/down/logs/status keep the caller's exact scope.
 UP_SERVICES=("${SERVICES[@]}")
-if [[ "$STACK" == frontend ]]; then UP_SERVICES=(backend mqtt frontend); fi
+if [[ "$STACK" == frontend ]]; then UP_SERVICES=(backend mqtt "${SERVICES[@]}"); fi
 
 # Node is optional on deployment hosts. Keep the existing git-aware helper when available.
 VERSION=
@@ -244,9 +351,14 @@ fi
 build_images() {
   local args=(build --pull --build-arg "APP_VERSION=$VERSION")
   if $NO_CACHE; then args+=(--no-cache); fi
+  # Caddy is a pinned external image; only the application images are built.
+  local targets=() service
+  for service in "${SERVICES[@]}"; do
+    [[ "$service" == caddy ]] || targets+=("$service")
+  done
   STEP="building application images"
   heading "Build version $VERSION"
-  run "${COMPOSE[@]}" "${args[@]}" "${SERVICES[@]}"
+  run "${COMPOSE[@]}" "${args[@]}" "${targets[@]}"
 }
 
 # Compose may normalize the project name, so ask Compose rather than deriving it from
@@ -441,7 +553,21 @@ run_compact() {
   fi
 }
 
+# A TLS stack leaves nodeherder-caddy running. Without --tls, Compose treats it as an
+# orphan, so a plain stop/down/restart would leave ports 80/443 bound. Warn instead of
+# silently doing the wrong thing.
+warn_leftover_tls() {
+  $TLS && return 0
+  $DRY_RUN && return 0
+  case "$ACTION" in start|stop|down|restart|status|logs|pull|build|rebuild) ;; *) return 0 ;; esac
+  command -v docker >/dev/null 2>&1 || return 0
+  if [[ -n "$(docker ps -q --filter 'name=^/nodeherder-caddy$' 2>/dev/null || true)" ]]; then
+    printf 'Warning: nodeherder-caddy is running from a previous --tls stack. Rerun with --tls to manage it.\n' >&2
+  fi
+}
+
 STEP="$ACTION services"
+warn_leftover_tls
 case "$ACTION" in
   start)
     if $IMAGE_MODE; then
@@ -487,6 +613,30 @@ case "$ACTION" in
     run_restore ;;
   compact)
     run_compact ;;
+  tls-ca)
+    STEP="reading the internal CA certificate"
+    heading "Internal CA certificate"
+    if $DRY_RUN; then
+      run "${COMPOSE[@]}" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt
+    else
+      [[ ! -d "$BACKUP_TO" ]] || die "tls-ca --to must be a file path, not a directory."
+      mkdir -p "$(dirname "$BACKUP_TO")"
+      tmp_ca="${BACKUP_TO}.tmp.$$"
+      if ! "${COMPOSE[@]}" exec -T caddy cat /data/caddy/pki/authorities/local/root.crt > "$tmp_ca"; then
+        rm -f "$tmp_ca"
+        die "Could not read the internal CA. Start the stack with --tls and TLS_MODE=internal first."
+      fi
+      first_line=$(head -n 1 "$tmp_ca" 2>/dev/null || true)
+      if [[ "$first_line" != '-----BEGIN CERTIFICATE-----' ]]; then
+        rm -f "$tmp_ca"
+        die "Caddy returned no certificate. Check TLS_MODE=internal and the caddy logs."
+      fi
+      if ! mv -f "$tmp_ca" "$BACKUP_TO"; then
+        rm -f "$tmp_ca"
+        die "Could not write the CA certificate to $BACKUP_TO."
+      fi
+      printf 'Wrote %s. Only the public certificate was copied; the CA key stays in Caddy data.\n' "$BACKUP_TO"
+    fi ;;
   status) run "${COMPOSE[@]}" ps --all "${SERVICES[@]}" ;;
   logs)
     LOG_ARGS=(logs --tail "$TAIL")

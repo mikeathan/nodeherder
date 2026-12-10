@@ -57,11 +57,15 @@ The application uses environment variables for configuration. Two environment fi
 - `.env.production` - Production environment settings
 
 Key environment variables:
-- `VITE_API_BASE_URL` - Backend API base including `/api` (for example `http://localhost:4110/api`)
-- `VITE_WS_BASE_URL` - WebSocket URL including `/ws` (for example `ws://localhost:4110/ws`)
+- `VITE_API_BASE_URL` — API base including `/api`. Production defaults to the
+  same-origin `/api`; set an absolute URL (for example `http://localhost:4110/api`) for a
+  split API origin.
+- `VITE_WS_BASE_URL` — WebSocket URL including `/ws`. The production default is empty:
+  the browser derives `ws://` or `wss://` from the page origin (for example
+  `ws://localhost:4110/ws` when set explicitly).
 
 Set local overrides in `.env.development.local`/`.env.production.local`.
-Vite embeds these values at build time. Docker lifecycle/nginx details: [setup guide](../docs/setup.md).
+Vite embeds explicit values at build time. Docker lifecycle/nginx details: [setup guide](../docs/setup.md).
 HTTP and WebSocket contracts: [API reference](../docs/api/README.md).
 
 ## Development

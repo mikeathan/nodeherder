@@ -118,4 +118,7 @@ nginx does not proxy either probe, so use loopback. Follow
   [proxy trust and recovery](../runtime-reliability.md#nginx-trust-and-coordinated-upgrade).
 - Native and Compose deployments use the same data-layout concepts. Compose does not publish
   4110; running both against one host risks port 80/edge conflicts and split data/broker state.
+- The `--tls` Caddy profile is Compose-only. A native nginx install can terminate TLS with
+  its own certificate and must then set `AUTH_COOKIE_SECURE=true` and the HTTPS
+  `FRONTEND_BASE_URL`/`FRONTEND_ALLOWED_ORIGINS`/`OAUTH_CALLBACK_URL` values.
 - These examples target systemd on Linux. macOS and other init systems are not covered.
