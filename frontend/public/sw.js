@@ -18,12 +18,13 @@ const SHELL = [
   '/icons/apple-touch-icon-180.png',
 ];
 
+// Updates wait for the next full reload/close. Skipping waiting here would let a new
+// worker delete the old cache while an open panel is still loading old chunks.
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches
       .open(CACHE)
       .then((cache) => Promise.allSettled(SHELL.map((url) => cache.add(url))))
-      .then(() => self.skipWaiting())
   );
 });
 
