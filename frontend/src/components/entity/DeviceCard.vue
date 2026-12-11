@@ -7,6 +7,7 @@
   import { freshnessMode } from '@/domain/devices/freshness';
   import { isKnownTime } from '@/domain/time';
   import { presentationStatusOf } from '@/composables/useHub';
+  import { PRESENTATION_LABEL, PRESENTATION_TONE } from '@/domain/devices/presentation';
   import { useNow } from '@/composables/useClock';
   import { deviceIcon } from '@/components/ui/icons';
   import UiIcon from '@/components/ui/UiIcon.vue';
@@ -19,22 +20,34 @@
   const props = defineProps<{ device: Device }>();
   const now = useNow();
   const presentation = computed(() => presentationStatusOf(props.device, now.value));
+  const tone = computed(() => PRESENTATION_TONE[presentation.value]);
   const rows = computed(() => measurementExposes(props.device).filter((e) => !e.name.startsWith('action')));
+  const headerLabel = computed(
+    () => `Open ${props.device.friendly_name} device page${presentation.value !== 'online' ? ` — ${PRESENTATION_LABEL[presentation.value]}` : ''}`
+  );
 </script>
 
 <template>
-  <article class="nh-dcard" :class="`is-${presentation}`" :data-device="device.id">
+  <article
+    class="nh-dcard"
+    :class="`is-${presentation}`"
+    :data-device="device.id"
+    :data-presentation="presentation"
+    :data-tone="tone">
     <RouterLink
       :to="{ name: RouteName.DevicePage, params: { id: device.id } }"
       class="nh-dcard-head"
-      :aria-label="`Open ${device.friendly_name} device page`"
+      :aria-label="headerLabel"
       :title="device.friendly_name">
       <span class="nh-dcard-ic"><UiIcon :path="deviceIcon(device)" /></span>
       <span class="nh-dcard-t">
         <b>{{ device.friendly_name }}</b>
         <small>{{ device.description || device.id }}</small>
       </span>
-      <DeviceStatusChip v-if="presentation !== 'online'" :device="device" :presentation="presentation" />
+      <!-- The link's aria-label already names the status; hide the visual chip from AT to avoid a duplicate announcement. -->
+      <span v-if="presentation !== 'online'" aria-hidden="true">
+        <DeviceStatusChip :device="device" :presentation="presentation" />
+      </span>
       <UiIcon name="chevronRight" class="nh-muted" />
     </RouterLink>
     <div v-if="presentation === 'offline' || presentation === 'disabled'" class="nh-overlay">
@@ -122,14 +135,32 @@
     background: color-mix(in srgb, var(--nh-surface-2) 45%, var(--nh-surface));
   }
   .is-offline .nh-overlay .nh-ic {
-    color: var(--nh-danger);
+    color: var(--nh-danger-strong);
   }
-  .is-not-reporting {
-    border-color: color-mix(in srgb, var(--nh-warn) 38%, transparent);
-    background: linear-gradient(180deg, var(--nh-warn-soft), transparent 65%), var(--nh-surface);
+  .is-not-reporting .nh-dcard-ic {
+    color: var(--nh-warn-strong);
+    background: var(--nh-warn-soft);
   }
-  .is-starting {
-    border-color: color-mix(in srgb, var(--nh-info) 32%, transparent);
+  .is-starting .nh-dcard-ic {
+    color: var(--nh-info-strong);
+    background: var(--nh-info-soft);
+  }
+  .is-offline .nh-dcard-ic {
+    color: var(--nh-danger-strong);
+    background: var(--nh-danger-soft);
+  }
+  .is-unknown .nh-dcard-ic {
+    color: var(--nh-text-muted);
+    background: var(--nh-surface-2);
+  }
+  .is-not-reporting :deep(.nh-chip.is-warn .nh-ic) {
+    color: var(--nh-warn-strong);
+  }
+  .is-starting :deep(.nh-chip.is-info .nh-ic) {
+    color: var(--nh-info-strong);
+  }
+  .is-offline :deep(.nh-chip.is-danger .nh-ic) {
+    color: var(--nh-danger-strong);
   }
   .nh-dcard-none {
     margin: 0;

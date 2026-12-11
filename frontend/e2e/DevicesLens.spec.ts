@@ -1,4 +1,14 @@
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, waitForContentReady } from './support/fixtures';
+import type { Locator } from '@playwright/test';
+import { MOCK } from './support/mock';
+import { expectColorToken, expectContrast, expectDarkSurface, expectFlatSurface } from './support/contrast';
+
+/** Asserts the visual status chip is inside the aria-hidden wrapper. */
+async function expectHiddenStatusChip(card: Locator): Promise<void> {
+  const hidden = card.locator('.nh-dcard-head > span[aria-hidden="true"]');
+  await expect(hidden).toHaveCount(1);
+  await expect(hidden.locator('.nh-chip')).toHaveCount(1);
+}
 
 // Spec 072: the mobile All devices lens starts compact; filters expand on demand.
 test('mobile All devices keeps filters collapsed until requested', { tag: '@responsive' }, async ({ page }) => {
@@ -41,4 +51,295 @@ test('table header and row column counts match', async ({ page }) => {
     .evaluateAll((cells) => cells.reduce((total, cell) => total + (cell as HTMLTableCellElement).colSpan, 0));
   expect(rowSpan).toBe(headerCount);
   await expect(table.locator('tbody tr').first().locator('td[colspan="2"]')).toHaveCount(1);
+});
+
+// Spec 111/112: a restored device past the restore grace is Not reporting, not
+// Unknown or Offline; its flat card keeps values visible, labels them last-known,
+// and shows the status chip without a gradient wash.
+test('restored unknown device becomes not reporting with last-known values', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.availability = 'unknown';
+    device.last_seen = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    device.exposes.brightness.data = 184;
+    await route.fulfill({ status: 200, contentType: 'application/json', json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  const icon = card.locator('.nh-dcard-ic');
+  const chip = card.locator('.nh-dcard-head .nh-chip');
+  await expect(card).toBeVisible();
+  await expect(card).toHaveClass(/is-not-reporting/);
+  await expect(card).toHaveAttribute('data-presentation', 'not-reporting');
+  await expect(card).toHaveAttribute('data-tone', 'warn');
+  await expectFlatSurface(card);
+  await expect(card.getByText('Not reporting', { exact: true })).toBeVisible();
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Not reporting$/);
+  await expectHiddenStatusChip(card);
+  await expect(chip).toBeVisible();
+  await expect(chip).toContainText('Not reporting');
+  await expect(card).toContainText(/72\s*%/);
+  await expectColorToken(icon, '--nh-warn-strong');
+  await expectColorToken(chip.locator('.nh-ic'), '--nh-warn-strong');
+  await expectContrast(icon, icon, 3, card);
+  await expectContrast(chip, chip, 4.5, card);
+  await expectContrast(chip.locator('.nh-ic'), chip, 3, card);
+  await expect(card).toContainText('Last known');
+  await expect(card).not.toContainText('Updated');
+  // Values stay visible for not-reporting (restored) devices — no offline overlay.
+  await expect(card).not.toContainText('Offline');
+  await expect(card).not.toContainText('No live values');
+
+  await page.goto('/groupdashboard?lens=devices&status=not-reporting');
+  await waitForContentReady(page);
+  await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Not reporting');
+  await expect(card).toBeVisible();
+  await page.goto('/groupdashboard?lens=devices&status=offline');
+  await waitForContentReady(page);
+  await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Offline');
+  await expect(page.locator('.nh-dcard').first()).toBeVisible();
+  await expect(card).toHaveCount(0);
+});
+
+test('starting device card shows the blue state cue', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.availability = 'unknown';
+    device.last_seen = new Date().toISOString();
+    device.exposes.brightness.data = 184;
+    await route.fulfill({ response, json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  const icon = card.locator('.nh-dcard-ic');
+  const chip = card.locator('.nh-dcard-head .nh-chip');
+  await expect(card).toHaveClass(/is-starting/);
+  await expect(card).toHaveAttribute('data-presentation', 'starting');
+  await expect(card).toHaveAttribute('data-tone', 'info');
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Starting$/);
+  await expectHiddenStatusChip(card);
+  await expect(chip).toContainText('Starting');
+  await expect(card).toContainText(/72\s*%/);
+  await expect(card).toContainText('Last known');
+  await expect(card).not.toContainText('Updated');
+  await expectFlatSurface(card);
+  await expectColorToken(icon, '--nh-info-strong');
+  await expectColorToken(chip.locator('.nh-ic'), '--nh-info-strong');
+  await expectContrast(icon, icon, 3, card);
+  await expectContrast(chip.locator('.nh-ic'), chip, 3, card);
+  await page.setViewportSize({ width: 360, height: 900 });
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await expect(chip).toBeVisible();
+});
+
+test('offline device card keeps the red state cue and overlay', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.availability = 'offline';
+    device.last_seen = new Date(Date.now() - 13 * 60 * 1000).toISOString();
+    await route.fulfill({ response, json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  const icon = card.locator('.nh-dcard-ic');
+  const chip = card.locator('.nh-dcard-head .nh-chip');
+  await expect(card).toHaveClass(/is-offline/);
+  await expect(card).toHaveAttribute('data-presentation', 'offline');
+  await expect(card).toHaveAttribute('data-tone', 'danger');
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Offline$/);
+  await expectHiddenStatusChip(card);
+  await expect(chip).toContainText('Offline');
+  await expect(card.locator('.nh-overlay')).toContainText('Offline');
+  await expectFlatSurface(card);
+  await expectColorToken(icon, '--nh-danger-strong');
+  await expectColorToken(chip.locator('.nh-ic'), '--nh-danger-strong');
+  await expectColorToken(card.locator('.nh-overlay .nh-ic'), '--nh-danger-strong');
+  await expectContrast(icon, icon, 3, card);
+  await expectContrast(card.locator('.nh-overlay .nh-ic'), card.locator('.nh-overlay'), 3, card);
+  await expectContrast(chip.locator('.nh-ic'), chip, 3, card);
+  await page.setViewportSize({ width: 360, height: 900 });
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await expect(chip).toBeVisible();
+});
+
+test('long device names keep the not-reporting card header stable', { tag: '@responsive' }, async ({ page }) => {
+  const longName = 'Test Light with an unusually long living room ceiling name';
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.friendly_name = longName;
+    device.availability = 'unknown';
+    device.last_seen = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    await route.fulfill({ response, json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  const name = card.locator('.nh-dcard-t b');
+  const icon = card.locator('.nh-dcard-ic');
+  const chip = card.locator('.nh-dcard-head .nh-chip');
+  await expect(card.locator('.nh-dcard-head')).toHaveAttribute('title', longName);
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(
+    new RegExp(`^Open ${longName} device page — Not reporting$`)
+  );
+  await expect(name).toHaveCSS('text-overflow', 'ellipsis');
+  await expect(name).toHaveCSS('white-space', 'nowrap');
+  await expectHiddenStatusChip(card);
+  await expect(chip).toContainText('Not reporting');
+  await expect(card).toHaveAttribute('data-tone', 'warn');
+  await expectColorToken(icon, '--nh-warn-strong');
+  await expectColorToken(chip.locator('.nh-ic'), '--nh-warn-strong');
+  await expectContrast(icon, icon, 3, card);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+
+  for (const width of [360, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+    expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    expect(await card.locator('.nh-dcard-head').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    await expect(name).toBeVisible();
+    await expect(chip).toBeVisible();
+    await expectColorToken(icon, '--nh-warn-strong');
+  }
+});
+
+test('unknown restore without a timestamp does not show values', async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.availability = 'unknown';
+    device.last_seen = '';
+    await route.fulfill({ status: 200, contentType: 'application/json', json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  const icon = card.locator('.nh-dcard-ic');
+  await expect(card).toHaveAttribute('data-presentation', 'unknown');
+  await expect(card).toHaveAttribute('data-tone', 'muted');
+  await expectFlatSurface(card);
+  await expect(card.getByText('Unknown', { exact: true })).toBeVisible();
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Unknown$/);
+  await expect(card).toContainText('No live values');
+  await expect(card.locator('.nh-dcard-rows')).toHaveCount(0);
+  await expectHiddenStatusChip(card);
+  await expectColorToken(icon, '--nh-text-muted');
+  await expectColorToken(card.locator('.nh-dcard-head .nh-chip .nh-ic'), '--nh-text-muted');
+  await expectContrast(icon, icon, 3, card);
+  await page.setViewportSize({ width: 360, height: 900 });
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await expect(card.locator('.nh-dcard-head .nh-chip')).toBeVisible();
+});
+
+test('disabled device card keeps the existing overlay and status cue', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const overrides = state.config.hub.devices.overrides ?? (state.config.hub.devices.overrides = {});
+    overrides[MOCK.livingRoomLight.id] = { ...(overrides[MOCK.livingRoomLight.id] ?? {}), id: MOCK.livingRoomLight.id, disabled: true };
+    await route.fulfill({ response, json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  await expect(card).toHaveClass(/is-disabled/);
+  await expect(card).toHaveAttribute('data-presentation', 'disabled');
+  await expect(card).toHaveAttribute('data-tone', 'muted');
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Disabled$/);
+  await expectHiddenStatusChip(card);
+  await expect(card.locator('.nh-dcard-head .nh-chip')).toContainText('Disabled');
+  await expect(card.locator('.nh-overlay')).toContainText('Disabled in device settings');
+  await expect(card.locator('.nh-dcard-rows')).toHaveCount(0);
+  await expectFlatSurface(card);
+  await expectColorToken(card.locator('.nh-dcard-head .nh-chip .nh-ic'), '--nh-text-muted');
+  await expectContrast(card.locator('.nh-dcard-head .nh-chip'), card.locator('.nh-dcard-head .nh-chip'), 4.5, card);
+  await expectContrast(card.locator('.nh-dcard-head .nh-chip .nh-ic'), card.locator('.nh-dcard-head .nh-chip'), 3, card);
+  await page.setViewportSize({ width: 360, height: 900 });
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+  expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  await expect(card.locator('.nh-dcard-head .nh-chip')).toBeVisible();
+});
+
+test('card status stays readable in dark mode', async ({ page }) => {
+  await page.addInitScript(() => {
+    localStorage.setItem('nodeherder_theme', JSON.stringify({
+      v: 1,
+      mode: 'dark',
+      theme: 'fleece',
+      accent: 'theme',
+      density: 'comfortable',
+      radius: 14,
+      fontScale: 100,
+      effects: true,
+    }));
+  });
+  let mode: 'not-reporting' | 'starting' | 'unknown' | 'offline' = 'not-reporting';
+  const lastSeen = (): string => {
+    if (mode === 'starting') return new Date().toISOString();
+    if (mode === 'unknown') return '';
+    return new Date(Date.now() - 30 * 60 * 1000).toISOString();
+  };
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.availability = mode === 'offline' ? 'offline' : 'unknown';
+    device.last_seen = lastSeen();
+    await route.fulfill({ response, json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  const iconTokens = {
+    'not-reporting': '--nh-warn-strong',
+    starting: '--nh-info-strong',
+    unknown: '--nh-text-muted',
+    offline: '--nh-danger-strong',
+  } as const;
+  const chipIconTokens = {
+    'not-reporting': '--nh-warn-strong',
+    starting: '--nh-info-strong',
+    unknown: '--nh-text-muted',
+    offline: '--nh-danger-strong',
+  } as const;
+  for (const next of ['not-reporting', 'starting', 'unknown', 'offline'] as const) {
+    mode = next;
+    if (next !== 'not-reporting') await page.reload();
+    await expect(card).toHaveAttribute('data-presentation', next);
+    const icon = card.locator('.nh-dcard-ic');
+    const chip = card.locator('.nh-dcard-head .nh-chip');
+    await expectColorToken(icon, iconTokens[next]);
+    await expectColorToken(chip.locator('.nh-ic'), chipIconTokens[next]);
+    await expectContrast(icon, icon, 3, card);
+    await expectContrast(chip, chip, 4.5, card);
+    await expectContrast(chip.locator('.nh-ic'), chip, 3, card);
+    await expectDarkSurface(card);
+    if (next === 'offline') {
+      await expectColorToken(card.locator('.nh-overlay .nh-ic'), '--nh-danger-strong');
+      await expectContrast(card.locator('.nh-overlay .nh-ic'), card.locator('.nh-overlay'), 3, card);
+    }
+  }
+});
+
+test('not-reporting devices stay visible in the table layout', async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.availability = 'unknown';
+    device.last_seen = new Date(Date.now() - 30 * 60 * 1000).toISOString();
+    await route.fulfill({ status: 200, contentType: 'application/json', json: state });
+  });
+  await signIn(page, '/devicelist');
+  const row = page.locator(`tr[data-device="${MOCK.livingRoomLight.id}"]`);
+  await expect(row).toContainText('Not reporting');
+  await expect(row).toContainText('Last known');
 });

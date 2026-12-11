@@ -1,0 +1,1150 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>NodeHerder — home tile offline redesign</title>
+    <style>
+      :root {
+        --radius-phone: 26px;
+        --radius-tile: 1.1rem;
+        --font: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+        --warn: #d98a00;
+        --warn-soft: rgb(217 138 0 / 18%);
+        --danger: #d93a3a;
+        --danger-soft: rgb(217 58 58 / 16%);
+        --info: #2f7fd6;
+        --info-soft: rgb(47 127 214 / 16%);
+        --ok: #2e9e5b;
+        --ok-soft: rgb(46 158 91 / 16%);
+      }
+      [data-mode='dark'] {
+        color-scheme: dark;
+        --bg: #0e2230;
+        --phone-bg: #0e2230;
+        --surface: #14303f;
+        --surface-2: #1b3d50;
+        --surface-3: #21485c;
+        --border: #23495e;
+        --border-strong: #33657f;
+        --text: #eef4f2;
+        --muted: #a4c3d1;
+        --faint: #6f93a3;
+        --accent: #5cc4ec;
+        --accent-soft: rgb(92 196 236 / 16%);
+        --panel: #10293a;
+        --page-bg: #0b1b26;
+        --shadow: 0 18px 46px rgb(0 0 0 / 34%);
+        --tile-shadow: 0 1px 2px rgb(0 0 0 / 28%);
+      }
+      [data-mode='light'] {
+        color-scheme: light;
+        --bg: #eef6fa;
+        --phone-bg: #eef6fa;
+        --surface: #ffffff;
+        --surface-2: #e2f0f7;
+        --surface-3: #d3e7f0;
+        --border: #cfe4ee;
+        --border-strong: #9cc6da;
+        --text: #0f2a38;
+        --muted: #4b6878;
+        --faint: #7b97a5;
+        --accent: #1b7fb0;
+        --accent-soft: rgb(27 127 176 / 12%);
+        --panel: #ffffff;
+        --page-bg: #e6f1f7;
+        --shadow: 0 18px 46px rgb(15 42 56 / 12%);
+        --tile-shadow: 0 1px 2px rgb(30 30 30 / 6%);
+      }
+      * {
+        box-sizing: border-box;
+      }
+      html {
+        font-family: var(--font);
+      }
+      body {
+        margin: 0;
+        color: var(--text);
+        background:
+          radial-gradient(70rem 45rem at 8% -10%, var(--accent-soft), transparent 65%),
+          radial-gradient(55rem 40rem at 110% 110%, var(--info-soft), transparent 70%),
+          var(--page-bg);
+        line-height: 1.45;
+      }
+      .page {
+        width: min(1240px, calc(100% - 32px));
+        margin: 0 auto;
+        padding: 34px 0 80px;
+      }
+      .eyebrow {
+        color: var(--accent);
+        font-size: 0.76rem;
+        font-weight: 700;
+        letter-spacing: 0.12em;
+        text-transform: uppercase;
+      }
+      h1 {
+        font-size: clamp(1.7rem, 4vw, 2.6rem);
+        line-height: 1.1;
+        margin: 0.35rem 0 0.7rem;
+        letter-spacing: -0.03em;
+      }
+      h2 {
+        font-size: 1.05rem;
+        margin: 0;
+        letter-spacing: -0.01em;
+      }
+      h3 {
+        font-size: 0.95rem;
+        margin: 0;
+      }
+      p {
+        margin: 0;
+      }
+      .lede {
+        color: var(--muted);
+        max-width: 78ch;
+        font-size: 0.95rem;
+      }
+      .hero-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.5rem;
+        margin-top: 1.1rem;
+      }
+      .jump {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 0.4rem;
+      }
+      .jump a,
+      .theme-toggle {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        border: 1px solid var(--border);
+        background: var(--panel);
+        color: var(--muted);
+        border-radius: 999px;
+        padding: 0.38rem 0.66rem;
+        font: 600 0.74rem var(--font);
+        text-decoration: none;
+        cursor: pointer;
+      }
+      .jump a:hover,
+      .theme-toggle:hover {
+        border-color: var(--border-strong);
+        color: var(--text);
+      }
+      .jump a[data-current='true'] {
+        border-color: color-mix(in srgb, var(--danger) 40%, transparent);
+        color: var(--danger);
+        background: var(--danger-soft);
+      }
+      .theme-toggle {
+        margin-left: auto;
+      }
+      .options {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(min(100%, 390px), 1fr));
+        gap: 22px;
+        margin-top: 30px;
+        align-items: start;
+      }
+      .option {
+        min-width: 0;
+        padding: 16px;
+        border: 1px solid var(--border);
+        border-radius: 20px;
+        background: var(--panel);
+        box-shadow: var(--shadow);
+      }
+      .option.is-current {
+        border-color: color-mix(in srgb, var(--danger) 34%, var(--border));
+      }
+      .option.is-recommended {
+        border-color: color-mix(in srgb, var(--ok) 42%, var(--border));
+      }
+      .option-head {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 0.45rem;
+        margin-bottom: 0.35rem;
+      }
+      .letter {
+        display: inline-grid;
+        place-items: center;
+        width: 1.55rem;
+        height: 1.55rem;
+        border-radius: 8px;
+        background: var(--surface-2);
+        border: 1px solid var(--border);
+        color: var(--muted);
+        font: 700 0.74rem var(--font);
+        flex: none;
+      }
+      .is-current .letter {
+        color: var(--danger);
+        border-color: color-mix(in srgb, var(--danger) 35%, transparent);
+        background: var(--danger-soft);
+      }
+      .is-recommended .letter {
+        color: var(--ok);
+        border-color: color-mix(in srgb, var(--ok) 38%, transparent);
+        background: var(--ok-soft);
+      }
+      .option-head h2 {
+        flex: 1;
+        min-width: 8rem;
+      }
+      .badge-flag {
+        border-radius: 999px;
+        padding: 0.18rem 0.46rem;
+        font: 700 0.62rem var(--font);
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .badge-flag.rec {
+        color: var(--ok);
+        background: var(--ok-soft);
+        border: 1px solid color-mix(in srgb, var(--ok) 35%, transparent);
+      }
+      .badge-flag.bad {
+        color: var(--danger);
+        background: var(--danger-soft);
+        border: 1px solid color-mix(in srgb, var(--danger) 35%, transparent);
+      }
+      .option-note {
+        color: var(--muted);
+        font-size: 0.78rem;
+        min-height: 2.5em;
+        margin-bottom: 0.9rem;
+      }
+      /* Phone frame ---------------------------------------------------- */
+      .phone {
+        width: 100%;
+        max-width: 360px;
+        margin: 0 auto;
+        overflow: hidden;
+        border-radius: var(--radius-phone);
+        border: 1px solid var(--border-strong);
+        background: var(--phone-bg);
+        box-shadow: 0 16px 36px rgb(0 0 0 / 24%);
+      }
+      [data-mode='light'] .phone {
+        box-shadow: 0 16px 36px rgb(15 42 56 / 14%);
+      }
+      .appbar {
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        padding: 0.65rem 0.9rem 0.55rem;
+        border-bottom: 1px solid color-mix(in srgb, var(--border) 70%, transparent);
+        color: var(--text);
+      }
+      .appbar .burger {
+        width: 1.15rem;
+        height: 1.15rem;
+        color: var(--muted);
+      }
+      .appbar .brand {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.4rem;
+        font-weight: 650;
+        font-size: 0.94rem;
+      }
+      .appbar .avatar {
+        display: inline-grid;
+        place-items: center;
+        width: 1.55rem;
+        height: 1.55rem;
+        border-radius: 50%;
+        background: var(--accent-soft);
+        font-size: 0.9rem;
+      }
+      .appbar .led {
+        margin-left: auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 0.35rem;
+        color: var(--muted);
+        font-size: 0.65rem;
+      }
+      .appbar .led i {
+        width: 0.45rem;
+        height: 0.45rem;
+        border-radius: 50%;
+        background: var(--ok);
+      }
+      .screen {
+        padding: 0.75rem 0.8rem 1rem;
+      }
+      .screen-head {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.5rem;
+        margin-bottom: 0.55rem;
+      }
+      .screen-head h3 {
+        font-size: 1.02rem;
+      }
+      .screen-head span {
+        color: var(--muted);
+        font-size: 0.64rem;
+        white-space: nowrap;
+      }
+      /* Tile grid ------------------------------------------------------ */
+      .tiles {
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 0.62rem;
+        align-items: stretch;
+      }
+      .tile {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 0.55rem;
+        min-width: 0;
+        min-height: 4.4rem;
+        padding: 0.6rem 0.64rem;
+        border-radius: var(--radius-tile);
+        border: 1px solid var(--border);
+        background: var(--surface);
+        box-shadow: var(--tile-shadow);
+      }
+      .ic {
+        display: grid;
+        place-items: center;
+        width: 2.25rem;
+        height: 2.25rem;
+        border-radius: 50%;
+        flex: none;
+        background: var(--surface-2);
+        color: var(--muted);
+      }
+      .ic svg {
+        width: 1.18rem;
+        height: 1.18rem;
+        fill: currentColor;
+      }
+      .body {
+        display: flex;
+        flex-direction: column;
+        align-items: flex-start;
+        justify-content: center;
+        gap: 0.04rem;
+        flex: 1;
+        min-width: 0;
+      }
+      .label {
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 0.82rem;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+        line-height: 1.2;
+      }
+      .value {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.24rem;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--muted);
+        font-size: 0.82rem;
+        line-height: 1.2;
+      }
+      .meta {
+        display: flex;
+        align-items: center;
+        gap: 0.28rem;
+        max-width: 100%;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        margin-top: 0.08rem;
+        color: var(--muted);
+        font-size: 0.69rem;
+        line-height: 1.2;
+      }
+      .meta svg {
+        width: 0.8rem;
+        height: 0.8rem;
+        flex: none;
+        fill: currentColor;
+        opacity: 0.8;
+      }
+      .is-not-reporting .ic {
+        color: var(--warn);
+      }
+      .is-offline .ic {
+        color: var(--danger);
+      }
+      .is-starting .ic {
+        color: var(--info);
+      }
+      .is-unknown .ic {
+        color: var(--muted);
+      }
+      .value.is-danger {
+        color: var(--danger);
+      }
+      .meta.is-warn,
+      .age.is-warn {
+        color: var(--warn);
+      }
+      .meta.is-info,
+      .age.is-info {
+        color: var(--info);
+      }
+      .meta.is-danger,
+      .age.is-danger {
+        color: var(--danger);
+      }
+      .dot {
+        display: inline-block;
+        width: 0.46rem;
+        height: 0.46rem;
+        border-radius: 50%;
+        flex: none;
+        background: var(--muted);
+      }
+      .dot.is-warn {
+        background: var(--warn);
+      }
+      .dot.is-danger {
+        background: var(--danger);
+      }
+      .dot.is-info {
+        background: var(--info);
+      }
+      .sr-only {
+        position: absolute;
+        width: 1px;
+        height: 1px;
+        padding: 0;
+        margin: -1px;
+        overflow: hidden;
+        clip: rect(0, 0, 0, 0);
+        white-space: nowrap;
+        border: 0;
+      }
+      /* Current #156 treatment ---------------------------------------- */
+      .current-design .tile.is-not-reporting {
+        border-color: color-mix(in srgb, var(--warn) 45%, transparent);
+        background: linear-gradient(180deg, var(--warn-soft), transparent 70%), var(--surface);
+        box-shadow: inset 3px 0 0 var(--warn), var(--tile-shadow);
+      }
+      .current-design .tile.is-not-reporting .ic {
+        background: var(--warn-soft);
+      }
+      .current-design .tile.is-starting {
+        border-color: color-mix(in srgb, var(--info) 35%, transparent);
+      }
+      .current-design .tile.is-starting .ic {
+        background: var(--info-soft);
+      }
+      .current-design .meta {
+        white-space: normal;
+        align-items: flex-start;
+      }
+      .current-design .meta svg {
+        margin-top: 0.12rem;
+      }
+      .last-known-pill {
+        display: inline-flex;
+        align-items: center;
+        flex: none;
+        border: 1px solid color-mix(in srgb, var(--warn) 35%, transparent);
+        background: var(--warn-soft);
+        color: var(--warn);
+        border-radius: 999px;
+        padding: 0 0.3rem;
+        font-size: 0.58rem;
+        font-weight: 700;
+        letter-spacing: 0.04em;
+        text-transform: uppercase;
+        white-space: nowrap;
+      }
+      .current-design .value {
+        gap: 0.25rem;
+        overflow: hidden;
+      }
+      .state-label {
+        font-weight: 650;
+      }
+      .state-label.is-warn {
+        color: var(--warn);
+      }
+      .state-label.is-info {
+        color: var(--info);
+      }
+      .state-label.is-danger {
+        color: var(--danger);
+      }
+      /* Option B: quiet status dot ------------------------------------ */
+      .dot-design .tile {
+        box-shadow: var(--tile-shadow);
+      }
+      .dot-design .value {
+        color: var(--text);
+      }
+      .dot-design .tile.is-offline .value {
+        color: var(--danger);
+      }
+      .dot-design .tile.is-unknown .value {
+        color: var(--muted);
+      }
+      /* Option C: flat status (shipped) -------------------------------- */
+      .flat-design .tile.is-not-reporting .ic {
+        background: var(--warn-soft);
+      }
+      .flat-design .tile.is-offline .ic {
+        background: var(--danger-soft);
+      }
+      .flat-design .tile.is-starting .ic {
+        background: var(--info-soft);
+      }
+      .flat-design .value {
+        color: var(--text);
+      }
+      .flat-design .tile.is-offline .value {
+        color: var(--danger);
+      }
+      /* Option D: badge on icon --------------------------------------- */
+      .badge-design .ic {
+        position: relative;
+      }
+      .status-badge {
+        position: absolute;
+        right: -0.18rem;
+        bottom: -0.18rem;
+        display: grid;
+        place-items: center;
+        width: 0.92rem;
+        height: 0.92rem;
+        border-radius: 50%;
+        border: 2px solid var(--surface);
+        background: var(--muted);
+        color: var(--surface);
+      }
+      .status-badge svg {
+        width: 0.58rem;
+        height: 0.58rem;
+        fill: currentColor;
+      }
+      .status-badge.is-warn {
+        background: var(--warn);
+      }
+      .status-badge.is-danger {
+        background: var(--danger);
+      }
+      .status-badge.is-info {
+        background: var(--info);
+      }
+      .badge-design .value {
+        color: var(--text);
+      }
+      .badge-design .tile.is-offline .value {
+        color: var(--danger);
+      }
+      .badge-design .meta {
+        color: var(--muted);
+      }
+      /* Option E: compact two-row ------------------------------------ */
+      .compact-design .tile {
+        padding-top: 0.55rem;
+        padding-bottom: 0.55rem;
+      }
+      .compact-design .body {
+        gap: 0.12rem;
+      }
+      .value-row {
+        display: flex;
+        align-items: baseline;
+        justify-content: space-between;
+        gap: 0.3rem;
+        width: 100%;
+        min-width: 0;
+      }
+      .value-row .value {
+        flex: 1 1 auto;
+        min-width: 0;
+        color: var(--text);
+        font-size: 0.9rem;
+        font-weight: 600;
+      }
+      .compact-design .tile.is-offline .value {
+        color: var(--danger);
+      }
+      .compact-design .tile.is-unknown .value {
+        color: var(--muted);
+      }
+      .age {
+        display: inline-flex;
+        align-items: center;
+        gap: 0.24rem;
+        flex: none;
+        color: var(--muted);
+        font-size: 0.64rem;
+        white-space: nowrap;
+      }
+      /* Notes ---------------------------------------------------------- */
+      .notes {
+        margin-top: 34px;
+        padding: 1rem;
+        border: 1px solid var(--border);
+        border-radius: 18px;
+        background: var(--panel);
+        overflow-x: auto;
+      }
+      .notes h2 {
+        margin-bottom: 0.6rem;
+      }
+      table {
+        width: 100%;
+        border-collapse: collapse;
+        font-size: 0.78rem;
+        min-width: 640px;
+      }
+      th,
+      td {
+        text-align: left;
+        vertical-align: top;
+        padding: 0.55rem 0.5rem;
+        border-bottom: 1px solid var(--border);
+      }
+      th {
+        color: var(--muted);
+        font-size: 0.68rem;
+        text-transform: uppercase;
+        letter-spacing: 0.06em;
+        font-weight: 650;
+      }
+      tr:last-child td {
+        border-bottom: 0;
+      }
+      td strong {
+        color: var(--text);
+      }
+      .footer {
+        margin-top: 30px;
+        padding-top: 1rem;
+        border-top: 1px solid var(--border);
+        color: var(--faint);
+        font-size: 0.72rem;
+      }
+      @media (max-width: 720px) {
+        .page {
+          width: 100%;
+          padding: 22px 0 60px;
+        }
+        .hero {
+          padding: 0 12px;
+        }
+        .option {
+          padding: 12px 0;
+          border-left: 0;
+          border-right: 0;
+          border-radius: 0;
+        }
+        .option-head,
+        .option-note {
+          padding-left: 12px;
+          padding-right: 12px;
+        }
+        .phone {
+          max-width: 360px;
+        }
+        .notes {
+          margin: 30px 12px 0;
+        }
+        .footer {
+          margin: 30px 12px 0;
+        }
+        .theme-toggle {
+          margin-left: 0;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="page">
+      <header class="hero">
+        <p class="eyebrow">Home tiles · mobile redesign</p>
+        <h1>Offline states, without the wash</h1>
+        <p class="lede">
+          The current <strong>Not reporting</strong> treatment tints the whole card, repeats
+          “offline” in the value and meta lines, and then wraps into four lines on a 360&nbsp;px
+          phone. These options keep the old flat tile as the base and make the state visible with
+          one compact signal instead. Tap an option name to jump to it.
+        </p>
+        <div class="hero-actions">
+          <nav class="jump" aria-label="Design options">
+            <a href="#current" data-current="true">Current</a>
+            <a href="#option-a">A · Previous</a>
+            <a href="#option-b">B · Quiet dot</a>
+            <a href="#option-c">C · Flat status</a>
+            <a href="#option-d">D · Badge</a>
+            <a href="#option-e">E · Compact</a>
+          </nav>
+          <button type="button" class="theme-toggle" id="theme-toggle">Light preview</button>
+        </div>
+      </header>
+
+      <div class="options">
+        <section class="option is-current" id="current">
+          <div class="option-head">
+            <span class="letter">!</span>
+            <h2>Current — spec 111 / #156</h2>
+            <span class="badge-flag bad">What you see now</span>
+          </div>
+          <p class="option-note">
+            Amber wash, inset rail, border, “LAST KNOWN” pill and a wrapping status sentence.
+            The same state is repeated three times.
+          </p>
+          <div class="phone">
+            <div class="appbar">
+              <span class="burger" aria-hidden="true">☰</span>
+              <span class="brand"><span class="avatar" aria-hidden="true">🐑</span> Home</span>
+              <span class="led"><i></i> Hub online</span>
+            </div>
+            <div class="screen">
+              <div class="screen-head"><h3>Living room</h3><span>8 tiles</span></div>
+              <div class="tiles current-design" data-style="current"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="option" id="option-a">
+          <div class="option-head">
+            <span class="letter">A</span>
+            <h2>Previous design</h2>
+            <span class="badge-flag">Reference</span>
+          </div>
+          <p class="option-note">
+            The pre-#156 tile: flat surface, coloured icon, value and one short age line. Calm,
+            but restored values look current and offline devices are only visible by colour.
+          </p>
+          <div class="phone">
+            <div class="appbar">
+              <span class="burger" aria-hidden="true">☰</span>
+              <span class="brand"><span class="avatar" aria-hidden="true">🐑</span> Home</span>
+              <span class="led"><i></i> Hub online</span>
+            </div>
+            <div class="screen">
+              <div class="screen-head"><h3>Living room</h3><span>8 tiles</span></div>
+              <div class="tiles baseline-design" data-style="baseline"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="option" id="option-b">
+          <div class="option-head">
+            <span class="letter">B</span>
+            <h2>Quiet status dot</h2>
+            <span class="badge-flag">Quietest</span>
+          </div>
+          <p class="option-note">
+            Closest to the old tile. One coloured dot replaces the clock in the age line, so the
+            card stays flat and the status reads as a single short “38 min ago”. Offline still says
+            “Offline” in red.
+          </p>
+          <div class="phone">
+            <div class="appbar">
+              <span class="burger" aria-hidden="true">☰</span>
+              <span class="brand"><span class="avatar" aria-hidden="true">🐑</span> Home</span>
+              <span class="led"><i></i> Hub online</span>
+            </div>
+            <div class="screen">
+              <div class="screen-head"><h3>Living room</h3><span>8 tiles</span></div>
+              <div class="tiles dot-design" data-style="dot"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="option is-recommended" id="option-c">
+          <div class="option-head">
+            <span class="letter">C</span>
+            <h2>Flat status (implemented)</h2>
+            <span class="badge-flag rec">Selected</span>
+          </div>
+          <p class="option-note">
+            The shipped treatment: flat tile, softly tinted icon, and one short status line.
+            Not-reporting keeps a visible warning glyph; other states use “waiting”,
+            “no updates” or the last-seen age.
+          </p>
+          <div class="phone">
+            <div class="appbar">
+              <span class="burger" aria-hidden="true">☰</span>
+              <span class="brand"><span class="avatar" aria-hidden="true">🐑</span> Home</span>
+              <span class="led"><i></i> Hub online</span>
+            </div>
+            <div class="screen">
+              <div class="screen-head"><h3>Living room</h3><span>8 tiles</span></div>
+              <div class="tiles flat-design" data-style="flat"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="option" id="option-d">
+          <div class="option-head">
+            <span class="letter">D</span>
+            <h2>Badge on the icon</h2>
+            <span class="badge-flag">Clearest</span>
+          </div>
+          <p class="option-note">
+            A small warning / offline / waiting badge sits on the icon. The rest of the tile is
+            untouched, so there is no extra text and no card tint. Slightly busier icon.
+          </p>
+          <div class="phone">
+            <div class="appbar">
+              <span class="burger" aria-hidden="true">☰</span>
+              <span class="brand"><span class="avatar" aria-hidden="true">🐑</span> Home</span>
+              <span class="led"><i></i> Hub online</span>
+            </div>
+            <div class="screen">
+              <div class="screen-head"><h3>Living room</h3><span>8 tiles</span></div>
+              <div class="tiles badge-design" data-style="badge"></div>
+            </div>
+          </div>
+        </section>
+
+        <section class="option" id="option-e">
+          <div class="option-head">
+            <span class="letter">E</span>
+            <h2>Compact two-row</h2>
+            <span class="badge-flag">Best fit</span>
+          </div>
+          <p class="option-note">
+            The mobile-specific fix: label on row one, value + dotted age on row two. Two lines
+            instead of three, so long status text and timestamps never get a chance to wrap.
+          </p>
+          <div class="phone">
+            <div class="appbar">
+              <span class="burger" aria-hidden="true">☰</span>
+              <span class="brand"><span class="avatar" aria-hidden="true">🐑</span> Home</span>
+              <span class="led"><i></i> Hub online</span>
+            </div>
+            <div class="screen">
+              <div class="screen-head"><h3>Living room</h3><span>8 tiles</span></div>
+              <div class="tiles compact-design" data-style="compact"></div>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <section class="notes">
+        <h2>What changes</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Option</th>
+              <th>State signal</th>
+              <th>Card surface</th>
+              <th>Mobile fit</th>
+              <th>Trade-off</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><strong>A · Previous</strong></td>
+              <td>Icon colour + “Offline” text</td>
+              <td>Flat</td>
+              <td>Good</td>
+              <td>Restored values still look current; the original ambiguity.</td>
+            </tr>
+            <tr>
+              <td><strong>B · Quiet dot</strong></td>
+              <td>Dot + short age + icon colour</td>
+              <td>Flat</td>
+              <td>Good</td>
+              <td>Most subtle; relies on hover/aria for the full “Not reporting” wording.</td>
+            </tr>
+            <tr>
+              <td><strong>C · Flat status (shipped)</strong></td>
+              <td>Tinted icon + warning glyph / short status</td>
+              <td>Flat</td>
+              <td>Good</td>
+              <td>Selected. Uses a warning glyph for not-reporting so the state is not colour-only.</td>
+            </tr>
+            <tr>
+              <td><strong>D · Badge</strong></td>
+              <td>Status badge on icon</td>
+              <td>Flat</td>
+              <td>Good</td>
+              <td>Very clear at a glance; the icon gets a second visual element.</td>
+            </tr>
+            <tr>
+              <td><strong>E · Compact</strong></td>
+              <td>Dot + value/age row</td>
+              <td>Flat</td>
+              <td>Best</td>
+              <td>Changes the internal tile layout for every state, not just offline.</td>
+            </tr>
+          </tbody>
+        </table>
+      </section>
+
+      <p class="footer">
+        Synthetic design mock. Names, values and ages are illustrative and mirror the reported
+        mobile screenshot. All options keep a text or icon signal in addition to colour, so the
+        state is never colour-only. The previous treatment was spec 111 / PR #156; spec 112
+        ships the flat status option above.
+      </p>
+    </main>
+
+    <script>
+      const ICONS = {
+        bulb: 'M12,18V6A6,6 0 0,1 18,12A6,6 0 0,1 12,18M20,15.31L23.31,12L20,8.69V4H15.31L12,0.69L8.69,4H4V8.69L0.69,12L4,15.31V20H8.69L12,23.31L15.31,20H20V15.31Z',
+        leaf: 'M17,8C8,10 5.9,16.17 3.82,21.34L5.71,22L6.66,19.7C7.14,19.87 7.64,20 8,20C19,20 22,3 22,3C21,5 14,5.25 9,6.25C4,7.25 2,11.5 2,13.5C2,15.5 3.75,17.25 3.75,17.25C7,8 17,8 17,8Z',
+        flash: 'M7,2H17L13.5,9H17L10,22V14H7V2M9,4V12H12V14.66L14,11H10.24L13.76,4H9Z',
+        motion: 'M10,0.2C9,0.2 8.2,1 8.2,2C8.2,3 9,3.8 10,3.8C11,3.8 11.8,3 11.8,2C11.8,1 11,0.2 10,0.2M15.67,1A7.33,7.33 0 0,0 23,8.33V7A6,6 0 0,1 17,1H15.67M18.33,1C18.33,3.58 20.42,5.67 23,5.67V4.33C21.16,4.33 19.67,2.84 19.67,1H18.33M21,1A2,2 0 0,0 23,3V1H21M7.92,4.03C7.75,4.03 7.58,4.06 7.42,4.11L2,5.8V11H3.8V7.33L5.91,6.67L2,22H3.8L6.67,13.89L9,17V22H10.8V15.59L8.31,11.05L9.04,8.18L10.12,10H15V8.2H11.38L9.38,4.87C9.08,4.37 8.54,4.03 7.92,4.03Z',
+        temp: 'M15 13V5A3 3 0 0 0 9 5V13A5 5 0 1 0 15 13M12 4A1 1 0 0 1 13 5V8H11V5A1 1 0 0 1 12 4Z',
+        water: 'M12,3.25C12,3.25 6,10 6,14C6,17.32 8.69,20 12,20A6,6 0 0,0 18,14C18,10 12,3.25 12,3.25M14.47,9.97L15.53,11.03L9.53,17.03L8.47,15.97M9.75,10A1.25,1.25 0 0,1 11,11.25A1.25,1.25 0 0,1 9.75,12.5A1.25,1.25 0 0,1 8.5,11.25A1.25,1.25 0 0,1 9.75,10M14.25,14.5A1.25,1.25 0 0,1 15.5,15.75A1.25,1.25 0 0,1 14.25,17A1.25,1.25 0 0,1 13,15.75A1.25,1.25 0 0,1 14.25,14.5Z',
+        sun: 'M3.55 19.09L4.96 20.5L6.76 18.71L5.34 17.29M12 6C8.69 6 6 8.69 6 12S8.69 18 12 18 18 15.31 18 12C18 8.68 15.31 6 12 6M20 13H23V11H20M17.24 18.71L19.04 20.5L20.45 19.09L18.66 17.29M20.45 5L19.04 3.6L17.24 5.39L18.66 6.81M13 1H11V4H13M6.76 5.39L4.96 3.6L3.55 5L5.34 6.81L6.76 5.39M1 13H4V11H1M13 20H11V23H13',
+        contact: 'M12,3C10.89,3 10,3.89 10,5H3V19H2V21H22V19H21V5C21,3.89 20.11,3 19,3H12M12,5H19V19H12V5M5,11H7V13H5V11Z',
+        clock: 'M12,20A8,8 0 0,0 20,12A8,8 0 0,0 12,4A8,8 0 0,0 4,12A8,8 0 0,0 12,20M12,2A10,10 0 0,1 22,12A10,10 0 0,1 12,22C6.47,22 2,17.5 2,12A10,10 0 0,1 12,2M12.5,7V12.25L17,14.92L16.25,16.15L11,13V7H12.5Z',
+        warn: 'M12,2L1,21H23M12,6L19.53,19H4.47M11,10V14H13V10M11,16V18H13V16',
+        offline: 'M4,1C2.89,1 2,1.89 2,3V7C2,8.11 2.89,9 4,9H1V11H13V9H10C11.11,9 12,8.11 12,7V3C12,1.89 11.11,1 10,1H4M4,3H10V7H4V3M14,13C12.89,13 12,13.89 12,15V19C12,20.11 12.89,21 14,21H11V23H23V21H20C21.11,21 22,20.11 22,19V15C22,13.89 21.11,13 20,13H14M3.88,13.46L2.46,14.88L4.59,17L2.46,19.12L3.88,20.54L6,18.41L8.12,20.54L9.54,19.12L7.41,17L9.54,14.88L8.12,13.46L6,15.59L3.88,13.46M14,15H20V19H14V15Z',
+        unknown: 'M11,18H13V16H11V18M12,2A10,10 0 0,0 2,12A10,10 0 0,0 12,22A10,10 0 0,0 22,12A10,10 0 0,0 12,2M12,20C7.59,20 4,16.41 4,12C4,7.59 7.59,4 12,4C16.41,4 20,7.59 20,12C20,16.41 16.41,20 12,20M12,6A4,4 0 0,0 8,10H10A2,2 0 0,1 12,8A2,2 0 0,1 14,10C14,12 11,11.75 11,15H13C13,12.75 16,12.5 16,10A4,4 0 0,0 12,6Z',
+        close: 'M19,6.41L17.59,5L12,10.59L6.41,5L5,6.41L10.59,12L5,17.59L6.41,19L12,13.41L17.59,19L19,17.59L13.41,12L19,6.41Z',
+        check: 'M21,7L9,19L3.5,13.5L4.91,12.09L9,16.17L19.59,5.59L21,7Z',
+      };
+
+      const DEVICES = [
+        {
+          label: 'Brightness',
+          value: '80%',
+          state: 'not-reporting',
+          age: '38 min ago',
+          shortAge: '38m',
+          full: 'Not reporting, last known 38 minutes ago',
+          icon: 'bulb',
+        },
+        {
+          label: 'Energy today',
+          value: '0.28 kWh',
+          state: 'not-reporting',
+          age: '13 min ago',
+          shortAge: '13m',
+          full: 'Not reporting, last known 13 minutes ago',
+          icon: 'leaf',
+        },
+        {
+          label: 'Power',
+          value: '116.1 W',
+          state: 'not-reporting',
+          age: '13 min ago',
+          shortAge: '13m',
+          full: 'Not reporting, last known 13 minutes ago',
+          icon: 'flash',
+        },
+        {
+          label: 'Presence',
+          value: 'Detected',
+          state: 'online',
+          age: 'just now',
+          shortAge: 'now',
+          full: 'Online, updated just now',
+          icon: 'motion',
+        },
+        {
+          label: 'Temperature',
+          value: '16.8 °C',
+          state: 'starting',
+          age: 'waiting',
+          shortAge: 'waiting',
+          full: 'Starting, waiting for the first report',
+          icon: 'temp',
+        },
+        {
+          label: 'Humidity',
+          value: 'Offline',
+          state: 'offline',
+          age: '13 min ago',
+          shortAge: '13m',
+          full: 'Offline, last seen 13 minutes ago',
+          icon: 'water',
+        },
+        {
+          label: 'Illuminance',
+          value: '180 lx',
+          state: 'online',
+          age: 'just now',
+          shortAge: 'now',
+          full: 'Online, updated just now',
+          icon: 'sun',
+        },
+        {
+          label: 'Contact',
+          value: '—',
+          state: 'unknown',
+          age: 'no updates',
+          shortAge: 'no updates',
+          full: 'Unknown, no updates yet',
+          icon: 'contact',
+        },
+      ];
+
+      const toneClass = (state) => {
+        if (state === 'not-reporting') return 'is-warn';
+        if (state === 'offline') return 'is-danger';
+        if (state === 'starting') return 'is-info';
+        return '';
+      };
+
+      const metaTextTone = (state) => (state === 'offline' ? '' : toneClass(state));
+
+      const svg = (name) =>
+        `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="${ICONS[name]}"/></svg>`;
+
+      const icon = (d) => `<span class="ic">${svg(d.icon)}</span>`;
+
+      const meta = (d, text, tone = toneClass(d.state)) =>
+        `<span class="meta ${tone}">${svg('clock')}${text}</span>`;
+
+      const stateMeta = (d, text) =>
+        d.state === 'online'
+          ? meta(d, text, '')
+          : `<span class="meta ${metaTextTone(d.state)}"><span class="dot ${toneClass(d.state)}"></span>${text}</span>`;
+
+      const value = (d) =>
+        `<span class="value${d.state === 'offline' ? ' is-danger' : ''}">${d.value}</span>`;
+
+      function currentTile(d) {
+        const valueLine =
+          d.state === 'not-reporting'
+            ? `<span class="value">${d.value}<span class="last-known-pill">Last known</span></span>`
+            : value(d);
+        let metaLine = meta(d, d.age);
+        if (d.state === 'not-reporting') {
+          metaLine = `<span class="meta"><span class="state-label is-warn">Not reporting</span><span>· last known ${d.age.replace(' ago', ' ago')}</span></span>`;
+        } else if (d.state === 'starting') {
+          metaLine = `<span class="meta"><span class="state-label is-info">Starting</span><span>· waiting for first report</span></span>`;
+        } else if (d.state === 'offline') {
+          metaLine = `<span class="meta"><span class="state-label is-danger">Offline</span><span>· last seen ${d.age}</span></span>`;
+        } else if (d.state === 'unknown') {
+          metaLine = `<span class="meta"><span class="state-label">Unknown</span><span>· no updates yet</span></span>`;
+        }
+        return `<article class="tile is-${d.state}" aria-label="${d.label}: ${d.full}">
+          ${icon(d)}
+          <div class="body">
+            <span class="label">${d.label}</span>
+            ${valueLine}
+            ${metaLine}
+          </div>
+        </article>`;
+      }
+
+      function baselineTile(d) {
+        const valueLine =
+          d.state === 'offline' ? `<span class="value is-danger">Offline</span>` : value(d);
+        return `<article class="tile is-${d.state}" aria-label="${d.label}: ${d.full}">
+          ${icon(d)}
+          <div class="body">
+            <span class="label">${d.label}</span>
+            ${valueLine}
+            ${meta(d, d.age)}
+          </div>
+        </article>`;
+      }
+
+      function dotTile(d) {
+        return `<article class="tile is-${d.state}" aria-label="${d.label}: ${d.full}">
+          ${icon(d)}
+          <div class="body">
+            <span class="label">${d.label}</span>
+            ${value(d)}
+            ${stateMeta(d, d.age)}
+          </div>
+        </article>`;
+      }
+
+      function flatTile(d) {
+        const metaLine =
+          d.state === 'not-reporting'
+            ? `<span class="meta is-warn">${svg('warn')}${d.age}</span>`
+            : meta(d, d.age, metaTextTone(d.state));
+        return `<article class="tile is-${d.state}" aria-label="${d.label}: ${d.full}">
+          ${icon(d)}
+          <div class="body">
+            <span class="label">${d.label}</span>
+            ${value(d)}
+            ${metaLine}
+          </div>
+        </article>`;
+      }
+
+      function badgeTile(d) {
+        let badge = '';
+        if (d.state === 'not-reporting') {
+          badge = `<span class="status-badge is-warn">${svg('warn')}</span>`;
+        } else if (d.state === 'offline') {
+          badge = `<span class="status-badge is-danger">${svg('close')}</span>`;
+        } else if (d.state === 'starting') {
+          badge = `<span class="status-badge is-info">${svg('clock')}</span>`;
+        } else if (d.state === 'unknown') {
+          badge = `<span class="status-badge">${svg('unknown')}</span>`;
+        }
+        return `<article class="tile is-${d.state}" aria-label="${d.label}: ${d.full}">
+          <span class="ic">${svg(d.icon)}${badge}</span>
+          <div class="body">
+            <span class="label">${d.label}</span>
+            ${value(d)}
+            ${meta(d, d.age)}
+          </div>
+        </article>`;
+      }
+
+      function compactTile(d) {
+        const age =
+          d.state === 'online'
+            ? d.shortAge
+            : `<span class="dot ${toneClass(d.state)}"></span>${d.shortAge}`;
+        return `<article class="tile is-${d.state}" aria-label="${d.label}: ${d.full}">
+          ${icon(d)}
+          <div class="body">
+            <span class="label">${d.label}</span>
+            <span class="value-row">
+              ${value(d)}
+              <span class="age ${metaTextTone(d.state)}">${age}</span>
+            </span>
+          </div>
+        </article>`;
+      }
+
+      const RENDERERS = {
+        current: currentTile,
+        baseline: baselineTile,
+        dot: dotTile,
+        flat: flatTile,
+        badge: badgeTile,
+        compact: compactTile,
+      };
+
+      document.querySelectorAll('.tiles[data-style]').forEach((grid) => {
+        const render = RENDERERS[grid.dataset.style];
+        grid.innerHTML = DEVICES.map(render).join('');
+      });
+
+      const root = document.documentElement;
+      const toggle = document.getElementById('theme-toggle');
+      toggle.addEventListener('click', () => {
+        const light = root.dataset.mode === 'light';
+        root.dataset.mode = light ? 'dark' : 'light';
+        toggle.textContent = light ? 'Light preview' : 'Dark preview';
+      });
+    </script>
+  </body>
+</html>
