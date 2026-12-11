@@ -584,7 +584,7 @@ func startDeviceProviders(ctx context.Context, pipeline *controllers.HubControll
 	}
 	repo, err := deviceproviders.OpenConfiguredEnrollments(data)
 	if err != nil {
-		utils.LogError("Device provider storage unavailable; check key and data paths")
+		utils.LogErrorf("Device provider storage unavailable; check key and data paths: %v", err)
 		return nil
 	}
 	driver := esphome.NewDriver(pipeline)

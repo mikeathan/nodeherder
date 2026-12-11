@@ -28,8 +28,9 @@
         </li>
         <li>
           Walk into the area and compare the geometric preview with the device’s reported occupancy. For a rectangle,
-          map its four writable coordinate entities below and select Apply rectangle to device. Use the manufacturer’s
-          configurator for polygon firmware zones.
+          map its four writable coordinate entities below and select Apply rectangle to device. For a polygon, map the
+          firmware polygon text entity and select Apply polygon to device; enable the firmware polygon zone mode first.
+          These writes are not atomic, and the firmware may ignore points beyond its supported count.
         </li>
       </ol>
       <p>
@@ -109,34 +110,6 @@
           target="_blank"
           rel="noopener noreferrer"
           >Manufacturer Entry/Exit & Assumed Presence guide</a
-        >
-      </p>
-    </div>
-    <div v-else>
-      <p>
-        Heat shows accumulated target observations in a grid: blue is lower activity, through green and yellow to red
-        for higher activity, relative to this view’s busiest cell. Counts are sampled target-seconds, not distinct
-        people or occupancy percentages.
-      </p>
-      <p>
-        Collection runs once a second while this Spatial tab is open. Choose the last 5, 15 or 60 minutes; there is no
-        historical backfill. Missing/offline reports are not measured zero. Hourly totals use your browser’s local
-        timezone.
-      </p>
-      <p>
-        Compare hot spots with seating and desk zones; unexpected heat near windows may suggest reflections. A cold area
-        can mean low usage or missing tracking, so verify it by walking there before changing zones.
-      </p>
-      <p>
-        Positions stay in memory in this tab for at most one hour, with at most 3600 frames. Leaving the tab, changing
-        mappings/device or clearing discards them. Clear affects only this session; saved room and zones remain.
-      </p>
-      <p>
-        <a
-          href="https://docs.everythingsmart.io/s/products/doc/4c2f42ad-2a56-4b1c-afa9-09fb7640c1ab"
-          target="_blank"
-          rel="noopener noreferrer"
-          >Manufacturer Heatmap & Analytics guide</a
         >
       </p>
     </div>

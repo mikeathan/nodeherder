@@ -17,9 +17,11 @@ encrypted writes serialize nonce advancement with frame delivery. Outbound frame
 short writes are reported. Handshake reads are bounded, validate protocol selection and do not
 consume subsequent application frames. Companion tests exercise these cases with local fake peers, including
 a Noise responder that checks concurrent encrypted writes. That responder uses the same Noise
-library and is not an independent implementation or proof of device interoperability. More work
-is required for encrypted-frame validation, unknown message handling, independent Noise
-interoperability, discovery, commands and reconnect.
+library and is not an independent implementation or proof of device interoperability. Unknown, well-framed message types are skipped
+and counted instead of ending the session (spec 113). More work is required for broader
+encrypted-frame validation, independent Noise interoperability and a transport-level injected
+dialer; discovery, commands and reconnect are implemented in the NodeHerder provider layer
+(spec 038).
 See `specs/038-iot-control-center/` in the parent repository.
 
 Before updating: compare upstream changes and licenses, review the patch and protocol version,

@@ -39,6 +39,8 @@ func connectionError(w http.ResponseWriter, err error) {
 		status = 428
 	case "busy", "retry_later", "rate_limited":
 		status = 429
+	case "request_too_large":
+		status = http.StatusRequestEntityTooLarge
 	case "service_unavailable", "key_unavailable", "storage_unavailable", "config_directory_unwritable", "saved_not_applied", "storage_error":
 		status = 503
 	}

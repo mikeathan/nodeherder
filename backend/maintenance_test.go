@@ -5,7 +5,9 @@ import (
 	"bytes"
 	"compress/gzip"
 	"encoding/json"
+	"errors"
 	"node-herder/internal/backup"
+	"node-herder/internal/deviceproviders"
 	"node-herder/utils/storage"
 	"os"
 	"path/filepath"
@@ -268,4 +270,94 @@ func mustReadBootFile(t *testing.T, path string) string {
 		t.Fatal(err)
 	}
 	return string(data)
+}
+
+func TestBackupKeyDirsIncludeDefaultProviderKeyring(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("HOME", config)
+	t.Setenv("APPDATA", config)
+	t.Setenv("INTEGRATION_KEYRING_FILE", "")
+	t.Setenv("INTEGRATION_KEYRING_DIR", "")
+	t.Setenv("DEVICE_PROVIDER_KEYRING_FILE", "")
+	t.Setenv("DEVICE_PROVIDER_KEYRING_DIR", "")
+
+	directory, err := deviceproviders.DefaultDeviceProviderKeyringDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := managedKeyDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dirs[backup.KeyDeviceProviderPrefix]; got != directory {
+		t.Fatalf("managed dir = %q, want %q", got, directory)
+	}
+	dirs, err = backupKeyDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := dirs[backup.KeyDeviceProviderPrefix]; ok {
+		t.Fatal("an absent default keyring must not be scheduled for backup")
+	}
+	if err := os.MkdirAll(directory, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(directory, "device-provider-keyring.json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirs, err = backupKeyDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dirs[backup.KeyDeviceProviderPrefix]; got != directory {
+		t.Fatalf("backup dir = %q, want %q", got, directory)
+	}
+
+	explicit := filepath.Join(config, "explicit")
+	t.Setenv("DEVICE_PROVIDER_KEYRING_DIR", explicit)
+	dirs, err = backupKeyDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dirs[backup.KeyDeviceProviderPrefix]; got != explicit {
+		t.Fatalf("explicit dir = %q, want %q", got, explicit)
+	}
+}
+
+func TestBackupKeyDirsMigratesLegacyProviderKeyring(t *testing.T) {
+	config := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", config)
+	t.Setenv("HOME", config)
+	t.Setenv("APPDATA", config)
+	t.Setenv("INTEGRATION_KEYRING_FILE", "")
+	t.Setenv("INTEGRATION_KEYRING_DIR", "")
+	t.Setenv("DEVICE_PROVIDER_KEYRING_FILE", "")
+	t.Setenv("DEVICE_PROVIDER_KEYRING_DIR", "")
+
+	directory, err := deviceproviders.DefaultDeviceProviderKeyringDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	legacy := filepath.Join(filepath.Dir(directory), "device-provider-keyring.json")
+	if err := os.MkdirAll(filepath.Dir(legacy), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(legacy, []byte("legacy-key"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	dirs, err := backupKeyDirs()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := dirs[backup.KeyDeviceProviderPrefix]; got != directory {
+		t.Fatalf("backup dir = %q, want %q", got, directory)
+	}
+	content, err := os.ReadFile(filepath.Join(directory, "device-provider-keyring.json"))
+	if err != nil || string(content) != "legacy-key" {
+		t.Fatalf("migrated keyring = %q, %v", content, err)
+	}
+	if _, err := os.Stat(legacy); !errors.Is(err, os.ErrNotExist) {
+		t.Fatal("legacy keyring was not removed after migration")
+	}
 }

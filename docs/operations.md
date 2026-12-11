@@ -152,7 +152,9 @@ tar -xOzf "$ARCHIVE" manifest.json
 ```
 
 - Archives contain `backend/data` and `backend/configs`; managed keyrings are excluded
-  unless `--include-keys` is used. External keyring files are never archived.
+  unless `--include-keys` is used. That includes the native default
+  `<user-config>/nodeherder/device-provider/` keyring and the Docker volumes. External keyring
+  files are never archived.
 - The HTTP endpoint `GET /api/system/backup` streams the same layout without stopping the
   backend; it returns `409` while another backup runs.
 - Settings → Storage → Backup offers the same download, scheduled backups every 24 hours

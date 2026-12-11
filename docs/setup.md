@@ -322,7 +322,11 @@ curl -f -b cookies.txt -o backup.tar.gz http://<host>/api/system/backup
 
 Keyring volumes are excluded by default. `--include-keys` archives the managed
 `integration-secrets` and `device-provider-secrets` volumes so encrypted integration/provider
-rows remain readable after restore. External `INTEGRATION_KEYRING_FILE`/
+rows remain readable after restore. Native installs without `DEVICE_PROVIDER_KEYRING_DIR` use
+`<user-config>/nodeherder/device-provider/device-provider-keyring.json`; a legacy keyring at
+the parent directory is migrated there once on the first start after upgrade (a no-clobber
+copy, then a best-effort removal; the old file may remain harmlessly), and `--include-keys`
+archives that managed directory. External `INTEGRATION_KEYRING_FILE`/
 `DEVICE_PROVIDER_KEYRING_FILE` paths are operator-owned and are never archived or rewritten;
 keep them in your own secret backup. Without the matching key, restored encrypted rows report
 an unavailable state rather than being silently recreated with a new key. Restoring an
@@ -635,6 +639,35 @@ adjustment preserves history settings, and resetting history preserves live sett
 These filters affect dashboard/activity output and history, not raw state or automation
 inputs. Presence events, discrete states and command confirmations remain immediate.
 **Advanced → Command confirmation** contains the separate confirmation timeout.
+
+## ESPHome devices
+
+ESPHome devices are added from **Devices → Add ESPHome device**; Zigbee devices keep the
+existing **Permit join** flow. Onboarding accepts an optional name, a numeric private address,
+a TCP port (default `6053`) and an optional Native API encryption key (padded standard Base64
+encoding of exactly 32 bytes). Without a key the connection is plaintext and unauthenticated on the LAN, so prefer
+encryption when the device supports it.
+
+Only RFC 1918 IPv4 and RFC 4193 IPv6 unique-local unicast addresses are accepted. Hostnames,
+loopback, link-local, multicast, unspecified and public addresses are rejected, and the
+validated literal is dialled without DNS. Optional mDNS discovery returns unverified
+candidates that still pass the same checks; it never enrolls or connects automatically.
+Docker bridge networks need a route to the device (host networking or a routable subnet);
+mDNS multicast may not cross the bridge, in which case enter the address manually.
+
+Enrollment configuration and the keyring are stored separately from public device state:
+the encrypted database lives under `DATA_DIR/device-providers/` and the keyring under
+`DEVICE_PROVIDER_KEYRING_DIR` (Docker volume) or the native default described in
+[Backup, restore and compaction](#backup-restore-and-compaction). Nothing is probed before
+enrollment; availability and discovery arrive after the background connection starts.
+A device is online only after its inventory and subscriptions are ready; disconnect marks it
+offline and retries with capped backoff. Commands are requests, not confirmed state, and are
+never replayed automatically.
+
+Back up the encrypted database and its keyring together with `--include-keys`. Deleting an
+enrollment stops its session and removes the active enrollment/credential, but old database
+pages and backups may retain encrypted copies; historical metrics remain under their existing
+retention policy.
 
 ## Native systemd examples
 

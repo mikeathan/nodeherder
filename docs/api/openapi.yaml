@@ -979,6 +979,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ESPHomeEnrollmentListEnvelope'
+        '413':
+          description: Request body exceeds the 4 KiB ESPHome limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
         '503':
           description: Device-provider storage unavailable
           content:
@@ -1017,6 +1023,12 @@ paths:
                 $ref: '#/components/schemas/ConnectionEnvelope'
         '409':
           description: Endpoint already configured
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
+        '413':
+          description: Request body exceeds the 4 KiB ESPHome limit
           content:
             application/json:
               schema:
@@ -1060,6 +1072,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '413':
+          description: Request body exceeds the 4 KiB ESPHome limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
     delete:
       tags: [ESPHome]
       summary: Delete an ESPHome enrollment
@@ -1078,6 +1096,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionEnvelope'
+        '413':
+          description: Request body exceeds the 4 KiB ESPHome limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
   /api/esphome/discover:
     post:
       tags: [ESPHome]
@@ -1092,6 +1116,12 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/ConnectionListEnvelope'
+        '413':
+          description: Request body exceeds the 4 KiB ESPHome limit
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ConnectionEnvelope'
         '429':
           description: A scan is already running
           content:
@@ -2671,7 +2701,7 @@ components:
           format: int64
     ESPHomeInput:
       type: object
-      required: [name, address, port]
+      required: [address, port]
       properties:
         name:
           type: string

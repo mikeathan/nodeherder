@@ -72,8 +72,16 @@ sudo systemctl start nodeherder.target
 ```
 
 Add `--include-keys` once `/var/lib/nodeherder/keys/` exists (it is created on first
-start). The flag requires the configured key directories to exist rather than silently
-omitting them. Copy the external key file (not the managed directory) separately if you use
+start). The flag requires explicitly configured key directories to exist rather than
+silently omitting them; a default device-provider directory is included only after its
+keyring exists. Native installs without `DEVICE_PROVIDER_KEYRING_DIR` use
+`<user-config>/nodeherder/device-provider/`; a pre-2026-12 keyring at the parent directory is
+moved there on the first start of the upgraded backend. A pre-upgrade `--include-keys` archive
+made by the old binary does not contain that legacy default keyring, so take a key-bearing
+backup after the upgraded backend has started once. The migration normally removes the legacy
+parent file; if a new-location key already existed or the unlink was refused, the old file may
+remain harmlessly. Copy it before starting if you need a pre-upgrade copy.
+Copy the external key file (not the managed directory) separately if you use
 `INTEGRATION_KEYRING_FILE`/`DEVICE_PROVIDER_KEYRING_FILE`. Move completed archives off the host;
 `/var/lib/nodeherder/backups` shares the same disk and does not protect against disk failure.
 
@@ -218,6 +226,12 @@ software rollback with compatible data is faster and avoids losing post-upgrade 
 | Native software | Reinstall the previous binary and `frontend/dist`, then `sudo systemctl restart nodeherder-backend` and reload nginx |
 | Native data | Stop the target and run the explicit `-restore` recipe below, or move the previous `data`/`configs` directories back |
 | Zigbee2MQTT | Restore the image tag, then the `zigbee2mqtt-data` backup if the network/config is wrong |
+
+An older backend reads the default device-provider keyring from the parent `nodeherder`
+directory. After a native software rollback, either move
+`device-provider/device-provider-keyring.json` back to `device-provider-keyring.json` or set
+`DEVICE_PROVIDER_KEYRING_DIR` to the new `device-provider` directory so the old binary finds
+the same key.
 
 Native restore recipe:
 

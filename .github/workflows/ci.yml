@@ -607,13 +607,24 @@ jobs:
           echo "backup and restore drill"
           backup_dir="$RUNNER_TEMP/nodeherder-backup"
           mkdir -p "$backup_dir"
+          key_volume=$(docker inspect nodeherder-backend --format '{{range .Mounts}}{{if eq .Destination "/run/nodeherder-device-keys"}}{{.Name}}{{end}}{{end}}')
+          test -n "$key_volume" || { echo "::error::device-provider key volume not found"; exit 1; }
+          key_hash=$(docker run --rm --user 65532:65532 -v "$key_volume:/keys" alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf \
+            sha256sum /keys/managed/device-provider-keyring.json | cut -d' ' -f1)
           "${compose[@]}" stop backend
           "${compose[@]}" run --rm --no-deps --user 0:0 -v "$backup_dir:/backup" \
-            --entrypoint /backend/nodeherder backend -backup /backup/drill.tar.gz
+            --entrypoint /backend/nodeherder backend -backup /backup/drill.tar.gz -include-keys
           test -s "$backup_dir/drill.tar.gz"
+          sudo tar -tzf "$backup_dir/drill.tar.gz" | grep -F 'keys/device-provider/device-provider-keyring.json' >/dev/null
+          docker run --rm --user 0:0 -v "$key_volume:/keys" alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf \
+            sh -c 'rm -f /keys/managed/device-provider-keyring.json && test ! -e /keys/managed/device-provider-keyring.json'
           sudo rm -rf backend/data/* backend/configs/*
           "${compose[@]}" run --rm --no-deps --user 0:0 -v "$backup_dir:/backup:ro" \
             --entrypoint /backend/nodeherder backend -restore /backup/drill.tar.gz
+          restored_key_hash=$(docker run --rm --user 65532:65532 -v "$key_volume:/keys" alpine:3.24@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf \
+            sha256sum /keys/managed/device-provider-keyring.json | cut -d' ' -f1)
+          test "$restored_key_hash" = "$key_hash"
+          restart_at=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           "${compose[@]}" start backend
           healthy=false
           for _ in $(seq 1 60); do
@@ -627,6 +638,13 @@ jobs:
             exit 1
           fi
           test -s backend/data/settings.db
+          test -s backend/data/device-providers/integrations.db
+          docker logs --since "$restart_at" nodeherder-backend >"$backup_dir/backend.log" 2>&1
+          if grep -E 'Device provider (storage|startup) unavailable' "$backup_dir/backend.log" >/dev/null; then
+            cat "$backup_dir/backend.log"
+            echo "::error::device-provider storage or startup unavailable after key restore"
+            exit 1
+          fi
           test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1/api/auth/mode)" = "200"
           echo "restore drill passed"
           echo "smoke checks passed"

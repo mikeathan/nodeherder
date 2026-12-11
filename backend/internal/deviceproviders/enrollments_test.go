@@ -76,3 +76,32 @@ func TestEnrollmentRepositoryBackupAndIsolation(t *testing.T) {
 		t.Fatalf("delete: %+v %v", items, err)
 	}
 }
+
+func TestEnrollmentRepositoryRejectsUnsupportedRecordVersion(t *testing.T) {
+	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))}}
+	r, err := OpenEnrollments(t.TempDir(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := r.Close(); err != nil {
+			t.Errorf("close enrollment repository: %v", err)
+		}
+	})
+
+	id := uuid.NewString()
+	if err := r.storage.Update(func(tx *repository.IntegrationTx) error {
+		return tx.Put("instances", id, enrollmentRecord{
+			Version:  enrollmentRecordVersion + 1,
+			ID:       id,
+			Provider: "esphome",
+			Address:  "192.168.50.161",
+			Port:     6053,
+		})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := r.List(); err == nil {
+		t.Fatal("a record from a newer schema was accepted")
+	}
+}

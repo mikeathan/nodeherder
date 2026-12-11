@@ -52,7 +52,7 @@ Storage configuration:
 
 - `DATA_DIR` - Directory for database files (default: `data`)
 - `DEVICE_PROVIDER_KEYRING_FILE` - Optional path to an existing private device-provider keyring; takes precedence over the managed directory.
-- `DEVICE_PROVIDER_KEYRING_DIR` - Absolute private directory for the managed device-provider keyring. Docker uses a separate persistent volume; native installs default to the NodeHerder directory in the user configuration directory.
+- `DEVICE_PROVIDER_KEYRING_DIR` - Absolute private directory for the managed device-provider keyring. Docker uses a separate persistent volume; native installs default to the `device-provider` subdirectory of the NodeHerder directory in the user configuration directory. A pre-2026-12 keyring at the parent is migrated there once. The managed directory is archived by `--include-keys` backups.
 - `LOGS_DIR` - Directory for log files (default: `logs`)
 
 Additional configuration may be required for MQTT broker connection, database paths, and other settings.

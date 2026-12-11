@@ -105,7 +105,7 @@ func (ptc *PlaintextConnection) Read(reader *bufio.Reader) (proto.Message, error
 
 	message := api.NewMessageByTypeID(messageTypeID)
 	if message == nil {
-		return nil, fmt.Errorf("esphome_api: protocol error: unknown message type %#x", messageTypeID)
+		return nil, fmt.Errorf("%w: %#x", types.ErrUnknownMessageType, messageTypeID)
 	}
 
 	err = proto.Unmarshal(messageBytes, message)

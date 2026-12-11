@@ -4,7 +4,10 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
+	"io"
 	"net/http"
+	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/google/uuid"
@@ -118,5 +121,56 @@ func TestESPHomeOnboardingAuthenticationAndRedaction(t *testing.T) {
 	w = integrationRequest(handler, http.MethodGet, path, token, false, "", nil)
 	if w.Code != 200 || bytes.Contains(w.Body.Bytes(), []byte(key)) {
 		t.Fatalf("list: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestRegisterESPHomeRoutesAppliesBodyLimit(t *testing.T) {
+	router := NewRouter()
+	RegisterESPHomeRoutes(router, nil)
+	router.buildHandler()
+	handler, _ := router.match(http.MethodPost, esphomeDevicesPath)
+	if handler == nil {
+		t.Fatal("ESPHome devices route not registered")
+	}
+	request := httptest.NewRequest(http.MethodPost, esphomeDevicesPath, strings.NewReader(strings.Repeat("x", esphomeMaxBodyBytes+1)))
+	response := httptest.NewRecorder()
+	handler.ServeHTTP(response, request)
+	if response.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413", response.Code)
+	}
+	if !strings.Contains(response.Body.String(), `"request_too_large"`) {
+		t.Fatalf("missing ESPHome envelope: %s", response.Body.String())
+	}
+}
+
+func TestLimitESPHomeBodyPreservesEnvelope(t *testing.T) {
+	for _, size := range []int{esphomeMaxBodyBytes, esphomeMaxBodyBytes + 1} {
+		called := false
+		handler := limitESPHomeBody(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			called = true
+			body, err := io.ReadAll(r.Body)
+			if err != nil || len(body) != size {
+				t.Errorf("body length=%d error=%v", len(body), err)
+			}
+			w.WriteHeader(http.StatusNoContent)
+		}))
+		request := httptest.NewRequest(http.MethodPost, esphomeDevicesPath, strings.NewReader(strings.Repeat("x", size)))
+		response := httptest.NewRecorder()
+		handler.ServeHTTP(response, request)
+		if response.Header().Get("Cache-Control") != "private, no-store" {
+			t.Fatalf("cache control = %q", response.Header().Get("Cache-Control"))
+		}
+		if size > esphomeMaxBodyBytes {
+			if called || response.Code != http.StatusRequestEntityTooLarge {
+				t.Fatalf("oversize called=%v status=%d", called, response.Code)
+			}
+			if !strings.Contains(response.Body.String(), `"request_too_large"`) || !strings.Contains(response.Body.String(), `"data":null`) {
+				t.Fatalf("unenveloped error: %s", response.Body.String())
+			}
+			continue
+		}
+		if !called || response.Code != http.StatusNoContent {
+			t.Fatalf("valid body called=%v status=%d", called, response.Code)
+		}
 	}
 }
