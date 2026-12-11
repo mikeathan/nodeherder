@@ -1,6 +1,6 @@
 # Build on the native build platform and cross-compile for the target. Without this,
 # Buildx runs `go build` under QEMU for arm64, which costs minutes per release.
-FROM --platform=$BUILDPLATFORM golang:1.26.11 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.26.12 AS builder
 
 WORKDIR /backend
 

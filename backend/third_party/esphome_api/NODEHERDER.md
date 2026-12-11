@@ -6,7 +6,7 @@ Based on `github.com/mycontroller-org/esphome_api` v1.4.0, tag commit
 
 This is an incomplete local hardening effort, not an independently audited or production-ready
 client. The upstream module declares Go 1.26; the fork currently declares Go 1.24.0 after the
-full upstream package tree compiled and its current tests passed using NodeHerder's Go 1.26.11.
+full upstream package tree compiled and its current tests passed using NodeHerder's Go 1.26.12.
 That evidence is not a guarantee of compatibility with future upstream changes.
 
 Changes so far: close the socket on setup failure; add context-aware, bounded dial/handshake;
