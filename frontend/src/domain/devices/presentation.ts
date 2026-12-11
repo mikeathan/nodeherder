@@ -55,6 +55,21 @@ export const PRESENTATION_DETAIL: Readonly<Record<DevicePresentationStatus, stri
   'not-reporting': 'Last known',
 };
 
+/**
+ * Compact visible detail for a tile's one-line meta row. States that show a relative
+ * timestamp (`not-reporting`, `offline`) leave this empty; `online` keeps its existing
+ * freshness label. The full wording remains in {@link PRESENTATION_DETAIL} for
+ * dialogs, cards and screen readers.
+ */
+export const PRESENTATION_SHORT_DETAIL: Readonly<Record<DevicePresentationStatus, string>> = {
+  online: '',
+  offline: '',
+  disabled: '',
+  unknown: 'no updates',
+  starting: 'waiting',
+  'not-reporting': '',
+};
+
 /** Restored/offline values are last-known, never a fresh reading. */
 export function isLastKnownStatus(status: DevicePresentationStatus): boolean {
   return status === 'starting' || status === 'not-reporting' || status === 'offline';

@@ -60,6 +60,14 @@
   --nh-warn-soft: color-mix(in srgb, var(--nh-warn) 18%, transparent);
   --nh-danger-soft: color-mix(in srgb, var(--nh-danger) 16%, transparent);
   --nh-info-soft: color-mix(in srgb, var(--nh-info) 16%, transparent);
+  /*
+   * Text-safe status colours for small labels and meaningful icon glyphs. Mixing with
+   * --nh-text darkens the light-theme values and lightens the dark-theme values, keeping
+   * WCAG AA contrast without changing the status hues used for backgrounds and borders.
+   */
+  --nh-warn-strong: color-mix(in srgb, var(--nh-warn) 65%, var(--nh-text));
+  --nh-info-strong: color-mix(in srgb, var(--nh-info) 65%, var(--nh-text));
+  --nh-danger-strong: color-mix(in srgb, var(--nh-danger) 60%, var(--nh-text));
   --nh-focus: var(--nh-accent);
 
   font-size: calc(100% * var(--nh-scale));

@@ -116,6 +116,12 @@ shows the current-vs-proposed tile, online / starting / not-reporting / offline 
 unknown tiles, device cards, the detail dialog, the attention list and the filter chips.
 All values and names are synthetic.
 
+A later mobile follow-up compares flatter tile treatments, using the pre-#156 design as
+the baseline, in
+[home-tile-offline-redesign.html](mocks/home-tile-offline-redesign.html). The flat
+status option is implemented by
+[spec 112](../../specs/112-compact-offline-indication/spec.md).
+
 ## Follow-up
 
 If the short-grace presentation is approved, write a new spec (for example

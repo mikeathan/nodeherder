@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 109 spec directories on 2026-12-10.
+Generated from 110 spec directories on 2026-12-11.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -119,6 +119,7 @@ Generated from 109 spec directories on 2026-12-10.
 | 109 | [Remove committed household data and syntheticise test fixtures](109-household-data-cleanup/spec.md) | Implemented (local checks; maintainer review pending) |
 | 110 | [Panel kiosk controls](110-panel-kiosk/spec.md) | Implemented (local checks; maintainer review pending) |
 | 111 | [Restored and offline device presentation](111-restored-device-availability/spec.md) | Implemented (local checks; maintainer review pending) |
+| 112 | [Compact offline and restored indication](112-compact-offline-indication/spec.md) | Implemented (local checks; automated review passed; maintainer review pending) |
 
 ## Notes
 

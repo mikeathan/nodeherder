@@ -3,6 +3,7 @@ import {
   BATTERY_STARTING_GRACE_MS,
   MAINS_STARTING_GRACE_MS,
   PRESENTATION_LABEL,
+  PRESENTATION_SHORT_DETAIL,
   PRESENTATION_TONE,
   isLastKnownStatus,
   presentationStatus,
@@ -44,5 +45,14 @@ describe('device presentation status', () => {
     expect(isLastKnownStatus('offline')).toBe(true);
     expect(isLastKnownStatus('online')).toBe(false);
     expect(isLastKnownStatus('unknown')).toBe(false);
+  });
+
+  test('short tile details stay compact for states without a relative age', () => {
+    expect(PRESENTATION_SHORT_DETAIL.starting).toBe('waiting');
+    expect(PRESENTATION_SHORT_DETAIL.unknown).toBe('no updates');
+    expect(PRESENTATION_SHORT_DETAIL['not-reporting']).toBe('');
+    expect(PRESENTATION_SHORT_DETAIL.offline).toBe('');
+    expect(PRESENTATION_SHORT_DETAIL.disabled).toBe('');
+    expect(PRESENTATION_SHORT_DETAIL.online).toBe('');
   });
 });

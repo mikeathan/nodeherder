@@ -11,7 +11,7 @@ backup/restore and fewer moving parts in the stack manager.
 
 ## Current behaviour (verified 2026-12-03 baseline)
 
-- Backend image: `golang:1.26` builder while `go.mod` pins Go 1.26.11 (CI reads go.mod);
+- Backend image: `golang:1.26` builder while `go.mod` pins Go 1.26.12 (CI reads go.mod);
   runtime `gcr.io/distroless/static-debian12` as root since spec 078 (was `base-debian12`; the
   static image needs embedded tzdata, now imported in `main.go`); no `-trimpath`/`-ldflags`; no
   version stamp; no `HEALTHCHECK` ([backend/Dockerfile:2,17](../../backend/Dockerfile)).
