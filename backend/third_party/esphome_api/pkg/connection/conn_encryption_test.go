@@ -14,6 +14,7 @@ import (
 
 	"github.com/flynn/noise"
 	"github.com/mycontroller-org/esphome_api/pkg/api"
+	types "github.com/mycontroller-org/esphome_api/pkg/types"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -27,7 +28,7 @@ func TestEncryptedConcurrentWritesKeepNonceOrder(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := make(chan error, 1)
-	go func() { result <- noisePeer(peer, key, 40, false) }()
+	go func() { result <- noisePeer(peer, key, 40, false, false) }()
 	if err := c.Handshake(); err != nil {
 		t.Fatal(err)
 	}
@@ -59,7 +60,7 @@ func TestHandshakePreservesPipelinedApplicationFrame(t *testing.T) {
 		t.Fatal(err)
 	}
 	result := make(chan error, 1)
-	go func() { result <- noisePeer(peer, key, 0, true) }()
+	go func() { result <- noisePeer(peer, key, 0, true, false) }()
 	if err := c.Handshake(); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +94,7 @@ func TestHandshakeRejectsUnknownProtocol(t *testing.T) {
 }
 
 // noisePeer independently implements the responder side of the Noise NNpsk0 exchange.
-func noisePeer(conn net.Conn, key []byte, count int, pipeline bool) error {
+func noisePeer(conn net.Conn, key []byte, count int, pipeline bool, unknownFirst bool) error {
 	readFrame := func() ([]byte, error) {
 		var header [3]byte
 		if _, err := io.ReadFull(conn, header[:]); err != nil {
@@ -151,6 +152,15 @@ func noisePeer(conn net.Conn, key []byte, count int, pipeline bool) error {
 	} else if err = writeFrame(handshake); err != nil {
 		return err
 	}
+	if unknownFirst {
+		// Header: unknown type 0xffff, zero payload.
+		plain := []byte{0xff, 0xff, 0, 0}
+		ciphertext, err := encrypt.Encrypt(nil, nil, plain)
+		if err != nil {
+			return err
+		}
+		return writeFrame(ciphertext)
+	}
 	for i := 0; i < count; i++ {
 		frame, err := readFrame()
 		if err != nil {
@@ -195,4 +205,42 @@ func FuzzDecodeEncryptedMessage(f *testing.F) {
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		_, _ = decodeEncryptedMessage(frame)
 	})
+}
+
+func TestDecodeEncryptedMessageUnknownTypeIsSkippable(t *testing.T) {
+	// Header: big-endian type ID 0xffff and payload size 0.
+	payload := []byte{0xff, 0xff, 0, 0}
+	if _, err := decodeEncryptedMessage(payload); !errors.Is(err, types.ErrUnknownMessageType) {
+		t.Fatalf("unknown message type was not reported as skippable: %v", err)
+	}
+}
+
+func TestDecodeEncryptedMessageTruncatedUnknownIsFatal(t *testing.T) {
+	// Header declares one payload byte; none follows.
+	payload := []byte{0xff, 0xff, 0, 1}
+	if _, err := decodeEncryptedMessage(payload); err == nil || errors.Is(err, types.ErrUnknownMessageType) {
+		t.Fatalf("truncated unknown frame was treated as skippable: %v", err)
+	}
+}
+
+func TestEncryptedReadUnknownMessageTypeIsSkippable(t *testing.T) {
+	client, peer := net.Pipe()
+	defer client.Close()
+	defer peer.Close()
+	key := make([]byte, 32)
+	c, err := NewEncryptedConnection(client, time.Second, base64.StdEncoding.EncodeToString(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	result := make(chan error, 1)
+	go func() { result <- noisePeer(peer, key, 0, false, true) }()
+	if err := c.Handshake(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := c.Read(bufio.NewReader(client)); !errors.Is(err, types.ErrUnknownMessageType) {
+		t.Fatalf("unknown message type was not reported as skippable: %v", err)
+	}
+	if err := <-result; err != nil {
+		t.Fatal(err)
+	}
 }

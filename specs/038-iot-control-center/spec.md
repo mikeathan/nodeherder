@@ -1,13 +1,13 @@
 # Spec: Extensible IoT control center
 
-ID: 038 | Status: Design draft | Updated: 2026-10-30
+ID: 038 | Status: Implemented (merged); release and reconciliation gates open — see [plan](plan.md) WP-01…WP-09 | Updated: 2026-12-11
 Constitution: 1.0.0 (proposed) | Components: backend and frontend
 
 ## Problem and scope
 
 NodeHerder manages Zigbee2MQTT devices but cannot yet onboard, monitor or operate ESPHome native API devices. Provide a protocol-independent device and entity experience, first exercised by ESPHome and the specified Everything Presence Lite, while preserving existing devices, automations and state semantics. Research and scope are recorded in [research.md](research.md).
 
-In scope: a hardened Go-native ESPHome client based on `mycontroller-org/esphome_api@v1.4.0`; multiple manually configured devices; supported discovery; encrypted and unencrypted native connections; dynamically discovered entities; live observations; supported commands; connection health and recovery; existing automation integration; generic controls and reusable spatial display. Cameras are represented safely when unsupported; camera streaming, BLE and tracking history are excluded unless separately justified. The user selected patching the first package; that choice does not establish that its patched version is already mature or safe.
+In scope: a hardened Go-native ESPHome client based on `mycontroller-org/esphome_api@v1.4.0`; multiple manually configured devices; supported discovery; encrypted and unencrypted native connections; dynamically discovered entities; live observations; supported commands; connection health and recovery; existing automation integration; generic controls and reusable spatial display. Cameras are represented safely when unsupported; camera streaming, BLE and tracking history are excluded unless separately justified. The user selected patching the first package; that choice does not establish that its patched version is already mature or safe. BLE advertisements were later implemented under [spec 064](../064-wireless-observations/spec.md) and remain outside this spec's scope.
 
 **UI scope (user direction):** preserve existing layouts, navigation, colors, typography and visual designs. Add ESPHome support to the existing Devices flow and use existing controls, themes and device settings patterns. The Devices page offers **Add ESPHome device** for IP-based onboarding; Zigbee pairing continues through its existing **Permit join** flow, not this action. New UI is limited to ESPHome onboarding, connection/settings information, discovered capabilities and spatial presentation needed for the new device type; it must fit those existing patterns. Keep the backend provider architecture extensible without presenting an unsupported generic provider picker. Do not redesign Zigbee devices or shared pages.
 
@@ -98,6 +98,9 @@ owns its contextual help; first-zone guidance belongs beside the editor and empt
   collected while this Spatial tab is open; ranges are last 5/15/60 minutes with actual
   collection coverage. No invented historical data, browser persistence or zero-filled
   offline periods. Clear requires confirmation; leaving/device change discards observations.
+  **Superseded 2026-12-11 by [spec 056](../056-spatial-history/spec.md):** the browser
+  recorder/heatmap was removed and persisted hub history (1 h/24 h/7 d, 7-day purge) replaced
+  it. This AC is retained as history; the current requirement lives in spec 056.
 - AC-22: Each tool supplies keyboard-operable contextual help and controls at 1440/768/375px;
   existing mapping help and troubleshooting remain available. Geometry validation rejects
   nonfinite/out-of-bounds/degenerate inputs before persistence, including backend admission.
@@ -119,8 +122,10 @@ exact native-unit requested values; block unavailable/duplicate/out-of-range/ste
 misaligned/unsupported/pending/offline submissions before sending any. Apply is
 explicit and non-atomic; show requested/unconfirmed state, existing timeout feedback
 and reported values. An optional reported occupancy entity appears separately from geometric previews. Never retry automatically or claim firmware persistence from
-submission. Polygon writes require an evidenced firmware serialization contract and
-are unavailable here; provide guidance to the supported manufacturer tool instead.
+submission. **Superseded 2026-12-11:** polygon writes were later implemented by
+[spec 042](../042-zone-writeback/spec.md) as a validated `x:y;…` text-entity contract
+(3–20 integer millimetre points, explicit non-atomic apply, polygon-mode guidance). The
+earlier "unavailable here / use the manufacturer tool" rule is retained as history only.
 
 ## Spatial review corrections — 2026-10-31
 
@@ -152,3 +157,44 @@ contract on the existing authenticated socket; no new public routes or device wr
   Failed saves keep the editable draft; partial rows still require correction.
 - Scope: browser mapping interaction and regression coverage only. No firmware commands,
   inferred bindings, new persistence contracts or changes to coordinate semantics.
+
+## Reconciliation status — 2026-12-11
+
+The implementation merged in PR #86 and later hardening commits. The items below are the
+remaining spec-vs-code differences; the matching contract detail lives in
+[contracts/device-provider.md](contracts/device-provider.md) and the work packages in
+[plan.md](plan.md).
+
+Resolved or superseded:
+
+- AC-21 heatmap → [spec 056](../056-spatial-history/spec.md) (persisted hub history).
+- AC-23 (spatial write-back, 2026-10-31) polygon writes → [spec 042](../042-zone-writeback/spec.md)
+  (validated text-entity write). The later mapping addendum reuses AC-23 for Target 2 rows; that
+  ID is unchanged.
+- BLE advertisements → [spec 064](../064-wireless-observations/spec.md) (out of scope here).
+- Correlated settings saves, availability ownership and bounded metadata are shipped and
+  verified as described in the review-correction sections above.
+- The default managed device-provider keyring is archived by `--include-keys`; a legacy
+  keyring at the parent user-config directory is migrated once into a dedicated
+  `device-provider` subdirectory, and ESPHome routes apply their 4 KiB body cap before
+  buffering (plan WP-03).
+
+Open — no behavior change is authorised by this note:
+
+- **Onboarding security UI (D-09):** the shipped dialog infers encrypted vs plaintext from
+  whether a key is entered and has no "Show" control or unverified-candidate label, while
+  [ui-design.md](ui-design.md) specifies both. Either implement the controls or amend the
+  design with a recorded decision.
+- **Plaintext sessions (D-12):** a plaintext enrollment has no cryptographic peer
+  authentication; identity binds a MAC address, which is spoofable, and state/commands
+  travel in clear. Decide whether to require encryption by default or document an accepted
+  threat model and warn during onboarding.
+- **Client protocol hardening:** unknown message type IDs are now skipped and counted
+  ([spec 113](../113-esphome-client-hardening/spec.md)); independent Noise/firmware
+  interoperability, the transport dialer seam and broader encrypted-frame validation remain
+  tracked as plan WP-01/WP-06.
+- **Contract divergences:** password-mode text entities, EUI-64 identities, desync
+  classification, control characters in untrusted names and the enrollment read schema are
+  recorded with dispositions in the contract's reconciliation table.
+
+No approval, exception or production-readiness claim is made by this section.

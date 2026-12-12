@@ -400,7 +400,8 @@ without thresholds, and secret scanning covers the change range rather than full
 Lint coverage for existing Go findings is incremental by design; the golangci-lint new-code
 baseline must not be read as a clean bill for untouched files. The real-stack smoke job
 (CI-06) covers backend readiness, nginx proxying, the auth-mode route and an offline
-backup/restore drill; release publishing (CI-07) now creates GitHub Release notes in the
+backup/restore drill that archives and restores the managed device-provider keyring with
+`--include-keys`; release publishing (CI-07) now creates GitHub Release notes in the
 `release` job (spec 099). The live release run is UNRUN here; it is first visible after the
 next main merge.
 Published images prove the two architecture builds, but no arm64 runtime smoke runs in

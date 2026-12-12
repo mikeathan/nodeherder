@@ -1,8 +1,10 @@
 package client
 
 import (
+	"bufio"
 	"context"
 	"encoding/base64"
+	"encoding/binary"
 	"errors"
 	"io"
 	"net"
@@ -12,6 +14,7 @@ import (
 
 	"github.com/mycontroller-org/esphome_api/pkg/api"
 	"github.com/mycontroller-org/esphome_api/pkg/connection"
+	types "github.com/mycontroller-org/esphome_api/pkg/types"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -216,4 +219,102 @@ func TestLastMessageAtConcurrentWithReports(t *testing.T) {
 		_ = c.LastMessageAt()
 	}
 	<-done
+}
+
+func unknownPlaintextFrame(typeID uint64) []byte {
+	frame := []byte{0}
+	frame = binary.AppendUvarint(frame, 0)
+	frame = binary.AppendUvarint(frame, typeID)
+	return frame
+}
+
+func TestUnknownMessageTypeKeepsReaderAlive(t *testing.T) {
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer listener.Close()
+	accepted := make(chan net.Conn, 1)
+	go func() {
+		peer, err := listener.Accept()
+		if err == nil {
+			accepted <- peer
+		}
+	}()
+	c, err := DialContext(context.Background(), "test", listener.Addr().String(), "", time.Second, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	peer := <-accepted
+	defer peer.Close()
+	if err := peer.SetDeadline(time.Now().Add(3 * time.Second)); err != nil {
+		t.Fatal(err)
+	}
+	peerConn, err := connection.NewPlaintextConnection(peer, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(peer)
+
+	hello := make(chan error, 1)
+	go func() {
+		_, err := c.Hello()
+		hello <- err
+	}()
+	if _, err := peerConn.Read(reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := peerConn.Write(&api.HelloResponse{ApiVersionMajor: 1, ApiVersionMinor: 14, Name: "peer"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-hello; err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := peer.Write(unknownPlaintextFrame(0x7fffffff)); err != nil {
+		t.Fatal(err)
+	}
+
+	ping := make(chan error, 1)
+	go func() { ping <- c.Ping() }()
+	if _, err := peerConn.Read(reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := peerConn.Write(&api.PingResponse{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-ping; err != nil {
+		t.Fatal(err)
+	}
+	if got := c.SkippedMessages(); got != 1 {
+		t.Fatalf("skipped messages = %d, want 1", got)
+	}
+}
+
+type unknownMessageConn struct{}
+
+func (unknownMessageConn) Write(proto.Message) error { return nil }
+func (unknownMessageConn) Read(*bufio.Reader) (proto.Message, error) {
+	return nil, types.ErrUnknownMessageType
+}
+func (unknownMessageConn) Handshake() error { return nil }
+
+func TestUnknownMessageRefreshesLastMessageAt(t *testing.T) {
+	c := &Client{
+		apiConn:  unknownMessageConn{},
+		waitMap:  make(map[uint64]chan proto.Message),
+		stopChan: make(chan struct{}),
+	}
+	epoch := time.Unix(0, 0)
+	c.lastMessageAt = epoch
+	if err := c.getMessage(); err != nil {
+		t.Fatal(err)
+	}
+	if c.SkippedMessages() != 1 {
+		t.Fatalf("skipped = %d, want 1", c.SkippedMessages())
+	}
+	if !c.LastMessageAt().After(epoch) {
+		t.Fatal("skipped message did not refresh LastMessageAt")
+	}
 }

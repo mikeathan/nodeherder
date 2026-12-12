@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 110 spec directories on 2026-12-11.
+Generated from 111 spec directories on 2026-12-11.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -47,7 +47,7 @@ Generated from 110 spec directories on 2026-12-11.
 | 035 | [Home signal integrations and scalable integration UI](035-home-signal-integrations/spec.md) | Draft — revised after specs 037/038 |
 | 036 | [Weather near-now fallback and unit formatting](036-weather-current-expiry/spec.md) | Implemented; checks passed |
 | 037 | [Integration refresh scheduler](037-integration-scheduler/spec.md) | Implemented; automated checks passed; browser check unrun |
-| 038 | [Extensible IoT control center](038-iot-control-center/spec.md) | Design draft |
+| 038 | [Extensible IoT control center](038-iot-control-center/spec.md) | Implemented (merged); release and reconciliation gates open |
 | 039 | [Home picker native selection under live reports](039-home-picker-native-selection/spec.md) | Implemented; verification recorded in tasks.md |
 | 040 | [Spatial live tracking](040-spatial-live-tracking/spec.md) | Implemented (unreviewed) |
 | 041 | [Presence signals for automations](041-presence-signals/spec.md) | Implemented (unreviewed) |
@@ -120,6 +120,7 @@ Generated from 110 spec directories on 2026-12-11.
 | 110 | [Panel kiosk controls](110-panel-kiosk/spec.md) | Implemented (local checks; maintainer review pending) |
 | 111 | [Restored and offline device presentation](111-restored-device-availability/spec.md) | Implemented (local checks; maintainer review pending) |
 | 112 | [Compact offline and restored indication](112-compact-offline-indication/spec.md) | Implemented (local checks; automated review passed; maintainer review pending) |
+| 113 | [ESPHome client hardening](113-esphome-client-hardening/spec.md) | First increment implemented (unknown message types); independent interop and dialer seam open |
 
 ## Notes
 

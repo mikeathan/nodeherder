@@ -5,7 +5,8 @@ collections, weather, air quality, severe-weather alerts and UK fuel prices. Ref
 immediately, and each saved integration can also opt into automatic refresh at a provider-suggested
 or household-chosen interval. Check status continues a pending lookup. All signed-in users share the
 same controls. Results can be placed on Home and Panel as read-only cards; integration management
-stays on the Integrations page.
+stays on the Integrations page. ESPHome device providers are not integrations: add and manage them
+on **Devices** as described in [setup](setup.md#esphome-devices).
 
 ## Local run: automatic first-time setup
 

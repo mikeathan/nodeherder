@@ -13,6 +13,9 @@ var (
 	ErrPassword              = errors.New("esphome_api: invalid password")
 	ErrCommunicationTimeout  = errors.New("esphome_api: communication timeout")
 	ErrConnRequireEncryption = errors.New("esphome_api: connection requires encryption")
+	// ErrUnknownMessageType marks a well-framed message whose type ID this client
+	// does not know. Callers may skip it; framing/authentication errors stay fatal.
+	ErrUnknownMessageType = errors.New("esphome_api: unknown message type")
 )
 
 // call back function used to report received messages

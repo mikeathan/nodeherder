@@ -61,12 +61,29 @@ func RegisterESPHomeRoutes(router *Router, service *deviceproviders.Manager) {
 	if service != nil {
 		enrollments = service
 	}
-	handler := newESPHomeHandler(enrollments)
-	router.GET(esphomeDevicesPath, handler)
-	router.POST(esphomeDevicesPath, handler)
-	router.DELETE(esphomeDevicePath, handler)
-	router.PUT(esphomeDevicePath, handler)
-	router.POST(esphomeDiscoveryPath, newESPHomeDiscoveryHandler(esphome.Discover))
+	handler := limitESPHomeBody(newESPHomeHandler(enrollments))
+	discovery := limitESPHomeBody(newESPHomeDiscoveryHandler(esphome.Discover))
+	// limitESPHomeBody enforces the smaller ESPHome cap before buffering and keeps
+	// the ESPHome error envelope; the shared 1 MiB wrapper is not applied.
+	router.registerRoute(http.MethodGet, esphomeDevicesPath, handler, false)
+	router.registerRoute(http.MethodPost, esphomeDevicesPath, handler, false)
+	router.registerRoute(http.MethodDelete, esphomeDevicePath, handler, false)
+	router.registerRoute(http.MethodPut, esphomeDevicePath, handler, false)
+	router.registerRoute(http.MethodPost, esphomeDiscoveryPath, discovery, false)
+}
+
+// limitESPHomeBody bounds enrollment and discovery requests before they are
+// buffered, preserving the ESPHome {data,error} envelope and no-store header.
+func limitESPHomeBody(next http.Handler) http.Handler {
+	return limitBody(next, esphomeMaxBodyBytes, func(w http.ResponseWriter) {
+		w.Header().Set("Cache-Control", "private, no-store")
+	}, func(w http.ResponseWriter, tooLarge bool) {
+		if tooLarge {
+			connectionError(w, model.Fail("request_too_large", "Request body exceeds 4 KiB."))
+		} else {
+			connectionError(w, model.Fail("invalid_request", "Failed to read request body."))
+		}
+	})
 }
 
 func newESPHomeDiscoveryHandler(scan func(context.Context) ([]esphome.Candidate, error)) http.Handler {

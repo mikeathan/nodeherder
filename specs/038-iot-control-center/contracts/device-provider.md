@@ -1,12 +1,21 @@
-# Draft contract: physical device providers
+# Contract: physical device providers
 
-Status: design proposal, not an implemented wire contract | See [ADR 001](../adr-001-device-boundaries.md)
+Status: implemented contract, reconciled 2026-12-11; open divergences are listed in the
+[reconciliation table](#reconciliation-2026-12-11). Not a claim of maintainer approval. See
+[ADR 001](../adr-001-device-boundaries.md).
 
 ## Ownership and lifecycle
 
 The application owns one statically registered provider instance per protocol and one session per configured device, independent of browser count. The provider owns its connections and emits discovered descriptors, ordered observations, connection state and classified failures to a core-owned sink. The existing registry owns device identity and confirmed values; the event pipeline owns automation ordering and publication. Provider-specific configuration and credentials stay outside the public device aggregate.
 
-The lifecycle is `disabled → connecting → online → reconnecting/offline → stopping → stopped`. A device becomes online only after an authenticated session and inventory/subscription initialization; on disconnect all live values are unavailable, retaining last known values only as explicitly stale. The manager owns reconnect with capped exponential backoff plus bounded jitter. Repeated start/stop are idempotent; cancellation closes sockets and joins work. The implementation plan must specify exact time, count and memory limits, including how lanes recover after a full queue.
+The intended lifecycle is `disabled → connecting → online → reconnecting/offline → stopping → stopped`. A device becomes online only after an authenticated session and inventory/subscription initialization; on disconnect all live values are unavailable, retaining last known values only as explicitly stale. The manager owns reconnect with capped exponential backoff plus bounded jitter. Repeated start/stop are idempotent; cancellation closes sockets and joins work. The implementation plan must specify exact time, count and memory limits, including how lanes recover after a full queue.
+
+**Shipped status vocabulary (2026-12-11):** the wire/UI status is `connecting`, `online` or
+`offline`, plus the `provider_stopped` diagnostic for a configured worker that is no longer
+running (`backend/internal/deviceproviders/constants.go`). `disabled`, `reconnecting` and
+`stopping` are lifecycle concepts/derived transitions, not existing enum values; no separate
+`disabled` state is published. Reconciling the vocabulary is a documentation change; no new
+status has been added.
 
 An ESPHome session accepts at most 256 known entities and has a 512-message ingress
 queue; discovery has a 10-second deadline. The protocol reader never blocks on a full
@@ -19,7 +28,8 @@ The supervisor allows one active attempt per configured device, marks it offline
 an attempt ends, and retries after 1, 2, 4, 8, 16, 32 and then 60 seconds with positive
 jitter capped at 60 seconds. A connection must remain ready for 60 seconds to reset the
 backoff. Cancellation interrupts the wait and ends the current attempt; no command is replayed.
-Each session accepts at most 32 pending commands. It rejects commands before readiness
+Each session queues at most 32 commands, with at most one additional command in flight (33
+outstanding at the boundary). It rejects commands before readiness
 or after disconnection, checks cancellation before sending, validates against that
 session's discovered descriptor, and sends once. Cancellation after transmission begins
 is ambiguous and must never trigger automatic replay. Command submission never updates
@@ -76,10 +86,15 @@ State messages must match the discovered kind, subdevice ID and key. Missing sta
 non-finite numeric states are unavailable, with a nil value; valid text states are bounded
 to 256 UTF-8 bytes. Commands require a writable descriptor and a matching JSON value:
 switch boolean, number finite number within discovered range and step, select an exact
-advertised option, or button `null`. Encoding a command never changes confirmed state.
+advertised option, or button `null`. Because discovered number metadata is float32, the
+implementation accepts the stricter of 1e-3 steps absolute and 1e-5 relative to the step
+count; the requested value must still be inside the discovered range. Encoding a command never changes confirmed state.
 Non-password native text entities use bounded UTF-8 text and their advertised length and
-RE2-compatible pattern; unsupported patterns are rejected rather than ignored. Password-mode
-text is not exposed until a write-only, secret-safe flow is implemented.
+RE2-compatible pattern. An unsupported pattern remains discoverable but is not writable
+(spec review correction, 2026-10-31) rather than being silently ignored. Password-mode text
+is normative-unexposed: no value or command may be surfaced until a write-only, secret-safe
+flow exists. The current build lists such an entity as read-only with an always-unavailable
+value; see the reconciliation table.
 
 ## State and commands
 
@@ -103,9 +118,9 @@ in deterministic entity-ID order and do not optimistically alter automation cont
 
 ## Privacy and persistence
 
-Provider configuration and optional encryption secrets are encrypted in a provider-owned repository independent of optional HTTP integrations. API writes accept a key, but all reads return only configured/unconfigured status; logs and metric labels contain neither keys nor raw provider payloads. New devices are excluded from the existing public `/api/context/devices` and unauthenticated MCP projections and query lookups by default. Authenticated device UI uses existing session-protected routes and origin checks. Test all public consumers, including MCP prompt and metrics lookup, rather than filtering only list responses.
+Provider configuration and optional encryption secrets are encrypted in a provider-owned repository independent of optional HTTP integrations. API writes accept a key. Reads return a redacted enrollment record — `id`, `provider`, optional `name`, numeric `address`, `port`, `status`, `diagnostic` and `reconnections` — and never serialize the credential, bound physical identity or entity-kind history. Logs and metric labels contain neither keys nor raw provider payloads. New devices are excluded from the existing public `/api/context/devices` and unauthenticated MCP projections and query lookups by default. Authenticated device UI uses existing session-protected routes and origin checks. Test all public consumers, including MCP prompt and metrics lookup, rather than filtering only list responses.
 
-Preserve current device records and Zigbee commands without migration. The additive provider binding and encrypted records require a versioned schema, backup/restore and downgrade behavior before implementation. Deleting an enrollment must stop its session, fence stale events and remove key material; specify whether historical metrics remain and how they are recovered.
+Preserve current device records and Zigbee commands without migration. The additive provider binding and encrypted records use a version-1 enrollment schema with atomic writes, backup/restore and fail-closed key handling. Schema migration and downgrade fixtures, and the backup of the default managed keyring location, remain required before release (plan WP-03). Deleting an enrollment must stop its session, fence stale events and remove key material; historical metrics remain under their existing retention policy and are not removed.
 
 The existing device JSON gains an optional `provider` string. Empty or absent means a
 legacy device and preserves existing public behavior; every device created by a new
@@ -150,24 +165,30 @@ closed. On rollback, stop the provider first; older versions ignore this separat
 Restoring a database without its matching key cannot recover credentials. Key provisioning
 uses `DEVICE_PROVIDER_KEYRING_FILE` for an existing externally managed file, or
 `DEVICE_PROVIDER_KEYRING_DIR` for a managed absolute directory and the filename
-`device-provider-keyring.json`. With neither set, the managed location is the NodeHerder
-subdirectory of the operating system's user configuration directory. Managed files are created
-only on a first install with no provider database; Docker must provide a writable persistent
-private key directory. Startup wiring and Docker volume documentation remain required before
-enabling the provider.
+`device-provider-keyring.json`. With neither set, the managed location is the
+`device-provider` subdirectory of the NodeHerder directory in the operating system's user
+configuration directory. A pre-2026-12 keyring at the parent (`nodeherder/device-provider-keyring.json`)
+is migrated into that subdirectory once by a no-clobber copy/publication followed by a
+best-effort removal of the legacy file, before the keyring is opened or backed up. An existing
+subdirectory key always wins; if removal is refused or a new-location key already exists, the
+old file may remain harmlessly. The dedicated subdirectory exists so a
+managed `--include-keys` backup can archive the provider keyring without also archiving the
+integration keyring that shares the parent. Managed files are created only on a first install
+with no provider database; Docker must provide a writable persistent private key directory.
 
 ### ESPHome onboarding HTTP contract
 
 `GET /api/esphome/devices` and `POST /api/esphome/devices` are authenticated and
 return `{ "data": ..., "error": ... }` with `Cache-Control: private, no-store`.
 GET returns redacted enrollment records (`id`, `provider`, optional `name`, numeric
-`address`, `port`); credentials never appear. POST accepts one JSON object containing
+`address`, `port`, `status`, `diagnostic`, `reconnections`); credentials never appear. POST accepts one JSON object containing
 `name` (optional), `address`, `port`, and `encryption_key` (optional). It assigns the ID,
 validates and persists configuration before starting a background connection; 201 means
 enrolled, not online. Invalid input returns 400 without echoing secrets, unauthenticated
-requests 401, CSRF failures 403, unavailable storage 503. Cookie mutations require the
-existing allowed-origin policy and `X-NodeHerder-Request: 1`. Requests are limited to
-4 KiB and unknown fields or extra JSON values are rejected. The endpoint never probes
+requests 401, CSRF failures 403, unavailable storage 503, and a body over 4 KiB returns 413
+with code `request_too_large` before the handler runs. Cookie mutations require the
+existing allowed-origin policy and `X-NodeHerder-Request: 1`. Unknown fields or extra JSON
+values are rejected. The endpoint never probes
 the network before enrollment; availability and discovery arrive via the device stream.
 `POST /api/esphome/discover` performs a bounded optional mDNS scan under the same
 authentication and cookie-origin policy. It returns at most 64 validated numeric private
@@ -225,3 +246,30 @@ Provider session status owns device availability; report age is only reading fre
 Device JSON adds optional `properties` with bounded public strings: `manufacturer`, `model`, `firmware_version`, `project_name`, `project_version`. ESPHome DeviceInfo produces these fields; the existing authenticated device stream/snapshot and About view consume them. Missing/invalid fields are omitted, and old records need no migration. Older readers ignore these additive fields; no credentials or network addresses are included. Entity attributes optionally add `device_class` and `entity_kind` for semantic presentation without changing stable IDs or command keys.
 
 Button automation values are exactly JSON null. Non-null values are rejected at configuration and command encoding. Browser stateless submissions use a one-second duplicate guard, canceled on disconnect/reset, with requested feedback that never claims execution. Polling errors retain last-loaded rows; operation errors survive successful polls. Closing management retires UI completions, without retrying or rolling back an already submitted server mutation.
+
+## Reconciliation 2026-12-11
+
+Each row records what the merged implementation does and how this contract treats it.
+"Documented" means the contract now matches shipped, safe behavior; "open" means a
+behaviour change or maintainer decision is still required and is tracked in
+[plan.md](../plan.md) WP-04b/WP-03 and decisions D-09/D-12.
+
+| Topic | Shipped behavior | Disposition |
+| --- | --- | --- |
+| Lifecycle vocabulary | Publishes `connecting`/`online`/`offline` plus `provider_stopped`; other states are derived | Documented above |
+| Pending commands | 32 queued plus at most one in flight | Documented above |
+| Number step tolerance | Accepts the stricter of 1e-3 steps absolute and 1e-5 relative error from float32 metadata, within range | Documented above |
+| Unsupported text pattern | Entity stays discoverable but read-only | Documented above (matches spec review correction) |
+| Enrollment read schema | Redacted record includes status, diagnostic and reconnections | Documented above |
+| Password-mode text | Read-only entity is published with an always-unavailable value | **Open (WP-04b):** hide the entity or amend this rule with security review |
+| Unknown message type IDs | Both transports return `ErrUnknownMessageType`; the client skips and counts the frame, keeping the session alive | Resolved by [spec 113](../../113-esphome-client-hardening/spec.md); provider health reporting remains Q-02 there |
+| Physical identity length | Requires a 6-byte MAC; rejects 8-byte EUI-64 unicast identifiers | **Open (WP-04b):** accept both unicast lengths or document the narrower rule |
+| Queue desynchronization | Overflow closes the session and reports a generic `connection_failed` diagnostic | **Open (WP-04b):** publish a classified desync diagnostic |
+| Untrusted names | Rejects NUL in metadata, physical IDs and entity-kind bindings and enforces length/UTF-8; display/entity names still accept control characters | **Open (WP-04b):** reject control characters before names reach lane/store keys |
+| Retired entity IDs | Entity-kind history is retained (bounded 1024) without an explicit retired flag | Documented behavior; migration review in WP-03 |
+| HTTP body cap | ESPHome routes use their own 4 KiB handler limiter with the shared 1 MiB route wrapper disabled, so oversized input is rejected before buffering | Resolved (WP-03) |
+| Plaintext identity | Identity binds MAC only; state and commands are unauthenticated on the LAN | **Open (D-12):** require encryption or document and warn about the threat model |
+| Default keyring backup | `--include-keys` archives the default `device-provider` key directory (or the configured directory); a legacy parent-file keyring is migrated first | **Addressed (WP-03):** migration and selection are unit-tested; the CI archive/restore drill is configured but unrun here |
+
+No row here authorises a behaviour change, approval or exception; open rows still require the
+owning spec/contract amendment before implementation (NH-01).

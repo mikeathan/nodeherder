@@ -4,6 +4,14 @@ Status: scoped design direction, not a completed visual or accessibility review.
 
 This document is the remaining UI guidance for the feature. The historical exploratory prototype was removed; it predated the no-redesign direction and was never implementation guidance. Only the provider-specific concepts below remain in scope.
 
+**Implementation status (2026-12-11).** The shipped dialog adds "Add ESPHome device",
+supports manual address/port entry and discovery candidates, validates the key format, and
+opens management immediately after saving. It does **not** provide the Encrypted/Unencrypted
+radio or the key "Show" control described below; security mode is inferred from whether a key
+is entered, candidates are not labelled "unverified", and the submit label is "Add device".
+That divergence is decision **D-09** in [plan.md](plan.md) and is not authorised as a
+permanent design change.
+
 ## Devices overview
 
 ```text

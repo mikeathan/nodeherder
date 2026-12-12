@@ -4,13 +4,14 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: implementation and
 
 - [ ] T001 — Inventory device identity, state, command, automation, persistence, WebSocket and public consumers; IDs: AC-02–05, AC-08; record code paths and compatibility hazards in research.
 - [ ] T002 — Import exact `mycontroller-org/esphome_api@v1.4.0` into a pinned nested Go module with license/NOTICE, upstream revision, local replace, CI/Docker and dependency-maintenance documentation per [ADR 002](adr-002-esphome-client.md); IDs: FR-06, AC-10. Source, license, local replace, CI and Docker module-copy changes are in place; `docker build -f Dockerfile -t nodeherder-iot-build-check .` from backend passed. Dependency-scanning verification remains outstanding. Do not publish a fork or send upstream messages without authorization.
-- [ ] T002a — Reproduce the socket leak, timestamp race and oversized-frame panic in isolated companion tests for the patched source files; fix socket ownership, synchronization, framing bounds and context-cancellable shutdown. Cover malformed/unknown messages, concurrent I/O, request waiters and idempotent close; IDs: AC-10, BE-03; depends: T002. Cleanup, timestamps, bounded frames, cancelled handshake, waiters and cancelled concurrent close have regression tests. Encryption/write serialization was added; independent concurrency and malformed-protocol coverage remain outstanding.
+- [ ] T002a — Reproduce the socket leak, timestamp race and oversized-frame panic in isolated companion tests for the patched source files; fix socket ownership, synchronization, framing bounds and context-cancellable shutdown. Cover malformed messages (unknown types are handled separately by spec 113), concurrent I/O,
+request waiters and idempotent close; IDs: AC-10, BE-03; depends: T002. Cleanup, timestamps, bounded frames, cancelled handshake, waiters and cancelled concurrent close have regression tests. Encryption/write serialization was added; independent concurrency and malformed-protocol coverage remain outstanding.
 - [ ] T002b — Verify patched plaintext and Noise handshakes, invalid keys, entity discovery, subscription and commands with independent fake peers, fuzzing and race tests; record package version and limitations; IDs: AC-01, AC-04, AC-09–10; depends: T002a. A loopback responder using independently implemented Python noiseprotocol 0.3.1 completed an NNpsk0 handshake, inventory, state subscription and command exchange with the patched Go client. The temporary loopback fixture was removed after the evaluation; Python was a test dependency only. Broader firmware interoperability remains unverified.
 - [ ] T003 — Verify version-specific firmware metadata and spatial semantics from source or separately scoped read-only inventory; IDs: AC-07, Q-02. The user explicitly requested a read-only check of their device: on 2026-10-31 its Native API identified Everything Presence Lite project 1.5.0, ESPHome 2026.10.0 and API 1.19. Its discovery inventory included three active flags and X/Y target sensors; the adapter accepted all 74 entity descriptors, with two service definitions ignored. Its one LED reported on/off capability only. A read-only subscription successfully decoded reported states from all supported state kinds without printing values or sending commands. This did not validate target semantics, persistent application connectivity or command behavior. The system `nc` executable connected to the device, while Go and Python network clients in the agent environment received EHOSTUNREACH; the cause was not established.
 - [ ] T004 — Complete security, target policy, public exposure, key ownership and recovery design; IDs: AC-08, Q-03–04; [ADR 001](adr-001-device-boundaries.md) records a proposed boundary but requires concrete storage, network and recovery details.
 - [x] T004a — Validate numeric RFC 1918/4193 targets, ports and optional 32-byte Base64 Noise keys without revealing input; reject hostnames and unsafe address ranges before a provider can dial. IPv4-mapped IPv6, zone identifiers and boundary ports covered in isolated tests; IDs: AC-08, NH-03. The onboarding handler and dialer are not yet implemented and must use these checks.
 - [ ] T004b — Implement a separate encrypted enrollment repository using the established encrypted-record primitives, with atomic bounded writes, key separation, backup/restore, rotation and tests for corrupted data and duplicate endpoints; IDs: AC-08, NH-06.
-- [ ] T005 — Define provider, entity, routing, state, WS/HTTP contracts, migration and acceptance tests; IDs: AC-01–07, AC-11, Q-05; [contract draft](contracts/device-provider.md) records ownership and semantics but needs wire schemas, bounds and migration evidence; review all constitutional gates before production edits.
+- [ ] T005 — Define provider, entity, routing, state, WS/HTTP contracts, migration and acceptance tests; IDs: AC-01–07, AC-11, Q-05; [the contract](contracts/device-provider.md) now records implemented ownership, bounds and wire shapes; remaining open rows and schema-migration/rollback evidence are listed in its reconciliation table; review all constitutional gates before production edits.
 - [ ] T006 — Implement and test existing device pipeline integration and command routing while preserving Zigbee behavior; IDs: AC-02–05; depends on T004–T005. Stable provider IDs, collision checks, ordered provider registration/reports/offline, generation replacement, ESPHome sink and shared UI/automation command boundary are implemented with isolated tests; additional end-to-end and failure-path coverage remains outstanding.
 - [ ] T007 — Implement and test ESPHome onboarding, persistence, lifecycle, discovery, subscription and supported commands using isolated fakes; IDs: AC-01–04, AC-08–10; depends on T002b, T004–T006.
 - [ ] T007a — ESPHome session has bounded ingress and command queues, inventory, subscription, cancellation and fake-client coverage. A single-device supervisor has reconnect/backoff, offline status and isolated tests; application command routing, registry health propagation and end-to-end peer verification remain outstanding.
@@ -121,3 +122,64 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: implementation and
   in existing spatial source owners; preserve draft and confirmed-save boundaries.
 - [x] T029 — Run frontend Jest, lint, build and isolated browser checks; inspect
   task diff against Vue rules and record actual results (NH-05, FE-04).
+
+## Reconciliation evidence — 2026-12-11 (plan WP-04a)
+
+- Amended [spec.md](spec.md): status now reflects the merged implementation; AC-21 points to
+  spec 056, AC-23 polygon writes point to spec 042, and BLE is attributed to spec 064. Added
+  an open-items section for D-09, D-12 and the client/contract gaps. No acceptance was
+  weakened; superseded text is retained as history.
+- Amended [contracts/device-provider.md](contracts/device-provider.md): status is now
+  "implemented contract"; lifecycle vocabulary, pending-command count, step tolerance,
+  unsupported-pattern behavior, enrollment read schema and persistence wording match the
+  shipped code. Added a reconciliation table with an explicit disposition for every known
+  divergence (documented vs open WP-03/WP-04b/D-12).
+- Amended [ui-design.md](ui-design.md): recorded which onboarding controls shipped and that
+  the Encrypted/Unencrypted choice and key "Show" control remain open (D-09).
+- Removed the unreachable in-session heatmap help branch from
+  `frontend/src/components/device/spatial/SpatialContextHelp.vue` and corrected the zone
+  help to describe spec-042 polygon firmware writes instead of the manufacturer configurator.
+- Open and not claimed done: T005 (contract still has open divergences), T011 (final diff
+  audit), and the WP-01/WP-03/WP-04b/05…09 work. Reconcile checkboxes only with their exit
+  evidence.
+
+## Key custody and backup evidence — 2026-12-11 (plan WP-03)
+
+- Default managed keyring moved to `<user-config>/nodeherder/device-provider/`; a legacy
+  parent keyring is published there once with no-clobber copy semantics and removed
+  best-effort (`backend/internal/deviceproviders/enrollment_bootstrap.go`).
+  `managedKeyDirs`/`backupKeyDirs` include it, omit it when absent, and keep explicit
+  directories strict (`backend/maintenance.go`).
+- ESPHome routes use their own 4 KiB handler limiter with the shared 1 MiB route wrapper
+  disabled, so oversized bodies are rejected before buffering
+  (`backend/internal/api/{esphome,middleware,routes}.go`).
+- CI real-stack drill now backs up with `--include-keys`, asserts the keyring entry, removes
+  the live keyring, restores, compares hashes and checks the provider DB plus startup logs
+  (`.github/workflows/ci.yml`). **Configured, not run for this change** (no Docker daemon
+  here); the workflow lint passes.
+- Tests: legacy-key migration (`enrollment_bootstrap_test.go`), default-directory selection and
+  absent-key handling (`maintenance_test.go`), unsupported record-version fail-closed and a
+  wrong-key restore rejection (`enrollments_test.go`,
+  `TestEnrollmentRepositoryBackupAndIsolation`). Targeted packages pass; full backend
+  `go test ./...`/`go build ./...` unrun here because `backend/data/device-providers` is not
+  readable by this user.
+- Frontend help change: `npm run lint` (0 errors), `npm run build`, `npm test -- --runInBand`
+  (185 suites/1279 tests) and targeted spatial Playwright (2 passed) all pass.
+- Docs updated: `backend/README.md`, `docs/setup.md` (new ESPHome section and keyring/backup),
+  `docs/operations.md`, `docs/upgrade.md`, `docs/ci.md`, `docs/connections.md`, `.env.example`.
+- Open: D-12 plaintext-session decision (no warning path is added here) and drill coverage for
+  a wrong key and a non-empty enrollment; the unit suite covers wrong-key rejection.
+
+## Client hardening increment evidence — 2026-12-11 (plan WP-01)
+
+- [spec 113](../113-esphome-client-hardening/spec.md) added
+  `types.ErrUnknownMessageType`; both transports wrap it after existing bounds/authentication
+  checks, and the client skips/counts only that sentinel. Malformed/oversized/truncated frames
+  and authentication failures remain fatal.
+- Regressions: `TestPlaintextUnknownMessageTypeIsSkippable`,
+  `TestDecodeEncryptedMessageUnknownTypeIsSkippable`,
+  `TestUnknownMessageTypeKeepsReaderAlive` (fake peer keeps serving a later Ping).
+- Nested `go test -race -count=1 ./...` and both 5-second fuzz runs passed; backend
+  `./internal/deviceproviders/...` tests, scoped build and vet passed.
+- Still open in WP-01: retained independent Noise fixture, transport-level injected dialer and
+  broader encrypted-frame validation. Firmware interoperability remains WP-06.

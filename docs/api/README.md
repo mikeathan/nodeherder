@@ -89,6 +89,7 @@ Check the handler if an error media type is not listed. Common statuses:
 | `409` | Busy (backup/compaction), stale `If-Match`/`target_etag`, destination review, or an already-configured endpoint |
 | `410` | Setup or operation expired |
 | `412` | A trigger was rejected |
+| `413` | Request body exceeds the route limit (all ESPHome routes: 4 KiB; otherwise 1 MiB) |
 | `415` | `Content-Type` is not JSON |
 | `428` | Missing `If-Match`, or `target_etag` for a setup bound to an instance |
 | `429` | Rate limit or busy operation; check `Retry-After` when present |

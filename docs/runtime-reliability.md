@@ -8,7 +8,7 @@ metric units/UTC ordering and database formats. They introduce no automatic comm
 
 | Boundary | Behavior |
 | --- | --- |
-| Incoming HTTP body | Maximum 1 MiB, including unknown-length/chunked bodies; 413 before handler mutation |
+| Incoming HTTP body | Maximum 1 MiB, including unknown-length/chunked bodies; all ESPHome routes use a 4 KiB cap; 413 before handler mutation |
 | HTTP connection | Header 5s, request read 15s, idle 60s; no fixed stream write timeout |
 | WebSocket | 1 MiB incoming message, 4 KiB socket buffers, 256 queued messages |
 | Slow WebSocket client | Close on outbound overflow; frontend reconnect refreshes the shared snapshot and retains newer live reports/config |

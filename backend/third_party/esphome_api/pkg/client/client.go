@@ -8,6 +8,7 @@ import (
 	"net"
 	"os"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"google.golang.org/protobuf/proto"
@@ -37,6 +38,7 @@ type Client struct {
 	waitMap              map[uint64]chan proto.Message
 	lastMessageAt        time.Time
 	lastMessageMu        sync.RWMutex
+	skippedMessages      atomic.Uint64
 	callBackFunc         types.CallBackFunc
 	CommunicationTimeout time.Duration
 	apiConn              connection.ApiConnection
@@ -231,6 +233,13 @@ func (c *Client) LastMessageAt() time.Time {
 	return c.lastMessageAt
 }
 
+// SkippedMessages reports how many well-framed messages were ignored because their
+// type ID is unknown to this client. The count belongs to this Client/connection and
+// is safe to read while the reader runs.
+func (c *Client) SkippedMessages() uint64 {
+	return c.skippedMessages.Load()
+}
+
 // DeviceInfo queries the ESPHome device information.
 func (c *Client) DeviceInfo() (*types.DeviceInfo, error) {
 	message, err := c.SendAndWaitForResponse(&api.DeviceInfoRequest{}, api.DeviceInfoResponseTypeID)
@@ -338,37 +347,46 @@ func (c *Client) messageReader() {
 }
 
 func (c *Client) getMessage() error {
-	var message proto.Message
 	message, err := c.apiConn.Read(c.reader)
-	if err == nil {
-		// ignore empty messages (can happen during encryption handshake)
-		if message == nil {
-			return nil
-		}
+	if errors.Is(err, types.ErrUnknownMessageType) {
+		// A newer firmware may add message types this client does not know. Skipping
+		// the frame keeps a healthy session usable; every other read error stays fatal.
+		// The frame was received in full, so it still refreshes liveness.
+		c.skippedMessages.Add(1)
 		c.lastMessageMu.Lock()
 		c.lastMessageAt = time.Now()
 		c.lastMessageMu.Unlock()
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	// ignore empty messages (can happen during encryption handshake)
+	if message == nil {
+		return nil
+	}
+	c.lastMessageMu.Lock()
+	c.lastMessageAt = time.Now()
+	c.lastMessageMu.Unlock()
 
-		c.waitMapMutex.RLock()
-		in, found := c.waitMap[api.TypeID(message)]
-		if found {
-			// A duplicate response must never block the reader or race waiter cleanup.
-			select {
-			case in <- message:
-			default:
-			}
-		}
-		c.waitMapMutex.RUnlock()
-
-		if c.handleInternal(message) {
-			return nil
-		}
-		if c.isExternal(message) && c.callBackFunc != nil {
-			c.callBackFunc(message)
+	c.waitMapMutex.RLock()
+	in, found := c.waitMap[api.TypeID(message)]
+	if found {
+		// A duplicate response must never block the reader or race waiter cleanup.
+		select {
+		case in <- message:
+		default:
 		}
 	}
+	c.waitMapMutex.RUnlock()
 
-	return err
+	if c.handleInternal(message) {
+		return nil
+	}
+	if c.isExternal(message) && c.callBackFunc != nil {
+		c.callBackFunc(message)
+	}
+	return nil
 }
 
 // isExternal is true when the message should be passed to callBackFunc.

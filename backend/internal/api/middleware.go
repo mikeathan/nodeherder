@@ -16,20 +16,31 @@ const MaxRequestBodyBytes = 1 << 20
 
 // LimitRequestBody rejects oversized input before any handler changes domain state.
 func LimitRequestBody(next http.Handler) http.Handler {
+	return limitBody(next, MaxRequestBodyBytes, nil, func(w http.ResponseWriter, tooLarge bool) {
+		if tooLarge {
+			writeJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 1 MiB")
+		} else {
+			writeJSONError(w, http.StatusBadRequest, "failed to read request body")
+		}
+	})
+}
+
+// limitBody buffers at most limit bytes, then calls next. prepare runs before the
+// read; reject writes the caller's envelope for a too-large or unreadable body.
+func limitBody(next http.Handler, limit int64, prepare func(http.ResponseWriter), reject func(http.ResponseWriter, bool)) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if prepare != nil {
+			prepare(w)
+		}
 		if r.Body == nil || r.Body == http.NoBody {
 			next.ServeHTTP(w, r)
 			return
 		}
-		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, MaxRequestBodyBytes))
+		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
 		_ = r.Body.Close()
 		if err != nil {
 			var tooLarge *http.MaxBytesError
-			if errors.As(err, &tooLarge) {
-				writeJSONError(w, http.StatusRequestEntityTooLarge, "request body exceeds 1 MiB")
-			} else {
-				writeJSONError(w, http.StatusBadRequest, "failed to read request body")
-			}
+			reject(w, errors.As(err, &tooLarge))
 			return
 		}
 		r.Body = io.NopCloser(bytes.NewReader(body))

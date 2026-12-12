@@ -4,12 +4,14 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"errors"
 	"net"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/mycontroller-org/esphome_api/pkg/api"
+	types "github.com/mycontroller-org/esphome_api/pkg/types"
 )
 
 func TestPlaintextRejectsOversizedFrame(t *testing.T) {
@@ -65,4 +67,26 @@ func FuzzPlaintextRead(f *testing.F) {
 		c := &PlaintextConnection{}
 		_, _ = c.Read(bufio.NewReader(bytes.NewReader(frame)))
 	})
+}
+
+func TestPlaintextUnknownMessageTypeIsSkippable(t *testing.T) {
+	frame := []byte{0}
+	frame = binary.AppendUvarint(frame, 0)
+	frame = binary.AppendUvarint(frame, 0x7fffffff)
+	c := &PlaintextConnection{}
+	_, err := c.Read(bufio.NewReader(bytes.NewReader(frame)))
+	if !errors.Is(err, types.ErrUnknownMessageType) {
+		t.Fatalf("unknown message type was not reported as skippable: %v", err)
+	}
+}
+
+func TestPlaintextUnknownTypeTruncatedPayloadIsFatal(t *testing.T) {
+	frame := []byte{0}
+	frame = binary.AppendUvarint(frame, 1)
+	frame = binary.AppendUvarint(frame, 0x7fffffff)
+	c := &PlaintextConnection{}
+	_, err := c.Read(bufio.NewReader(bytes.NewReader(frame)))
+	if err == nil || errors.Is(err, types.ErrUnknownMessageType) {
+		t.Fatalf("truncated unknown frame was treated as skippable: %v", err)
+	}
 }

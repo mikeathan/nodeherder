@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"node-herder/internal/backup"
+	"node-herder/internal/deviceproviders"
 	"node-herder/internal/storage/compaction"
 	"node-herder/utils"
 	"os"
@@ -21,10 +22,12 @@ func configRoot() string {
 	return "configs"
 }
 
-// managedKeyDirs maps archive prefixes to the managed Docker key volumes. An explicit
-// keyring file overrides the managed directory, so the platform must not archive or
-// rewrite a directory that the running configuration does not use.
-func managedKeyDirs() map[string]string {
+// managedKeyDirs maps archive prefixes to the managed key directories used by the
+// running configuration. An explicit keyring file overrides the managed directory,
+// so the platform must not archive or rewrite a directory that configuration does
+// not use. The native device-provider default is included so --include-keys can
+// archive it; its own subdirectory keeps it separate from the integration keyring.
+func managedKeyDirs() (map[string]string, error) {
 	dirs := map[string]string{}
 	if os.Getenv("INTEGRATION_KEYRING_FILE") == "" {
 		if dir := os.Getenv("INTEGRATION_KEYRING_DIR"); dir != "" {
@@ -34,9 +37,38 @@ func managedKeyDirs() map[string]string {
 	if os.Getenv("DEVICE_PROVIDER_KEYRING_FILE") == "" {
 		if dir := os.Getenv("DEVICE_PROVIDER_KEYRING_DIR"); dir != "" {
 			dirs[backup.KeyDeviceProviderPrefix] = dir
+		} else {
+			dir, err := deviceproviders.DefaultDeviceProviderKeyringDir()
+			if err != nil {
+				return nil, err
+			}
+			dirs[backup.KeyDeviceProviderPrefix] = dir
 		}
 	}
-	return dirs
+	return dirs, nil
+}
+
+// backupKeyDirs completes the one-time legacy migration for the default keyring and
+// omits a default that does not exist yet, so --include-keys still works on a fresh
+// install. Explicitly configured directories stay strict: a missing one is a
+// misconfiguration, not an empty key set.
+func backupKeyDirs() (map[string]string, error) {
+	dirs, err := managedKeyDirs()
+	if err != nil {
+		return nil, err
+	}
+	if os.Getenv("DEVICE_PROVIDER_KEYRING_FILE") != "" || os.Getenv("DEVICE_PROVIDER_KEYRING_DIR") != "" {
+		return dirs, nil
+	}
+	dir, err := deviceproviders.PrepareDefaultDeviceProviderKeyring()
+	if err != nil {
+		return nil, err
+	}
+	dirs[backup.KeyDeviceProviderPrefix] = dir
+	if _, err := os.Stat(filepath.Join(dir, "device-provider-keyring.json")); errors.Is(err, os.ErrNotExist) {
+		delete(dirs, backup.KeyDeviceProviderPrefix)
+	}
+	return dirs, nil
 }
 
 // runBackup writes one offline archive. The manager stops the backend first; the backup
@@ -55,7 +87,12 @@ func runBackup(path, version string, includeKeys bool) int {
 	}
 	keyDirs := map[string]string{}
 	if includeKeys {
-		keyDirs = managedKeyDirs()
+		var err error
+		keyDirs, err = backupKeyDirs()
+		if err != nil {
+			utils.LogErrorf("resolve managed keyring directories: %v", err)
+			return 1
+		}
 		if len(keyDirs) == 0 {
 			utils.LogWarn("No managed keyring directories are configured; the archive excludes keys.")
 		}
@@ -131,12 +168,16 @@ func syncDirectory(dir string) error {
 
 // restoreOptions builds the restore roots shared by the offline CLI restore
 // and the staged boot restore (spec 103), so both replace identical trees.
-func restoreOptions() backup.RestoreOptions {
+func restoreOptions() (backup.RestoreOptions, error) {
+	keyDirs, err := managedKeyDirs()
+	if err != nil {
+		return backup.RestoreOptions{}, err
+	}
 	return backup.RestoreOptions{
 		DataDir:    utils.GetDataDir(),
 		ConfigRoot: configRoot(),
-		KeyDirs:    managedKeyDirs(),
-	}
+		KeyDirs:    keyDirs,
+	}, nil
 }
 
 // preserveStagedRestore copies a browser-staged restore archive (spec 103)
@@ -286,7 +327,12 @@ func runRestore(path string) int {
 			}()
 		}
 	}
-	result, err := backup.Restore(path, restoreOptions())
+	options, err := restoreOptions()
+	if err != nil {
+		utils.LogErrorf("resolve restore directories: %v", err)
+		return 1
+	}
+	result, err := backup.Restore(path, options)
 	if hadStaged {
 		if restoreErr := restorePreservedStaged(preservedPath); restoreErr != nil {
 			keepPreserved = true
@@ -327,7 +373,12 @@ func applyStagedRestore() (fatal bool) {
 		return false
 	}
 	utils.LogInfof("Applying staged restore from %s", stagedPath)
-	result, err := backup.Restore(stagedPath, restoreOptions())
+	options, err := restoreOptions()
+	if err != nil {
+		utils.LogErrorf("resolve restore directories: %v", err)
+		return false
+	}
+	result, err := backup.Restore(stagedPath, options)
 	logRestoreRollback(result)
 	if errors.Is(err, backup.ErrRollbackFailed) {
 		utils.LogErrorf("Staged restore failed and rollback failed: %v. Refusing to start on partially restored data; repair manually from the .restore-old-* directories, then remove or replace %s.", err, stagedPath)
