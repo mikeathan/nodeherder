@@ -989,6 +989,17 @@ func (m *HubController) SpatialHistoryService() *spatialhistory.Service {
 	return nil
 }
 
+// PurgeSpatialHistory deletes stored position history before cutoff through the
+// recorder, serialising with in-memory buffers. It returns spatialhistory.ErrUnavailable
+// when no recorder is configured.
+func (m *HubController) PurgeSpatialHistory(before time.Time) error {
+	recorder := m.spatialRecorder.Load()
+	if recorder == nil {
+		return spatialhistory.ErrUnavailable
+	}
+	return recorder.PurgeBefore(before)
+}
+
 // LaneStats combines the ingress and device executors for health reporting.
 // Capacity is the larger per-lane bound across both executors (an upper bound,
 // not the capacity of every lane); busy, queued and rejected are summed.

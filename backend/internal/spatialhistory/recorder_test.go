@@ -1,6 +1,7 @@
 package spatialhistory
 
 import (
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -47,6 +48,40 @@ func TestRecorderRecordsMovementAndIgnoresStillnessAndDuplicates(t *testing.T) {
 	}
 	if err := store.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRecorderPurgeBeforeFlushesBuffersAndPrunesOldChunks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spatial.db")
+	store, err := NewStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	recorder := NewRecorder(store, func(string) bool { return true }, utils.NewRealClock())
+	base := time.Now().UTC().Truncate(time.Second)
+	old := base.Add(-2 * time.Hour)
+	// This point stays in the recorder's in-memory buffer until the purge flushes it.
+	recorder.handle(job{device: "radar", at: old, targets: []rawTarget{{slot: 1, x: 1000, y: 2000, active: true}}})
+	recorder.Start()
+	if err := recorder.PurgeBefore(base.Add(-time.Hour)); err != nil {
+		t.Fatalf("PurgeBefore: %v", err)
+	}
+	if err := recorder.PurgeBefore(base.Add(-time.Hour)); err != nil {
+		t.Fatalf("repeated PurgeBefore: %v", err)
+	}
+	recorder.Close()
+
+	reopened, err := NewStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	chunks, err := reopened.Chunks("radar", old.Add(-time.Minute), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) != 0 {
+		t.Fatalf("pre-cutoff buffered chunk survived purge: %+v", chunks)
 	}
 }
 

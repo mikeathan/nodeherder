@@ -82,6 +82,10 @@
   const purgeBusy = ref(false);
   const purgeError = ref('');
   const purgeMessage = ref('');
+  const purgeSpatialDate = ref('');
+  const purgeSpatialBusy = ref(false);
+  const purgeSpatialError = ref('');
+  const purgeSpatialMessage = ref('');
   const today = new Date().toISOString().slice(0, 10);
 
   const compactBusy = ref(false);
@@ -266,6 +270,39 @@
       compactError.value = (cause as Error).message;
     } finally {
       compactBusy.value = false;
+    }
+  }
+
+  /**
+   * Permanently deletes stored position-history chunks whose start precedes the chosen
+   * local midnight. The hub flushes the recorder first, so the success message is only
+   * shown after no buffered pre-cutoff points remain.
+   */
+  async function purgeSpatialHistory() {
+    if (!purgeSpatialDate.value) return;
+    const ok = await confirm({
+      title: `Delete position history before ${purgeSpatialDate.value}?`,
+      message:
+        'Recordings that started before local midnight on that date are permanently removed from this hub. ' +
+        'A recording crossing that boundary is removed with it. Metrics readings, automations and log files are untouched.',
+      confirmLabel: 'Delete position history',
+      danger: true,
+    });
+    if (!ok) return;
+    purgeSpatialBusy.value = true;
+    purgeSpatialError.value = '';
+    purgeSpatialMessage.value = '';
+    try {
+      const before = new Date(`${purgeSpatialDate.value}T00:00:00`).toISOString();
+      const response = await post('spatial/history/purge', { before });
+      if (!response.ok) throw new Error('The hub could not delete that position history.');
+      purgeSpatialMessage.value = `Position history before ${purgeSpatialDate.value} was deleted.`;
+      purgeSpatialDate.value = '';
+      await loadUsage();
+    } catch (cause) {
+      purgeSpatialError.value = (cause as Error).message;
+    } finally {
+      purgeSpatialBusy.value = false;
     }
   }
 
@@ -461,6 +498,37 @@
       </div>
       <p v-if="purgeError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ purgeError }}</span></p>
       <p v-if="purgeMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ purgeMessage }}</span></p>
+    </UiCard>
+
+    <UiCard title="Position history" icon="delete" :heading-level="3">
+      <p class="nh-help">
+        Room positions are kept for 7 days. Delete recordings that started before a chosen date; a recording
+        crossing that boundary is removed with it. Metrics readings, automations and log files are untouched.
+      </p>
+      <div class="purge-row">
+        <label for="purge-spatial-date" class="purge-label">Delete position history before</label>
+        <input
+          id="purge-spatial-date"
+          v-model="purgeSpatialDate"
+          class="nh-input"
+          type="date"
+          :max="today"
+          :disabled="offline || purgeSpatialBusy" />
+        <UiButton
+          variant="danger"
+          icon="delete"
+          :loading="purgeSpatialBusy"
+          :disabled="offline || !purgeSpatialDate"
+          @click="purgeSpatialHistory">
+          Delete position history
+        </UiButton>
+      </div>
+      <p v-if="purgeSpatialError" class="nh-alert is-danger" role="alert">
+        <UiIcon name="error" /><span>{{ purgeSpatialError }}</span>
+      </p>
+      <p v-if="purgeSpatialMessage" class="nh-alert is-info" role="status">
+        <UiIcon name="check" /><span>{{ purgeSpatialMessage }}</span>
+      </p>
     </UiCard>
 
     <UiCard title="Maintenance" icon="settingsRetention" :heading-level="3">

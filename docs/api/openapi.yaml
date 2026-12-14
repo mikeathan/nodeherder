@@ -723,6 +723,58 @@ paths:
           description: Missing/invalid device or mode
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/spatial/history/purge:
+    post:
+      tags: [Devices and metrics]
+      summary: Delete stored position history older than an explicit cutoff
+      description: >-
+        Destructive. Deletes spatial chunks whose start time is before the cutoff, including any
+        points in a chunk crossing the boundary. Rate-limited to one request per 10 seconds.
+        Serialises with the recorder (flushing buffered points first). The cutoff must be RFC3339
+        and not in the future. Errors are plain text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurgeMetricsRequest'
+      responses:
+        '200':
+          description: Purge accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgeMetricsResponse'
+        '400':
+          description: Invalid cutoff
+          content:
+            text/plain:
+              schema:
+                type: string
+        '415':
+          description: Content-Type is not JSON
+          content:
+            text/plain:
+              schema:
+                type: string
+        '429':
+          description: Too many purge requests
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Purge failed
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: Spatial history is unavailable
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/observations/history:
     get:
       tags: [Devices and metrics]

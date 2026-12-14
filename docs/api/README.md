@@ -95,7 +95,7 @@ Check the handler if an error media type is not listed. Common statuses:
 | `429` | Rate limit or busy operation; check `Retry-After` when present |
 | `503` | Dependency unavailable or not ready |
 
-Known limits: metrics queries 4/s per hub; history purge and storage compaction 1/10 s;
+Known limits: metrics queries 4/s per hub; history purge, position-history purge and storage compaction 1/10 s;
 manual triggers 1/s per automation; device context 1/s per client; service-token and PIN
 failures 5/min per client. Limits are process-local.
 

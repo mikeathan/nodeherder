@@ -62,7 +62,16 @@ export function registerRoutes(app) {
   app.post('/api/__test/console/log', (req, res) => {
     const level = ['info', 'warning', 'error', 'critical'].includes(req.body?.level) ? req.body.level : 'info';
     const message = typeof req.body?.message === 'string' ? req.body.message : `${level} message`;
-    broadcastMessage('logger', { level, message, timestamp: Date.now() });
+    // `count` lets browser tests fill the bounded log window in one fixture call.
+    const requested = Number.isInteger(req.body?.count) ? req.body.count : 1;
+    const count = Math.max(1, Math.min(requested, 1000));
+    for (let index = 1; index <= count; index += 1) {
+      broadcastMessage('logger', {
+        level,
+        message: count > 1 ? `${message} ${index}` : message,
+        timestamp: Date.now(),
+      });
+    }
     res.status(204).end();
   });
   // The ordinary Node mock exposes the same optional-feature degraded contract. Full Connections

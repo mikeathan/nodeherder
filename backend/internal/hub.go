@@ -99,6 +99,9 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	}
 	router.GET("/api/system/storage", api.NewSystemStorageHandler(storageUsage))
 	router.POST("/api/system/storage/compact", api.NewSystemStorageCompactHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store, storageUsage))
+	// Position history has its own explicit-cutoff purge route (spec 114); registering it
+	// beside storage gives successful deletes the same usage-cache invalidation.
+	router.POST("/api/spatial/history/purge", api.NewPurgeSpatialHistoryHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), hub, storageUsage))
 	if configuration.backup != nil {
 		router.GET("/api/system/backup", api.NewSystemBackupHandler(configuration.backup))
 		// Spec 103 maintenance routes: all behind the same protected middleware.

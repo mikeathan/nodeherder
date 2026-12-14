@@ -105,6 +105,43 @@ test('history purge sends an explicit cutoff and confirms the result', async ({ 
   expect(payload).toEqual({ before: `${date}T00:00:00.000Z` });
 });
 
+test('position history purge sends an explicit cutoff and confirms the result', { tag: '@responsive' }, async ({ page }) => {
+  let payload: unknown;
+  await page.route('**/api/spatial/history/purge', async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: { purgedBefore: '2026-11-25T00:00:00Z', purgedAt: '2026-11-26T10:00:00Z' },
+    });
+  });
+  await signIn(page, '/settings?section=storage');
+  const date = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await page.getByLabel('Delete position history before').fill(date);
+  await page.getByRole('button', { name: 'Delete position history', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: /Delete position history before/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('crossing that boundary is removed with it');
+  await dialog.getByRole('button', { name: 'Delete position history', exact: true }).click();
+  await expect(page.getByText(`Position history before ${date} was deleted.`)).toBeVisible();
+  expect(payload).toEqual({ before: `${date}T00:00:00.000Z` });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+});
+
+test('position history purge failure reports an inline alert', async ({ page }) => {
+  await page.route('**/api/spatial/history/purge', (route) =>
+    route.fulfill({ status: 503, contentType: 'text/plain', body: 'Spatial history is unavailable' })
+  );
+  await signIn(page, '/settings?section=storage');
+  const date = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  await page.getByLabel('Delete position history before').fill(date);
+  await page.getByRole('button', { name: 'Delete position history', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Delete position history before/ });
+  await dialog.getByRole('button', { name: 'Delete position history', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('could not delete that position history');
+});
+
 test('online compaction failure reports an alert', { tag: '@responsive' }, async ({ page }) => {
   await page.route('**/api/system/storage/compact', (route) =>
     route.fulfill({ status: 500, contentType: 'application/json', json: { error: 'compaction_failed' } })

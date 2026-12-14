@@ -2,6 +2,7 @@ package spatialhistory
 
 import (
 	"context"
+	"errors"
 	"sync"
 	"time"
 
@@ -48,6 +49,7 @@ type Recorder struct {
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
 	queue   chan job
+	purge   chan purgeRequest
 	started sync.Once
 	stopped sync.Once
 
@@ -56,12 +58,18 @@ type Recorder struct {
 	lastPrun time.Time
 }
 
+// purgeRequest asks the recorder worker to flush buffers then prune history before a cutoff.
+type purgeRequest struct {
+	before time.Time
+	result chan error
+}
+
 // NewRecorder builds a recorder. enabled is the source device's history policy.
 func NewRecorder(repo Repository, enabled func(string) bool, clock utils.Clock) *Recorder {
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Recorder{
 		repo: repo, service: NewService(repo), enabled: enabled, clock: clock,
-		ctx: ctx, cancel: cancel, queue: make(chan job, 256),
+		ctx: ctx, cancel: cancel, queue: make(chan job, 256), purge: make(chan purgeRequest),
 		sources: make(map[string]*sourceState), daily: make(map[dayKey]int),
 	}
 }
@@ -114,6 +122,28 @@ func (r *Recorder) Close() {
 	})
 }
 
+// PurgeBefore flushes buffered recordings and deletes stored chunks whose start key is
+// before the cutoff. It runs inside the recorder worker, so buffered points cannot be
+// written back after the purge acknowledges. It returns context.Canceled if the recorder
+// stops before the request completes.
+func (r *Recorder) PurgeBefore(before time.Time) error {
+	if before.IsZero() {
+		return errors.New("spatial history purge cutoff is required")
+	}
+	request := purgeRequest{before: before, result: make(chan error, 1)}
+	select {
+	case r.purge <- request:
+	case <-r.ctx.Done():
+		return context.Canceled
+	}
+	select {
+	case err := <-request.result:
+		return err
+	case <-r.ctx.Done():
+		return context.Canceled
+	}
+}
+
 func (r *Recorder) worker() {
 	defer r.wg.Done()
 	ticker := time.NewTicker(workerTick)
@@ -126,6 +156,11 @@ func (r *Recorder) worker() {
 			return
 		case frame := <-r.queue:
 			r.handle(frame)
+		case request := <-r.purge:
+			// Flush first so pre-cutoff buffered points are stored and then removed by
+			// the prune instead of being written after the purge returns.
+			r.flushAll()
+			request.result <- r.repo.Prune(request.before)
 		case <-ticker.C:
 			r.tick()
 		}
