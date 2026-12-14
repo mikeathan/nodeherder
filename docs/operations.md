@@ -27,7 +27,7 @@ Persistent state:
 
 | Host path | Contents |
 | --- | --- |
-| `backend/data/` | Settings, metrics/history, assistant, spatial, observations, revoked sessions |
+| `backend/data/` | Settings, metrics/history, assistant, automation run history, spatial, observations, revoked sessions |
 | `backend/configs/` | Automations and integration configuration |
 | `backend/logs/` | Application log files |
 | `${DATA_ROOT}/mqtt/` | Broker configuration, credentials, data and logs |

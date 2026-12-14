@@ -2,6 +2,7 @@ package automations_test
 
 import (
 	"errors"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -192,5 +193,101 @@ func TestRunHistoryRecordsFailureOutcome(t *testing.T) {
 	records := history.List("a")
 	if len(records) != 1 || records[0].Outcome != automations.AutomationOutcomeFailure {
 		t.Fatalf("failure record = %+v", records)
+	}
+}
+
+func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "automation-history.db")
+	base := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	store, err := automations.OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := automations.NewPersistentRunHistory(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history.Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", At: base,
+		Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	history.Record(automations.AutomationRun{
+		AutomationID: "b", TriggerName: "sunset", At: base.Add(time.Second),
+		Origin: automations.AutomationOriginSun, Outcome: automations.AutomationOutcomeFailure,
+		Error: "line one\nline two",
+	})
+	_, generation := history.ClearSnapshot("a")
+	if generation != 1 {
+		t.Fatalf("clear generation = %d, want 1", generation)
+	}
+	history.Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", At: base.Add(2 * time.Second),
+		Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	beforeA := history.List("a")
+	if len(beforeA) != 1 || beforeA[0].Generation != 1 {
+		t.Fatalf("a records after clear = %+v", beforeA)
+	}
+	beforeB := history.List("b")
+	if len(beforeB) != 1 || beforeB[0].Error != "line one line two" {
+		t.Fatalf("b records = %+v", beforeB)
+	}
+	maxID := beforeA[0].ID
+	if beforeB[0].ID > maxID {
+		maxID = beforeB[0].ID
+	}
+	if err := history.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	reopenedStore, err := automations.OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := automations.NewPersistentRunHistory(reopenedStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	gotA := reopened.List("a")
+	gotB := reopened.List("b")
+	if len(gotA) != 1 || gotA[0].ID != beforeA[0].ID || gotA[0].Generation != 1 {
+		t.Fatalf("restored a = %+v, want %+v", gotA, beforeA)
+	}
+	if len(gotB) != 1 || gotB[0].ID != beforeB[0].ID || gotB[0].Error != "line one line two" {
+		t.Fatalf("restored b = %+v, want %+v", gotB, beforeB)
+	}
+	reopened.Record(automations.AutomationRun{
+		AutomationID: "c", TriggerName: "action", At: base.Add(3 * time.Second),
+		Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	if got := reopened.List("c"); len(got) != 1 || got[0].ID <= maxID {
+		t.Fatalf("new id after restart = %+v, want > %d", got, maxID)
+	}
+	// Removing an automation deletes its persisted entry; clearing another persists its generation.
+	reopened.Remove("b")
+	reopened.Clear("a")
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	finalStore, err := automations.OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	final, err := automations.NewPersistentRunHistory(finalStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := final.List("b"); len(got) != 0 {
+		t.Fatalf("removed b restored: %+v", got)
+	}
+	if got := final.List("a"); len(got) != 0 {
+		t.Fatalf("cleared a restored: %+v", got)
+	}
+	if got := final.Generation("a"); got != 2 {
+		t.Fatalf("a generation = %d, want 2", got)
+	}
+	if err := final.Close(); err != nil {
+		t.Fatal(err)
 	}
 }

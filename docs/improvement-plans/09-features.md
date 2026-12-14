@@ -29,8 +29,9 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell (implemented: spec 110) | Med | M | FEUI-06 |
 
 Already planned elsewhere (not duplicated): automation run history and duplicate —
-[spec 071](../../specs/071-automation-run-history/spec.md) (implemented locally: in-memory,
-WS request/event, no duplicate; maintainer review pending), orphaned automation recovery and
+[spec 071](../../specs/071-automation-run-history/spec.md) (implemented locally: WS
+request/event, no duplicate; durable persistence added by spec 115; maintainer review
+pending), orphaned automation recovery and
 re-targeting — [spec 107](../../specs/107-orphaned-automation-recovery/spec.md) (implemented
 locally; maintainer review pending); manual-override latch (Option B) needs its own spec per
 AGENTS.md.

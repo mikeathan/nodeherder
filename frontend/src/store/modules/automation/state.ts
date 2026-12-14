@@ -3,7 +3,7 @@ import { AutomationMap, AutomationRun } from '../../../types/automation.type';
 export interface AutomationModuleState {
   automationsMap: AutomationMap;
   initialized: boolean;
-  /** Bounded run history per automation id (spec 071); in-memory only. */
+  /** Bounded run history per automation id (spec 071); persisted by the hub. */
   history: Record<string, AutomationRun[]>;
   /** Automation ids whose history has been requested by this tab. */
   historyLoaded: Record<string, boolean>;

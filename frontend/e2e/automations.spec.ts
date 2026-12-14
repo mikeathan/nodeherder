@@ -230,6 +230,6 @@ test.describe('automations', () => {
     await dialog.getByRole('button', { name: 'Clear history' }).click();
     await expect(dialog.getByText('Clear all run records? The automation stays enabled.')).toBeVisible();
     await dialog.getByRole('button', { name: 'Clear history' }).click();
-    await expect(dialog.getByText('No runs since hub start.')).toBeVisible();
+    await expect(dialog.getByText('No runs recorded yet. History is saved on the hub and kept across restarts.')).toBeVisible();
   });
 });

@@ -144,11 +144,15 @@ device-trigger and expose-condition name, forces the moved recipe disabled, writ
 file before deleting the old one, and rolls back the new generation if the old file cannot
 be removed. It does not change the one-recipe-per-device identity model.
 
-Run history (spec 071) is an observational, bounded in-memory recorder owned by the engine.
-`Device` records device, manual and sun trigger outcomes after execution returns; it never
-feeds selection, conditions or device state. Dependency-only updates record nothing. A
-success record means the trigger completed without an execution error, not that a command
-was published (conditions may intentionally block actions).
+Run history (spec 071) is an observational, bounded recorder owned by the engine. When the
+controller is given a persistent store, `data/automation-history.db` keeps the newest 100
+records per automation (1,000 globally) across restarts using write-behind persistence
+(spec 115); recording still never feeds selection, conditions or device state and performs
+no disk I/O on the device lane. `Device` records device, manual and sun trigger outcomes
+after execution returns. Dependency-only updates record nothing. A success record means the
+trigger completed without an execution error, not that a command was published (conditions
+may intentionally block actions). Failure frames also feed a deduplicated browser inbox
+notification.
 
 ### WebSocket fan-out
 

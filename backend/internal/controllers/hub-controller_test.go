@@ -2644,6 +2644,36 @@ func TestHTTPIngestionIsOrderedPerDevice(t *testing.T) {
 	}
 }
 
+// Spec 115: the controller uses the injected persistent history store and a replacement
+// controller restores its records after the store is reopened.
+func TestHubControllerRestoresPersistedAutomationHistory(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "automation-history.db")
+	store, err := automations.OpenRunHistoryStoreAt(path)
+	require.NoError(t, err)
+	eventHub := mocks.NewMockEventHub()
+	eventHub.SetMockBroadcastEvent(func(string, interface{}) error { return nil })
+	hub := controllers.RegisterHubController(eventHub, utils_test.CreateStore(), &mocks.MockMqttClient{},
+		controllers.WithAutomationHistoryStore(store))
+	require.NotNil(t, hub.AutomationHistoryStore())
+	base := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	hub.AutomationHistory().Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", At: base,
+		Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure, Error: "publish failed",
+	})
+	require.NoError(t, hub.AutomationHistory().Close())
+
+	reopenedStore, err := automations.OpenRunHistoryStoreAt(path)
+	require.NoError(t, err)
+	reopenedHub := controllers.RegisterHubController(mocks.NewMockEventHub(), utils_test.CreateStore(), &mocks.MockMqttClient{},
+		controllers.WithAutomationHistoryStore(reopenedStore))
+	require.NotNil(t, reopenedHub.AutomationHistoryStore())
+	records := reopenedHub.AutomationHistory().List("a")
+	require.Len(t, records, 1)
+	require.Equal(t, automations.AutomationOutcomeFailure, records[0].Outcome)
+	require.Equal(t, "publish failed", records[0].Error)
+	require.NoError(t, reopenedHub.AutomationHistory().Close())
+}
+
 // AC-14: when the hub context ends, the lanes stop taking work.
 func TestHubStopsIngestingWhenContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

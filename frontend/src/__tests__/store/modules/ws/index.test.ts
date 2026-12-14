@@ -146,6 +146,47 @@ describe('ws inbound routing', () => {
     expect(msgs.length).toBe(before + 2);
   });
 
+  test('automationRun failures create one deduplicated inbox item without an open history dialog', async () => {
+    store.dispatch('notifications/clear');
+    await store.dispatch('automations/init', [{
+      id: 'a', friendlyname: 'Hall light', type: 'device', description: '', enabled: true, schedules: [], triggers: [],
+    }]);
+    const socket = FakeSocket.last!;
+    const failure = {
+      id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z',
+      origin: 'device', outcome: 'failure', error: 'publish failed',
+    };
+    socket.receive('automationRun', failure);
+    let items = store.getters['notifications/items']() as Array<Record<string, unknown>>;
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({
+      severity: 'error',
+      category: 'automation',
+      title: 'Automation failed: Hall light',
+      body: 'Trigger “action” failed: publish failed',
+      action: { label: 'View automations', to: { name: 'viewer' } },
+    });
+
+    // Repeated failures for the same automation/trigger refresh one unread row.
+    socket.receive('automationRun', { ...failure, id: 2, error: 'publish failed again' });
+    items = store.getters['notifications/items']() as Array<Record<string, unknown>>;
+    expect(items).toHaveLength(1);
+    expect(items[0].body).toContain('publish failed again');
+
+    // Success and malformed frames do not create notifications.
+    socket.receive('automationRun', { ...failure, id: 3, outcome: 'success' });
+    socket.receive('automationRun', { ...failure, id: 4, origin: 'future' });
+    expect(store.getters['notifications/items']()).toHaveLength(1);
+
+    // Without a loaded inventory the title falls back to the automation id.
+    await store.dispatch('automations/init', []);
+    socket.receive('automationRun', { ...failure, id: 5, automationId: 'unknown', triggerName: '', error: undefined });
+    items = store.getters['notifications/items']() as Array<Record<string, unknown>>;
+    expect(items).toHaveLength(2);
+    expect(items[0].title).toBe('Automation failed: unknown');
+    expect(items[0].body).toBe('The trigger could not complete.');
+  });
+
   test('invalid JSON and envelopes cannot mutate hub state, unknown events are observable', () => {
     const socket = FakeSocket.last!;
     const before = store.getters['hub/devices'].length;

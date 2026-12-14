@@ -307,7 +307,7 @@ func (a *AutomationEngine) Delete(id string) error {
 		if err := a.removeAutomation(id, true); err != nil {
 			return err
 		}
-		a.runHistory.Clear(id)
+		a.runHistory.Remove(id)
 		return nil
 	})
 }
@@ -548,8 +548,8 @@ func (a *AutomationEngine) Retarget(fromID string, automation Automation) error 
 		}
 		a.clearRejection(fromID)
 		a.clearRejection(newID)
-		a.runHistory.Clear(fromID)
-		a.runHistory.Clear(newID)
+		a.runHistory.Remove(fromID)
+		a.runHistory.Remove(newID)
 		return nil
 	})
 }

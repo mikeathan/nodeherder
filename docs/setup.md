@@ -299,11 +299,12 @@ changing key custody or removing Docker volumes.
 
 ### Backup, restore and compaction
 
-Archives contain `backend/data` (settings, assistant conversations, metrics, spatial and
-observation history, encrypted integration/provider state, revoked sessions) and
-`backend/configs` (automations and integration files). Last-known device and bridge state is
-memory-only and is rebuilt from MQTT after a restore. Each database snapshot is internally
-consistent, but the seven databases are not one household-wide transaction.
+Archives contain `backend/data` (settings, assistant conversations, metrics, persisted
+device state, automation run history, spatial and observation history, encrypted
+integration/provider state, revoked sessions) and `backend/configs` (automations and
+integration files). Bridge inventory is memory-only and is rebuilt from MQTT after a
+restore. Each database snapshot is internally consistent, but the databases are not one
+household-wide transaction.
 
 ```bash
 # Authenticated, stop-free download of the same layout (409 while another runs)

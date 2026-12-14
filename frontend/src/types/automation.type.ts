@@ -76,7 +76,7 @@ export type AutomationOrigin = 'device' | 'manual' | 'sun';
 /** Whether the trigger completed without an execution error (spec 071). */
 export type AutomationOutcome = 'success' | 'failure';
 
-/** One bounded in-memory automation run record (spec 071). */
+/** One bounded automation run record (spec 071); persisted by the hub since spec 115. */
 export type AutomationRun = {
   id: number;
   automationId: string;

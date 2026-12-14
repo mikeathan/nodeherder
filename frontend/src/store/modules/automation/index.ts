@@ -3,21 +3,10 @@ import { RootState } from '../../state';
 import { AutomationModuleState } from './state';
 import { AutomationHistorySnapshot, AutomationMap, Automation, Automations, AutomationRun } from '../../../types/automation.type';
 import { automationPayload } from '@/contracts/automations';
+import { isAutomationRun } from '@/domain/automation-history';
 
 /** Keep the browser copy bounded even if the hub sends more (spec 071). */
 const MAX_HISTORY_PER_AUTOMATION = 100;
-
-const HISTORY_ORIGINS = new Set(['device', 'manual', 'sun']);
-const HISTORY_OUTCOMES = new Set(['success', 'failure']);
-
-/** Runtime guard for untrusted history records at the WS ingress (FE-02). */
-function isAutomationRun(value: unknown): value is AutomationRun {
-  if (!value || typeof value !== 'object') return false;
-  const run = value as Partial<AutomationRun>;
-  return typeof run.id === 'number' && typeof run.automationId === 'string' && typeof run.triggerName === 'string'
-    && typeof run.at === 'string' && typeof run.origin === 'string' && HISTORY_ORIGINS.has(run.origin)
-    && typeof run.outcome === 'string' && HISTORY_OUTCOMES.has(run.outcome);
-}
 
 export const AutomationModule: Module<AutomationModuleState, RootState> = {
   namespaced: true,

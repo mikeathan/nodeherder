@@ -233,6 +233,15 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		}),
 	}
 	controllerOpts = append(controllerOpts, controllers.WithMCPServer(mcpServer))
+	// Run history persistence is optional/observational: if the database cannot be
+	// opened, the controller continues with in-memory history and the error is logged.
+	var historyStore *automations.RunHistoryStore
+	if opened, openErr := automations.OpenRunHistoryStore(); openErr != nil {
+		utils.LogWarnf("automation run history: persistence disabled: %v", openErr)
+	} else {
+		historyStore = opened
+		controllerOpts = append(controllerOpts, controllers.WithAutomationHistoryStore(historyStore))
+	}
 	var spatialRepo *spatialhistory.Store
 	if repo, err := spatialhistory.NewStore(); err != nil {
 		utils.LogErrorf("spatial history: open store: %v", err)
@@ -253,6 +262,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	}
 	hub := controllers.RegisterHubController(eventHub, store, mqtt, controllerOpts...)
 	if hub == nil {
+		if historyStore != nil {
+			_ = historyStore.Close()
+		}
 		return nil, fmt.Errorf("failed to register hub controller")
 	}
 	// Live observation state is memory-only; a restart loses the live view and nothing else.
@@ -425,6 +437,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		File:     automations.AutomationsDir(),
 		Optional: true,
 	})
+	if store := hub.AutomationHistoryStore(); store != nil {
+		backupSources = append(backupSources, backup.Source{Name: "automation-history.db", Snapshotter: store})
+	}
 	if spatialRepo != nil {
 		backupSources = append(backupSources, backup.Source{Name: "spatial.db", Snapshotter: spatialRepo})
 	}
@@ -469,6 +484,13 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		defer cancel()
 		_ = providerManager.Close(closeCtx)
 	}
+	if err != nil {
+		if history := hub.AutomationHistory(); history != nil {
+			if closeErr := history.Close(); closeErr != nil {
+				utils.LogWarnf("close automation history after failed server registration: %v", closeErr)
+			}
+		}
+	}
 	// A failed registration returns a nil server, so shutdown hooks may only be attached once it
 	// succeeded. Close the recorder directly in the failure path instead, or the day in progress
 	// would be lost and the database left locked.
@@ -506,6 +528,10 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	}
 	if err == nil && providerManager != nil {
 		server.AddShutdownHook(providerManager.Close)
+	}
+	if err == nil {
+		// Stop lanes and flush persisted automation history before the store closes.
+		server.AddShutdownHook(hub.Shutdown)
 	}
 	if err == nil {
 		switch closer := store.(type) {

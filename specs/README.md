@@ -122,6 +122,7 @@ Generated from 111 spec directories on 2026-12-11.
 | 112 | [Compact offline and restored indication](112-compact-offline-indication/spec.md) | Implemented (local checks; automated review passed; maintainer review pending) |
 | 113 | [ESPHome client hardening](113-esphome-client-hardening/spec.md) | First increment implemented (unknown message types); independent interop and dialer seam open |
 | 114 | [Storage maintenance and log responsiveness](114-storage-maintenance-and-log-responsiveness/spec.md) | Implemented (local checks; maintainer review pending) |
+| 115 | [Persistent automation run history and failure inbox](115-automation-run-history-persistence/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 
