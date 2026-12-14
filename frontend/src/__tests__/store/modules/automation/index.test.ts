@@ -323,6 +323,45 @@ describe('test automation module', () => {
     expect(store.getters['automations/historyError']('a')).toContain('Not connected');
   });
 
+  test('resetHistory clears summaries and IDs for a restarted hub epoch', async () => {
+    await store.dispatch('automations/init', []);
+    const run: AutomationRun = {
+      id: 5, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z',
+      origin: 'device', outcome: 'failure', generation: 0,
+    };
+    store.commit('automations/appendRun', run);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+    store.commit('automations/resetHistory');
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    // A restarted in-memory hub starts IDs from 1 again; the old last-id fence
+    // must not drop the new epoch's frames.
+    store.commit('automations/appendRun', { ...run, id: 1, outcome: 'success' });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 0, lastOutcome: 'success' });
+  });
+
+  test('malformed clear-all frames are ignored without wiping local state', async () => {
+    await store.dispatch('automations/init', [{
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: {
+        total: 1, failures: 1, lastAt: '2026-12-10T12:00:00Z', lastOutcome: 'failure', generation: 0,
+        recent: [{ id: 1, outcome: 'failure', at: '2026-12-10T12:00:00Z' }],
+      },
+    }]);
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', {
+      automationId: 'a', generation: 0,
+      records: [{
+        id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z',
+        origin: 'device', outcome: 'failure', generation: 0,
+      }],
+    });
+    for (const malformed of [null, 'bad', { runs: -1, automations: 0 }, { runs: 1, automations: 1, clearedThrough: '1' }]) {
+      store.commit('automations/clearAllHistory', malformed);
+    }
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+    expect(store.getters['automations/history']('a')).toHaveLength(1);
+  });
+
   test('run summaries initialise from inventory and update live while closed', async () => {
     const withRun: Automation = {
       id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],

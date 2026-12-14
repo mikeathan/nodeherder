@@ -1123,28 +1123,13 @@ func (s *MetricsRepo) migrateLegacy() error {
 	// revisit resumes from its own AfterKey instead of relying on a nested bucket
 	// already existing from the first batch.
 	if persisted.Device != "" && start > 0 {
-		for index := 0; index < start; index++ {
-			name := names[index]
-			var from []byte
-			resumingRevisit := persisted.RevisitDevice == name && !persisted.RevisitDeviceDone
-			if resumingRevisit {
-				if len(persisted.RevisitAfterKey) > 0 {
-					from = append(bytes.Clone(persisted.RevisitAfterKey), 0x00)
+		revisit := func(name string, from []byte) error {
+			forward := migrationCursor{Device: persisted.Device, AfterKey: persisted.AfterKey, DeviceDone: persisted.DeviceDone}
+			return s.migrateDevice(name, from, func(done bool, afterKey []byte) error {
+				next := migrationCursor{
+					Device: forward.Device, AfterKey: forward.AfterKey, DeviceDone: forward.DeviceDone,
+					RevisitDevice: name, RevisitDeviceDone: done,
 				}
-			} else {
-				hasNested, err := s.hasNestedBuckets(name)
-				if err != nil {
-					return fmt.Errorf("inspect migrated device %s: %w", name, err)
-				}
-				if hasNested {
-					continue
-				}
-			}
-			forward := persisted
-			if err := s.migrateDevice(name, from, func(done bool, afterKey []byte) error {
-				next := migrationCursor{Device: forward.Device, AfterKey: forward.AfterKey, DeviceDone: forward.DeviceDone}
-				next.RevisitDevice = name
-				next.RevisitDeviceDone = done
 				if !done {
 					next.RevisitAfterKey = afterKey
 				}
@@ -1153,16 +1138,62 @@ func (s *MetricsRepo) migrateLegacy() error {
 				}
 				persisted = next
 				return nil
-			}); err != nil {
-				return err
-			}
+			})
 		}
-		if persisted.RevisitDevice != "" || persisted.RevisitDeviceDone || len(persisted.RevisitAfterKey) > 0 {
+		clearRevisit := func() error {
+			if persisted.RevisitDevice == "" && !persisted.RevisitDeviceDone && len(persisted.RevisitAfterKey) == 0 {
+				return nil
+			}
 			forward := migrationCursor{Device: persisted.Device, AfterKey: persisted.AfterKey, DeviceDone: persisted.DeviceDone}
 			if err := s.saveMigrationCursor(forward); err != nil {
 				return err
 			}
 			persisted = forward
+			return nil
+		}
+		// Finish an interrupted revisit first; another newly-appearing bucket must
+		// never overwrite the in-progress revisit marker.
+		if persisted.RevisitDevice != "" && !persisted.RevisitDeviceDone {
+			pending := persisted.RevisitDevice
+			index := sort.SearchStrings(names[:start], pending)
+			if index < start && names[index] == pending {
+				var from []byte
+				if len(persisted.RevisitAfterKey) > 0 {
+					from = append(bytes.Clone(persisted.RevisitAfterKey), 0x00)
+				}
+				if err := revisit(pending, from); err != nil {
+					return err
+				}
+			} else if err := clearRevisit(); err != nil {
+				return err
+			}
+		}
+		for index := 0; index < start; index++ {
+			name := names[index]
+			hasNested, err := s.hasNestedBuckets(name)
+			if err != nil {
+				return fmt.Errorf("inspect migrated device %s: %w", name, err)
+			}
+			if hasNested {
+				continue
+			}
+			// Persist the in-progress marker before the first batch creates a
+			// nested bucket, so a crash before the progress save resumes this
+			// bucket instead of treating it as complete via hasNestedBuckets.
+			marker := migrationCursor{
+				Device: persisted.Device, AfterKey: persisted.AfterKey, DeviceDone: persisted.DeviceDone,
+				RevisitDevice: name,
+			}
+			if err := s.saveMigrationCursor(marker); err != nil {
+				return err
+			}
+			persisted = marker
+			if err := revisit(name, nil); err != nil {
+				return err
+			}
+		}
+		if err := clearRevisit(); err != nil {
+			return err
 		}
 	}
 	for index := start; index < len(names); index++ {

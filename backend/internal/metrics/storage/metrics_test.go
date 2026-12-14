@@ -1753,6 +1753,28 @@ func (f *failWriteBatchAfter) WriteBatch(entries []utilsstorage.BatchEntry) erro
 	return nil
 }
 
+// failCursorAfterFirstBatch fails the cursor save immediately after a successful
+// WriteBatch, simulating a crash after the first nested v2 batch is committed.
+type failCursorAfterFirstBatch struct {
+	utilsstorage.KeyValueDatabase
+	failSet bool
+}
+
+func (f *failCursorAfterFirstBatch) WriteBatch(entries []utilsstorage.BatchEntry) error {
+	if err := f.KeyValueDatabase.WriteBatch(entries); err != nil {
+		return err
+	}
+	f.failSet = true
+	return nil
+}
+
+func (f *failCursorAfterFirstBatch) Set(key, value []byte) error {
+	if f.failSet && string(key) == "metrics_migration_cursor" {
+		return errors.New("injected cursor save failure")
+	}
+	return f.KeyValueDatabase.Set(key, value)
+}
+
 // probeMigrationDatabase fails when migration rescans a bucket or key prefix that the
 // persisted cursor already covered.
 type probeMigrationDatabase struct {
@@ -2755,6 +2777,93 @@ func TestMetricsMigrationResumesPartialRevisitWithoutLoss(t *testing.T) {
 	}
 	defer func() { _ = verify.Close() }()
 	for device, want := range map[string]int{"0-device": 1001, "a-device": 1, "b-device": 1001} {
+		got := 0
+		from := encodeTimestampForTest(base.Add(-time.Second))
+		to := encodeTimestampForTest(base.Add(time.Hour))
+		if err := verify.ViewNestedRanges(device, []string{"temperature"}, from, to, func(_ string, _, _ []byte) error {
+			got++
+			return nil
+		}); err != nil {
+			t.Fatalf("read migrated %s: %v", device, err)
+		}
+		if got != want {
+			t.Fatalf("migrated %s readings = %d, want %d", device, got, want)
+		}
+	}
+}
+
+func TestMetricsMigrationRevisitMarkerSurvivesCrashAndNewEarlierBucket(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(base.Add(time.Hour))
+	writeLegacyBatch(t, kvdb, "a-device", "temperature", base, 1)
+	writeLegacyBatch(t, kvdb, "b-device", "temperature", base, 1001)
+	failing := &failWriteBatchAfter{KeyValueDatabase: kvdb, remaining: 2}
+	if _, err := metricsstorage.NewMetricsRepoFromDatabase(failing, clock, 0); err == nil {
+		t.Fatal("initial injected batch failure was not returned")
+	}
+
+	resumedDB, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLegacyBatch(t, resumedDB, "b--device", "temperature", base, 1001)
+	cursorFail := &failCursorAfterFirstBatch{KeyValueDatabase: resumedDB}
+	if _, err := metricsstorage.NewMetricsRepoFromDatabase(cursorFail, clock, 0); err == nil {
+		t.Fatal("injected cursor failure was not returned")
+	}
+	partial, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw, err := partial.Get([]byte("metrics_migration_cursor"))
+	if err != nil || len(raw) == 0 {
+		t.Fatalf("cursor after crash = %q err=%v", raw, err)
+	}
+	var cursor struct {
+		Device            string `json:"device"`
+		DeviceDone        bool   `json:"deviceDone"`
+		RevisitDevice     string `json:"revisitDevice"`
+		RevisitDeviceDone bool   `json:"revisitDeviceDone"`
+	}
+	if err := json.Unmarshal(raw, &cursor); err != nil {
+		t.Fatal(err)
+	}
+	if cursor.Device != "b-device" || cursor.DeviceDone || cursor.RevisitDevice != "b--device" || cursor.RevisitDeviceDone {
+		t.Fatalf("in-progress revisit marker after crash = %+v", cursor)
+	}
+	if err := partial.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	finalDB, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A new legacy bucket sorting before the in-progress revisit appears before
+	// restart; it must not overwrite the pending revisit or be skipped itself.
+	writeLegacyBatch(t, finalDB, "0-device", "temperature", base, 2)
+	repo, err := metricsstorage.NewMetricsRepoFromDatabase(finalDB, clock, 0)
+	if err != nil {
+		t.Fatalf("final migration: %v", err)
+	}
+	if status := repo.Maintenance(); status.MigrationState != "complete" {
+		t.Fatalf("migration state = %q, want complete", status.MigrationState)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	verify, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = verify.Close() }()
+	for device, want := range map[string]int{"0-device": 2, "a-device": 1, "b-device": 1001, "b--device": 1001} {
 		got := 0
 		from := encodeTimestampForTest(base.Add(-time.Second))
 		to := encodeTimestampForTest(base.Add(time.Hour))

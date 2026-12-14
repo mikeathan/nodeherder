@@ -93,3 +93,17 @@ test('announces new matching messages at the 1,000-message cap while paused', as
   await expect(page.locator('.log-message').last()).toHaveText('after cap');
   await expect(page.locator('.nh-log-foot')).toContainText('Showing latest 300 of 1000 matching');
 });
+
+test('clearing the log buffer resets a paused unseen indicator', async ({ page }) => {
+  await openLogs(page);
+  const follow = page.getByRole('button', { name: 'Follow', exact: true });
+  await follow.click();
+  await expect(page.getByRole('button', { name: 'Paused', exact: true })).toBeVisible();
+  await pushLogs(page, { level: 'info', message: 'before clear' });
+  await expect(page.getByRole('button', { name: '1 new message · Jump to latest' })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await expect(page.getByText('No logs yet. New hub messages appear here while this tab is open.')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Jump to latest/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
+});

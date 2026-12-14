@@ -95,16 +95,29 @@
   watch(filtered, (next, previous) => {
     if (resettingFilter) return;
     const prior = new Set(previous ?? []);
+    const current = new Set(next);
     let added = 0;
+    let removed = 0;
     for (const message of next) {
       if (!prior.has(message)) added += 1;
     }
-    if (added === 0) return;
-    if (following.value) {
-      void nextTick(scrollToBottom);
+    for (const message of prior) {
+      if (!current.has(message)) removed += 1;
+    }
+    if (!next.length) {
+      unseen.value = 0;
       return;
     }
-    unseen.value += added;
+    if (added > 0) {
+      if (following.value) {
+        void nextTick(scrollToBottom);
+        return;
+      }
+      unseen.value += added;
+    }
+    if (removed > added && unseen.value > next.length) {
+      unseen.value = next.length;
+    }
   });
 
   function onScroll() {
@@ -145,6 +158,10 @@
 
   function clearConsole() {
     store.commit('console/clear');
+    unseen.value = 0;
+    visibleLimit.value = LOG_RENDER_PAGE;
+    following.value = true;
+    void nextTick(scrollToBottom);
   }
 </script>
 

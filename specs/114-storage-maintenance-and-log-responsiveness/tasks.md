@@ -23,7 +23,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 - [x] T006 — Persist/resume/clear `metrics_migration_cursor` in metrics migration with injected
   failure/reopen and idempotency tests; IDs: FR-03/AC-07..11; depends: T002.
-  Evidence: `TestMetricsMigrationResumesFromPersistedCursor` (including a new bucket sorting before the cursor), `TestMetricsMigrationRevisitDoesNotClobberCursor` (revisit then failure preserves durable cursor), `TestMetricsMigrationResumesPartialRevisitWithoutLoss` (multi-batch revisit resumes from tracked progress), `TestMetricsMigrationIgnoresMalformedCursor`; storage suite PASS.
+  Evidence: `TestMetricsMigrationResumesFromPersistedCursor` (including a new bucket sorting before the cursor), `TestMetricsMigrationRevisitDoesNotClobberCursor` (revisit then failure preserves durable cursor), `TestMetricsMigrationResumesPartialRevisitWithoutLoss` (multi-batch revisit resumes from tracked progress), `TestMetricsMigrationRevisitMarkerSurvivesCrashAndNewEarlierBucket` (marker saved before batch; earlier new bucket cannot overwrite), `TestMetricsMigrationIgnoresMalformedCursor`; storage suite PASS.
 
 ## Bundle C — Bounded log viewer
 
@@ -46,6 +46,6 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - Go explicit package tests, `-race` affected packages, `go vet`, and targeted `go build`: PASS.
 - `go test ./...` / `go build ./...`: blocked by pre-existing `backend/data/device-providers` permissions;
   equivalent explicit package sets run green.
-- Frontend Node 24: Jest 186/1297 PASS, build PASS, lint 0 errors, e2e type-check PASS,
+- Frontend Node 24: Jest 186/1299 PASS, build PASS, lint 0 errors, e2e type-check PASS,
   Playwright updated affected desktop/mobile suite PASS.
 - Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks.

@@ -105,7 +105,9 @@
     'automations/delete',
   ]);
   const unsubscribeSummaryEvents = store.subscribe((mutation) => {
-    if (summaryRefreshMutations.has(mutation.type)) scheduleHistoryRefresh();
+    const clearedSnapshot = mutation.type === 'automations/setHistory' &&
+      (mutation.payload as { cleared?: boolean } | undefined)?.cleared === true;
+    if (summaryRefreshMutations.has(mutation.type) || clearedSnapshot) scheduleHistoryRefresh();
   });
   onUnmounted(() => {
     disposed = true;

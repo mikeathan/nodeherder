@@ -372,6 +372,12 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       state.historyLoaded = {};
       state.historyGeneration = {};
       state.historyPending = {};
+      // A restarted hub may fall back to in-memory or restored history with a
+      // different ID epoch; drop summary state/fences so reconnect inventory and
+      // live frames re-establish authoritative counts.
+      state.runSummaries = {};
+      state.runSummaryRecent = {};
+      state.runSummaryLastId = {};
     },
 
     /** Show the offline state for every open history dialog. */
@@ -393,13 +399,14 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
     /** Clear every local summary/history view after the hub confirms a clear-all. */
     clearAllHistory(state: AutomationModuleState, payload: unknown) {
       const parsed: AutomationHistoryCleared | null = isAutomationHistoryCleared(payload) ? payload : null;
-      const generations = parsed?.generations ?? {};
+      if (!parsed) return;
+      const generations = parsed.generations ?? {};
       for (const [id, next] of Object.entries(generations)) {
         if (typeof next === 'number') {
           state.historyGeneration[id] = Math.max(state.historyGeneration[id] ?? 0, next);
         }
       }
-      const clearedThrough = typeof parsed?.clearedThrough === 'number' ? parsed.clearedThrough : undefined;
+      const clearedThrough = typeof parsed.clearedThrough === 'number' ? parsed.clearedThrough : undefined;
       if (clearedThrough === undefined) {
         state.runSummaries = {};
         state.runSummaryRecent = {};

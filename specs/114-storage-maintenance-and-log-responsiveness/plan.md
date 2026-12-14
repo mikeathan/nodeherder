@@ -82,7 +82,8 @@ Design:
    - track `following` from scroll position/pause button; when new matching messages arrive while
      not following, accumulate `unseen` by comparing row identity so it works after the store's
      1,000-message cap evicts old rows and show `N new message(s)` + `Jump to latest`; following,
-     reaching bottom, or changing filters resets unseen and jumps to latest;
+     reaching bottom, or changing filters resets unseen and jumps to latest; clearing the buffer
+     resets unseen/follow/page state and shrinkage to an empty filtered list resets unseen;
    - keep stable row keys and safe cleanup (no new timers; existing shared stores only).
 3. Add `src/__tests__/domain/logs.test.ts` (pure helpers) and `e2e/ConsoleViewer.spec.ts` using the
    fixture `/api/__test/console/log` push route to prove the 300-row cap, Show older, warning
@@ -126,7 +127,7 @@ Design:
 | --- | --- | --- | --- |
 | FR-01/AC-01..04 | `backend/internal/spatialhistory/{recorder,store}.go`, `backend/internal/controllers/hub-controller.go`, `backend/internal/api/maintenance.go`, `backend/internal/hub.go` | `go test ./internal/api/... ./internal/spatialhistory/... ./internal/controllers/...`; handler validation/rate/503/500 tests + `TestRecorderPurgeBeforeFlushesBuffersAndPrunesOldChunks`, `TestRecorderPurgeBeforeFailsWhenFlushFails`, `TestRecorderPurgeBeforeOrdersQueuedFramesBeforePrune`, `TestRecorderCloseSessionRetainsBufferUntilFlushSucceeds`, `TestRecorderFailedNormalCloseStartsFreshSession` | PASS |
 | FR-02/AC-05,06 | `frontend/src/components/hub/settings/StorageSettings.vue`, `frontend/e2e/StorageSettings.spec.ts` | desktop+mobile Playwright purge success/failure and responsive/no-scroll assertions | PASS (18 desktop incl. StorageSettings; 5 mobile `@responsive`) |
-| FR-03/AC-07..11 | `backend/internal/metrics/storage/metrics.go`, `metrics_test.go` | injected batch failure, cursor inspection, probe resume (skip completed bucket/prefix), new legacy bucket sorting before cursor, post-revisit failure preserving the durable forward cursor (`TestMetricsMigrationRevisitDoesNotClobberCursor`), partial multi-batch revisit resume without loss (`TestMetricsMigrationResumesPartialRevisitWithoutLoss`), malformed cursor, existing migration tests | PASS |
+| FR-03/AC-07..11 | `backend/internal/metrics/storage/metrics.go`, `metrics_test.go` | injected batch failure, cursor inspection, probe resume (skip completed bucket/prefix), new legacy bucket sorting before cursor, post-revisit failure preserving the durable forward cursor (`TestMetricsMigrationRevisitDoesNotClobberCursor`), partial multi-batch revisit resume without loss (`TestMetricsMigrationResumesPartialRevisitWithoutLoss`), explicit revisit marker surviving a post-batch crash and an earlier new bucket (`TestMetricsMigrationRevisitMarkerSurvivesCrashAndNewEarlierBucket`), malformed cursor, existing migration tests | PASS |
 | FR-04/AC-12..16 | `frontend/src/domain/logs.ts`, `frontend/src/components/hub/console/ConsoleViewer.vue`, `frontend/src/__tests__/domain/logs.test.ts`, `frontend/e2e/ConsoleViewer.spec.ts` | Jest helpers (4) + Playwright desktop/mobile 300-row cap, Show older, grouping/counts, paused new-message indicator, 1,000-message-cap paused indicator, scroll offset | PASS (4 desktop + 1 mobile `@responsive`) |
 | NFR-01/02/03, SC-01 | docs + above paths | lint/build/type-check + targeted race + changed-file lint | PASS |
 
@@ -140,7 +141,7 @@ Commands actually run (working directory noted):
   - `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
   - UNRUN/BLOCKED: `go test ./...` and `go build ./...` fail during pattern expansion on the pre-existing `backend/data/device-providers` directory (mode 700 owned by uid 65532, not touched by this change); all Go packages were run explicitly above.
 - Frontend (`frontend/`, Node 24 via Docker because the host default is Node 18 and `.nvmrc` requires 24; `vite` fails on host Node 18 loading `import.meta.dirname` in an existing plugin):
-  - `npm test -- --runInBand` — 186 suites / 1297 tests PASS.
+  - `npm test -- --runInBand` — 186 suites / 1299 tests PASS.
   - `npm run build` — PASS (vue-tsc + vite production build).
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed frontend files pass `npx eslint` with no output.
   - `npm run type-check:e2e` — PASS.
