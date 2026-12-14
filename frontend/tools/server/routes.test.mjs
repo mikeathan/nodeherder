@@ -5,7 +5,7 @@ import http from 'node:http';
 // The fixture mode is read when the mock modules load, so set it before importing them.
 process.env.NODEHERDER_E2E_RUN_ID = 'fixture-test';
 const express = (await import('express')).default;
-const { initState } = await import('./state.mjs');
+const { initState, appendAutomationRun, getAutomations } = await import('./state.mjs');
 const { registerRoutes } = await import('./routes.mjs');
 const { registerWebsocket } = await import('./ws.mjs');
 
@@ -95,6 +95,18 @@ test('fixture push routes deliver device, observation and logger frames', async 
   const log = await waitFor('logger');
   assert.equal(log.payload.level, 'warning');
   assert.equal(log.payload.message, 'fixture log');
+});
+
+test('automation history clear returns counts and broadcasts convergence', async () => {
+  const automationId = '0x0000000000000013';
+  appendAutomationRun({ automationId, triggerName: 'presence', origin: 'device', outcome: 'success' });
+  appendAutomationRun({ automationId, triggerName: 'presence', origin: 'manual', outcome: 'failure', error: 'fixture failure' });
+  frames = frames.filter((frame) => frame.type !== 'automationHistoryCleared');
+  await post('/api/automations/history/clear');
+  const cleared = await waitFor('automationHistoryCleared', (payload) => payload.runs === 2);
+  assert.equal(cleared.payload.automations, 1);
+  assert.equal(getAutomations().find((item) => item.id === automationId).run, undefined);
+  assert.deepEqual(await post('/api/automations/history/clear'), { runs: 0, automations: 0 });
 });
 
 test('observation control publishes the new state and versions increase', async () => {

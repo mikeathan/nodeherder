@@ -592,6 +592,49 @@ func TestSystemHealthRouteRequiresAuthentication(t *testing.T) {
 	}
 }
 
+func TestPrometheusMetricsScrapeUsesProtectedServiceToken(t *testing.T) {
+	for key, value := range map[string]string{
+		"APP_ENV":                "development",
+		"OAUTH_CALLBACK_URL":     "http://localhost:4120/api/auth/callback",
+		"JWT_SECRET_KEY":         "isolated-metrics-scrape-boundary",
+		"SERVICE_CLIENTS":        "scraper",
+		"SERVICE_SECRET_scraper": "scrape-secret",
+	} {
+		t.Setenv(key, value)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := hubharness.NewFromBridge(t, browserBridge, 2)
+	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
+	require.NoError(t, err)
+
+	tokenRequest := httptest.NewRequest(http.MethodPost, "/api/auth/token", strings.NewReader(`{"client_id":"scraper","client_secret":"scrape-secret"}`))
+	tokenRequest.RemoteAddr = "203.0.113.9:5000"
+	tokenResponse := httptest.NewRecorder()
+	router.ServeHTTP(tokenResponse, tokenRequest)
+	require.Equal(t, http.StatusOK, tokenResponse.Code, tokenResponse.Body.String())
+	var token struct {
+		AccessToken string `json:"access_token"`
+	}
+	require.NoError(t, json.Unmarshal(tokenResponse.Body.Bytes(), &token))
+	require.NotEmpty(t, token.AccessToken)
+
+	scrapeRequest := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	scrapeRequest.RemoteAddr = "203.0.113.9:5000"
+	scrapeRequest.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	scrapeResponse := httptest.NewRecorder()
+	router.ServeHTTP(scrapeResponse, scrapeRequest)
+	require.Equal(t, http.StatusOK, scrapeResponse.Code, scrapeResponse.Body.String())
+	require.Equal(t, "text/plain; version=0.0.4; charset=utf-8", scrapeResponse.Header().Get("Content-Type"))
+	require.Equal(t, "no-store", scrapeResponse.Header().Get("Cache-Control"))
+	body := scrapeResponse.Body.String()
+	require.Contains(t, body, "nodeherder_info{version=")
+	require.Contains(t, body, "nodeherder_hub_status{status=\"unknown\"} 1")
+	require.Contains(t, body, "# HELP nodeherder_storage_bytes")
+	require.NotContains(t, body, "Test light")
+	require.NotContains(t, body, "Test dial")
+}
+
 func TestEncryptedStorageCompactionTargetsSkipDegradedAndCompactOpenStores(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()

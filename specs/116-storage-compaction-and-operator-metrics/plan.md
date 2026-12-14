@@ -134,8 +134,9 @@ Commands actually run:
 ## Debt, risks, exceptions
 
 - Encrypted integration/provider databases (`integrations.db`,
-  `device-providers/integrations.db`) remain offline-only because their raw-bbolt keyed
-  repositories do not use the shared lifecycle gate; recorded as follow-up debt.
+  `device-providers/integrations.db`) remained offline-only in spec 116 because their
+  raw-bbolt keyed repositories did not use the shared lifecycle gate; spec 118 resolved
+  this follow-up debt with a lifecycle-gated online compaction path.
 - `/metrics` reuses existing protected auth (no `ops:read` scope) because roles/scopes were
   descoped in spec 075; documented for scrapers using bearer tokens.
 - Existing KV `Compact` can pause the target database briefly during swap; coordinator runs

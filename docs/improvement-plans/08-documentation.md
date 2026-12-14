@@ -1,6 +1,6 @@
 # Plan: Documentation
 
-Status: Implemented (docs; local checks; maintainer review pending) | Updated: 2026-12-09
+Status: Implemented (docs; local checks; maintainer review pending) | Updated: 2026-12-14
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Documentation (DOC)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -94,7 +94,7 @@ Actual results (2026-12-09, local):
 | DOC-03 | `docs/operations.md` added and linked from setup/upgrade/service docs. |
 | DOC-04 | `SECURITY.md` added with exposure matrix, auth modes, reporting and hardening checklist. |
 | DOC-05 | `CONTRIBUTING.md` added; `CHANGELOG.md` points to GitHub Releases (the release job remains authoritative). |
-| DOC-06 | `docs/api/openapi.yaml`, `docs/api/README.md` and `docs/api/websocket-events.md` added. CI linting remains a follow-up. |
+| DOC-06 | `docs/api/openapi.yaml`, `docs/api/README.md` and `docs/api/websocket-events.md` added. Spec 120 wires pinned Redocly lint into the CI deployment-tooling job and records local lint results. |
 | DOC-07 | `specs/README.md` generated for 99 spec directories, including duplicate/missing-ID notes. |
 | DOC-08 | Backend/frontend READMEs refreshed and linked to the API reference. |
 | DOC-09 | Research note moved to `docs/archive/` with an index; links updated. |

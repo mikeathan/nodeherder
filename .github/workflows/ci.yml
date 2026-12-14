@@ -121,6 +121,10 @@ jobs:
           node --check frontend/scripts/get-version.cjs
           node --test scripts/manage-stack.test.cjs scripts/dev.test.mjs backend/scripts/setup-backend.test.cjs frontend/tools/quality/e2e-report.test.cjs frontend/config/nginx.test.cjs
 
+      - name: Lint OpenAPI reference
+        env:
+          REDOCLY_TELEMETRY: "off"
+        run: npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml
       - name: Validate real Compose configuration (isolated, no containers)
         env:
           NODEHERDER_COMPOSE_TESTS: "1"

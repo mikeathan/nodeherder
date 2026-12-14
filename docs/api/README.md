@@ -135,11 +135,11 @@ See the [event catalogue](websocket-events.md) for request/response types and pa
 
 ## Validating this reference
 
-A local Redocly lint currently reports a valid description with warnings only (mostly
-missing `operationId`/4xx responses); no OpenAPI linter is wired into CI yet. Run:
+CI runs pinned Redocly lint in the deployment-tooling job and fails on OpenAPI/schema
+errors (style warnings remain visible but non-blocking). Run the same check locally:
 
 ```bash
-npx --yes @redocly/cli lint docs/api/openapi.yaml
+npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml
 ```
 
 When you change a route, handler or WebSocket event, update this directory and the

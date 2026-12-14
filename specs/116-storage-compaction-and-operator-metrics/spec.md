@@ -32,8 +32,8 @@ In scope:
 Out of scope:
 
 - Compacting encrypted raw-bbolt integration/provider databases (`integrations.db` and
-  `device-providers/integrations.db`); they remain offline-only and are recorded as debt
-  because their keyed repositories do not use the `utils/storage` lifecycle gate.
+  `device-providers/integrations.db`); they remained offline-only in spec 116 and were
+  resolved as follow-up debt by spec 118.
 - New authentication scopes/roles (spec 075 ADR-001 descoped them) or public access.
 - Changing metric retention, rollup semantics, Prometheus remote-write/recording rules, or
   exposing device values/names in metrics.
@@ -124,8 +124,9 @@ Independent verification: `systemhealth` formatter tests; API handler/auth tests
   than inventing an `ops:read` scope, because spec 075 ADR-001 descoped roles/scopes and a
   service token is issued by `/api/auth/token` and sent as a bearer token. Documented explicitly;
   maintainer may introduce scopes later.
-- Q-02 (resolved): Encrypted integration/provider databases stay out of online compaction in
-  this spec and are listed as debt; all `utils/storage` key-value databases are covered.
+- Q-02 (resolved): Encrypted integration/provider databases stayed out of online compaction in
+  spec 116 and were recorded as debt; spec 118 adds them through a lifecycle gate while all
+  `utils/storage` key-value databases remain covered.
 - Q-03 (resolved): The all-compact route is additive; the existing metrics-only endpoint and UI
   action stay unchanged for compatibility and focused maintenance.
 - Assumption: Nginx `/metrics` location is behind existing network exposure (port 80/443) and
