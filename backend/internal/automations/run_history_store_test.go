@@ -524,3 +524,41 @@ func TestPersistentRunHistoryClearAllUsesSingleResetTransaction(t *testing.T) {
 		t.Fatalf("clear-all transactions = %d, want 1", calls)
 	}
 }
+
+func TestPersistentRunHistoryClearAllRollbackKeepsPendingDeletions(t *testing.T) {
+	kv, err := storage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "automation-history.db"), runHistoryBucketName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingSetKV{KeyValueDatabase: kv}
+	store := &RunHistoryStore{kv: failing}
+	history, err := NewPersistentRunHistory(store, WithRunHistoryFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	history.Record(AutomationRun{AutomationID: "ghost", TriggerName: "action", Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess})
+	if err := history.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	failing.fail.Store(true)
+	// Remove fails its synchronous delete; the pending deletion remains dirty.
+	history.Remove("ghost")
+	if _, err := history.ClearAllSnapshot(); err == nil {
+		t.Fatal("clear-all concealed persistence failure")
+	}
+	failing.fail.Store(false)
+	if err := history.Flush(); err != nil {
+		t.Fatalf("flush after rollback: %v", err)
+	}
+	entries, _, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := entries["ghost"]; ok {
+		t.Fatalf("pending deletion was lost during clear-all rollback: %+v", entries)
+	}
+	if err := history.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

@@ -571,6 +571,76 @@ describe('test automation module', () => {
     expect(store.getters['automations/runSummary']('closed')).toMatchObject({ total: 1 });
   });
 
+
+  test('live newer-generation runs advance fencing and reject stale inventory', async () => {
+    const at = '2026-12-10T12:00:00Z';
+    await store.dispatch('automations/init', [{
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: {
+        total: 1, failures: 0, lastAt: at, lastOutcome: 'success', generation: 1,
+        recent: [{ id: 1, outcome: 'success', at }],
+      },
+    }]);
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', {
+      automationId: 'a', generation: 1,
+      records: [{
+        id: 1, automationId: 'a', triggerName: 'action', at, origin: 'device', outcome: 'success', generation: 1,
+      }],
+    });
+    const live: AutomationRun = {
+      id: 10, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:01:00Z',
+      origin: 'device', outcome: 'failure', generation: 2,
+    };
+    store.commit('automations/appendRun', live);
+    // The newer generation invalidates old retained summaries and an open cache.
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+    expect(store.getters['automations/historyLoaded']('a')).toBe(false);
+    expect(store.getters['automations/history']('a')).toEqual([]);
+    store.commit('automations/setHistory', {
+      automationId: 'a', generation: 2,
+      records: [{ ...live, generation: 2 }],
+    });
+    expect(store.getters['automations/history']('a').map((run: AutomationRun) => run.id)).toEqual([10]);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+
+    // An inventory summary for generation 2 captured before the live run must
+    // not replace the newer local ring.
+    await store.dispatch('automations/init', [{
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: {
+        total: 1, failures: 0, lastAt: '2026-12-10T12:00:30Z', lastOutcome: 'success', generation: 2,
+        recent: [{ id: 9, outcome: 'success', at: '2026-12-10T12:00:30Z' }],
+      },
+    }]);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1, lastOutcome: 'failure' });
+    store.commit('automations/appendRun', { ...live, id: 11, outcome: 'success' });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 2, failures: 1 });
+  });
+
+  test('open clear reconciliation keeps newer closed-ring entries and high watermark', async () => {
+    await store.dispatch('automations/init', [{
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+    }]);
+    const newer: AutomationRun = {
+      id: 5, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z',
+      origin: 'device', outcome: 'failure', generation: 1,
+    };
+    store.commit('automations/appendRun', newer);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+    // Opening and receiving a clear watermark lower than the raced-ahead run
+    // must preserve its summary entry and never lower the last-id fence.
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', {
+      automationId: 'a', records: [], generation: 1, cleared: true, clearedThrough: 3,
+    });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+    store.commit('automations/appendRun', newer);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+    store.commit('automations/appendRun', { ...newer, id: 6, outcome: 'success' });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 2, failures: 1, lastOutcome: 'success' });
+  });
+
   test('inventory init preserves history for recipes that remain', async () => {
     const source: Automation = {
       id: 'old', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],

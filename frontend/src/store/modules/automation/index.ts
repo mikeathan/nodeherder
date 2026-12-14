@@ -42,6 +42,17 @@ function entriesFromSummary(summary: AutomationRunSummary | undefined): Automati
     .slice(-MAX_HISTORY_PER_AUTOMATION);
 }
 
+function invalidateHistoryForGeneration(state: AutomationModuleState, id: string, generation: number): void {
+  const keep = (record: AutomationRun) => record.generation === undefined || record.generation >= generation;
+  if (state.history[id]) state.history[id] = state.history[id].filter(keep);
+  if (state.historyPending[id]) state.historyPending[id] = state.historyPending[id].filter(keep);
+  if (state.historyOpen[id] && state.historyLoaded[id]) {
+    // The open dialog will reload the newer-generation snapshot; keeping it
+    // loaded would mix old-generation records into later summaries.
+    delete state.historyLoaded[id];
+  }
+}
+
 function syncSummaryFromEntries(
   state: AutomationModuleState,
   id: string,
@@ -98,13 +109,27 @@ function applyCleared(state: AutomationModuleState, id: string, clearedThrough: 
     state.historyLoaded[id] = true;
     delete state.historyPending[id];
     delete state.historyError[id];
-    syncSummaryFromRecords(state, id, combined);
-    state.runSummaryLastId[id] = Math.max(state.runSummaryLastId[id] ?? 0, clearedThrough);
-    if (!combined.length) {
+    // Preserve newer summary-ring entries observed while the dialog was closed
+    // too, not only records currently in the open cache/pending list.
+    const byId = new Map<number, AutomationRunSummaryEntry>();
+    for (const entry of state.runSummaryRecent[id] ?? []) {
+      if (entry.id > clearedThrough) byId.set(entry.id, entry);
+    }
+    for (const record of combined) {
+      byId.set(record.id, { id: record.id, outcome: record.outcome, at: record.at });
+    }
+    const union = [...byId.values()].sort((a, b) => a.id - b.id).slice(-MAX_HISTORY_PER_AUTOMATION);
+    if (union.length) {
+      syncSummaryFromEntries(state, id, union);
+    } else {
       delete state.runSummaryRecent[id];
       delete state.runSummaries[id];
-      state.runSummaryLastId[id] = clearedThrough;
     }
+    state.runSummaryLastId[id] = Math.max(
+      state.runSummaryLastId[id] ?? 0,
+      clearedThrough,
+      union.length ? union[union.length - 1].id : 0,
+    );
     return;
   }
   delete state.history[id];
@@ -114,11 +139,15 @@ function applyCleared(state: AutomationModuleState, id: string, clearedThrough: 
   const kept = (state.runSummaryRecent[id] ?? []).filter((entry) => entry.id > clearedThrough);
   if (kept.length) {
     syncSummaryFromEntries(state, id, kept);
-    state.runSummaryLastId[id] = Math.max(clearedThrough, kept[kept.length - 1].id);
+    state.runSummaryLastId[id] = Math.max(
+      state.runSummaryLastId[id] ?? 0,
+      clearedThrough,
+      kept[kept.length - 1].id,
+    );
   } else {
     delete state.runSummaryRecent[id];
     delete state.runSummaries[id];
-    state.runSummaryLastId[id] = clearedThrough;
+    state.runSummaryLastId[id] = Math.max(state.runSummaryLastId[id] ?? 0, clearedThrough);
   }
 }
 
@@ -259,7 +288,16 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       if (!isAutomationRun(run)) return;
       const id = run.automationId;
       const generation = state.historyGeneration[id] ?? 0;
-      if (run.generation !== undefined && run.generation < generation) return;
+      if (run.generation !== undefined) {
+        if (run.generation < generation) return;
+        if (run.generation > generation) {
+          state.historyGeneration[id] = run.generation;
+          invalidateHistoryForGeneration(state, id, run.generation);
+          delete state.runSummaries[id];
+          delete state.runSummaryRecent[id];
+          delete state.runSummaryLastId[id];
+        }
+      }
       if (state.historyOpen[id]) {
         if (!state.historyLoaded[id]) {
           // The snapshot may have been copied before this run; merge it when the
@@ -423,21 +461,25 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         let applyInventory = true;
         if (inventoryGeneration < currentGeneration) {
           applyInventory = false;
-        } else if (inventoryGeneration === currentGeneration) {
+        } else {
           if (localLastId !== undefined && latestInventoryId < localLastId) applyInventory = false;
           if (
-            applyInventory && localEntries.length > 0 && inventoryEntries.length === 0 &&
-            (localLastId ?? 0) > 0
+            applyInventory && inventoryGeneration === currentGeneration && localEntries.length > 0 &&
+            inventoryEntries.length === 0 && (localLastId ?? 0) > 0
           ) {
             // Preserve exact locally observed entries over a legacy summary
             // that lacks per-run identities.
             applyInventory = false;
           }
         }
-        if (!applyInventory) return;
         if (inventoryGeneration > currentGeneration) {
           state.historyGeneration[item.id] = inventoryGeneration;
+          invalidateHistoryForGeneration(state, item.id, inventoryGeneration);
+          delete state.runSummaries[item.id];
+          delete state.runSummaryRecent[item.id];
+          delete state.runSummaryLastId[item.id];
         }
+        if (!applyInventory) return;
         if (validRun) {
           state.runSummaries[item.id] = validRun;
           if (inventoryEntries.length) {

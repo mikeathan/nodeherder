@@ -113,10 +113,10 @@ Independent verification: Playwright layout/a11y spec on desktop.
   `{ runs: number, automations: number }` authoritative across all retained records;
   unavailable returns `503`.
 - WS event `automationHistoryCleared`:
-  `{ runs, automations, generations?: Record<string, number>, clearedThrough?: number }`,
-  broadcast to every tab after a successful clear; views clear records up to the watermark
-  and preserve newer raced-ahead runs. `automationHistory` clear replies include
-  `clearedThrough?` with the same meaning.
+  `{ runs, automations, generations?: Record<string, number>, clearedThrough: number }`,
+  broadcast to every tab after a successful clear; views clear records up to numeric
+  `clearedThrough` (including 0) and preserve newer raced-ahead runs. `automationHistory`
+  replies always include numeric `clearedThrough` with the same meaning (0 on plain loads).
 
 ## Questions and assumptions
 

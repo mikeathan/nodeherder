@@ -108,8 +108,10 @@ type AutomationHistoryClearResult struct {
 	ClearedThrough uint64            `json:"clearedThrough"`
 }
 
-// RunObserver receives each record after it is stored. Implementations must be
-// safe to call concurrently; the recorder releases its lock before calling.
+// RunObserver receives each record after it is stored. Callbacks are serialized
+// in ascending run-ID order with the recorder's state/clear locks released;
+// implementations must return promptly, must be safe if Clear/List run during a
+// callback, and must not call Record re-entrantly (that deadlocks).
 type RunObserver interface {
 	Record(AutomationRun)
 }
@@ -140,7 +142,8 @@ func WithRunHistoryLimits(perAutomation, global int) RunHistoryOption {
 }
 
 // WithRunHistoryObserver installs a callback invoked after each append. It is
-// used for the live WS event and must not call back into the recorder.
+// used for the live WS event, must return promptly, and must not call Record
+// re-entrantly (Clear/List are safe).
 func WithRunHistoryObserver(observer func(AutomationRun)) RunHistoryOption {
 	return func(h *RunHistory) {
 		h.observer = observer
@@ -584,6 +587,10 @@ func (h *RunHistory) ClearAllSnapshot() (AutomationHistoryClearResult, error) {
 		oldGenerations[id] = generation
 	}
 	oldTotal := h.total
+	oldDirty := make(map[string]struct{}, len(h.dirty))
+	for id := range h.dirty {
+		oldDirty[id] = struct{}{}
+	}
 	automations := 0
 	for _, records := range h.records {
 		if len(records) > 0 {
@@ -624,7 +631,10 @@ func (h *RunHistory) ClearAllSnapshot() (AutomationHistoryClearResult, error) {
 			h.generations = oldGenerations
 			h.total = oldTotal
 			h.resetPending = false
-			h.dirty = make(map[string]struct{}, len(oldRecords)+len(result.Generations))
+			h.dirty = make(map[string]struct{}, len(oldDirty)+len(oldRecords)+len(result.Generations))
+			for id := range oldDirty {
+				h.dirty[id] = struct{}{}
+			}
 			for id := range oldRecords {
 				h.dirty[id] = struct{}{}
 			}

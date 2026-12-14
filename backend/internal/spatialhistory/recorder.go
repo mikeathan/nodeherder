@@ -207,8 +207,9 @@ func (r *Recorder) handle(frame job) {
 	}
 	if state != nil && (state.disabled || state.pendingClose) {
 		// The prior session failed to save (idle/inactive close or disable).
-		// Retry that flush before accepting new points; on failure keep the
-		// buffer pending so a later frame/tick can retry.
+		// Retry that flush before accepting new points. History is best-effort:
+		// while storage keeps failing, this incoming frame is dropped rather
+		// than buffering unboundedly; the next frame/tick retries the flush.
 		if err := r.flush(frame.device, state); err != nil {
 			return
 		}

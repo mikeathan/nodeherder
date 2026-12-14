@@ -65,10 +65,10 @@ produce a reply.
 
 | Type | Payload | When |
 | --- | --- | --- |
-| `automations` | Array of automation objects; each may include additive bounded `run: { total, failures, lastAt?, lastOutcome? }` when retained runs exist | Load or delete result; shared state |
+| `automations` | Array of automation objects; each may include additive bounded `run: { total, failures, lastAt?, lastOutcome?, generation?, recent?: [{ id, outcome, at }] }` (recent capped at 100) when retained runs exist | Load or delete result; shared state |
 | `automationUpdated` | Automation object | A trigger/automation changed |
-| `automationHistory` | `{ automationId, records, generation, cleared?, clearedThrough? }` | Reply to history load/clear; cleared broadcast to every tab (`clearedThrough` is the highest cleared run id watermark) |
-| `automationHistoryCleared` | `{ runs, automations, generations?, clearedThrough? }` | Broadcast after `POST /api/automations/history/clear`; views clear records up to `clearedThrough` and preserve newer raced-ahead runs |
+| `automationHistory` | `{ automationId, records, generation, cleared?, clearedThrough }` | Reply to history load/clear; `clearedThrough` is always numeric (0 when no run has been assigned; highest cleared run id on clear) and cleared broadcasts go to every tab |
+| `automationHistoryCleared` | `{ runs, automations, generations?, clearedThrough }` | Broadcast after `POST /api/automations/history/clear`; views clear records up to numeric `clearedThrough` (including 0) and preserve newer raced-ahead runs |
 | `automationRun` | One `AutomationRun` record with generation | A trigger executed; failure frames also add a browser-local inbox notification and update the row summary |
 | `deviceList` | Device snapshot list | Bridge/device list changed |
 | `device` | Device object | One device reloaded |

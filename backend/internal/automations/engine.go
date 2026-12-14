@@ -375,10 +375,12 @@ func (a *AutomationEngine) reload() error {
 		a.runHistory.Remove(id)
 	}
 	for _, old := range a.GetAllTriggers() {
-		if !seen[old.GetId()] {
-			if err := a.removeAutomation(old.GetId(), false); err != nil {
-				utils.LogErrorf("remove automation %s failed: %v", old.GetId(), err)
+		id := old.GetId()
+		if !seen[id] {
+			if err := a.removeAutomation(id, false); err != nil {
+				utils.LogErrorf("remove automation %s failed: %v", id, err)
 			}
+			a.runHistory.Remove(id)
 		}
 	}
 	return nil

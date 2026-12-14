@@ -77,7 +77,7 @@ Commands/results actually run:
 
 - OpenAPI: Docker Node 24 `npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml` — valid (124 warnings, exit 0); fixed 3 OpenAPI 3.1 `nullable` schema errors; YAML parse `.github/workflows/ci.yml`/OpenAPI OK.
 - Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.compose.test.cjs scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 106 passed, 1 skipped (`real Compose configuration` requires `NODEHERDER_COMPOSE_TESTS=1`); includes compose nginx/Caddy `/metrics` routing assertions, mock summary/clear-all test and nginx `/metrics` proxy test.
-- Frontend (`frontend/`, Node 24 Docker): Jest 186 suites / 1295 tests PASS (spec 119 run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
+- Frontend (`frontend/`, Node 24 Docker): Jest 186 suites / 1297 tests PASS (spec 119 run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
 - Full Playwright local matrix (pre-remediation baseline): desktop — 279 passed, 9 skipped (5.5 m); mobile — 109 passed (2.5 m); sequential containers, no failures.
 - Post-review affected Playwright rerun (`e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 20 passed; mobile — 10 passed; `e2e/StorageSettings.spec.ts` desktop 17 / mobile 5 passed.
 - Backend (`backend/`): explicit package tests `go test ./internal/... ./store/... ./repository/... ./models/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` PASS; `-race` on automations/controllers/ws/api/deviceproviders/integrations-runtime/systemhealth/compaction/store/repository PASS; `go vet` and targeted `go build` PASS.
@@ -113,6 +113,14 @@ Independent review remediation (commit after `554366b4`):
   so closed summaries stay exact across cap eviction; inventory reconciliation preserves newer
   live summaries and clear-generation fencing; stale performance-plan/API/WS/spec wording fixed.
   Added regression tests for each and reran the full affected check matrix.
+- Fourth independent review remediation: revisit progress is tracked inside the durable cursor
+  without overwriting forward progress so a partial multi-batch revisit resumes without loss;
+  live runs advance generation fencing and clear stale inventory/history cache; open clear
+  reconciliation preserves closed-ring entries and never lowers the last-id watermark;
+  clear-all rollback keeps pending dirty deletion intent; runtime reload removes persisted
+  history for missing ready recipes; observer contract documents serialization/non-reentrancy;
+  cleanup totals refresh on clear/init/delete mutations; API/WS/spec wording aligned with the
+  always-numeric watermark and bounded summary fields. Added regression tests and reran checks.
 
 UNRUN external gates (not claimed):
 

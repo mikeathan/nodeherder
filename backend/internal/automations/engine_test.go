@@ -2173,3 +2173,34 @@ func TestEngineRetargetSerialisesUpdates(t *testing.T) {
 		t.Fatal("move did not publish target", err)
 	}
 }
+
+func TestEngineReloadRemovesHistoryForMissingReadyRecipe(t *testing.T) {
+	disk := reloadDisk(t)
+	registrar := &reloadRegistrar{}
+	history := automations.NewRunHistory()
+	engine := automations.NewEngine(nil, registrar, &mocks.MockMqttClient{}, automations.WithRunHistory(history))
+	engine.WithStorage(disk)
+	if err := engine.Add(reloadRecipe(false)); err != nil {
+		t.Fatal(err)
+	}
+	history.Record(automations.AutomationRun{
+		AutomationID: "source", TriggerName: "action",
+		Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure,
+	})
+	if got := history.List("source"); len(got) != 1 {
+		t.Fatalf("history before reload = %+v", got)
+	}
+	if err := disk.Delete("source"); err != nil {
+		t.Fatal(err)
+	}
+	engine.Initialize()
+	if _, err := engine.Load("source"); err == nil {
+		t.Fatal("deleted recipe still active")
+	}
+	if got := history.List("source"); len(got) != 0 {
+		t.Fatalf("history after runtime deletion = %+v", got)
+	}
+	if runs, _ := history.Totals(); runs != 0 {
+		t.Fatalf("history totals after runtime deletion = %d", runs)
+	}
+}

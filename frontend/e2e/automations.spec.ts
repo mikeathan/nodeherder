@@ -253,9 +253,18 @@ test.describe('automations', () => {
 
     // The cleanup count comes from the hub summary endpoint, not only the visible
     // inventory rows, so recipes omitted from the inventory are still counted.
+    let historyCleared = false;
     await page.route('**/api/automations/history/summary', (route) =>
-      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ runs: 5, automations: 2 }) })
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify(historyCleared ? { runs: 0, automations: 0 } : { runs: 5, automations: 2 }),
+      })
     );
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/api/automations/history/clear')) {
+        historyCleared = true;
+      }
+    });
     await page.goto('/settings?section=cleanup');
     await expect(page.getByRole('heading', { level: 2, name: 'Data & cleanup', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Hub maintenance', exact: true })).toBeVisible();

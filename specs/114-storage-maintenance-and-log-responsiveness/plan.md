@@ -28,8 +28,9 @@ Design:
    worker flushes all in-memory buffers (a failed save fails the purge without pruning) before
    calling `repo.Prune(before)` (which deletes chunk keys whose start timestamp is before the
    cutoff) and replies on a result channel. Failed session-close flushes retain the buffer (and
-   keep disabled devices from accepting new points) for a later retry. Closing the recorder
-   unblocks callers through the recorder context; repeated calls are safe.
+   keep disabled devices from accepting new points) for a later retry; frames arriving while that
+   retry still fails are dropped as history is best-effort. Closing the recorder unblocks callers
+   through the recorder context; repeated calls are safe.
 2. Add `HubController.PurgeSpatialHistory(before time.Time) error` that returns
    `spatialhistory.ErrUnavailable` when no recorder is configured (tests) and otherwise delegates to
    the recorder. Register `POST /api/spatial/history/purge` in `newRouter` with a dedicated
@@ -125,7 +126,7 @@ Design:
 | --- | --- | --- | --- |
 | FR-01/AC-01..04 | `backend/internal/spatialhistory/{recorder,store}.go`, `backend/internal/controllers/hub-controller.go`, `backend/internal/api/maintenance.go`, `backend/internal/hub.go` | `go test ./internal/api/... ./internal/spatialhistory/... ./internal/controllers/...`; handler validation/rate/503/500 tests + `TestRecorderPurgeBeforeFlushesBuffersAndPrunesOldChunks`, `TestRecorderPurgeBeforeFailsWhenFlushFails`, `TestRecorderPurgeBeforeOrdersQueuedFramesBeforePrune`, `TestRecorderCloseSessionRetainsBufferUntilFlushSucceeds`, `TestRecorderFailedNormalCloseStartsFreshSession` | PASS |
 | FR-02/AC-05,06 | `frontend/src/components/hub/settings/StorageSettings.vue`, `frontend/e2e/StorageSettings.spec.ts` | desktop+mobile Playwright purge success/failure and responsive/no-scroll assertions | PASS (18 desktop incl. StorageSettings; 5 mobile `@responsive`) |
-| FR-03/AC-07..11 | `backend/internal/metrics/storage/metrics.go`, `metrics_test.go` | injected batch failure, cursor inspection, probe resume (skip completed bucket/prefix), new legacy bucket sorting before cursor, post-revisit failure preserving the durable forward cursor (`TestMetricsMigrationRevisitDoesNotClobberCursor`), malformed cursor, existing migration tests | PASS |
+| FR-03/AC-07..11 | `backend/internal/metrics/storage/metrics.go`, `metrics_test.go` | injected batch failure, cursor inspection, probe resume (skip completed bucket/prefix), new legacy bucket sorting before cursor, post-revisit failure preserving the durable forward cursor (`TestMetricsMigrationRevisitDoesNotClobberCursor`), partial multi-batch revisit resume without loss (`TestMetricsMigrationResumesPartialRevisitWithoutLoss`), malformed cursor, existing migration tests | PASS |
 | FR-04/AC-12..16 | `frontend/src/domain/logs.ts`, `frontend/src/components/hub/console/ConsoleViewer.vue`, `frontend/src/__tests__/domain/logs.test.ts`, `frontend/e2e/ConsoleViewer.spec.ts` | Jest helpers (4) + Playwright desktop/mobile 300-row cap, Show older, grouping/counts, paused new-message indicator, 1,000-message-cap paused indicator, scroll offset | PASS (4 desktop + 1 mobile `@responsive`) |
 | NFR-01/02/03, SC-01 | docs + above paths | lint/build/type-check + targeted race + changed-file lint | PASS |
 
@@ -139,7 +140,7 @@ Commands actually run (working directory noted):
   - `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
   - UNRUN/BLOCKED: `go test ./...` and `go build ./...` fail during pattern expansion on the pre-existing `backend/data/device-providers` directory (mode 700 owned by uid 65532, not touched by this change); all Go packages were run explicitly above.
 - Frontend (`frontend/`, Node 24 via Docker because the host default is Node 18 and `.nvmrc` requires 24; `vite` fails on host Node 18 loading `import.meta.dirname` in an existing plugin):
-  - `npm test -- --runInBand` — 186 suites / 1295 tests PASS.
+  - `npm test -- --runInBand` — 186 suites / 1297 tests PASS.
   - `npm run build` — PASS (vue-tsc + vite production build).
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed frontend files pass `npx eslint` with no output.
   - `npm run type-check:e2e` — PASS.

@@ -98,8 +98,14 @@
     { immediate: true }
   );
 
+  const summaryRefreshMutations = new Set([
+    'automations/appendRun',
+    'automations/clearAllHistory',
+    'automations/init',
+    'automations/delete',
+  ]);
   const unsubscribeSummaryEvents = store.subscribe((mutation) => {
-    if (mutation.type === 'automations/appendRun') scheduleHistoryRefresh();
+    if (summaryRefreshMutations.has(mutation.type)) scheduleHistoryRefresh();
   });
   onUnmounted(() => {
     disposed = true;
