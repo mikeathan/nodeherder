@@ -130,8 +130,8 @@ export type AutomationHistoryCleared = {
   automations: number;
   /** New per-automation generations; keys are automation ids. */
   generations?: Record<string, number>;
-  /** Highest run id removed by the clear-all; newer runs survive reconciliation. */
-  clearedThrough?: number;
+  /** Highest run id removed by the clear-all; always numeric, including zero. */
+  clearedThrough: number;
 };
 
 export type TimeRange = {

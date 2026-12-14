@@ -378,6 +378,9 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       state.runSummaries = {};
       state.runSummaryRecent = {};
       state.runSummaryLastId = {};
+      // Force the automation loader to request inventory again on reconnect so
+      // summaries/recipes are rebuilt from the restarted hub.
+      state.initialized = false;
     },
 
     /** Show the offline state for every open history dialog. */
@@ -406,26 +409,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
           state.historyGeneration[id] = Math.max(state.historyGeneration[id] ?? 0, next);
         }
       }
-      const clearedThrough = typeof parsed.clearedThrough === 'number' ? parsed.clearedThrough : undefined;
-      if (clearedThrough === undefined) {
-        state.runSummaries = {};
-        state.runSummaryRecent = {};
-        state.runSummaryLastId = {};
-        for (const id of Object.keys(state.historyOpen)) {
-          state.history[id] = [];
-          state.historyLoaded[id] = true;
-          delete state.historyPending[id];
-          delete state.historyError[id];
-        }
-        for (const id of Object.keys(state.history)) {
-          if (state.historyOpen[id]) continue;
-          delete state.history[id];
-          delete state.historyLoaded[id];
-          delete state.historyError[id];
-          delete state.historyPending[id];
-        }
-        return;
-      }
+      const clearedThrough = parsed.clearedThrough;
       const ids = new Set([
         ...Object.keys(state.automationsMap),
         ...Object.keys(state.runSummaries),
@@ -436,11 +420,9 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       ]);
       for (const id of ids) applyCleared(state, id, clearedThrough);
     },
-  },
 
-  actions: {
     /** Replace the inventory while preserving history for recipes that remain. */
-    init({ state }, automations: Automations) {
+    init(state: AutomationModuleState, automations: Automations) {
       const next = new Set(automations.map((item) => item.id));
       for (const id of Object.keys(state.automationsMap)) {
         if (next.has(id)) continue;
@@ -501,6 +483,13 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         }
       });
       state.initialized = true;
+    },
+  },
+
+  actions: {
+    /** Replace the inventory while preserving history for recipes that remain. */
+    init({ commit }, automations: Automations) {
+      commit('init', automations);
     },
 
     async save({ commit, dispatch }, automation: Automation) {

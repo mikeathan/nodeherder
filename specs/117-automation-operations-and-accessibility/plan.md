@@ -47,15 +47,16 @@ Design:
    open clear reconciliation preserves closed-ring entries and never lowers the last-id
    fence. Inventory reconciliation is per-id and generation/watermark aware so a stale
    inventory snapshot cannot discard live summaries or resurrect cleared/higher-ID history.
-   Reconnect reset clears summaries/rings/last-id fences for a new hub history epoch;
-   malformed clear-all frames are ignored rather than wiping local state.
+   Reconnect reset clears summaries/rings/last-id fences for a new hub history epoch and
+   resets inventory initialization so the loader re-requests automations/summaries;
+   malformed or watermark-less clear-all frames are ignored rather than wiping local state.
    `automationHistoryCleared` WS event commits the clear-all mutation.
 4. `AutomationList.vue`: compact failure/run indicator button with accessible label opens
    `AutomationHistoryDialog`; responsive styles reuse chips/tokens.
 5. `CleanupSection.vue`: keep browser card; add Hub maintenance card with saved-run counts
    loaded from the hub summary endpoint (not derived from visible inventory), refreshed on
-   live `automationRun`, clear-all, single-clear snapshots and inventory/delete mutations and
-   before confirmation, with unmount request invalidation;
+   live `automationRun`, clear-all, single-clear snapshots and committed inventory/delete
+   mutations and before confirmation, with unmount request invalidation;
    confirmed `POST automations/history/clear`, inline success/error,
    loading/error/offline/busy states; replace roadmap note with `RouterLink`s to Storage &
    retention and Logs & diagnostics.
@@ -104,14 +105,14 @@ Design:
 | --- | --- | --- | --- |
 | FR-01/AC-01..03 | `internal/automations/{run_history,engine,inventory}.go` | `TestRunHistorySummaryAndClearAllSnapshot`, `TestEngineInventoryIncludesBoundedRunSummary`, persistent reset tests | PASS |
 | FR-02/AC-04,05 | `controllers/hub-controller.go`, `api/maintenance.go`, `hub.go`, `ws/eventhub.go` | `TestClearAutomationHistoryReturnsCounts`, `TestClearAutomationHistoryRateLimitsAndBoundsErrors`, `TestAutomationHistorySummaryReturnsAuthoritativeCounts`, `TestEngineHistoryTotalsIncludeOmittedRecipes`, `TestHubControllerClearAllAutomationHistoryBroadcasts`, `TestClearAutomationHistoryRouteRequiresAuthentication`; race suite | PASS |
-| FR-02/03/AC-06 | frontend automation store/types/domain, `CleanupSection.vue`, Node mock | Jest store/domain tests (186 suites/1299 tests); closed-view clear/fencing, reconnect reset, malformed-clear ignore, live generation stale-inventory rejection, open-clear ring/watermark preservation, clear-watermark race, exact cap summaries, authoritative summary refresh; Playwright cleanup flow with authoritative summary intercept desktop+mobile | PASS |
+| FR-02/03/AC-06 | frontend automation store/types/domain, `CleanupSection.vue`, Node mock | Jest store/domain tests (187 suites/1300 tests); closed-view clear/fencing, reconnect reset, malformed-clear ignore, live generation stale-inventory rejection, open-clear ring/watermark preservation, clear-watermark race, exact cap summaries, authoritative summary refresh; Playwright cleanup flow with authoritative summary intercept desktop+mobile | PASS |
 | FR-04/AC-07,08 | `e2e/layout.spec.ts`, `package.json` | desktop axe scan clean for serious/critical across all main routes + 5 settings sections; Playwright layout/DevicesLens/DeviceDashboard/panel/Settings desktop; mobile automations/Settings/DevicesLens; lint/type-check/build | PASS |
 | NFR-01..02, SC-01 | all above | full checks recorded below | PASS |
 
 Commands actually run:
 
 - Backend (`backend/`): `go test ./internal/automations/... ./internal/api/... ./internal/controllers/... ./internal/ws/... -count=1`; `go test -race ./internal/automations/... ./internal/controllers/... ./internal/api/... ./internal/ws/... -count=1`; `go vet` and targeted `go build` — PASS.
-- Frontend (`frontend/`, Node 24 Docker): `npm test -- --runInBand` — 186 suites / 1299 tests PASS; `npm run lint` — 0 errors (116 pre-existing warnings); `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` — PASS.
+- Frontend (`frontend/`, Node 24 Docker): `npm test -- --runInBand` — 187 suites / 1300 tests PASS; `npm run lint` — 0 errors (116 pre-existing warnings); `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` — PASS.
 - Playwright desktop: `automations.spec.ts`, `Settings.spec.ts`, `DevicesLens.spec.ts`, `DeviceDashboard.spec.ts`, `panel.spec.ts`, `PanelButton.spec.ts`, `PanelDeviceSheet.spec.ts`, `layout.spec.ts` — all PASS; post-review affected rerun `automations.spec.ts`+`Settings.spec.ts` desktop 16 passed / mobile 9 passed.
 - Full desktop/mobile matrix and OpenAPI lint are recorded in spec 120 plan/tasks; live deployment scrape remains UNRUN.
 

@@ -85,9 +85,7 @@ export function isAutomationHistoryCleared(value: unknown): value is AutomationH
       if (typeof generation !== 'number' || !Number.isFinite(generation) || generation < 0) return false;
     }
   }
-  if (payload.clearedThrough !== undefined) {
-    if (typeof payload.clearedThrough !== 'number' || !Number.isFinite(payload.clearedThrough) || payload.clearedThrough < 0) return false;
-  }
+  if (typeof payload.clearedThrough !== 'number' || !Number.isFinite(payload.clearedThrough) || payload.clearedThrough < 0) return false;
   return true;
 }
 

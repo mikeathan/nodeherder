@@ -49,7 +49,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 ## Results
 
 - Backend explicit package tests, affected race suites, vet and targeted build: PASS.
-- Frontend Node 24: Jest 186/1299 PASS, production/e2e build PASS, lint 0 errors,
+- Frontend Node 24: Jest 187/1300 PASS, production/e2e build PASS, lint 0 errors,
   e2e type-check PASS, Playwright desktop 12 PASS, mobile 7 PASS.
 - Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks;
   `go test ./...` remains blocked by the pre-existing unreadable data directory.

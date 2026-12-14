@@ -331,8 +331,15 @@ describe('test automation module', () => {
     };
     store.commit('automations/appendRun', run);
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+    const mutations: string[] = [];
+    const unsubscribe = store.subscribe((mutation) => mutations.push(mutation.type));
+    await store.dispatch('automations/init', []);
+    expect(mutations).toContain('automations/init');
+    unsubscribe();
+    store.commit('automations/appendRun', run);
     store.commit('automations/resetHistory');
     expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    expect(store.getters['automations/initialized']()).toBe(false);
     // A restarted in-memory hub starts IDs from 1 again; the old last-id fence
     // must not drop the new epoch's frames.
     store.commit('automations/appendRun', { ...run, id: 1, outcome: 'success' });
@@ -355,7 +362,11 @@ describe('test automation module', () => {
         origin: 'device', outcome: 'failure', generation: 0,
       }],
     });
-    for (const malformed of [null, 'bad', { runs: -1, automations: 0 }, { runs: 1, automations: 1, clearedThrough: '1' }]) {
+    for (const malformed of [
+      null, 'bad', { runs: -1, automations: 0 },
+      { runs: 1, automations: 1, generations: { a: 2 } },
+      { runs: 1, automations: 1, clearedThrough: '1' },
+    ]) {
       store.commit('automations/clearAllHistory', malformed);
     }
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
@@ -421,7 +432,7 @@ describe('test automation module', () => {
         run: { total: 2, failures: 0, lastOutcome: 'success' },
       },
     ]);
-    store.commit('automations/clearAllHistory', { runs: 3, automations: 2, generations: { a: 2, closed: 2 } });
+    store.commit('automations/clearAllHistory', { runs: 3, automations: 2, generations: { a: 2, closed: 2 }, clearedThrough: 1 });
     expect(store.getters['automations/runSummary']('a')).toBeUndefined();
     expect(store.getters['automations/runSummary']('closed')).toBeUndefined();
     expect(store.getters['automations/history']('a')).toEqual([]);

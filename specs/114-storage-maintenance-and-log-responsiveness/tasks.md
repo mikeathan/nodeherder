@@ -31,7 +31,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `src/__tests__/domain/logs.test.ts` 4 tests PASS.
 - [x] T008 — Update `ConsoleViewer.vue` windowing/counts/new-message behavior; add
   `e2e/ConsoleViewer.spec.ts`; IDs: AC-12..16; depends: T007.
-  Evidence: `ConsoleViewer.vue` uses `UiSelect` and row-identity diff for unseen counts; Playwright desktop 4 (including 1,000-message cap while paused) + mobile 1 `@responsive` PASS.
+  Evidence: `ConsoleViewer.vue` uses `UiSelect` and row-identity diff for unseen counts; Playwright desktop 5 (including 1,000-message cap and clear-reset while paused) + mobile 1 `@responsive` PASS.
 
 ## Handoff
 
@@ -46,6 +46,6 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - Go explicit package tests, `-race` affected packages, `go vet`, and targeted `go build`: PASS.
 - `go test ./...` / `go build ./...`: blocked by pre-existing `backend/data/device-providers` permissions;
   equivalent explicit package sets run green.
-- Frontend Node 24: Jest 186/1299 PASS, build PASS, lint 0 errors, e2e type-check PASS,
+- Frontend Node 24: Jest 187/1300 PASS, build PASS, lint 0 errors, e2e type-check PASS,
   Playwright updated affected desktop/mobile suite PASS.
 - Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks.

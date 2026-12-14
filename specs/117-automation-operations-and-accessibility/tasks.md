@@ -12,7 +12,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `POST /api/automations/history/clear`, `GET /api/automations/history/summary`, `AutomationHistoryCleared` broadcast; handler/route/controller tests PASS (including hidden/omitted-recipe totals).
 - [x] T003 — Update frontend types/domain/contracts/store for summaries and clear-all event;
   Jest tests; IDs: FR-02/AC-01..03.
-  Evidence: `domain/automation-history.ts`, automation store (bounded/deduped/fenced summaries, real-entry compact outcome ring, stale-inventory reconciliation, reconnect epoch reset, malformed-clear ignore, live generation fencing, open-clear ring/watermark preservation, closed-view clears, zero/nonzero watermark reconciliation and clear-all generations); Jest 186 suites/1299 tests PASS.
+  Evidence: `domain/automation-history.ts`, automation store (bounded/deduped/fenced summaries, real-entry compact outcome ring, stale-inventory reconciliation, reconnect epoch reset, malformed-clear ignore, live generation fencing, open-clear ring/watermark preservation, closed-view clears, zero/nonzero watermark reconciliation and clear-all generations); Jest 187 suites/1300 tests PASS.
 - [x] T004 — Add polished row run/failure indicator opening history; extend Go browser fixture;
   IDs: FR-02/AC-02.
   Evidence: `AutomationList.vue`, `/__test/record-failure`; Playwright failure-row flow PASS.
@@ -34,5 +34,5 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 ## Results
 
 - Backend tests, affected race suites, vet and build: PASS.
-- Frontend Node 24: Jest 186/1299 PASS; lint 0 errors; type-check:e2e/build/build:e2e PASS.
+- Frontend Node 24: Jest 187/1300 PASS; lint 0 errors; type-check:e2e/build/build:e2e PASS.
 - Post-review affected desktop 21 / mobile 10 Playwright and axe scan PASS; full matrix and OpenAPI lint recorded in spec 120.
