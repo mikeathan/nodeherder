@@ -177,7 +177,7 @@
     text-overflow: ellipsis;
   }
   .nh-vtab[aria-current='page'] .nh-vtab-text small {
-    color: color-mix(in srgb, var(--nh-accent) 80%, var(--nh-text-muted));
+    color: var(--nh-accent-strong);
   }
   .nh-vtab:hover {
     background: var(--nh-surface-2);
@@ -185,7 +185,7 @@
   }
   .nh-vtab[aria-current='page'] {
     background: var(--nh-accent-soft);
-    color: var(--nh-accent);
+    color: var(--nh-accent-strong);
     font-weight: 650;
   }
   @media (max-width: 860px) {

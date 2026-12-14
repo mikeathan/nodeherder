@@ -205,6 +205,7 @@ describe('test automation module', () => {
     await isolated.dispatch('automations/save', unavailable);
     expect(isolated.getters['automations/find']('old')).toMatchObject({ status: 'unavailable', issue: 'action target missing' });
     expect((emit.mock.calls[0][1] as { message: Automation }).message).not.toHaveProperty('status');
+    expect((emit.mock.calls[0][1] as { message: Automation }).message).not.toHaveProperty('run');
   });
 
   test('retarget sends the move without optimistic local state', async () => {
@@ -320,6 +321,56 @@ describe('test automation module', () => {
     expect(store.getters['automations/historyLoaded']('a')).toBe(false);
     store.commit('automations/markHistoryOffline');
     expect(store.getters['automations/historyError']('a')).toContain('Not connected');
+  });
+
+  test('run summaries initialise from inventory and update live while closed', async () => {
+    const withRun: Automation = {
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: { total: 2, failures: 1, lastAt: '2026-12-10T12:00:00Z', lastOutcome: 'failure' },
+    };
+    await store.dispatch('automations/init', [withRun]);
+    expect(store.getters['automations/runSummary']('a')).toEqual(withRun.run);
+    // Inventory-only run data is never kept on the recipe or sent back to the hub.
+    expect(store.getters['automations/find']('a')).not.toHaveProperty('run');
+
+    const run: AutomationRun = {
+      id: 3, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:01:00Z', origin: 'manual', outcome: 'success',
+    };
+    store.commit('automations/appendRun', run);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 3, failures: 1, lastOutcome: 'success' });
+    expect(store.getters['automations/history']('a')).toEqual([]);
+
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', { automationId: 'a', records: [] });
+    store.commit('automations/appendRun', { ...run, id: 4, outcome: 'failure', error: 'failed' });
+    expect(store.getters['automations/history']('a')).toHaveLength(1);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1, lastOutcome: 'failure' });
+    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true });
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+  });
+
+  test('clear-all event clears summaries and keeps open views empty', async () => {
+    await store.dispatch('automations/init', [{
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: { total: 1, failures: 1, lastOutcome: 'failure' },
+    }]);
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', {
+      automationId: 'a',
+      generation: 1,
+      records: [{
+        id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'failure', generation: 1,
+      }],
+    });
+    store.commit('automations/clearAllHistory', { runs: 1, automations: 1, generations: { a: 2 } });
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    expect(store.getters['automations/history']('a')).toEqual([]);
+    expect(store.getters['automations/historyLoaded']('a')).toBe(true);
+    // A late frame from the cleared generation stays rejected.
+    store.commit('automations/appendRun', {
+      id: 2, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:01Z', origin: 'device', outcome: 'success', generation: 1,
+    });
+    expect(store.getters['automations/history']('a')).toEqual([]);
   });
 
   test('inventory init preserves history for recipes that remain', async () => {

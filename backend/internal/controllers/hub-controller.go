@@ -826,6 +826,22 @@ func (h *HubController) ClearAutomationHistory(id string) {
 	h.automationEngine.ClearHistory(id)
 }
 
+// ClearAllAutomationHistory removes every automation's retained run history,
+// persists the reset, and broadcasts the new generations so open history views
+// converge. It never changes recipes or enabled state.
+func (h *HubController) ClearAllAutomationHistory() (automations.AutomationHistoryClearResult, error) {
+	result, err := h.automationEngine.ClearAllHistorySnapshot()
+	if err != nil {
+		return result, err
+	}
+	if h.eventHub != nil {
+		if broadcastErr := h.eventHub.Broadcast(ws.AutomationHistoryCleared, result); broadcastErr != nil {
+			utils.LogWarnf("broadcast automation history clear failed: %v", broadcastErr)
+		}
+	}
+	return result, nil
+}
+
 // AutomationHistory returns the run-history recorder owned by this controller.
 // It is the backup snapshotter when persistent history is active.
 func (h *HubController) AutomationHistory() *automations.RunHistory {

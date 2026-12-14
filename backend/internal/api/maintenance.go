@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"node-herder/internal/automations"
 	"node-herder/internal/ratelimiter"
 	"node-herder/internal/spatialhistory"
 	"node-herder/internal/systemhealth"
@@ -131,6 +132,51 @@ func NewPurgeSpatialHistoryHandler(limiter *ratelimiter.WindowRateLimiter, purge
 		_ = json.NewEncoder(w).Encode(PurgeSpatialHistoryResponse{
 			PurgedBefore: before.UTC().Format(time.RFC3339),
 			PurgedAt:     time.Now().UTC().Format(time.RFC3339),
+		})
+	})
+}
+
+// AutomationHistoryClearer clears every automation's retained run history.
+type AutomationHistoryClearer interface {
+	ClearAllAutomationHistory() (automations.AutomationHistoryClearResult, error)
+}
+
+// ClearAutomationHistoryResponse reports the bounded scope of a clear-all.
+type ClearAutomationHistoryResponse struct {
+	Runs        int `json:"runs"`
+	Automations int `json:"automations"`
+}
+
+func writeAutomationHistoryClearError(w http.ResponseWriter, status int, category string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": category})
+}
+
+// NewClearAutomationHistoryHandler builds the authenticated all-history clear
+// action. It is rate-limited like the other destructive maintenance routes and
+// returns counts only, without paths, record content or raw internal errors.
+func NewClearAutomationHistoryHandler(limiter *ratelimiter.WindowRateLimiter, clearer AutomationHistoryClearer) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if limiter != nil && !limiter.Allow() {
+			writeAutomationHistoryClearError(w, http.StatusTooManyRequests, "too_many_requests")
+			return
+		}
+		if clearer == nil {
+			writeAutomationHistoryClearError(w, http.StatusServiceUnavailable, "history_unavailable")
+			return
+		}
+		result, err := clearer.ClearAllAutomationHistory()
+		if err != nil {
+			utils.LogErrorf("ClearAutomationHistoryHandler: clear all failed: %s", err.Error())
+			writeAutomationHistoryClearError(w, http.StatusInternalServerError, "history_clear_failed")
+			return
+		}
+		utils.LogWarnf("ClearAutomationHistoryHandler: cleared %d run records across %d automations", result.Runs, result.Automations)
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(ClearAutomationHistoryResponse{
+			Runs:        result.Runs,
+			Automations: result.Automations,
 		})
 	})
 }

@@ -280,6 +280,18 @@ func TestAutomationBrowserHub(t *testing.T) {
 		h.Hub.ReloadAutomations()
 		w.WriteHeader(http.StatusNoContent)
 	}))
+	router.POST("/api/__test/record-failure", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controlMu.Lock()
+		defer controlMu.Unlock()
+		h.Hub.AutomationHistory().Record(automations.AutomationRun{
+			AutomationID: browserDialID,
+			TriggerName:  "action",
+			Origin:       automations.AutomationOriginManual,
+			Outcome:      automations.AutomationOutcomeFailure,
+			Error:        "publish failed",
+		})
+		w.WriteHeader(http.StatusNoContent)
+	}))
 	router.POST("/api/__test/dial", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		controlMu.Lock()
 		defer controlMu.Unlock()
@@ -576,6 +588,26 @@ func TestSystemHealthRouteRequiresAuthentication(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, w.Code, probe.path)
 		require.NotContains(t, w.Body.String(), probe.secret)
 	}
+}
+
+func TestClearAutomationHistoryRouteRequiresAuthentication(t *testing.T) {
+	for key, value := range map[string]string{"APP_ENV": "development", "OAUTH_CALLBACK_URL": "http://localhost:4120/api/auth/callback", "JWT_SECRET_KEY": "isolated-history-boundary"} {
+		t.Setenv(key, value)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := hubharness.NewFromBridge(t, browserBridge, 2)
+	h.Hub.AutomationHistory().Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
+	require.NoError(t, err)
+	r := httptest.NewRequest(http.MethodPost, "/api/automations/history/clear", nil)
+	r.RemoteAddr = "203.0.113.9:5000"
+	w := httptest.NewRecorder()
+	router.ServeHTTP(w, r)
+	require.Equal(t, http.StatusUnauthorized, w.Code)
+	require.Len(t, h.Hub.AutomationHistory().List("a"), 1)
 }
 
 // envString returns a trimmed environment value or fallback when it is empty.

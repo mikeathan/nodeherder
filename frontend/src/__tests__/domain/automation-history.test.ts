@@ -1,4 +1,11 @@
-import { automationOriginLabel, formatAutomationRunTime, isAutomationRun } from '@/domain/automation-history';
+import {
+  automationOriginLabel,
+  formatAutomationRunTime,
+  isAutomationHistoryCleared,
+  isAutomationRun,
+  isAutomationRunSummary,
+  summarizeAutomationRuns,
+} from '@/domain/automation-history';
 
 test('labels known run origins and keeps unknown values visible', () => {
   expect(automationOriginLabel('device')).toBe('Device');
@@ -34,4 +41,34 @@ test('validates run frames at the WS ingress', () => {
   expect(isAutomationRun({ ...run, error: 3 })).toBe(false);
   expect(isAutomationRun({ ...run, generation: '2' })).toBe(false);
   expect(isAutomationRun(null)).toBe(false);
+});
+
+test('validates and summarizes bounded run data', () => {
+  expect(isAutomationRunSummary({ total: 2, failures: 1, lastAt: '2026-12-10T12:00:00Z', lastOutcome: 'failure' })).toBe(true);
+  expect(isAutomationRunSummary({ total: 1, failures: 2 })).toBe(false);
+  expect(isAutomationRunSummary({ total: -1, failures: 0 })).toBe(false);
+  expect(isAutomationRunSummary({ total: 1, failures: 0, lastAt: 'yesterday' })).toBe(false);
+  expect(isAutomationRunSummary({ total: 1, failures: 0, lastOutcome: 'unknown' })).toBe(false);
+  expect(isAutomationRunSummary(null)).toBe(false);
+
+  expect(isAutomationHistoryCleared({ runs: 3, automations: 2, generations: { a: 1 } })).toBe(true);
+  expect(isAutomationHistoryCleared({ runs: -1, automations: 0 })).toBe(false);
+  expect(isAutomationHistoryCleared({ runs: 1, automations: 1, generations: { a: -1 } })).toBe(false);
+  expect(isAutomationHistoryCleared({ runs: 1, automations: 1, generations: [] })).toBe(false);
+
+  const run = {
+    id: 1,
+    automationId: 'a',
+    triggerName: 'action',
+    at: '2026-12-10T12:00:00Z',
+    origin: 'device' as const,
+    outcome: 'success' as const,
+  };
+  expect(summarizeAutomationRuns([])).toEqual({ total: 0, failures: 0 });
+  expect(summarizeAutomationRuns([run, { ...run, id: 2, outcome: 'failure', error: 'failed' }])).toEqual({
+    total: 2,
+    failures: 1,
+    lastAt: '2026-12-10T12:00:00Z',
+    lastOutcome: 'failure',
+  });
 });

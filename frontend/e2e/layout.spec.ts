@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { test, expect, signIn, lazyModuleMatcher, waitForContentReady } from './support/fixtures';
 import { MOCK } from './support/mock';
 
@@ -96,6 +97,32 @@ test('mobile hamburger keeps all destinations without a bottom bar or reserved s
   await page.setViewportSize({ width: 1280, height: 844 });
   await expect(nav).toBeVisible();
   await expect(menu).not.toBeVisible();
+});
+
+test('main routes have no serious or critical automated accessibility violations', async ({ page }) => {
+  // FEUI-08: desktop only (the mobile project filters to @responsive/@smoke).
+  test.slow();
+  await signIn(page);
+  const routes = [
+    ...PATHS,
+    ...['appearance', 'cleanup', 'storage', 'system', 'logger'].map((id) => `/settings?section=${id}`),
+  ];
+  const findings: Record<string, Array<{ id: string; impact?: string | null; targets: unknown[] }>> = {};
+  for (const path of routes) {
+    await page.goto(path);
+    await waitForContentReady(page);
+    const results = await new AxeBuilder({ page }).analyze();
+    const serious = results.violations
+      .filter((violation) => violation.impact === 'serious' || violation.impact === 'critical')
+      .map((violation) => ({
+        id: violation.id,
+        impact: violation.impact,
+        targets: violation.nodes.map((node) => node.target),
+        summaries: violation.nodes.map((node) => node.failureSummary),
+      }));
+    if (serious.length) findings[path] = serious;
+  }
+  expect(findings, 'axe serious/critical violations by route').toEqual({});
 });
 
 test('browser theme colour follows the active appearance on toggle and reload', async ({ page }) => {

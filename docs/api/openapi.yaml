@@ -914,6 +914,37 @@ paths:
             text/plain:
               schema:
                 type: string
+  /api/automations/history/clear:
+    post:
+      tags: [Automations]
+      summary: Clear all persisted automation run history (spec 117)
+      description: >-
+        Rate-limited to one request per 10 seconds. Removes every retained automation run record
+        without changing recipes or enabled state. Broadcasts automationHistoryCleared to open
+        WebSocket clients; returns counts only.
+      responses:
+        '200':
+          description: Cleared record and automation counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationHistoryClearResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Persistence failed (`history_clear_failed`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: History unavailable (`history_unavailable`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/automation/trigger:
     post:
       tags: [Automations]
@@ -2603,6 +2634,18 @@ components:
           type: string
         purgedAt:
           type: string
+    AutomationHistoryClearResponse:
+      type: object
+      required: [runs, automations]
+      properties:
+        runs:
+          type: integer
+          minimum: 0
+          description: Retained run records removed.
+        automations:
+          type: integer
+          minimum: 0
+          description: Automations whose history contained at least one record.
     AutomationTriggerRequest:
       type: object
       required: [automationId, triggerName]

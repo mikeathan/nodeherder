@@ -75,6 +75,23 @@ type AutomationHistory struct {
 	Cleared      bool            `json:"cleared,omitempty"`
 }
 
+// AutomationRunSummary is the bounded health summary attached to an automation
+// inventory row. It never carries full records or unbounded error text.
+type AutomationRunSummary struct {
+	Total       int               `json:"total"`
+	Failures    int               `json:"failures"`
+	LastAt      *time.Time        `json:"lastAt,omitempty"`
+	LastOutcome AutomationOutcome `json:"lastOutcome,omitempty"`
+}
+
+// AutomationHistoryClearResult reports the records removed by a clear-all and
+// the new per-automation generations used by live history views.
+type AutomationHistoryClearResult struct {
+	Runs        int               `json:"runs"`
+	Automations int               `json:"automations"`
+	Generations map[string]uint64 `json:"generations,omitempty"`
+}
+
 // RunObserver receives each record after it is stored. Implementations must be
 // safe to call concurrently; the recorder releases its lock before calling.
 type RunObserver interface {
@@ -396,6 +413,34 @@ func (h *RunHistory) ClearSnapshot(automationID string) ([]AutomationRun, uint64
 	return []AutomationRun{}, generation
 }
 
+// Summary returns a bounded run summary for one automation under the recorder
+// lock. It returns the zero value when no records are retained.
+func (h *RunHistory) Summary(automationID string) AutomationRunSummary {
+	if h == nil {
+		return AutomationRunSummary{}
+	}
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	records := h.records[automationID]
+	if len(records) == 0 {
+		return AutomationRunSummary{}
+	}
+	failures := 0
+	for _, record := range records {
+		if record.Outcome == AutomationOutcomeFailure {
+			failures++
+		}
+	}
+	last := records[len(records)-1]
+	at := last.At
+	return AutomationRunSummary{
+		Total:       len(records),
+		Failures:    failures,
+		LastAt:      &at,
+		LastOutcome: last.Outcome,
+	}
+}
+
 // Generation returns the current history generation for one automation.
 func (h *RunHistory) Generation(automationID string) uint64 {
 	if h == nil {
@@ -406,21 +451,62 @@ func (h *RunHistory) Generation(automationID string) uint64 {
 	return h.generations[automationID]
 }
 
-// ClearAll removes every record and resets generations.
-func (h *RunHistory) ClearAll() {
+// ClearAllSnapshot removes every record, advances the generation of every known
+// automation so stale snapshots/run frames cannot resurrect records, and returns
+// what was removed plus the new generations. Persistence uses the existing reset
+// path so the database stays empty while keeping the monotonic next-run id.
+func (h *RunHistory) ClearAllSnapshot() (AutomationHistoryClearResult, error) {
 	if h == nil {
-		return
+		return AutomationHistoryClearResult{}, nil
 	}
 	h.mu.Lock()
+	automations := 0
+	for _, records := range h.records {
+		if len(records) > 0 {
+			automations++
+		}
+	}
+	result := AutomationHistoryClearResult{
+		Runs:        h.total,
+		Automations: automations,
+		Generations: make(map[string]uint64, len(h.generations)+len(h.records)),
+	}
+	for id := range h.generations {
+		h.generations[id]++
+		result.Generations[id] = h.generations[id]
+	}
+	for id, records := range h.records {
+		if len(records) == 0 {
+			continue
+		}
+		if _, ok := result.Generations[id]; !ok {
+			h.generations[id]++
+			result.Generations[id] = h.generations[id]
+		}
+	}
 	h.records = make(map[string][]AutomationRun)
-	h.generations = make(map[string]uint64)
 	h.total = 0
 	if h.store != nil {
 		h.dirty = make(map[string]struct{})
 		h.resetPending = true
 	}
 	h.mu.Unlock()
-	h.flushSync("reset automation history")
+	if h.store != nil {
+		if err := h.Flush(); err != nil {
+			utils.LogErrorf("automation run history: reset automation history: %v", err)
+			return result, err
+		}
+	}
+	return result, nil
+}
+
+// ClearAll removes every record and advances known generations. A persistence
+// failure is logged by ClearAllSnapshot; callers that need the error use it directly.
+func (h *RunHistory) ClearAll() {
+	if h == nil {
+		return
+	}
+	_, _ = h.ClearAllSnapshot()
 }
 
 // Flush waits for the write-behind worker to persist pending changes. It is a no-op for

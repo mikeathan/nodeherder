@@ -423,17 +423,19 @@
     letter-spacing: 0.08em;
     text-transform: uppercase;
     background: var(--nh-bc);
-    color: var(--nh-bc-text, #fff);
+    color: var(--nh-bc-text);
   }
   .nh-block.is-when {
-    --nh-bc: var(--nh-accent);
-    --nh-bc-text: var(--nh-accent-contrast);
+    --nh-bc: var(--nh-accent-soft);
+    --nh-bc-text: var(--nh-accent-strong);
   }
   .nh-block.is-if {
-    --nh-bc: var(--nh-info);
+    --nh-bc: var(--nh-info-soft);
+    --nh-bc-text: var(--nh-info-strong);
   }
   .nh-block.is-then {
-    --nh-bc: var(--nh-ok);
+    --nh-bc: var(--nh-ok-soft);
+    --nh-bc-text: var(--nh-ok-strong);
   }
   .nh-block-body {
     display: flex;

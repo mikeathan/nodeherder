@@ -181,6 +181,56 @@ func TestRunHistoryGenerationAdvancesOnClear(t *testing.T) {
 	}
 }
 
+func TestRunHistorySummaryAndClearAllSnapshot(t *testing.T) {
+	base := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	clock := mocks.NewMockClock(func() time.Time { return base })
+	history := automations.NewRunHistory(automations.WithRunHistoryClock(clock))
+	history.Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	clock.Advance(time.Minute)
+	history.Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure,
+	})
+	history.Record(automations.AutomationRun{
+		AutomationID: "b", TriggerName: "sunset", Origin: automations.AutomationOriginSun, Outcome: automations.AutomationOutcomeSuccess,
+	})
+
+	summary := history.Summary("a")
+	if summary.Total != 2 || summary.Failures != 1 || summary.LastOutcome != automations.AutomationOutcomeFailure {
+		t.Fatalf("summary = %+v", summary)
+	}
+	if summary.LastAt == nil || !summary.LastAt.Equal(base.Add(time.Minute)) {
+		t.Fatalf("summary lastAt = %v", summary.LastAt)
+	}
+	if empty := history.Summary("missing"); empty != (automations.AutomationRunSummary{}) {
+		t.Fatalf("missing summary = %+v", empty)
+	}
+
+	cleared, err := history.ClearAllSnapshot()
+	if err != nil {
+		t.Fatalf("ClearAllSnapshot: %v", err)
+	}
+	if cleared.Runs != 3 || cleared.Automations != 2 {
+		t.Fatalf("clear result = %+v", cleared)
+	}
+	if cleared.Generations["a"] != 1 || cleared.Generations["b"] != 1 {
+		t.Fatalf("clear generations = %+v", cleared.Generations)
+	}
+	if len(history.List("a")) != 0 || len(history.List("b")) != 0 {
+		t.Fatal("ClearAllSnapshot left records")
+	}
+	if summary := history.Summary("a"); summary.Total != 0 {
+		t.Fatalf("summary after clear = %+v", summary)
+	}
+	history.Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	if got := history.List("a"); len(got) != 1 || got[0].Generation != 1 {
+		t.Fatalf("post-clear record = %+v, want generation 1", got)
+	}
+}
+
 func TestRunHistoryRecordsFailureOutcome(t *testing.T) {
 	history := automations.NewRunHistory()
 	history.Record(automations.AutomationRun{

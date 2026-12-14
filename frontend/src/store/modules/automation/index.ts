@@ -1,9 +1,9 @@
 import { Module } from 'vuex';
 import { RootState } from '../../state';
 import { AutomationModuleState } from './state';
-import { AutomationHistorySnapshot, AutomationMap, Automation, Automations, AutomationRun } from '../../../types/automation.type';
+import { AutomationHistoryCleared, AutomationHistorySnapshot, AutomationMap, Automation, Automations, AutomationRun, AutomationRunSummary } from '../../../types/automation.type';
 import { automationPayload } from '@/contracts/automations';
-import { isAutomationRun } from '@/domain/automation-history';
+import { isAutomationHistoryCleared, isAutomationRun, isAutomationRunSummary, summarizeAutomationRuns } from '@/domain/automation-history';
 
 /** Keep the browser copy bounded even if the hub sends more (spec 071). */
 const MAX_HISTORY_PER_AUTOMATION = 100;
@@ -14,6 +14,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
   state: () => ({
     automationsMap: {} as AutomationMap,
     initialized: false,
+    runSummaries: {} as Record<string, AutomationRunSummary>,
     history: {} as Record<string, AutomationRun[]>,
     historyLoaded: {} as Record<string, boolean>,
     historyError: {} as Record<string, string>,
@@ -33,6 +34,13 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       (state: AutomationModuleState) =>
       (id: string): Automation => {
         return state.automationsMap[id];
+      },
+
+    /** Bounded row summary for one automation; undefined when it has no retained runs. */
+    runSummary:
+      (state: AutomationModuleState) =>
+      (id: string): AutomationRunSummary | undefined => {
+        return state.runSummaries[id];
       },
 
     /** Bounded run records for one automation; empty when not loaded. */
@@ -70,6 +78,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
 
     delete(state: AutomationModuleState, id: string) {
       delete state.automationsMap[id];
+      delete state.runSummaries[id];
     },
 
     clear(state: AutomationModuleState) {
@@ -78,6 +87,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       });
 
       state.initialized = false;
+      state.runSummaries = {};
       state.history = {};
       state.historyLoaded = {};
       state.historyError = {};
@@ -98,6 +108,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         state.historyLoaded[snapshot.automationId] = true;
         delete state.historyPending[snapshot.automationId];
         delete state.historyError[snapshot.automationId];
+        delete state.runSummaries[snapshot.automationId];
         return;
       }
       const merged = new Map<number, AutomationRun>();
@@ -118,10 +129,21 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         .slice(-MAX_HISTORY_PER_AUTOMATION);
       state.historyLoaded[snapshot.automationId] = true;
       delete state.historyError[snapshot.automationId];
+      const summary = summarizeAutomationRuns(state.history[snapshot.automationId]);
+      if (summary.total > 0) state.runSummaries[snapshot.automationId] = summary;
+      else delete state.runSummaries[snapshot.automationId];
     },
 
     appendRun(state: AutomationModuleState, run: AutomationRun) {
-      if (!isAutomationRun(run) || !state.historyOpen[run.automationId]) return;
+      if (!isAutomationRun(run)) return;
+      const previous = state.runSummaries[run.automationId];
+      state.runSummaries[run.automationId] = {
+        total: (previous?.total ?? 0) + 1,
+        failures: (previous?.failures ?? 0) + (run.outcome === 'failure' ? 1 : 0),
+        lastAt: run.at,
+        lastOutcome: run.outcome,
+      };
+      if (!state.historyOpen[run.automationId]) return;
       const generation = state.historyGeneration[run.automationId] ?? 0;
       if (run.generation !== undefined && run.generation < generation) return;
       if (!state.historyLoaded[run.automationId]) {
@@ -181,6 +203,31 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
     clearHistoryError(state: AutomationModuleState, id: string) {
       delete state.historyError[id];
     },
+
+    /** Clear every local summary/history view after the hub confirms a clear-all. */
+    clearAllHistory(state: AutomationModuleState, payload: unknown) {
+      state.runSummaries = {};
+      const parsed: AutomationHistoryCleared | null = isAutomationHistoryCleared(payload) ? payload : null;
+      const generations = parsed?.generations ?? {};
+      for (const id of Object.keys(state.historyOpen)) {
+        state.history[id] = [];
+        state.historyLoaded[id] = true;
+        delete state.historyPending[id];
+        delete state.historyError[id];
+        const next = generations[id];
+        if (typeof next === 'number') {
+          state.historyGeneration[id] = Math.max(state.historyGeneration[id] ?? 0, next);
+        }
+      }
+      for (const id of Object.keys(state.history)) {
+        if (state.historyOpen[id]) continue;
+        delete state.history[id];
+        delete state.historyLoaded[id];
+        delete state.historyError[id];
+        delete state.historyGeneration[id];
+        delete state.historyPending[id];
+      }
+    },
   },
 
   actions: {
@@ -190,6 +237,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       for (const id of Object.keys(state.automationsMap)) {
         if (next.has(id)) continue;
         delete state.automationsMap[id];
+        delete state.runSummaries[id];
         delete state.history[id];
         delete state.historyLoaded[id];
         delete state.historyError[id];
@@ -197,8 +245,11 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         delete state.historyGeneration[id];
         delete state.historyPending[id];
       }
+      state.runSummaries = {};
       automations.forEach((item: Automation) => {
-        state.automationsMap[item.id] = item;
+        const { run, ...recipe } = item;
+        state.automationsMap[item.id] = recipe as Automation;
+        if (run && isAutomationRunSummary(run) && run.total > 0) state.runSummaries[item.id] = run;
       });
       state.initialized = true;
     },

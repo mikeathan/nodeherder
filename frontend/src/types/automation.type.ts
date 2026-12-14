@@ -69,6 +69,8 @@ export type Automation = {
   status?: AutomationStatus;
   /** Bounded diagnostic for an unready inventory entry (spec 107). */
   issue?: string;
+  /** Optional bounded run summary from the hub inventory (spec 117). */
+  run?: AutomationRunSummary;
 };
 
 /** What started one recorded automation run (spec 071). */
@@ -97,6 +99,23 @@ export type AutomationHistorySnapshot = {
   generation?: number;
   /** True for the empty snapshot returned by a clear request. */
   cleared?: boolean;
+};
+
+/** Bounded per-automation health summary sent additively with inventory rows (spec 117). */
+export type AutomationRunSummary = {
+  total: number;
+  failures: number;
+  /** RFC3339 timestamp of the newest retained run. */
+  lastAt?: string;
+  lastOutcome?: AutomationOutcome;
+};
+
+/** Payload broadcast after a clear-all action so open views converge (spec 117). */
+export type AutomationHistoryCleared = {
+  runs: number;
+  automations: number;
+  /** New per-automation generations; keys are automation ids. */
+  generations?: Record<string, number>;
 };
 
 export type TimeRange = {

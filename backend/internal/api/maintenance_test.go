@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"node-herder/internal/api"
+	"node-herder/internal/automations"
 	"node-herder/internal/fs"
 	"node-herder/internal/ratelimiter"
 	"node-herder/internal/spatialhistory"
@@ -186,6 +187,71 @@ func TestPurgeSpatialHistoryRateLimitsAndBoundsErrors(t *testing.T) {
 		t.Fatalf("failure status = %d, want 500", w.Code)
 	}
 	if strings.Contains(w.Body.String(), "secret disk error") {
+		t.Fatalf("failure leaked internal detail: %s", w.Body.String())
+	}
+}
+
+type fakeAutomationHistoryClearer struct {
+	calls  int
+	result automations.AutomationHistoryClearResult
+	err    error
+}
+
+func (f *fakeAutomationHistoryClearer) ClearAllAutomationHistory() (automations.AutomationHistoryClearResult, error) {
+	f.calls++
+	return f.result, f.err
+}
+
+func clearAutomationHistoryRequest(handler http.Handler) *httptest.ResponseRecorder {
+	req := httptest.NewRequest(http.MethodPost, "/api/automations/history/clear", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	return w
+}
+
+func TestClearAutomationHistoryReturnsCounts(t *testing.T) {
+	clearer := &fakeAutomationHistoryClearer{result: automations.AutomationHistoryClearResult{Runs: 7, Automations: 3}}
+	handler := api.NewClearAutomationHistoryHandler(ratelimiter.NewWindowRateLimiter(5, time.Minute), clearer)
+	w := clearAutomationHistoryRequest(handler)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var response api.ClearAutomationHistoryResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if response.Runs != 7 || response.Automations != 3 || clearer.calls != 1 {
+		t.Fatalf("response=%+v calls=%d", response, clearer.calls)
+	}
+}
+
+func TestClearAutomationHistoryRateLimitsAndBoundsErrors(t *testing.T) {
+	limited := &fakeAutomationHistoryClearer{result: automations.AutomationHistoryClearResult{Runs: 1, Automations: 1}}
+	handler := api.NewClearAutomationHistoryHandler(ratelimiter.NewWindowRateLimiter(1, time.Minute), limited)
+	if w := clearAutomationHistoryRequest(handler); w.Code != http.StatusOK {
+		t.Fatalf("first status = %d", w.Code)
+	}
+	if w := clearAutomationHistoryRequest(handler); w.Code != http.StatusTooManyRequests {
+		t.Fatalf("second status = %d, want 429", w.Code)
+	}
+	if limited.calls != 1 {
+		t.Fatalf("rate-limited calls = %d, want 1", limited.calls)
+	}
+
+	unavailable := api.NewClearAutomationHistoryHandler(ratelimiter.NewWindowRateLimiter(5, time.Minute), nil)
+	if w := clearAutomationHistoryRequest(unavailable); w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unavailable status = %d, want 503", w.Code)
+	}
+
+	failing := api.NewClearAutomationHistoryHandler(
+		ratelimiter.NewWindowRateLimiter(5, time.Minute),
+		&fakeAutomationHistoryClearer{err: errors.New("secret database path")},
+	)
+	w := clearAutomationHistoryRequest(failing)
+	if w.Code != http.StatusInternalServerError {
+		t.Fatalf("failure status = %d, want 500", w.Code)
+	}
+	if strings.Contains(w.Body.String(), "secret database path") {
 		t.Fatalf("failure leaked internal detail: %s", w.Body.String())
 	}
 }

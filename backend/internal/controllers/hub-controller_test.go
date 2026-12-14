@@ -2674,6 +2674,41 @@ func TestHubControllerRestoresPersistedAutomationHistory(t *testing.T) {
 	require.NoError(t, reopenedHub.AutomationHistory().Close())
 }
 
+// Spec 117: clearing all history persists the reset and broadcasts new generations.
+func TestHubControllerClearAllAutomationHistoryBroadcasts(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "automation-history.db")
+	store, err := automations.OpenRunHistoryStoreAt(path)
+	require.NoError(t, err)
+	eventHub := mocks.NewMockEventHub()
+	var broadcastEvent string
+	var broadcastPayload interface{}
+	eventHub.SetMockBroadcastEvent(func(name string, payload interface{}) error {
+		broadcastEvent, broadcastPayload = name, payload
+		return nil
+	})
+	hub := controllers.RegisterHubController(eventHub, utils_test.CreateStore(), &mocks.MockMqttClient{},
+		controllers.WithAutomationHistoryStore(store))
+	base := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	hub.AutomationHistory().Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", At: base,
+		Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure, Error: "failed",
+	})
+	hub.AutomationHistory().Record(automations.AutomationRun{
+		AutomationID: "b", TriggerName: "action", At: base,
+		Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	result, err := hub.ClearAllAutomationHistory()
+	require.NoError(t, err)
+	require.Equal(t, 2, result.Runs)
+	require.Equal(t, 2, result.Automations)
+	require.Equal(t, ws.AutomationHistoryCleared, broadcastEvent)
+	cleared, ok := broadcastPayload.(automations.AutomationHistoryClearResult)
+	require.True(t, ok)
+	require.Equal(t, result, cleared)
+	require.Len(t, hub.AutomationHistory().List("a"), 0)
+	require.NoError(t, hub.AutomationHistory().Close())
+}
+
 // AC-14: when the hub context ends, the lanes stop taking work.
 func TestHubStopsIngestingWhenContextEnds(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())

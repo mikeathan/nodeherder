@@ -81,6 +81,50 @@ func TestEngineInventoryMissingSource(t *testing.T) {
 	}
 }
 
+func TestEngineInventoryIncludesBoundedRunSummary(t *testing.T) {
+	r := &inventoryRegistrar{}
+	disk := reloadDisk(t)
+	recipe := reloadRecipe(false)
+	recipe.Id = "source"
+	if err := disk.Store("source", recipe); err != nil {
+		t.Fatal(err)
+	}
+	history := automations.NewRunHistory()
+	history.Record(automations.AutomationRun{
+		AutomationID: "source", TriggerName: "action",
+		Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure, Error: "private error detail",
+	})
+	engine := automations.NewEngine(nil, r, &mocks.MockMqttClient{}, automations.WithRunHistory(history))
+	engine.WithStorage(disk)
+	engine.Initialize()
+
+	inventory := engine.GetInventory()
+	if len(inventory) != 1 || inventory[0].Run == nil {
+		t.Fatalf("inventory = %+v", inventory)
+	}
+	if inventory[0].Run.Total != 1 || inventory[0].Run.Failures != 1 || inventory[0].Run.LastOutcome != automations.AutomationOutcomeFailure {
+		t.Fatalf("run summary = %+v", inventory[0].Run)
+	}
+	payload, err := json.Marshal(inventory[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(payload), "private error detail") {
+		t.Fatalf("inventory leaked full run error: %s", payload)
+	}
+	var raw map[string]any
+	if err := json.Unmarshal(payload, &raw); err != nil {
+		t.Fatal(err)
+	}
+	run, ok := raw["run"].(map[string]any)
+	if !ok || run["total"] != float64(1) || run["failures"] != float64(1) || run["lastOutcome"] != "failure" {
+		t.Fatalf("wire run summary = %s", payload)
+	}
+	if _, hasRecords := run["records"]; hasRecords {
+		t.Fatalf("inventory sent full records: %s", payload)
+	}
+}
+
 func TestEngineRejectedRecipeDoesNotExecute(t *testing.T) {
 	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
 	disk := reloadDisk(t)

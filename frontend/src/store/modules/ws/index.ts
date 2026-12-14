@@ -239,6 +239,7 @@ const actionEvents = new Map([
 ]);
 const mutationEvents = new Map([
   [DEVICE_CONFIG_SAVE_RESULT, 'ws/setDeviceConfigSaveResult'],
+  ['automationHistoryCleared', 'automations/clearAllHistory'],
   ['automationUpdated', 'automations/update'], ['automationRun', 'automations/appendRun'],
   ['deviceUpdated', 'hub/updateDevice'],
   // Complete, synchronized spatial snapshots; additive to deviceUpdated (spec 040).

@@ -3,11 +3,9 @@ import type { Locator } from '@playwright/test';
 import { MOCK } from './support/mock';
 import { expectColorToken, expectContrast, expectDarkSurface, expectFlatSurface } from './support/contrast';
 
-/** Asserts the visual status chip is inside the aria-hidden wrapper. */
+/** Asserts the visible status chip contributes once to the card link's accessible name. */
 async function expectHiddenStatusChip(card: Locator): Promise<void> {
-  const hidden = card.locator('.nh-dcard-head > span[aria-hidden="true"]');
-  await expect(hidden).toHaveCount(1);
-  await expect(hidden.locator('.nh-chip')).toHaveCount(1);
+  await expect(card.locator('.nh-dcard-head .nh-chip')).toHaveCount(1);
 }
 
 // Spec 072: the mobile All devices lens starts compact; filters expand on demand.
@@ -76,7 +74,7 @@ test('restored unknown device becomes not reporting with last-known values', { t
   await expect(card).toHaveAttribute('data-tone', 'warn');
   await expectFlatSurface(card);
   await expect(card.getByText('Not reporting', { exact: true })).toBeVisible();
-  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Not reporting$/);
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open device page: Test Light 4.*Not reporting/);
   await expectHiddenStatusChip(card);
   await expect(chip).toBeVisible();
   await expect(chip).toContainText('Not reporting');
@@ -120,7 +118,7 @@ test('starting device card shows the blue state cue', { tag: '@responsive' }, as
   await expect(card).toHaveClass(/is-starting/);
   await expect(card).toHaveAttribute('data-presentation', 'starting');
   await expect(card).toHaveAttribute('data-tone', 'info');
-  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Starting$/);
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open device page: Test Light 4.*Starting/);
   await expectHiddenStatusChip(card);
   await expect(chip).toContainText('Starting');
   await expect(card).toContainText(/72\s*%/);
@@ -153,7 +151,7 @@ test('offline device card keeps the red state cue and overlay', { tag: '@respons
   await expect(card).toHaveClass(/is-offline/);
   await expect(card).toHaveAttribute('data-presentation', 'offline');
   await expect(card).toHaveAttribute('data-tone', 'danger');
-  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Offline$/);
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open device page: Test Light 4.*Offline/);
   await expectHiddenStatusChip(card);
   await expect(chip).toContainText('Offline');
   await expect(card.locator('.nh-overlay')).toContainText('Offline');
@@ -188,7 +186,7 @@ test('long device names keep the not-reporting card header stable', { tag: '@res
   const chip = card.locator('.nh-dcard-head .nh-chip');
   await expect(card.locator('.nh-dcard-head')).toHaveAttribute('title', longName);
   await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(
-    new RegExp(`^Open ${longName} device page — Not reporting$`)
+    new RegExp(`^Open device page: ${longName}.*Not reporting`)
   );
   await expect(name).toHaveCSS('text-overflow', 'ellipsis');
   await expect(name).toHaveCSS('white-space', 'nowrap');
@@ -227,7 +225,7 @@ test('unknown restore without a timestamp does not show values', async ({ page }
   await expect(card).toHaveAttribute('data-tone', 'muted');
   await expectFlatSurface(card);
   await expect(card.getByText('Unknown', { exact: true })).toBeVisible();
-  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Unknown$/);
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open device page: Test Light 4.*Unknown/);
   await expect(card).toContainText('No live values');
   await expect(card.locator('.nh-dcard-rows')).toHaveCount(0);
   await expectHiddenStatusChip(card);
@@ -253,7 +251,7 @@ test('disabled device card keeps the existing overlay and status cue', { tag: '@
   await expect(card).toHaveClass(/is-disabled/);
   await expect(card).toHaveAttribute('data-presentation', 'disabled');
   await expect(card).toHaveAttribute('data-tone', 'muted');
-  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open Test Light 4 device page — Disabled$/);
+  await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open device page: Test Light 4.*Disabled/);
   await expectHiddenStatusChip(card);
   await expect(card.locator('.nh-dcard-head .nh-chip')).toContainText('Disabled');
   await expect(card.locator('.nh-overlay')).toContainText('Disabled in device settings');

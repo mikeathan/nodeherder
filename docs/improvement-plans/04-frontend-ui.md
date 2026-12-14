@@ -1,6 +1,6 @@
 # Plan: Frontend and UI
 
-Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-06 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md) | Updated: 2026-12-10
+Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-06 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEUI-08 by [spec 117](../../specs/117-automation-operations-and-accessibility/spec.md) (local checks; maintainer review pending) | Updated: 2026-12-14
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Frontend/UI (FEUI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -120,7 +120,7 @@ No backend contract change except via PERF-01. Dependency removals verified by b
 | FEUI-03/04 | package.json, src/modules, src/components/device | `npm ci`, `npm run lint`, `npm run build`, container build | PASS (spec 081): test-only packages moved to devDependencies, unused packages removed, legacy eslintConfig deleted; `npm ci`, lint, Jest and build green |
 | FEUI-06 | components/panel, public/ | `e2e/panel.spec.ts` (wake-lock stub), manual tablet check | pending |
 | FEUI-07 | domain formatting helpers | Jest with `TZ` variations | PASS by spec 092: history calendar boundaries, daily buckets, custom ranges, panel/spatial/status clocks, chart ticks and console formatting use `hub.timezone` with browser fallback; non-hub browser zone covered by Playwright. |
-| FEUI-08 | e2e/layout.spec.ts | axe report clean for serious/critical | pending |
+| FEUI-08 | e2e/layout.spec.ts | axe report clean for serious/critical | PASS by spec 117: desktop scan over all main routes and key settings sections is clean for serious/critical violations; fixed shared contrast tokens, nav/settings active states, device/panel accessible names and appearance custom-accent ARIA. |
 
 Commands: `npm test -- --runInBand`, `npm run lint`, `npm run build`, `npm run type-check:e2e`,
 `npm run test:e2e -- --project=desktop` (+ `--project=mobile` for FEUI-06/08 layout work).

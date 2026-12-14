@@ -1,15 +1,18 @@
 <script setup lang="ts">
   /*
-   * Browser-local cleanup only. Server history and log deletion are intentionally absent:
-   * they need endpoints, recovery semantics and NH-06 approval, and dead destructive controls
-   * are worse than no control.
+   * Data & cleanup (spec 059, spec 117): browser-local clears stay here; hub-side
+   * maintenance is either performed through a confirmed protected action or linked
+   * to its dedicated Settings section so the two scopes are not conflated.
    */
-  import { computed } from 'vue';
+  import { computed, ref } from 'vue';
   import { store } from '@/store';
+  import { post } from '@/contracts/api';
   import { useActivityFeed } from '@/composables/useActivityFeed';
+  import { useAutomationsLoader } from '@/composables/useAutomations';
   import { useThemeSettings } from '@/composables/useThemeSettings';
   import { confirm } from '@/composables/useConfirm';
   import type { AppNotification } from '@/types/notification.type';
+  import type { AutomationRunSummary } from '@/types/automation.type';
   import type { LogMessageType } from '@/types/console.type';
   import UiCard from '@/components/ui/UiCard.vue';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -17,8 +20,28 @@
 
   const activity = useActivityFeed();
   const theme = useThemeSettings();
+  const automations = useAutomationsLoader();
   const notifications = computed(() => store.getters['notifications/items']() as AppNotification[]);
   const logs = computed(() => store.getters['console/messages']() as LogMessageType[]);
+  const offline = computed(() => store.getters['ws/getConnectionStatus'] !== 'connected');
+  const automationsLoaded = computed(() => store.getters['automations/initialized']() === true);
+
+  const historyBusy = ref(false);
+  const historyError = ref('');
+  const historyMessage = ref('');
+
+  /** Sum retained summaries for the confirmed count/scope message. */
+  const runTotals = computed(() => {
+    let runs = 0;
+    let count = 0;
+    for (const automation of automations.value) {
+      const summary = store.getters['automations/runSummary'](automation.id) as AutomationRunSummary | undefined;
+      if (!summary?.total) continue;
+      runs += summary.total;
+      count += 1;
+    }
+    return { runs, automations: count };
+  });
 
   async function clearNotifications() {
     if (!notifications.value.length) return;
@@ -53,6 +76,54 @@
     if (ok) store.commit('console/clear');
   }
 
+  /**
+   * Clear all persisted automation run history after confirming its exact scope.
+   * The hub broadcasts the reset so open history dialogs converge; recipes and
+   * enabled state stay untouched.
+   */
+  async function clearAutomationHistory() {
+    if (offline.value || historyBusy.value) return;
+    const { runs, automations: automationCount } = runTotals.value;
+    const scope = runs > 0
+      ? `Permanently removes ${runs} saved run record${runs === 1 ? '' : 's'} across ${automationCount} automation${automationCount === 1 ? '' : 's'} from this hub. `
+      : 'Permanently removes all saved automation run history from this hub. ';
+    const ok = await confirm({
+      title: 'Clear all automation run history?',
+      message: `${scope}This cannot be undone. Automations stay enabled and their rules are untouched.`,
+      confirmLabel: 'Clear history',
+      danger: true,
+    });
+    if (!ok) return;
+    historyBusy.value = true;
+    historyError.value = '';
+    historyMessage.value = '';
+    try {
+      const response = await post('automations/history/clear');
+      if (!response.ok) {
+        let code = '';
+        try {
+          const body = (await response.json()) as { error?: unknown };
+          if (typeof body?.error === 'string') code = body.error;
+        } catch {
+          // A non-JSON failure still maps to the bounded message below.
+        }
+        if (code === 'history_unavailable') throw new Error('Automation history is unavailable on this hub.');
+        if (code === 'too_many_requests') throw new Error('Too many clear requests. Wait a moment and try again.');
+        throw new Error('The hub could not clear automation history.');
+      }
+      const body = (await response.json()) as { runs?: unknown; automations?: unknown };
+      const clearedRuns = typeof body.runs === 'number' ? body.runs : 0;
+      const clearedAutomations = typeof body.automations === 'number' ? body.automations : 0;
+      historyMessage.value = clearedRuns > 0
+        ? `Cleared ${clearedRuns} run record${clearedRuns === 1 ? '' : 's'} across ${clearedAutomations} automation${clearedAutomations === 1 ? '' : 's'}.`
+        : 'No automation run history was saved.';
+    } catch (cause) {
+      historyError.value = cause instanceof Error ? cause.message : 'The hub could not clear automation history.';
+    } finally {
+      historyBusy.value = false;
+    }
+  }
+
   function resetAppearance() {
     theme.reset();
   }
@@ -62,7 +133,7 @@
   <section class="nh-section" aria-labelledby="cleanup-heading">
     <header class="nh-section-head">
       <h2 id="cleanup-heading">Data &amp; cleanup</h2>
-      <p class="nh-help">Clear data held by this browser. Hub history and log files are not deleted here.</p>
+      <p class="nh-help">Clear browser-local data here or manage saved hub-side data in the linked maintenance sections.</p>
     </header>
 
     <UiCard title="This browser" icon="settingsStorage" :heading-level="3">
@@ -96,10 +167,34 @@
       </div>
     </UiCard>
 
-    <p class="nh-alert is-info" role="note">
-      <UiIcon name="info" />
-      <span>History and archived log deletion stay on the hub roadmap: they need a recovery design and approval before a destructive UI can ship.</span>
-    </p>
+    <UiCard title="Hub maintenance" icon="settingsRetention" :heading-level="3">
+      <p class="nh-help">Saved hub data stays until you clear it here or in the dedicated maintenance sections.</p>
+      <div class="cleanup-row">
+        <div class="cleanup-tx">
+          <b>Automation run history</b>
+          <small v-if="offline">Connect to the hub to view and clear saved run history.</small>
+          <small v-else-if="!automationsLoaded">Loading saved run summary…</small>
+          <small v-else-if="runTotals.runs">
+            {{ runTotals.runs }} saved run{{ runTotals.runs === 1 ? '' : 's' }} across {{ runTotals.automations }} automation{{ runTotals.automations === 1 ? '' : 's' }} · newest 100 per automation.
+          </small>
+          <small v-else>No saved run history.</small>
+        </div>
+        <UiButton
+          variant="danger"
+          icon="delete"
+          :loading="historyBusy"
+          :disabled="offline || historyBusy || !automationsLoaded || !runTotals.runs"
+          @click="clearAutomationHistory">
+          Clear history
+        </UiButton>
+      </div>
+      <p v-if="historyError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ historyError }}</span></p>
+      <p v-if="historyMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ historyMessage }}</span></p>
+      <p class="nh-help cleanup-links">
+        <RouterLink to="/settings?section=storage">Storage &amp; retention</RouterLink> manages metrics and position history, compaction and backups.
+        <RouterLink to="/settings?section=logger">Logs &amp; diagnostics</RouterLink> manages archived log files.
+      </p>
+    </UiCard>
   </section>
 </template>
 
@@ -126,6 +221,9 @@
   .cleanup-tx small {
     color: var(--nh-text-muted);
     font-size: 0.76rem;
+  }
+  .cleanup-links {
+    margin-top: 0.5rem;
   }
   @media (max-width: 560px) {
     .cleanup-row {

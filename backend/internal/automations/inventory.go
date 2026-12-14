@@ -31,6 +31,8 @@ type AutomationInventory struct {
 	Automation Automation
 	Status     AutomationStatus
 	Issue      string
+	// Run is the optional bounded run summary, present only when records exist.
+	Run *AutomationRunSummary
 }
 
 // MarshalJSON flattens the automation fields and adds status/issue so existing
@@ -61,6 +63,13 @@ func (i AutomationInventory) MarshalJSON() ([]byte, error) {
 			return nil, err
 		}
 		item["issue"] = issue
+	}
+	if i.Run != nil && i.Run.Total > 0 {
+		summary, err := json.Marshal(i.Run)
+		if err != nil {
+			return nil, err
+		}
+		item["run"] = summary
 	}
 	return json.Marshal(item)
 }

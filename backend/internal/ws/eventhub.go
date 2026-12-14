@@ -98,6 +98,9 @@ const (
 	AutomationUpdated      = "automationUpdated" // returns back upated automation
 	// AutomationHistory carries a bounded run snapshot for one automation.
 	AutomationHistory = "automationHistory"
+	// AutomationHistoryCleared broadcasts a clear-all result and new generations
+	// so every open history view converges (spec 117).
+	AutomationHistoryCleared = "automationHistoryCleared"
 	// AutomationRun carries one new run record to open history views.
 	AutomationRun = "automationRun"
 

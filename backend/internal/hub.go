@@ -139,6 +139,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	router.POST("/api/logfile", api.NewLogFileHandler(fservice))
 	router.POST("/api/history/purge", api.NewPurgeMetricsHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store))
 	router.POST("/api/automation/trigger", api.NewAutomationTriggerHandler(hub, 1*time.Second))
+	router.POST("/api/automations/history/clear", api.NewClearAutomationHistoryHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), hub))
 	router.POST("/api/assistant/message", api.NewAssistantMessageHandler(store))
 	router.GET("/api/listlogs", api.NewListFileLogsHandler(fservice))
 	router.GET("/api/logfiles", api.NewListLogFilesHandler(fservice))

@@ -34,6 +34,7 @@ type Engine interface { // TODO: might need to move it to Models????
 	HistorySnapshot(automationID string) ([]AutomationRun, uint64)
 	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64)
 	ClearHistory(automationID string)
+	ClearAllHistorySnapshot() (AutomationHistoryClearResult, error)
 	WithStorage(storage storage.Storage[Automation])
 }
 
@@ -197,10 +198,15 @@ func (a *AutomationEngine) GetInventory() []AutomationInventory {
 
 	inventory := make([]AutomationInventory, 0, len(ids))
 	for _, id := range ids {
+		var run *AutomationRunSummary
+		if summary := a.runHistory.Summary(id); summary.Total > 0 {
+			run = &summary
+		}
 		if automation, ok := ready[id]; ok {
 			inventory = append(inventory, AutomationInventory{
 				Automation: automation,
 				Status:     AutomationReady,
+				Run:        run,
 			})
 			continue
 		}
@@ -212,6 +218,7 @@ func (a *AutomationEngine) GetInventory() []AutomationInventory {
 			Automation: rejection.automation,
 			Status:     rejection.status,
 			Issue:      rejection.issue,
+			Run:        run,
 		})
 	}
 	return inventory
@@ -241,6 +248,12 @@ func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]Automati
 // ClearHistory removes one automation's in-memory run records.
 func (a *AutomationEngine) ClearHistory(automationID string) {
 	a.runHistory.Clear(automationID)
+}
+
+// ClearAllHistorySnapshot clears every automation's history and returns removed
+// counts plus new generations for connected views.
+func (a *AutomationEngine) ClearAllHistorySnapshot() (AutomationHistoryClearResult, error) {
+	return a.runHistory.ClearAllSnapshot()
 }
 
 func (a *AutomationEngine) Load(id string) (Automation, error) {

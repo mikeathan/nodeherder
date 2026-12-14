@@ -875,7 +875,23 @@ export function initState() {
 
 export function getAutomations() {
   const items = [];
-  automationMap.forEach((v) => items.push(v));
+  automationMap.forEach((v) => {
+    const records = automationHistoryMap.get(v.id) ?? [];
+    if (!records.length) {
+      items.push(v);
+      return;
+    }
+    const last = records[records.length - 1];
+    items.push({
+      ...v,
+      run: {
+        total: records.length,
+        failures: records.filter((run) => run.outcome === 'failure').length,
+        lastAt: last.at,
+        lastOutcome: last.outcome,
+      },
+    });
+  });
   return items;
 }
 
@@ -907,6 +923,19 @@ export function getAutomationHistory(automationId) {
 
 export function clearAutomationHistory(automationId) {
   automationHistoryMap.delete(automationId);
+}
+
+/** Clear every mock automation history record and return the same counts as the hub. */
+export function clearAllAutomationHistory() {
+  let runs = 0;
+  let automations = 0;
+  for (const records of automationHistoryMap.values()) {
+    if (!records.length) continue;
+    runs += records.length;
+    automations += 1;
+  }
+  automationHistoryMap.clear();
+  return { runs, automations };
 }
 
 // Bridge permit join mock impl

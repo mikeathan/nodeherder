@@ -65,10 +65,11 @@ produce a reply.
 
 | Type | Payload | When |
 | --- | --- | --- |
-| `automations` | Array of automation objects | Load or delete result; shared state |
+| `automations` | Array of automation objects; each may include additive bounded `run: { total, failures, lastAt?, lastOutcome? }` when retained runs exist | Load or delete result; shared state |
 | `automationUpdated` | Automation object | A trigger/automation changed |
 | `automationHistory` | `{ automationId, records, generation, cleared? }` | Reply to history load/clear; cleared broadcast to every tab |
-| `automationRun` | One `AutomationRun` record with generation | A trigger executed; failure frames also add a browser-local inbox notification |
+| `automationHistoryCleared` | `{ runs, automations, generations? }` | Broadcast after `POST /api/automations/history/clear`; open history views clear and advance generations |
+| `automationRun` | One `AutomationRun` record with generation | A trigger executed; failure frames also add a browser-local inbox notification and update the row summary |
 | `deviceList` | Device snapshot list | Bridge/device list changed |
 | `device` | Device object | One device reloaded |
 | `deviceAdded` | Device object | A device joined/registered |

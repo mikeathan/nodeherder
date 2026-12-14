@@ -42,7 +42,7 @@
     border-right: 0;
   }
   .nh-seg button[aria-pressed='true'] {
-    background: var(--nh-accent);
+    background: var(--nh-accent-strong);
     color: var(--nh-accent-contrast);
     font-weight: 600;
   }
