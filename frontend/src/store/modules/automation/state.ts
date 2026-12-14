@@ -5,6 +5,8 @@ export interface AutomationModuleState {
   initialized: boolean;
   /** Bounded row summaries derived from inventory or live run frames (spec 117). */
   runSummaries: Record<string, AutomationRunSummary>;
+  /** Highest live run id reflected in each summary to dedupe repeated frames. */
+  runSummaryLastId: Record<string, number>;
   /** Bounded run history per automation id (spec 071); persisted by the hub. */
   history: Record<string, AutomationRun[]>;
   /** Automation ids whose history has been requested by this tab. */

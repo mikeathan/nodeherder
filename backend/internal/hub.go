@@ -139,6 +139,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	router.POST("/api/logfile", api.NewLogFileHandler(fservice))
 	router.POST("/api/history/purge", api.NewPurgeMetricsHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store))
 	router.POST("/api/automation/trigger", api.NewAutomationTriggerHandler(hub, 1*time.Second))
+	router.GET("/api/automations/history/summary", api.NewAutomationHistorySummaryHandler(hub))
 	router.POST("/api/automations/history/clear", api.NewClearAutomationHistoryHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), hub))
 	router.POST("/api/assistant/message", api.NewAssistantMessageHandler(store))
 	router.GET("/api/listlogs", api.NewListFileLogsHandler(fservice))
@@ -267,9 +268,8 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	}
 	hub := controllers.RegisterHubController(eventHub, store, mqtt, controllerOpts...)
 	if hub == nil {
-		if historyStore != nil {
-			_ = historyStore.Close()
-		}
+		// The controller closes the injected history store when registration
+		// fails; closing it again could race a retryable close.
 		return nil, fmt.Errorf("failed to register hub controller")
 	}
 	// Live observation state is memory-only; a restart loses the live view and nothing else.

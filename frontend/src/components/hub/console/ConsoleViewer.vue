@@ -89,18 +89,23 @@
   );
 
   // New matching rows only matter when the user is following; otherwise accumulate the
-  // count for the jump-to-latest affordance without moving the viewport.
-  watch(
-    () => filtered.value.length,
-    (next, previous) => {
-      if (next <= previous || resettingFilter) return;
-      if (following.value) {
-        void nextTick(scrollToBottom);
-        return;
-      }
-      unseen.value += next - previous;
+  // count for the jump-to-latest affordance without moving the viewport. Compare row
+  // identity rather than array length so the indicator still works once the store's
+  // 1,000-message cap starts evicting older rows.
+  watch(filtered, (next, previous) => {
+    if (resettingFilter) return;
+    const prior = new Set(previous ?? []);
+    let added = 0;
+    for (const message of next) {
+      if (!prior.has(message)) added += 1;
     }
-  );
+    if (added === 0) return;
+    if (following.value) {
+      void nextTick(scrollToBottom);
+      return;
+    }
+    unseen.value += added;
+  });
 
   function onScroll() {
     const element = messageContainer.value;

@@ -68,20 +68,35 @@ Design:
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01/AC-01 | `.github/workflows/ci.yml`, docs/api/README.md, docs/ci.md, plan 08 | pinned Redocly lint local + workflow review | PASS: `@redocly/cli@2.92.0 lint docs/api/openapi.yaml` valid with 123 non-blocking warnings, exit 0; YAML parsed; workflow step added |
+| FR-01/AC-01 | `.github/workflows/ci.yml`, docs/api/README.md, docs/ci.md, plan 08 | pinned Redocly lint local + workflow review | PASS: `@redocly/cli@2.92.0 lint docs/api/openapi.yaml` valid with 124 non-blocking warnings, exit 0; YAML parsed; workflow step added |
 | FR-02/AC-02,03 | `internal/hub_test.go`, `frontend/tools/server/routes.test.mjs` | Go router scrape test; node mock route test | PASS: `TestPrometheusMetricsScrapeUsesProtectedServiceToken`, `TestSystemHealthRouteRequiresAuthentication`, mock routes (9 tests) |
 | FR-03/AC-04,05 | full frontend/backend check matrix | commands recorded below | PASS |
 | NFR-01, SC-01 | all above | diff/check + unrun list | PASS (local); external gates UNRUN |
 
 Commands/results actually run:
 
-- OpenAPI: Docker Node 24 `npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml` — valid (123 warnings, exit 0); fixed 3 OpenAPI 3.1 `nullable` schema errors; YAML parse `.github/workflows/ci.yml`/OpenAPI OK.
-- Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 106 passed (includes new mock clear-all test and nginx `/metrics` proxy test).
+- OpenAPI: Docker Node 24 `npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml` — valid (124 warnings, exit 0); fixed 3 OpenAPI 3.1 `nullable` schema errors; YAML parse `.github/workflows/ci.yml`/OpenAPI OK.
+- Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.compose.test.cjs scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 106 passed, 1 skipped (`real Compose configuration` requires `NODEHERDER_COMPOSE_TESTS=1`); includes compose nginx/Caddy `/metrics` routing assertions, mock summary/clear-all test and nginx `/metrics` proxy test.
 - Frontend (`frontend/`, Node 24 Docker): Jest 186 suites / 1289 tests PASS (spec 119 run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
-- Full Playwright local matrix: desktop — 279 passed, 9 skipped (5.5 m); mobile — 109 passed (2.5 m); sequential containers, no failures.
+- Full Playwright local matrix (pre-remediation baseline): desktop — 279 passed, 9 skipped (5.5 m); mobile — 109 passed (2.5 m); sequential containers, no failures.
+- Post-review affected Playwright rerun (`e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 20 tests passed after updating the cap-test assertion (initial ConsoleViewer cap test timed out on expected footer wording, then 4/4 passed); mobile — 10 passed.
 - Backend (`backend/`): explicit package tests `go test ./internal/... ./store/... ./repository/... ./models/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` PASS; `-race` on automations/controllers/ws/api/deviceproviders/integrations-runtime/systemhealth/compaction/store/repository PASS; `go vet` and targeted `go build` PASS.
-- Nested ESPHome module: `go test -race -count=1 ./...`, `go vet ./...`, both 3 s fuzz runs PASS (spec 119 run).
+- Nested ESPHome module: `go test -race -count=1 ./...`, `go vet ./...` PASS (rerun after review fixes); both 3 s fuzz runs PASS (spec 119 run).
 - `git diff --check` clean.
+
+Independent review remediation (commit after `554366b4`):
+
+- Fixed all 13 review findings: compose nginx/Caddy `/metrics` routing assertions; atomic
+  `KeyValueDatabase.ApplyBatch` for history write/reset; clear/clear-all persistence failures
+  restore memory and return errors to WS/HTTP callers; connect-failure joins the history worker
+  and avoids double store close; bounded/fenced automation summaries and retained clear-all
+  generations; cap-safe console unseen indicator with a 1,000-message E2E; authoritative
+  `GET /api/automations/history/summary` for cleanup counts; spatial flush errors fail purges;
+  locked integration readiness/compaction race test; lazy encrypted-repository reopen recovery;
+  retryable enrollment/manager close after busy; Prometheus omits absent integration sources;
+  GoDoc/docs/OpenAPI/Caddy wording cleanup.
+- Added companion tests across automations, controllers, spatial history, integrations runtime,
+  device providers, repository, system health, API, frontend store/mock routes and Playwright.
 
 UNRUN external gates (not claimed):
 

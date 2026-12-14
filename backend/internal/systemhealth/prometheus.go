@@ -127,16 +127,18 @@ func Prometheus(snapshot Snapshot) string {
 	helpCounter("nodeherder_ws_oversized_frames_total", "WebSocket oversized frames since hub start.")
 	line("nodeherder_ws_oversized_frames_total %d", snapshot.WebSocket.OversizedFrames)
 
-	help("nodeherder_integrations_available", "Whether the integration runtime is available (1/0).")
-	line("nodeherder_integrations_available %d", prometheusBool(snapshot.Integrations.Available))
-	help("nodeherder_integrations_queue_depth", "Integration refresh queue depth.")
-	line("nodeherder_integrations_queue_depth %d", snapshot.Integrations.QueueDepth)
-	help("nodeherder_integrations_running", "Integration refresh operations running.")
-	line("nodeherder_integrations_running %d", snapshot.Integrations.Running)
-	help("nodeherder_integrations_capacity", "Integration refresh queue capacity.")
-	line("nodeherder_integrations_capacity %d", snapshot.Integrations.Capacity)
-	help("nodeherder_integrations_status", "Integration runtime aggregate status.")
-	line(`nodeherder_integrations_status{status="%s"} 1`, escapePrometheusLabel(string(snapshot.Integrations.Status)))
+	if snapshot.Integrations.present {
+		help("nodeherder_integrations_available", "Whether the integration runtime is available (1/0).")
+		line("nodeherder_integrations_available %d", prometheusBool(snapshot.Integrations.Available))
+		help("nodeherder_integrations_queue_depth", "Integration refresh queue depth.")
+		line("nodeherder_integrations_queue_depth %d", snapshot.Integrations.QueueDepth)
+		help("nodeherder_integrations_running", "Integration refresh operations running.")
+		line("nodeherder_integrations_running %d", snapshot.Integrations.Running)
+		help("nodeherder_integrations_capacity", "Integration refresh queue capacity.")
+		line("nodeherder_integrations_capacity %d", snapshot.Integrations.Capacity)
+		help("nodeherder_integrations_status", "Integration runtime aggregate status.")
+		line(`nodeherder_integrations_status{status="%s"} 1`, escapePrometheusLabel(string(snapshot.Integrations.Status)))
+	}
 
 	if snapshot.Notifications != nil {
 		help("nodeherder_notifications_configured", "Whether outbound notifications are configured (1/0).")

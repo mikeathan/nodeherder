@@ -39,7 +39,7 @@ func TestPrometheusRenderIncludesOperationalFamiliesAndEscapesLabels(t *testing.
 		},
 		Lanes:         LanesStatus{Busy: 1, Queued: 2, Capacity: 10, Rejected: 3},
 		WebSocket:     WebSocketStatus{SessionErrors: 4, ClientDrops: 5, DroppedFrames: 6, OversizedFrames: 7},
-		Integrations:  IntegrationsStatus{Status: StateOK, Available: true, QueueDepth: 1, Running: 2, Capacity: 8},
+		Integrations:  IntegrationsStatus{Status: StateOK, Available: true, QueueDepth: 1, Running: 2, Capacity: 8, present: true},
 		Notifications: &NotificationsStatus{Configured: true, SentCount: 9, SuppressedCount: 2, LastSentAt: &now},
 	}
 	body := Prometheus(snapshot)
@@ -103,5 +103,19 @@ func TestPrometheusOmitsOptionalSections(t *testing.T) {
 	}
 	if !strings.Contains(body, `nodeherder_hub_status{status="unknown"} 1`) {
 		t.Fatalf("unknown status missing:\n%s", body)
+	}
+	if strings.Contains(body, "nodeherder_integrations_") {
+		t.Fatalf("integrations series emitted without source:\n%s", body)
+	}
+}
+
+func TestPrometheusOmitsIntegrationsWhenCollectorSourceIsAbsent(t *testing.T) {
+	snapshot := snapshotWith(t, func(sources *Sources) { sources.Integrations = nil })
+	body := Prometheus(snapshot)
+	if strings.Contains(body, "nodeherder_integrations_") {
+		t.Fatalf("integrations series emitted for missing source:\n%s", body)
+	}
+	if !strings.Contains(body, `nodeherder_hub_status{status="ok"} 1`) {
+		t.Fatalf("missing source degraded aggregate status:\n%s", body)
 	}
 }

@@ -1,7 +1,9 @@
 package spatialhistory
 
 import (
+	"errors"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -103,4 +105,63 @@ func TestRecorderFollowsHistoryGate(t *testing.T) {
 		t.Fatalf("enabled history missed: %+v err=%v", sessions, err)
 	}
 	_ = store.Close()
+}
+
+type failingSaveRepository struct {
+	Repository
+	failSave  atomic.Bool
+	pruneCall atomic.Int32
+}
+
+func (r *failingSaveRepository) SaveChunk(device string, chunk Chunk) error {
+	if r.failSave.Load() {
+		return errors.New("injected save failure")
+	}
+	return r.Repository.SaveChunk(device, chunk)
+}
+
+func (r *failingSaveRepository) Prune(before time.Time) error {
+	r.pruneCall.Add(1)
+	return r.Repository.Prune(before)
+}
+
+func TestRecorderPurgeBeforeFailsWhenFlushFails(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "spatial.db")
+	store, err := NewStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := &failingSaveRepository{Repository: store}
+	repo.failSave.Store(true)
+	recorder := NewRecorder(repo, func(string) bool { return true }, utils.NewRealClock())
+	base := time.Now().UTC().Truncate(time.Second)
+	old := base.Add(-2 * time.Hour)
+	recorder.handle(job{device: "radar", at: old, targets: []rawTarget{{slot: 1, x: 1000, y: 2000, active: true}}})
+	recorder.Start()
+	if err := recorder.PurgeBefore(base.Add(-time.Hour)); err == nil {
+		t.Fatal("purge acknowledged despite failed flush")
+	}
+	if calls := repo.pruneCall.Load(); calls != 0 {
+		t.Fatalf("prune called %d times after failed flush, want 0", calls)
+	}
+	repo.failSave.Store(false)
+	if err := recorder.PurgeBefore(base.Add(-time.Hour)); err != nil {
+		t.Fatalf("retry purge: %v", err)
+	}
+	if calls := repo.pruneCall.Load(); calls != 1 {
+		t.Fatalf("prune calls = %d, want 1", calls)
+	}
+	recorder.Close()
+	reopened, err := NewStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	chunks, err := reopened.Chunks("radar", old.Add(-time.Minute), base)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) != 0 {
+		t.Fatalf("pre-cutoff buffered chunk survived purge: %+v", chunks)
+	}
 }

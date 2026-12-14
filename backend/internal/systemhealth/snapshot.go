@@ -157,4 +157,9 @@ type IntegrationsStatus struct {
 	Running    int    `json:"running"`
 	Capacity   int    `json:"capacity"`
 	Error      string `json:"error,omitempty"`
+
+	// present is internal: true only when the collector had an Integrations
+	// source, so Prometheus can omit series instead of reporting missing
+	// sources as unavailable/unknown.
+	present bool
 }

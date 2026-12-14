@@ -3171,3 +3171,25 @@ func TestSaveHubSettingsPersistsAndAppliesTimezone(t *testing.T) {
 	require.Equal(t, "America/New_York", h.Store.AppConfig().HubTimezone())
 	require.Equal(t, "home/zigbee", h.Store.AppConfig().MQTTBaseTopic())
 }
+
+type failingConnectMqtt struct {
+	mocks.MockMqttClient
+}
+
+func (f *failingConnectMqtt) Connect() error {
+	return errors.New("broker unavailable")
+}
+
+// Spec 115/120: a connect failure must join the run-history worker and release
+// its database instead of leaking both behind a discarded controller.
+func TestHubControllerConnectFailureClosesHistoryWorker(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "automation-history.db")
+	store, err := automations.OpenRunHistoryStoreAt(path)
+	require.NoError(t, err)
+	hub := controllers.RegisterHubController(mocks.NewMockEventHub(), utils_test.CreateStore(), &failingConnectMqtt{},
+		controllers.WithAutomationHistoryStore(store))
+	require.Nil(t, hub)
+	reopened, err := automations.OpenRunHistoryStoreAt(path)
+	require.NoError(t, err)
+	require.NoError(t, reopened.Close())
+}

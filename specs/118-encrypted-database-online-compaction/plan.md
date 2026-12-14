@@ -61,8 +61,8 @@ Design:
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01/AC-01,02 | `repository/integrations.go`, `repository/integrations_test.go` | `TestIntegrationRepositoryCompactPreservesDataAndDrainsSnapshots` (busy snapshot, concurrent view, shrink/data/reopen) | PASS |
-| FR-02/AC-03,04 | runtime service, enrollments/manager, hub coordinator, systemhealth storage | `TestServiceCompactPreservesEncryptedStateAndReportsDegraded`, `TestEnrollmentRepositoryCompactPreservesEnrollments`, `TestManagerCompactDelegatesToEnrollmentStore`, `TestEncryptedStorageCompactionTargetsSkipDegradedAndCompactOpenStores`, storage usage 10-entry test | PASS |
+| FR-01/AC-01,02 | `repository/integrations.go`, `repository/integrations_test.go` | `TestIntegrationRepositoryCompactPreservesDataAndDrainsSnapshots` (busy snapshot, concurrent view, shrink/data/reopen), `TestIntegrationRepositoryRecoversAfterFailedReopen` (lazy recovery after injected reopen lock failure) | PASS |
+| FR-02/AC-03,04 | runtime service, enrollments/manager, hub coordinator, systemhealth storage | `TestServiceCompactPreservesEncryptedStateAndReportsDegraded`, `TestServiceCompactSynchronizesWithClose` (race), `TestEnrollmentRepositoryCompactPreservesEnrollments`, `TestEnrollmentRepositoryCloseRetriesAfterBusy`, `TestManagerCompactDelegatesToEnrollmentStore`, `TestManagerCloseRetriesAfterBusyStore`, `TestEncryptedStorageCompactionTargetsSkipDegradedAndCompactOpenStores`, storage usage 10-entry test | PASS |
 | FR-03 | compaction package docs, docs/api, operations/setup/performance plan | docs updated | PASS |
 | NFR-01..02, SC-01 | all above | race/tests/vet/build recorded below | PASS |
 
@@ -71,7 +71,7 @@ Commands actually run:
 - Backend (`backend/`): `go test ./internal ./repository/... ./internal/deviceproviders/... ./internal/integrations/... ./internal/systemhealth/... ./internal/storage/compaction/... -count=1` — PASS.
 - `go test -race ./repository/... ./internal/deviceproviders/... ./internal/integrations/runtime/... ./internal/systemhealth/... ./internal/storage/compaction/... -count=1` — PASS.
 - `go vet` on affected packages and `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
-- Not run: full `go test ./...` (pre-existing unreadable `backend/data/device-providers`); OpenAPI lint and live Compose scrape run in verification bundle spec 120.
+- Full `go test ./...` remains blocked locally by the pre-existing unreadable `backend/data/device-providers`; OpenAPI lint is recorded in spec 120; live Compose scrape remains UNRUN.
 
 ## Debt, risks, exceptions
 

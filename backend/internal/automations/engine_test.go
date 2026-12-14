@@ -2072,6 +2072,27 @@ func TestEngineRetargetRejectsMissingSunConditionProperty(t *testing.T) {
 	}
 }
 
+func TestEngineHistoryTotalsIncludeOmittedRecipes(t *testing.T) {
+	// A persisted history entry for a recipe no longer in the inventory must
+	// still be counted and clearable through the hub summary/clear-all path.
+	history := automations.NewRunHistory()
+	history.Record(automations.AutomationRun{
+		AutomationID: "hidden", TriggerName: "action", Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure,
+	})
+	engine := automations.NewEngine(nil, &inventoryRegistrar{}, &mocks.MockMqttClient{}, automations.WithRunHistory(history))
+	runs, automationsCount := engine.HistoryTotals()
+	if runs != 1 || automationsCount != 1 {
+		t.Fatalf("HistoryTotals = %d/%d, want 1/1", runs, automationsCount)
+	}
+	result, err := engine.ClearAllHistorySnapshot()
+	if err != nil || result.Runs != 1 || result.Automations != 1 {
+		t.Fatalf("ClearAllHistorySnapshot = %+v err=%v", result, err)
+	}
+	if runs, automationsCount := engine.HistoryTotals(); runs != 0 || automationsCount != 0 {
+		t.Fatalf("HistoryTotals after clear = %d/%d, want 0/0", runs, automationsCount)
+	}
+}
+
 func TestEngineRetargetClearsTargetHistory(t *testing.T) {
 	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
 	disk := reloadDisk(t)

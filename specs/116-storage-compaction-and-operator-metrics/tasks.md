@@ -17,7 +17,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `internal/storage/compaction/online*.go`, `internal/api/system_storage.go`, `internal/hub.go`; coordinator and handler tests PASS.
 - [x] T005 — Add storage usage entries + systemhealth tests; update hub/storage tests; IDs:
   AC-05; depends: T004.
-  Evidence: `internal/systemhealth/storage.go` 8 bounded entries; `TestStorageUsageProvider...` PASS.
+  Evidence: `internal/systemhealth/storage.go` 10 bounded entries; `TestStorageUsageProvider...` PASS.
 - [x] T006 — Add Storage & retention compact-all UI/confirm/results + browser coverage;
   IDs: FR-03/AC-04; depends: T004.
   Evidence: `StorageSettings.vue`, `StorageSettings.spec.ts`; desktop 17/mobile 5 PASS.
@@ -29,7 +29,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `prometheus.go`, `prometheus_test.go` PASS.
 - [x] T008 — Add protected `/metrics` handler/route + tests + nginx location + docs;
   IDs: FR-04/AC-07..09; depends: T007.
-  Evidence: `internal/api/system_metrics.go` + tests, `internal/hub.go` route, `TestSystemHealthRouteRequiresAuthentication` covers `/metrics` (401), nginx config/tests, docs/OpenAPI updated.
+  Evidence: `internal/api/system_metrics.go` + tests, `internal/hub.go` route, `TestSystemHealthRouteRequiresAuthentication` covers `/metrics` (401), nginx + Caddy configs and compose/nginx tests, docs/OpenAPI updated.
 
 ## Handoff
 
@@ -43,7 +43,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 ## Results
 
 - Backend explicit package tests, affected race suites, vet and build: PASS.
-- Frontend Node 24: Jest 186/1285 PASS, production/e2e build PASS, lint 0 errors,
+- Frontend Node 24: Jest 186/1289 PASS, production/e2e build PASS, lint 0 errors,
   e2e type-check PASS, nginx config test 6 PASS, Playwright desktop 17/mobile 5 PASS.
-- Not run: full desktop/mobile Playwright matrix, OpenAPI Redocly lint, live Prometheus scrape,
-  encrypted integration/provider database online compaction (recorded debt).
+- Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120; live Prometheus scrape remains UNRUN.
+  Encrypted integration/provider database online compaction was completed by spec 118.

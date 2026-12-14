@@ -4,15 +4,13 @@
    * maintenance is either performed through a confirmed protected action or linked
    * to its dedicated Settings section so the two scopes are not conflated.
    */
-  import { computed, ref } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import { store } from '@/store';
-  import { post } from '@/contracts/api';
+  import { get, post } from '@/contracts/api';
   import { useActivityFeed } from '@/composables/useActivityFeed';
-  import { useAutomationsLoader } from '@/composables/useAutomations';
   import { useThemeSettings } from '@/composables/useThemeSettings';
   import { confirm } from '@/composables/useConfirm';
   import type { AppNotification } from '@/types/notification.type';
-  import type { AutomationRunSummary } from '@/types/automation.type';
   import type { LogMessageType } from '@/types/console.type';
   import UiCard from '@/components/ui/UiCard.vue';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -20,28 +18,70 @@
 
   const activity = useActivityFeed();
   const theme = useThemeSettings();
-  const automations = useAutomationsLoader();
   const notifications = computed(() => store.getters['notifications/items']() as AppNotification[]);
   const logs = computed(() => store.getters['console/messages']() as LogMessageType[]);
   const offline = computed(() => store.getters['ws/getConnectionStatus'] !== 'connected');
-  const automationsLoaded = computed(() => store.getters['automations/initialized']() === true);
 
   const historyBusy = ref(false);
   const historyError = ref('');
   const historyMessage = ref('');
+  const historyTotals = ref<{ runs: number; automations: number } | null>(null);
+  const historySummaryLoading = ref(false);
+  const historySummaryError = ref('');
+  let historySummaryRequest = 0;
 
-  /** Sum retained summaries for the confirmed count/scope message. */
-  const runTotals = computed(() => {
-    let runs = 0;
-    let count = 0;
-    for (const automation of automations.value) {
-      const summary = store.getters['automations/runSummary'](automation.id) as AutomationRunSummary | undefined;
-      if (!summary?.total) continue;
-      runs += summary.total;
-      count += 1;
+  /** Load the hub's authoritative totals, including recipes omitted from the inventory. */
+  async function loadHistorySummary() {
+    if (offline.value) return;
+    const request = ++historySummaryRequest;
+    historySummaryLoading.value = true;
+    historySummaryError.value = '';
+    try {
+      const response = await get('automations/history/summary');
+      if (!response.ok) {
+        let code = '';
+        try {
+          const body = (await response.json()) as { error?: unknown };
+          if (typeof body?.error === 'string') code = body.error;
+        } catch {
+          // A non-JSON failure still maps to the bounded message below.
+        }
+        if (code === 'history_unavailable') throw new Error('Automation history is unavailable on this hub.');
+        throw new Error('The hub could not load saved run history.');
+      }
+      const body = (await response.json()) as { runs?: unknown; automations?: unknown };
+      if (
+        typeof body.runs !== 'number' || typeof body.automations !== 'number' ||
+        !Number.isFinite(body.runs) || !Number.isFinite(body.automations) ||
+        body.runs < 0 || body.automations < 0
+      ) {
+        throw new Error('The hub returned an invalid run history summary.');
+      }
+      if (request !== historySummaryRequest) return;
+      historyTotals.value = { runs: body.runs, automations: body.automations };
+    } catch (cause) {
+      if (request !== historySummaryRequest) return;
+      historyTotals.value = null;
+      historySummaryError.value = cause instanceof Error ? cause.message : 'The hub could not load saved run history.';
+    } finally {
+      if (request === historySummaryRequest) historySummaryLoading.value = false;
     }
-    return { runs, automations: count };
-  });
+  }
+
+  watch(
+    offline,
+    (isOffline) => {
+      if (isOffline) {
+        historySummaryRequest += 1;
+        historyTotals.value = null;
+        historySummaryLoading.value = false;
+        historySummaryError.value = '';
+        return;
+      }
+      void loadHistorySummary();
+    },
+    { immediate: true }
+  );
 
   async function clearNotifications() {
     if (!notifications.value.length) return;
@@ -83,8 +123,10 @@
    */
   async function clearAutomationHistory() {
     if (offline.value || historyBusy.value) return;
-    const { runs, automations: automationCount } = runTotals.value;
-    const scope = runs > 0
+    const totals = historyTotals.value;
+    const runs = totals?.runs ?? 0;
+    const automationCount = totals?.automations ?? 0;
+    const scope = totals && runs > 0
       ? `Permanently removes ${runs} saved run record${runs === 1 ? '' : 's'} across ${automationCount} automation${automationCount === 1 ? '' : 's'} from this hub. `
       : 'Permanently removes all saved automation run history from this hub. ';
     const ok = await confirm({
@@ -114,6 +156,10 @@
       const body = (await response.json()) as { runs?: unknown; automations?: unknown };
       const clearedRuns = typeof body.runs === 'number' ? body.runs : 0;
       const clearedAutomations = typeof body.automations === 'number' ? body.automations : 0;
+      historySummaryRequest += 1;
+      historySummaryLoading.value = false;
+      historySummaryError.value = '';
+      historyTotals.value = { runs: 0, automations: 0 };
       historyMessage.value = clearedRuns > 0
         ? `Cleared ${clearedRuns} run record${clearedRuns === 1 ? '' : 's'} across ${clearedAutomations} automation${clearedAutomations === 1 ? '' : 's'}.`
         : 'No automation run history was saved.';
@@ -173,9 +219,10 @@
         <div class="cleanup-tx">
           <b>Automation run history</b>
           <small v-if="offline">Connect to the hub to view and clear saved run history.</small>
-          <small v-else-if="!automationsLoaded">Loading saved run summary…</small>
-          <small v-else-if="runTotals.runs">
-            {{ runTotals.runs }} saved run{{ runTotals.runs === 1 ? '' : 's' }} across {{ runTotals.automations }} automation{{ runTotals.automations === 1 ? '' : 's' }} · newest 100 per automation.
+          <small v-else-if="historySummaryLoading && !historyTotals">Loading saved run summary…</small>
+          <small v-else-if="historySummaryError">{{ historySummaryError }} You can still clear all saved run history.</small>
+          <small v-else-if="historyTotals?.runs">
+            {{ historyTotals.runs }} saved run{{ historyTotals.runs === 1 ? '' : 's' }} across {{ historyTotals.automations }} automation{{ historyTotals.automations === 1 ? '' : 's' }} · newest 100 per automation.
           </small>
           <small v-else>No saved run history.</small>
         </div>
@@ -183,7 +230,7 @@
           variant="danger"
           icon="delete"
           :loading="historyBusy"
-          :disabled="offline || historyBusy || !automationsLoaded || !runTotals.runs"
+          :disabled="offline || historyBusy || historySummaryLoading || (historyTotals !== null && historyTotals.runs === 0)"
           @click="clearAutomationHistory">
           Clear history
         </UiButton>

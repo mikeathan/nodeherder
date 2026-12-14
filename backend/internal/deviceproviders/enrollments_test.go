@@ -4,12 +4,14 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/google/uuid"
 	"node-herder/repository"
+	"node-herder/utils/storage"
 )
 
 func TestEnrollmentRepositoryBackupAndIsolation(t *testing.T) {
@@ -139,5 +141,31 @@ func TestEnrollmentRepositoryRejectsUnsupportedRecordVersion(t *testing.T) {
 	}
 	if _, err := r.List(); err == nil {
 		t.Fatal("a record from a newer schema was accepted")
+	}
+}
+
+func TestEnrollmentRepositoryCloseRetriesAfterBusy(t *testing.T) {
+	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))}}
+	r, err := OpenEnrollments(t.TempDir(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	snapshot, err := r.Snapshot()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// An open backup snapshot keeps Close busy until the bounded drain window
+	// expires. The failed close must remain retryable.
+	if err := r.Close(); !errors.Is(err, storage.ErrDatabaseBusy) {
+		t.Fatalf("busy close = %v, want ErrDatabaseBusy", err)
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("retry close: %v", err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatalf("idempotent close: %v", err)
 	}
 }

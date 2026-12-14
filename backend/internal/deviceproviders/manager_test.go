@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"sync/atomic"
 	"testing"
 	"time"
 
 	"node-herder/repository"
+	"node-herder/utils/storage"
 )
 
 type testDriver struct {
@@ -274,5 +276,40 @@ func TestManagerPersistsStartsAndJoins(t *testing.T) {
 	}
 	if err := restarted.Close(ctx); err != nil {
 		t.Fatal(err)
+	}
+}
+
+type busyCloseEnrollmentStore struct {
+	enrollmentStore
+	busy atomic.Bool
+}
+
+func (s *busyCloseEnrollmentStore) Close() error {
+	if s.busy.Swap(false) {
+		return storage.ErrDatabaseBusy
+	}
+	return s.enrollmentStore.Close()
+}
+
+func TestManagerCloseRetriesAfterBusyStore(t *testing.T) {
+	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))}}
+	repo, err := OpenEnrollments(t.TempDir(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	store := &busyCloseEnrollmentStore{enrollmentStore: repo}
+	store.busy.Store(true)
+	manager, err := NewManager(context.Background(), store, map[string]Driver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := manager.Close(context.Background()); !errors.Is(err, storage.ErrDatabaseBusy) {
+		t.Fatalf("busy close = %v, want ErrDatabaseBusy", err)
+	}
+	if err := manager.Close(context.Background()); err != nil {
+		t.Fatalf("retry close: %v", err)
+	}
+	if err := manager.Close(context.Background()); err != nil {
+		t.Fatalf("idempotent close: %v", err)
 	}
 }

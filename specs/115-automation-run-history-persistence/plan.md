@@ -29,9 +29,10 @@ Design:
    - Root value per automation id: JSON `storedAutomationHistory{records, generation}`;
      internal meta root key `\x00meta` holds `{nextId}`. `Load` returns entries + nextId,
      skips corrupt entries (log warning), reads owned byte copies. `Write(updates, deletes,
-     nextID)` updates entries/deletes/meta; `Reset()` deletes all root keys; `Snapshot()` calls
-     an attached flush hook then `kv.Snapshot()`; `Close()` closes the DB. Expose `RunHistoryStore`
-     as a `storage.Snapshotter` so backups use one source (`automation-history.db`).
+     nextID)` and `Reset()` apply all deletes/writes/meta atomically through
+     `Storage.KeyValueDatabase.ApplyBatch`; `Snapshot()` calls an attached flush hook then
+     `kv.Snapshot()`; `Close()` closes the DB. Expose `RunHistoryStore` as a
+     `storage.Snapshotter` so backups use one source (`automation-history.db`).
 2. Extend `RunHistory` (`internal/automations/run_history.go`) with optional persistence:
    - `NewPersistentRunHistory(store, opts...) (*RunHistory, error)` loads state into memory
      (applying caps, preserving generations/IDs, sanitising loaded errors), attaches
@@ -39,11 +40,12 @@ Design:
      flush interval (default 1s; test option `WithRunHistoryFlushInterval`).
    - `Record` remains under the existing mutex and calls no disk I/O: it marks the changed
      automation(s) dirty (including global eviction) and sets `nextIdDirty`; observer still runs
-     after unlock. `Clear`/`ClearSnapshot` persist generation + empty records and flush
-     synchronously so a destructive clear is durable before returning; `Remove` deletes state
-     and persists deletion; `ClearAll` uses the same worker reset path. `Flush()` requests a
-     worker flush and waits; `Close()` stops after flushing pending dirty entries and closes
-     the store (idempotent; in-memory no-op).
+     after unlock. `Clear`/`ClearSnapshot` return an error when synchronous persistence fails,
+     restoring prior records/generation/summary memory so the server and clients do not claim a
+     false clear; WS clear errors propagate as `operationFailed`. `Remove` deletes state and
+     persists deletion; `ClearAllSnapshot` uses the same worker reset path and restores memory on
+     failure. `Flush()` requests a worker flush and waits; `Close()` stops after flushing pending
+     dirty entries and closes the store (idempotent; in-memory no-op).
    - Writer serialises writes through the worker, copies bounded dirty snapshots under `mu`,
      ignores/retries failed writes without altering memory/execution, and logs bounded errors.
    - Engine `Delete`/`Retarget` call `Remove` for the affected ids; existing caps/observer/
@@ -57,8 +59,10 @@ Design:
      `AutomationHistoryStore() *automations.RunHistoryStore`.
    - `shutdownLanes` closes the recorder after device lanes drain; flush/close errors logged.
    - `hub.Register` opens the store under `DATA_DIR`, passes it to the controller, adds
-     `automation-history.db` as a backup source when active, closes it on registration failure,
-     and falls back to in-memory recording with a log line if open/load fails.
+     `automation-history.db` as a backup source when active, and falls back to in-memory
+     recording with a log line if open/load fails. On MQTT connect failure the controller joins
+     and closes the history worker/store via `shutdownLanes`; the composition root does not
+     double-close it.
 4. Tests:
    - Store round-trip/meta/corrupt entry/snapshot/close tests;
    - Persistent recorder restart (records, order, generations, next id, clear/remove, caps
@@ -136,8 +140,8 @@ Design:
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01/AC-01..03 | `internal/automations/run_history.go`, `run_history_store.go`, `engine.go` | `TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds`, `TestPersistentRunHistoryClearAndRemoveAreDurableWithoutClose`, existing generation/caps tests | PASS |
-| FR-02/AC-04..06 | store + controller + `internal/hub.go` | `TestRunHistoryStoreLoadSkipsCorruptEntriesAndRoundTrips`, `TestPersistentRunHistoryRetriesFailedWriteAndSnapshotFlushes`, `TestPersistentRunHistoryApplyLoadedEnforcesCapsAndValidity`, `TestPersistentRunHistoryRejectsClosedFlush`, `TestHubControllerRestoresPersistedAutomationHistory`; backup source wiring in `hub.go` reviewed against existing generic `backup.Source` snapshot tests | PASS (backup source wiring code-reviewed; store snapshot flush tested) |
+| FR-01/AC-01..03 | `internal/automations/run_history.go`, `run_history_store.go`, `engine.go`, `utils/storage/key-value.go` | `TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds`, `TestPersistentRunHistoryClearAndRemoveAreDurableWithoutClose`, `TestPersistentRunHistoryClearFailureRestoresStateAndRetries`, `TestRunHistoryStoreAtomicResetRejectsFailureWithoutPartialDelete`, `TestBoltKeyValueDatabaseApplyBatchIsAtomic`, existing generation/caps tests | PASS |
+| FR-02/AC-04..06 | store + controller + `internal/hub.go` | `TestRunHistoryStoreLoadSkipsCorruptEntriesAndRoundTrips`, `TestPersistentRunHistoryRetriesFailedWriteAndSnapshotFlushes`, `TestPersistentRunHistoryApplyLoadedEnforcesCapsAndValidity`, `TestPersistentRunHistoryRejectsClosedFlush`, `TestHubControllerRestoresPersistedAutomationHistory`, `TestHubControllerConnectFailureClosesHistoryWorker`; backup source wiring in `hub.go` reviewed against existing generic `backup.Source` snapshot tests | PASS (backup source wiring code-reviewed; store snapshot flush tested) |
 | FR-03/AC-07,08 | `frontend/src/domain/automation-history.ts`, `store/modules/ws/index.ts`, `store/modules/automation/index.ts` | `automation-history.test.ts` validator cases; ws store `automationRun failures create one deduplicated inbox item...`; `NotificationBell.spec.ts` failure inbox desktop + mobile | PASS |
 | FR-04/AC-09 | `AutomationHistoryDialog.vue`, `e2e/automations.spec.ts` | existing history live/clear browser spec updated to persisted copy; Jest automation history/store suites | PASS |
 | NFR-01..03, SC-01 | all above | race + Jest + lint/build/type-check + targeted Playwright + injection tests | PASS |
@@ -145,19 +149,19 @@ Design:
 Commands actually run:
 
 - Backend (`backend/`):
-  - `go test ./internal/... ./store/... ./models/... ./repository/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` — PASS.
+  - `go test ./internal/... ./store/... ./repository/... ./models/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` — PASS (rerun after review fixes).
   - `go test -race ./internal/automations/... ./internal/controllers/... ./internal/ws/... -count=1` — PASS.
   - `go vet ./internal/automations/... ./internal/controllers/... ./internal/ws/... ./internal/... ./store/... ./models/... ./repository/... ./utils/... ./testing/... ./mocks/... .` — PASS.
   - `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
   - UNRUN/BLOCKED: `go test ./...` / `go build ./...` remain blocked by pre-existing unreadable `backend/data/device-providers` (mode 700, uid 65532); explicit package set above covers all packages.
 - Frontend (`frontend/`, Node 24 via Docker because host Node is 18 and `.nvmrc` requires 24):
-  - `npm test -- --runInBand` — 186 suites / 1285 tests PASS.
+  - `npm test -- --runInBand` — 186 suites / 1289 tests PASS.
   - `npm run build` — PASS; `npm run build:e2e` — PASS.
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed source/test files clean.
   - `npm run type-check:e2e` — PASS.
   - Playwright desktop `automations.spec.ts NotificationBell.spec.ts` — 12 passed.
-  - Playwright mobile `--project=mobile automations.spec.ts NotificationBell.spec.ts` — 7 passed.
-- Not run: full desktop/mobile Playwright matrix, OpenAPI lint (no HTTP contract change).
+  - Playwright mobile `--project=mobile automations.spec.ts NotificationBell.spec.ts` — 7 passed; post-review affected mobile `automations.spec.ts` — 5 passed.
+- Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks; live rollout gates UNRUN.
 
 ## Debt, risks, exceptions
 

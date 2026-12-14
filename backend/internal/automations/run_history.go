@@ -146,6 +146,9 @@ func WithRunHistoryFlushInterval(interval time.Duration) RunHistoryOption {
 // safe for concurrent use. In-memory by default; NewPersistentRunHistory adds
 // write-behind persistence under DATA_DIR with the same caps and clear semantics.
 type RunHistory struct {
+	// opMu serializes clear/remove operations with Record so a failed persistent
+	// clear can restore the prior memory state without racing a new run.
+	opMu          sync.Mutex
 	mu            sync.Mutex
 	clock         utils.Clock
 	perAutomation int
@@ -297,6 +300,8 @@ func (h *RunHistory) Record(run AutomationRun) {
 		return
 	}
 	run.Error = sanitizeRunError(run.Error)
+	h.opMu.Lock()
+	defer h.opMu.Unlock()
 	h.mu.Lock()
 	run.Generation = h.generations[run.AutomationID]
 	assigned := run.ID == 0
@@ -351,19 +356,77 @@ func (h *RunHistory) List(automationID string) []AutomationRun {
 	return out
 }
 
-// Clear removes one automation's records and starts a new generation so stale
-// snapshots/run frames cannot resurrect them. It never changes execution state.
-func (h *RunHistory) Clear(automationID string) {
-	if h == nil {
-		return
+type clearRollback struct {
+	automationID  string
+	records       []AutomationRun
+	hadRecords    bool
+	generation    uint64
+	hadGeneration bool
+	total         int
+}
+
+func (h *RunHistory) applyClearLocked(automationID string) clearRollback {
+	records, hadRecords := h.records[automationID]
+	generation, hadGeneration := h.generations[automationID]
+	rollback := clearRollback{
+		automationID:  automationID,
+		records:       records,
+		hadRecords:    hadRecords,
+		generation:    generation,
+		hadGeneration: hadGeneration,
+		total:         h.total,
 	}
-	h.mu.Lock()
-	h.total -= len(h.records[automationID])
+	h.total -= len(records)
 	delete(h.records, automationID)
 	h.generations[automationID]++
 	h.markDirtyLocked(automationID)
+	return rollback
+}
+
+func (h *RunHistory) restoreClearLocked(rollback clearRollback) {
+	if rollback.hadRecords {
+		h.records[rollback.automationID] = rollback.records
+	} else {
+		delete(h.records, rollback.automationID)
+	}
+	if rollback.hadGeneration {
+		h.generations[rollback.automationID] = rollback.generation
+	} else {
+		delete(h.generations, rollback.automationID)
+	}
+	h.total = rollback.total
+	h.markDirtyLocked(rollback.automationID)
+}
+
+// persistNow waits for the write-behind worker to persist pending changes and
+// returns any storage error so user-visible clears cannot claim false success.
+func (h *RunHistory) persistNow() error {
+	if h == nil || h.store == nil {
+		return nil
+	}
+	return h.Flush()
+}
+
+// Clear removes one automation's records and starts a new generation so stale
+// snapshots/run frames cannot resurrect them. It never changes execution state.
+// On persistence failure the prior memory state is restored and the error is
+// returned so callers do not claim success or diverge from disk.
+func (h *RunHistory) Clear(automationID string) error {
+	if h == nil {
+		return nil
+	}
+	h.opMu.Lock()
+	defer h.opMu.Unlock()
+	h.mu.Lock()
+	rollback := h.applyClearLocked(automationID)
 	h.mu.Unlock()
-	h.flushSync("clear automation history")
+	if err := h.persistNow(); err != nil {
+		h.mu.Lock()
+		h.restoreClearLocked(rollback)
+		h.mu.Unlock()
+		return fmt.Errorf("clear automation history: %w", err)
+	}
+	return nil
 }
 
 // Remove deletes one automation's history and generation, persisting deletion of the
@@ -373,13 +436,17 @@ func (h *RunHistory) Remove(automationID string) {
 	if h == nil {
 		return
 	}
+	h.opMu.Lock()
+	defer h.opMu.Unlock()
 	h.mu.Lock()
 	h.total -= len(h.records[automationID])
 	delete(h.records, automationID)
 	delete(h.generations, automationID)
 	h.markDirtyLocked(automationID)
 	h.mu.Unlock()
-	h.flushSync("remove automation history")
+	if err := h.persistNow(); err != nil {
+		utils.LogErrorf("automation run history: remove automation history: %v", err)
+	}
 }
 
 // Snapshot returns one automation's records and generation under one lock so a
@@ -396,21 +463,42 @@ func (h *RunHistory) Snapshot(automationID string) ([]AutomationRun, uint64) {
 	return out, h.generations[automationID]
 }
 
-// ClearSnapshot clears one automation and returns the empty snapshot with its
-// new generation under the same lock.
-func (h *RunHistory) ClearSnapshot(automationID string) ([]AutomationRun, uint64) {
+// ClearSnapshot clears one automation, persists the generation, and returns the
+// empty snapshot with its new generation. On persistence failure the prior state
+// is restored and the error is returned.
+func (h *RunHistory) ClearSnapshot(automationID string) ([]AutomationRun, uint64, error) {
 	if h == nil {
-		return []AutomationRun{}, 0
+		return []AutomationRun{}, 0, nil
+	}
+	h.opMu.Lock()
+	defer h.opMu.Unlock()
+	h.mu.Lock()
+	rollback := h.applyClearLocked(automationID)
+	generation := h.generations[automationID]
+	h.mu.Unlock()
+	if err := h.persistNow(); err != nil {
+		h.mu.Lock()
+		h.restoreClearLocked(rollback)
+		h.mu.Unlock()
+		return []AutomationRun{}, 0, fmt.Errorf("clear automation history: %w", err)
+	}
+	return []AutomationRun{}, generation, nil
+}
+
+// Totals returns the retained run-record count and the number of automations
+// with retained records, including recipes omitted from the current inventory.
+func (h *RunHistory) Totals() (runs, automations int) {
+	if h == nil {
+		return 0, 0
 	}
 	h.mu.Lock()
-	h.total -= len(h.records[automationID])
-	delete(h.records, automationID)
-	h.generations[automationID]++
-	generation := h.generations[automationID]
-	h.markDirtyLocked(automationID)
-	h.mu.Unlock()
-	h.flushSync("clear automation history")
-	return []AutomationRun{}, generation
+	defer h.mu.Unlock()
+	for _, records := range h.records {
+		if len(records) > 0 {
+			automations++
+		}
+	}
+	return h.total, automations
 }
 
 // Summary returns a bounded run summary for one automation under the recorder
@@ -459,7 +547,12 @@ func (h *RunHistory) ClearAllSnapshot() (AutomationHistoryClearResult, error) {
 	if h == nil {
 		return AutomationHistoryClearResult{}, nil
 	}
+	h.opMu.Lock()
+	defer h.opMu.Unlock()
 	h.mu.Lock()
+	oldRecords := h.records
+	oldGenerations := h.generations
+	oldTotal := h.total
 	automations := 0
 	for _, records := range h.records {
 		if len(records) > 0 {
@@ -494,7 +587,21 @@ func (h *RunHistory) ClearAllSnapshot() (AutomationHistoryClearResult, error) {
 	if h.store != nil {
 		if err := h.Flush(); err != nil {
 			utils.LogErrorf("automation run history: reset automation history: %v", err)
-			return result, err
+			h.mu.Lock()
+			h.records = oldRecords
+			h.generations = oldGenerations
+			h.total = oldTotal
+			h.resetPending = false
+			h.dirty = make(map[string]struct{}, len(oldRecords)+len(result.Generations))
+			for id := range oldRecords {
+				h.dirty[id] = struct{}{}
+			}
+			for id := range result.Generations {
+				h.dirty[id] = struct{}{}
+			}
+			h.nextIDDirty = true
+			h.mu.Unlock()
+			return AutomationHistoryClearResult{}, err
 		}
 	}
 	return result, nil
@@ -547,15 +654,6 @@ func (h *RunHistory) markDirtyLocked(automationID string) {
 		return
 	}
 	h.dirty[automationID] = struct{}{}
-}
-
-func (h *RunHistory) flushSync(action string) {
-	if h == nil || h.store == nil {
-		return
-	}
-	if err := h.Flush(); err != nil {
-		utils.LogErrorf("automation run history: %s: %v", action, err)
-	}
 }
 
 func (h *RunHistory) flushLoop() {

@@ -141,6 +141,29 @@ type AutomationHistoryClearer interface {
 	ClearAllAutomationHistory() (automations.AutomationHistoryClearResult, error)
 }
 
+// AutomationHistoryTotals reports all retained run history, including recipes
+// that are not currently published in the automation inventory.
+type AutomationHistoryTotals interface {
+	AutomationHistoryTotals() (runs, automations int)
+}
+
+// NewAutomationHistorySummaryHandler reports the authoritative bounded counts
+// used by the cleanup confirmation before clearing history.
+func NewAutomationHistorySummaryHandler(totals AutomationHistoryTotals) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if totals == nil {
+			writeAutomationHistoryClearError(w, http.StatusServiceUnavailable, "history_unavailable")
+			return
+		}
+		runs, automationCount := totals.AutomationHistoryTotals()
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(ClearAutomationHistoryResponse{
+			Runs:        runs,
+			Automations: automationCount,
+		})
+	})
+}
+
 // ClearAutomationHistoryResponse reports the bounded scope of a clear-all.
 type ClearAutomationHistoryResponse struct {
 	Runs        int `json:"runs"`

@@ -209,7 +209,8 @@ exec "$NODEHERDER_COMPOSE_BINARY" "$@"
     const nginx = fs.readFileSync(path.join(__dirname, '..', 'frontend', 'config', 'nginx.conf'), 'utf8');
     assert.doesNotMatch(nginx, /host\.docker\.internal/);
     assert.match(nginx, /upstream nodeherder_backend/);
-    assert.equal((nginx.match(/proxy_pass http:\/\/nodeherder_backend;/g) || []).length, 3);
+    assert.equal((nginx.match(/proxy_pass http:\/\/nodeherder_backend;/g) || []).length, 4);
+    assert.match(nginx, /location = \/metrics\s*\{[\s\S]*?proxy_pass http:\/\/nodeherder_backend;/);
   });
 
   await t.test('setup script shares the pinned broker image', () => {
@@ -264,7 +265,7 @@ exec "$NODEHERDER_COMPOSE_BINARY" "$@"
     for (const [name, config] of [['internal', internal], ['acme', acme]]) {
       assert.match(config, /@events path \/api\/mcp\/events/, name);
       assert.match(config, /flush_interval -1/, name);
-      assert.match(config, /@hub path \/api\/\* \/ws/, name);
+      assert.match(config, /@hub path \/api\/\* \/metrics \/ws/, name);
       assert.match(config, /reverse_proxy backend:4110/, name);
       assert.match(config, /reverse_proxy frontend:80/, name);
       assert.match(config, /header_up X-Real-IP \{remote_host\}/, name);

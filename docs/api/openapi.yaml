@@ -915,6 +915,26 @@ paths:
             text/plain:
               schema:
                 type: string
+  /api/automations/history/summary:
+    get:
+      tags: [Automations]
+      summary: Authoritative persisted automation run-history counts (spec 117/120)
+      description: Counts every retained run record and automation with records, including recipes omitted from the current inventory.
+      responses:
+        '200':
+          description: Retained run and automation counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationHistoryClearResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: History unavailable (`history_unavailable`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/automations/history/clear:
     post:
       tags: [Automations]

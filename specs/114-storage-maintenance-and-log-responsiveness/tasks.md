@@ -11,7 +11,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 - [x] T003 — Add recorder-serialized purge + controller hook (`internal/spatialhistory/recorder.go`,
   `internal/controllers/hub-controller.go`) with unit tests; IDs: FR-01/AC-01,02; depends: T002.
-  Evidence: `TestRecorderPurgeBeforeFlushesBuffersAndPrunesOldChunks`; `go test ./internal/spatialhistory/...` PASS.
+  Evidence: `TestRecorderPurgeBeforeFlushesBuffersAndPrunesOldChunks`, `TestRecorderPurgeBeforeFailsWhenFlushFails`; `go test ./internal/spatialhistory/...` PASS.
 - [x] T004 — Add `POST /api/spatial/history/purge` handler, route, usage invalidation and audit log;
   handler validation/error tests; IDs: AC-01,03,04; depends: T003.
   Evidence: `internal/api/maintenance.go`, `hub.go`; handler tests (cutoff/JSON/rate/503/500/usage invalidation) PASS.
@@ -31,7 +31,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `src/__tests__/domain/logs.test.ts` 4 tests PASS.
 - [x] T008 — Update `ConsoleViewer.vue` windowing/counts/new-message behavior; add
   `e2e/ConsoleViewer.spec.ts`; IDs: AC-12..16; depends: T007.
-  Evidence: `ConsoleViewer.vue` uses `UiSelect`; Playwright desktop 3 + mobile 1 `@responsive` PASS.
+  Evidence: `ConsoleViewer.vue` uses `UiSelect` and row-identity diff for unseen counts; Playwright desktop 4 (including 1,000-message cap while paused) + mobile 1 `@responsive` PASS.
 
 ## Handoff
 
@@ -46,6 +46,6 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - Go explicit package tests, `-race` affected packages, `go vet`, and targeted `go build`: PASS.
 - `go test ./...` / `go build ./...`: blocked by pre-existing `backend/data/device-providers` permissions;
   equivalent explicit package sets run green.
-- Frontend Node 24: Jest 186/1283 PASS, build PASS, lint 0 errors, e2e type-check PASS,
-  Playwright desktop 18 PASS, mobile 5 PASS.
-- Not run: OpenAPI Redocly lint, full desktop/mobile Playwright matrix (changed specs/component specs run only).
+- Frontend Node 24: Jest 186/1289 PASS, build PASS, lint 0 errors, e2e type-check PASS,
+  Playwright updated affected desktop/mobile suite PASS.
+- Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks.

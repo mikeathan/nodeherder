@@ -65,9 +65,11 @@ Design:
 2. Add `internal/api/system_metrics.go` handler `NewPrometheusMetricsHandler(collector)` with
    `Content-Type: text/plain; version=0.0.4; charset=utf-8`, `Cache-Control: no-store`; register
    protected `GET /metrics` in `newRouter`.
-3. Nginx: add `location = /metrics` proxy to backend with Host/forwarded headers; update
-   docs/api/openapi.yaml and docs/api/README.md (auth/exposition), docs/operations.md/setup for
-   scrape/auth note; keep no public exposure.
+3. Edge proxies: add `location = /metrics` in nginx and include `/metrics` in the Caddy TLS
+   `@hub` matcher with Host/forwarded headers; update docs/api/openapi.yaml and
+   docs/api/README.md (auth/exposition), docs/operations.md/setup for scrape/auth note; keep no
+   public exposure. Prometheus omits integration series when no integrations source is present
+   instead of reporting false unavailable/unknown values.
 4. Tests: `prometheus_test.go` formatting/no-household/escaping; API handler test for content
    type/cache/body and protected route test; existing systemhealth tests updated for new
    storage entries.
@@ -109,10 +111,10 @@ Design:
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
 | FR-01/AC-01 | repository/store/spatial/summaries/automations compact methods + tests | `TestFileSettingsRepoCompactPreservesSettings`, `TestAssistantRepoCompactPreservesConversations`, `TestFileDeviceRepoCompactFlushesAndPreservesDevices`, `TestStoreCompactPreservesChunks`, `TestStoreCompactPreservesSummaries`, `TestPersistentRunHistoryCompactFlushesAndPreservesRecords`, `TestAppStoreCompactDatabaseRoutesOwnedTargets` | PASS |
-| FR-02/AC-02,03,05 | `internal/storage/compaction/online.go`, `internal/api/system_storage.go`, `store/store.go`, `internal/hub.go` | `online_test.go` success/busy/partial/invalid; `system_storage_test.go` compact-all success/rate/busy/failure/nil; existing compact tests; storage usage test 8 entries | PASS |
+| FR-02/AC-02,03,05 | `internal/storage/compaction/online.go`, `internal/api/system_storage.go`, `store/store.go`, `internal/hub.go` | `online_test.go` success/busy/partial/invalid; `system_storage_test.go` compact-all success/rate/busy/failure/nil; existing compact tests; storage usage test 10 entries | PASS |
 | FR-03/AC-04 | `frontend/src/components/hub/settings/StorageSettings.vue`, `e2e/StorageSettings.spec.ts` | StorageSettings desktop 17 passed, mobile 5 passed including compact-all success/error/mobile layout | PASS |
-| FR-04/AC-06..09 | `internal/systemhealth/prometheus.go`, `internal/api/system_metrics.go`, nginx/docs | `prometheus_test.go`, `system_metrics_test.go`, `TestSystemHealthRouteRequiresAuthentication` (includes `/metrics`), nginx test 6 passed, docs/OpenAPI updated | PASS |
-| NFR-01..03, SC-01 | all above | race + Jest 186/1285 + lint/type-check/build + targeted Playwright | PASS |
+| FR-04/AC-06..09 | `internal/systemhealth/prometheus.go`, `internal/api/system_metrics.go`, nginx/Caddy/docs | `prometheus_test.go` (incl. nil-source omission), `system_metrics_test.go`, `TestSystemHealthRouteRequiresAuthentication` (includes `/metrics`), nginx test 6 passed, Caddy/compose routing test, docs/OpenAPI updated | PASS |
+| NFR-01..03, SC-01 | all above | race + Jest 186/1289 + lint/type-check/build + targeted Playwright | PASS |
 
 Commands actually run:
 
@@ -127,9 +129,9 @@ Commands actually run:
   - `npm run build` and `npm run build:e2e` — PASS.
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed code clean.
   - `npm run type-check:e2e` — PASS.
-  - `node --test config/nginx.test.cjs` — 6 passed.
-  - Playwright desktop `e2e/StorageSettings.spec.ts` — 17 passed; mobile — 5 passed.
-- Not run: full desktop/mobile Playwright matrix, OpenAPI Redocly lint, live Prometheus scrape against a running deployment, encrypted integration DB online compaction (out of scope/debt).
+  - `node --test config/nginx.test.cjs` — 6 passed; `scripts/manage-stack.compose.test.cjs` covers nginx/Caddy `/metrics` routing.
+  - Playwright desktop `e2e/StorageSettings.spec.ts` — 17 passed; mobile — 5 passed (post-review rerun, see spec 114 plan).
+- Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120; live Prometheus scrape against a running deployment and encrypted integration DB online compaction remain UNRUN/out of scope for spec 116 (encrypted stores completed by spec 118).
 
 ## Debt, risks, exceptions
 

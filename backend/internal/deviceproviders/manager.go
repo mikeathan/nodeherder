@@ -83,15 +83,15 @@ type managedInstance struct {
 // Manager owns configured provider workers and their shared enrollment store.
 // One manager starts at most one instance per enrollment, independent of UI clients.
 type Manager struct {
-	mu             sync.Mutex
-	ctx            context.Context
-	cancel         context.CancelFunc
-	store          enrollmentStore
-	drivers        map[string]Driver
-	workers        map[string]*managedInstance
-	closed         bool
-	storeCloseOnce sync.Once
-	storeCloseErr  error
+	mu           sync.Mutex
+	ctx          context.Context
+	cancel       context.CancelFunc
+	store        enrollmentStore
+	drivers      map[string]Driver
+	workers      map[string]*managedInstance
+	closed       bool
+	storeCloseMu sync.Mutex
+	storeClosed  bool
 }
 
 // NewManager validates all persisted enrollments before starting workers. It
@@ -482,8 +482,6 @@ func (m *Manager) restart(worker *managedInstance) {
 	}
 }
 
-// Close cancels and joins all workers before closing the store. If ctx expires,
-// a later call can finish the join and close; it never silently abandons workers.
 // Snapshot opens a consistent read view of provider enrollment data for backup.
 func (m *Manager) Snapshot() (storage.Snapshot, error) {
 	return m.store.Snapshot()
@@ -498,6 +496,10 @@ func (m *Manager) Compact() (storage.CompactionResult, error) {
 	return m.store.Compact()
 }
 
+// Close cancels and joins all workers before closing the store. If ctx expires,
+// a later call can finish the join and close; it never silently abandons workers.
+// A busy store close can also be retried because success is only latched after
+// the store reports it is closed.
 func (m *Manager) Close(ctx context.Context) error {
 	if ctx == nil {
 		return errors.New("shutdown context is required")
@@ -517,6 +519,14 @@ func (m *Manager) Close(ctx context.Context) error {
 			return ctx.Err()
 		}
 	}
-	m.storeCloseOnce.Do(func() { m.storeCloseErr = m.store.Close() })
-	return m.storeCloseErr
+	m.storeCloseMu.Lock()
+	defer m.storeCloseMu.Unlock()
+	if m.storeClosed {
+		return nil
+	}
+	if err := m.store.Close(); err != nil {
+		return err
+	}
+	m.storeClosed = true
+	return nil
 }

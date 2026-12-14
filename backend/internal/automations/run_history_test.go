@@ -47,7 +47,9 @@ func TestRunHistoryBoundsAndClear(t *testing.T) {
 	if got := len(history.List("c")); got != 2 {
 		t.Fatalf("global cap changed c: %d", got)
 	}
-	history.Clear("a")
+	if err := history.Clear("a"); err != nil {
+		t.Fatalf("clear: %v", err)
+	}
 	if got := history.List("a"); len(got) != 0 {
 		t.Fatalf("clear left %d records", len(got))
 	}
@@ -168,9 +170,9 @@ func TestRunHistoryGenerationAdvancesOnClear(t *testing.T) {
 	if len(records) != 1 || generation != 0 {
 		t.Fatalf("snapshot = %+v gen %d", records, generation)
 	}
-	cleared, generation := history.ClearSnapshot("a")
-	if len(cleared) != 0 || generation != 1 {
-		t.Fatalf("clear snapshot = %+v gen %d", cleared, generation)
+	cleared, generation, err := history.ClearSnapshot("a")
+	if err != nil || len(cleared) != 0 || generation != 1 {
+		t.Fatalf("clear snapshot = %+v gen %d err %v", cleared, generation, err)
 	}
 	history.Record(automations.AutomationRun{
 		AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
@@ -266,9 +268,9 @@ func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) 
 		Origin: automations.AutomationOriginSun, Outcome: automations.AutomationOutcomeFailure,
 		Error: "line one\nline two",
 	})
-	_, generation := history.ClearSnapshot("a")
-	if generation != 1 {
-		t.Fatalf("clear generation = %d, want 1", generation)
+	_, generation, err := history.ClearSnapshot("a")
+	if err != nil || generation != 1 {
+		t.Fatalf("clear generation = %d err %v, want 1", generation, err)
 	}
 	history.Record(automations.AutomationRun{
 		AutomationID: "a", TriggerName: "action", At: base.Add(2 * time.Second),

@@ -23,6 +23,13 @@ func (f *failingSetKV) Set(key, value []byte) error {
 	return f.KeyValueDatabase.Set(key, value)
 }
 
+func (f *failingSetKV) ApplyBatch(entries []storage.KeyValueEntry, deletes [][]byte) error {
+	if f.fail.Load() {
+		return errors.New("injected batch failure")
+	}
+	return f.KeyValueDatabase.ApplyBatch(entries, deletes)
+}
+
 func TestRunHistoryStoreLoadSkipsCorruptEntriesAndRoundTrips(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "automation-history.db")
 	kv, err := storage.NewBoltKeyValueDatabase(path, runHistoryBucketName)
@@ -112,8 +119,8 @@ func TestPersistentRunHistoryClearAndRemoveAreDurableWithoutClose(t *testing.T) 
 	defer func() { _ = history.Close() }()
 
 	history.Record(AutomationRun{AutomationID: "a", TriggerName: "action", Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess})
-	if _, generation := history.ClearSnapshot("a"); generation != 1 {
-		t.Fatalf("clear generation = %d, want 1", generation)
+	if _, generation, err := history.ClearSnapshot("a"); err != nil || generation != 1 {
+		t.Fatalf("clear generation = %d err %v, want 1", generation, err)
 	}
 	entries, nextID, err := store.load()
 	if err != nil {
@@ -181,6 +188,108 @@ func TestPersistentRunHistoryRetriesFailedWriteAndSnapshotFlushes(t *testing.T) 
 	}
 	if err := history.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPersistentRunHistoryClearFailureRestoresStateAndRetries(t *testing.T) {
+	kv, err := storage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "automation-history.db"), runHistoryBucketName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingSetKV{KeyValueDatabase: kv}
+	store := &RunHistoryStore{kv: failing}
+	history, err := NewPersistentRunHistory(store, WithRunHistoryFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = history.Close() }()
+	history.Record(AutomationRun{AutomationID: "a", TriggerName: "action", Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess})
+	history.Record(AutomationRun{AutomationID: "a", TriggerName: "action", Origin: AutomationOriginManual, Outcome: AutomationOutcomeFailure})
+	history.Record(AutomationRun{AutomationID: "b", TriggerName: "sunset", Origin: AutomationOriginSun, Outcome: AutomationOutcomeSuccess})
+	if err := history.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	failing.fail.Store(true)
+	if _, _, err := history.ClearSnapshot("a"); err == nil {
+		t.Fatal("single clear concealed persistence failure")
+	}
+	if got := history.List("a"); len(got) != 2 || history.Generation("a") != 0 {
+		t.Fatalf("single clear failure changed memory: %+v gen %d", got, history.Generation("a"))
+	}
+	if got := history.Summary("a"); got.Total != 2 {
+		t.Fatalf("single clear failure changed summary: %+v", got)
+	}
+	if _, err := history.ClearAllSnapshot(); err == nil {
+		t.Fatal("clear-all concealed persistence failure")
+	}
+	if len(history.List("a")) != 2 || len(history.List("b")) != 1 {
+		t.Fatalf("clear-all failure lost memory records: a=%+v b=%+v", history.List("a"), history.List("b"))
+	}
+	if runs, automations := history.Totals(); runs != 3 || automations != 2 {
+		t.Fatalf("clear-all failure totals = %d/%d, want 3/2", runs, automations)
+	}
+	entries, _, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries["a"].Records) != 2 || len(entries["b"].Records) != 1 {
+		t.Fatalf("failed clear changed persisted entries: %+v", entries)
+	}
+
+	failing.fail.Store(false)
+	result, err := history.ClearAllSnapshot()
+	if err != nil {
+		t.Fatalf("retry clear-all: %v", err)
+	}
+	if result.Runs != 3 || result.Automations != 2 {
+		t.Fatalf("retried clear result = %+v, want 3 runs across 2 automations", result)
+	}
+	if runs, automations := history.Totals(); runs != 0 || automations != 0 {
+		t.Fatalf("totals after retry = %d/%d, want 0/0", runs, automations)
+	}
+	entries, _, err = store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 {
+		t.Fatalf("retry left persisted entries: %+v", entries)
+	}
+}
+
+func TestRunHistoryStoreAtomicResetRejectsFailureWithoutPartialDelete(t *testing.T) {
+	kv, err := storage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "automation-history.db"), runHistoryBucketName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingSetKV{KeyValueDatabase: kv}
+	store := &RunHistoryStore{kv: failing}
+	if err := store.write(map[string]storedAutomationHistory{
+		"a": {Records: []AutomationRun{{ID: 1, AutomationID: "a", TriggerName: "action", At: time.Now().UTC(), Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess}}, Generation: 1},
+	}, nil, 5); err != nil {
+		t.Fatal(err)
+	}
+	failing.fail.Store(true)
+	if err := store.reset(9); err == nil {
+		t.Fatal("reset concealed persistence failure")
+	}
+	entries, nextID, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries["a"].Records) != 1 || entries["a"].Generation != 1 || nextID != 5 {
+		t.Fatalf("failed reset changed stored data: entries=%+v nextID=%d", entries, nextID)
+	}
+	failing.fail.Store(false)
+	if err := store.reset(9); err != nil {
+		t.Fatal(err)
+	}
+	entries, nextID, err = store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 0 || nextID != 9 {
+		t.Fatalf("reset retry = entries=%+v nextID=%d", entries, nextID)
 	}
 }
 

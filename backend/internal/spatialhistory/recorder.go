@@ -3,6 +3,7 @@ package spatialhistory
 import (
 	"context"
 	"errors"
+	"fmt"
 	"sync"
 	"time"
 
@@ -151,15 +152,20 @@ func (r *Recorder) worker() {
 	for {
 		select {
 		case <-r.ctx.Done():
-			r.flushAll()
+			_ = r.flushAll()
 			_ = r.repo.Close()
 			return
 		case frame := <-r.queue:
 			r.handle(frame)
 		case request := <-r.purge:
 			// Flush first so pre-cutoff buffered points are stored and then removed by
-			// the prune instead of being written after the purge returns.
-			r.flushAll()
+			// the prune instead of being written after the purge returns. A failed
+			// flush must fail the purge rather than acknowledge while old buffered
+			// points remain pending.
+			if err := r.flushAll(); err != nil {
+				request.result <- fmt.Errorf("flush spatial history before purge: %w", err)
+				continue
+			}
 			request.result <- r.repo.Prune(request.before)
 		case <-ticker.C:
 			r.tick()
@@ -216,9 +222,9 @@ func (r *Recorder) dailyCount(device string, at time.Time) int {
 	return r.daily[dayKey{device: device, day: at.UTC().Format("2006-01-02")}]
 }
 
-func (r *Recorder) flush(device string, state *sourceState) {
+func (r *Recorder) flush(device string, state *sourceState) error {
 	if len(state.buffer) == 0 {
-		return
+		return nil
 	}
 	chunk := Chunk{
 		Session: state.session,
@@ -230,10 +236,11 @@ func (r *Recorder) flush(device string, state *sourceState) {
 	if err := r.repo.SaveChunk(device, chunk); err != nil {
 		// Keep the buffer so the next tick can retry instead of silently losing the session slice.
 		utils.LogErrorf("spatial history: save %s: %v", device, err)
-		return
+		return fmt.Errorf("save %s chunk: %w", device, err)
 	}
 	state.buffer = nil
 	state.chunkStart = time.Now().UTC()
+	return nil
 }
 
 func (r *Recorder) closeSession(device string) {
@@ -241,14 +248,18 @@ func (r *Recorder) closeSession(device string) {
 	if state == nil {
 		return
 	}
-	r.flush(device, state)
+	_ = r.flush(device, state)
 	delete(r.sources, device)
 }
 
-func (r *Recorder) flushAll() {
+func (r *Recorder) flushAll() error {
+	var errs []error
 	for device, state := range r.sources {
-		r.flush(device, state)
+		if err := r.flush(device, state); err != nil {
+			errs = append(errs, err)
+		}
 	}
+	return errors.Join(errs...)
 }
 
 func (r *Recorder) tick() {
@@ -257,7 +268,7 @@ func (r *Recorder) tick() {
 		// A still target stops producing frames; flush its buffered chunk on time instead of
 		// leaving recent points unqueryable until the session eventually closes.
 		if len(state.buffer) > 0 && now.Sub(state.chunkStart) >= chunkInterval {
-			r.flush(device, state)
+			_ = r.flush(device, state)
 		}
 		if now.Sub(state.lastSeen) >= sourceIdleClose {
 			r.closeSession(device)

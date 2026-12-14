@@ -678,12 +678,18 @@ func TestClearAutomationHistoryRouteRequiresAuthentication(t *testing.T) {
 	})
 	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
 	require.NoError(t, err)
-	r := httptest.NewRequest(http.MethodPost, "/api/automations/history/clear", nil)
-	r.RemoteAddr = "203.0.113.9:5000"
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, r)
-	require.Equal(t, http.StatusUnauthorized, w.Code)
+	for _, request := range []struct{ method, path string }{
+		{http.MethodGet, "/api/automations/history/summary"},
+		{http.MethodPost, "/api/automations/history/clear"},
+	} {
+		r := httptest.NewRequest(request.method, request.path, nil)
+		r.RemoteAddr = "203.0.113.9:5000"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		require.Equal(t, http.StatusUnauthorized, w.Code, request.path)
+	}
 	require.Len(t, h.Hub.AutomationHistory().List("a"), 1)
+	require.Equal(t, 1, h.Hub.AutomationHistory().Summary("a").Total)
 }
 
 // envString returns a trimmed environment value or fallback when it is empty.

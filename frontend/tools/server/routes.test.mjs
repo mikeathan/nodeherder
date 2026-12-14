@@ -101,12 +101,17 @@ test('automation history clear returns counts and broadcasts convergence', async
   const automationId = '0x0000000000000013';
   appendAutomationRun({ automationId, triggerName: 'presence', origin: 'device', outcome: 'success' });
   appendAutomationRun({ automationId, triggerName: 'presence', origin: 'manual', outcome: 'failure', error: 'fixture failure' });
+  appendAutomationRun({ automationId: 'hidden-recipe', triggerName: 'sunset', origin: 'sun', outcome: 'success' });
+  const summary = await (await fetch(`${base}/api/automations/history/summary`)).json();
+  assert.deepEqual(summary, { runs: 3, automations: 2 });
   frames = frames.filter((frame) => frame.type !== 'automationHistoryCleared');
   await post('/api/automations/history/clear');
-  const cleared = await waitFor('automationHistoryCleared', (payload) => payload.runs === 2);
-  assert.equal(cleared.payload.automations, 1);
+  const cleared = await waitFor('automationHistoryCleared', (payload) => payload.runs === 3);
+  assert.equal(cleared.payload.automations, 2);
   assert.equal(getAutomations().find((item) => item.id === automationId).run, undefined);
   assert.deepEqual(await post('/api/automations/history/clear'), { runs: 0, automations: 0 });
+  const empty = await (await fetch(`${base}/api/automations/history/summary`)).json();
+  assert.deepEqual(empty, { runs: 0, automations: 0 });
 });
 
 test('observation control publishes the new state and versions increase', async () => {

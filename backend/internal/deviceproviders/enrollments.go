@@ -54,9 +54,9 @@ type enrollmentRecord struct {
 // EnrollmentRepository owns a separate encrypted database for provider settings.
 // It has no dependency on the optional HTTP integration service's lifecycle.
 type EnrollmentRepository struct {
-	storage   *repository.IntegrationRepository
-	closeOnce sync.Once
-	closeErr  error
+	storage *repository.IntegrationRepository
+	closeMu sync.Mutex
+	closed  bool
 }
 
 // OpenEnrollments opens the device-providers child of dataDirectory using its
@@ -77,10 +77,19 @@ func OpenEnrollments(dataDirectory string, keyring repository.IntegrationKeyring
 	return r, nil
 }
 
-// Close releases the database handle and is safe to call repeatedly.
+// Close releases the database handle and is safe to call repeatedly. A busy
+// close (for example, an open backup snapshot) can be retried once it clears.
 func (r *EnrollmentRepository) Close() error {
-	r.closeOnce.Do(func() { r.closeErr = r.storage.Close() })
-	return r.closeErr
+	r.closeMu.Lock()
+	defer r.closeMu.Unlock()
+	if r.closed {
+		return nil
+	}
+	if err := r.storage.Close(); err != nil {
+		return err
+	}
+	r.closed = true
+	return nil
 }
 
 // Compact rewrites the encrypted provider enrollment database in place, keeping

@@ -151,7 +151,8 @@ func DegradedService(code string) *Service {
 	return &Service{availability: model.Fail(code, message)}
 }
 
-// ready rejects actions when startup failed or the service has already closed.
+// ready rejects actions when startup failed or the service has already
+// closed. The caller holds s.mu.
 func (s *Service) ready() error {
 	if s.availability != nil {
 		return s.availability
@@ -162,7 +163,6 @@ func (s *Service) ready() error {
 	return nil
 }
 
-// Close cancels and joins work before closing the database; a deadline leaves active writers intact.
 // Snapshot opens a consistent read view of integration storage for backup. A degraded
 // service has no repository and reports that rather than returning an empty archive.
 func (s *Service) Snapshot() (storage.Snapshot, error) {
@@ -185,15 +185,22 @@ func (s *Service) StorageAvailable() bool {
 // is running. It returns a bounded unavailable error for degraded, closing or
 // closed storage and never changes encryption keys or logical records.
 func (s *Service) Compact() (storage.CompactionResult, error) {
-	if s.repo == nil {
+	// Snapshot lifecycle state under the lock, then release it before the
+	// repository's own lifecycle gate serialises compaction with Close.
+	s.mu.Lock()
+	repo := s.repo
+	err := s.ready()
+	s.mu.Unlock()
+	if repo == nil {
 		return storage.CompactionResult{}, errors.New("integration storage is unavailable")
 	}
-	if err := s.ready(); err != nil {
+	if err != nil {
 		return storage.CompactionResult{}, err
 	}
-	return s.repo.Compact()
+	return repo.Compact()
 }
 
+// Close cancels and joins work before closing the database; a deadline leaves active writers intact.
 func (s *Service) Close(ctx context.Context) error {
 	if s.repo == nil {
 		return nil

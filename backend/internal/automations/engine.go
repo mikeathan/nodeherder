@@ -32,9 +32,10 @@ type Engine interface { // TODO: might need to move it to Models????
 	History(automationID string) []AutomationRun
 	HistoryGeneration(automationID string) uint64
 	HistorySnapshot(automationID string) ([]AutomationRun, uint64)
-	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64)
-	ClearHistory(automationID string)
+	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, error)
+	ClearHistory(automationID string) error
 	ClearAllHistorySnapshot() (AutomationHistoryClearResult, error)
+	HistoryTotals() (runs, automations int)
 	WithStorage(storage storage.Storage[Automation])
 }
 
@@ -240,20 +241,28 @@ func (a *AutomationEngine) HistorySnapshot(automationID string) ([]AutomationRun
 }
 
 // ClearHistorySnapshot clears one automation's history and returns the empty
-// snapshot with its new generation atomically.
-func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64) {
+// snapshot with its new generation atomically. A persistence failure restores
+// the prior state and is returned to the caller.
+func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, error) {
 	return a.runHistory.ClearSnapshot(automationID)
 }
 
-// ClearHistory removes one automation's in-memory run records.
-func (a *AutomationEngine) ClearHistory(automationID string) {
-	a.runHistory.Clear(automationID)
+// ClearHistory removes one automation's run records and returns any persistence
+// error after restoring the prior state.
+func (a *AutomationEngine) ClearHistory(automationID string) error {
+	return a.runHistory.Clear(automationID)
 }
 
 // ClearAllHistorySnapshot clears every automation's history and returns removed
 // counts plus new generations for connected views.
 func (a *AutomationEngine) ClearAllHistorySnapshot() (AutomationHistoryClearResult, error) {
 	return a.runHistory.ClearAllSnapshot()
+}
+
+// HistoryTotals returns the retained run count and automations with records,
+// independent of which recipes are currently published in the inventory.
+func (a *AutomationEngine) HistoryTotals() (runs, automations int) {
+	return a.runHistory.Totals()
 }
 
 func (a *AutomationEngine) Load(id string) (Automation, error) {
@@ -354,12 +363,17 @@ func (a *AutomationEngine) reload() error {
 	// A recipe removed outside the engine (file deletion, restore) must not leave a
 	// stale inventory entry behind.
 	a.readyMu.Lock()
+	var removedRejected []string
 	for id := range a.rejected {
 		if !seen[id] {
 			delete(a.rejected, id)
+			removedRejected = append(removedRejected, id)
 		}
 	}
 	a.readyMu.Unlock()
+	for _, id := range removedRejected {
+		a.runHistory.Remove(id)
+	}
 	for _, old := range a.GetAllTriggers() {
 		if !seen[old.GetId()] {
 			if err := a.removeAutomation(old.GetId(), false); err != nil {

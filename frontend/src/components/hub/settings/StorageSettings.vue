@@ -315,7 +315,7 @@
     const ok = await confirm({
       title: 'Compact all databases?',
       message:
-        'Rewrites the hub’s key-value databases to reclaim free space. Charts, device state and settings stay intact, ' +
+        'Rewrites every supported hub database to reclaim free space. Charts, device state and settings stay intact, ' +
         'but reads and writes wait briefly while each database is rewritten.',
       confirmLabel: 'Compact all databases',
     });

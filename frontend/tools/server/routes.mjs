@@ -1,5 +1,5 @@
 /* eslint-disable no-console */
-import { hubStatePayload, clearAllAutomationHistory } from './state.mjs';
+import { hubStatePayload, clearAllAutomationHistory, getAutomationHistoryTotals } from './state.mjs';
 import { appendAutomationRun } from './state.mjs';
 import { createMockToken } from './utils.mjs';
 import { registerHistoryRoute } from './history.mjs';
@@ -347,6 +347,8 @@ export function registerRoutes(app) {
     res.clearCookie('session');
     res.json({ status: 'ok' });
   });
+
+  app.get('/api/automations/history/summary', (_req, res) => res.json(getAutomationHistoryTotals()));
 
   app.post('/api/automations/history/clear', (_req, res) => {
     const result = clearAllAutomationHistory();

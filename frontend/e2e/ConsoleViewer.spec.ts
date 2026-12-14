@@ -76,3 +76,19 @@ test('announces new matching messages while follow is paused', async ({ page }) 
   await expect(page.locator('.nh-log-foot')).toContainText('following');
   await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
 });
+
+test('announces new matching messages at the 1,000-message cap while paused', { timeout: 30_000 }, async ({ page }) => {
+  await openLogs(page);
+  await pushLogs(page, { level: 'info', message: 'cap log', count: 1000 });
+  await expect(page.locator('.nh-log-foot')).toContainText('Showing latest 300 of 1000 matching');
+
+  const follow = page.getByRole('button', { name: 'Follow', exact: true });
+  await follow.click();
+  await expect(page.getByRole('button', { name: 'Paused', exact: true })).toBeVisible();
+
+  await pushLogs(page, { level: 'info', message: 'after cap' });
+  const jump = page.getByRole('button', { name: '1 new message · Jump to latest' });
+  await expect(jump).toBeVisible();
+  await expect(page.locator('.log-message').last()).toHaveText('after cap');
+  await expect(page.locator('.nh-log-foot')).toContainText('Showing latest 300 of 1000 matching');
+});

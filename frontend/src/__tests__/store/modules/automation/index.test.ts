@@ -338,11 +338,21 @@ describe('test automation module', () => {
     };
     store.commit('automations/appendRun', run);
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 3, failures: 1, lastOutcome: 'success' });
+    // A duplicate live frame must not overcount the closed-view summary.
+    store.commit('automations/appendRun', run);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 3, failures: 1, lastOutcome: 'success' });
     expect(store.getters['automations/history']('a')).toEqual([]);
+
+    // Closed-view summaries stay bounded at 100 retained runs.
+    for (let i = 0; i < 105; i++) {
+      store.commit('automations/appendRun', { ...run, id: 10 + i, outcome: i % 2 ? 'failure' : 'success' });
+    }
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 100 });
+    expect(store.getters['automations/runSummary']('a').failures).toBeLessThanOrEqual(100);
 
     store.commit('automations/openHistory', 'a');
     store.commit('automations/setHistory', { automationId: 'a', records: [] });
-    store.commit('automations/appendRun', { ...run, id: 4, outcome: 'failure', error: 'failed' });
+    store.commit('automations/appendRun', { ...run, id: 200, outcome: 'failure', error: 'failed' });
     expect(store.getters['automations/history']('a')).toHaveLength(1);
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1, lastOutcome: 'failure' });
     store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true });
@@ -362,15 +372,35 @@ describe('test automation module', () => {
         id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'failure', generation: 1,
       }],
     });
-    store.commit('automations/clearAllHistory', { runs: 1, automations: 1, generations: { a: 2 } });
+    await store.dispatch('automations/init', [
+      {
+        id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+        run: { total: 1, failures: 1, lastOutcome: 'failure' },
+      },
+      {
+        id: 'closed', type: 'device', friendlyname: 'Closed view', description: '', enabled: true, schedules: [], triggers: [],
+        run: { total: 2, failures: 0, lastOutcome: 'success' },
+      },
+    ]);
+    store.commit('automations/clearAllHistory', { runs: 3, automations: 2, generations: { a: 2, closed: 2 } });
     expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    expect(store.getters['automations/runSummary']('closed')).toBeUndefined();
     expect(store.getters['automations/history']('a')).toEqual([]);
     expect(store.getters['automations/historyLoaded']('a')).toBe(true);
-    // A late frame from the cleared generation stays rejected.
+    // A late frame from the cleared generation stays rejected, including for
+    // automations whose history view is not open.
     store.commit('automations/appendRun', {
       id: 2, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:01Z', origin: 'device', outcome: 'success', generation: 1,
     });
+    store.commit('automations/appendRun', {
+      id: 3, automationId: 'closed', triggerName: 'action', at: '2026-12-10T12:00:01Z', origin: 'device', outcome: 'success', generation: 1,
+    });
     expect(store.getters['automations/history']('a')).toEqual([]);
+    expect(store.getters['automations/runSummary']('closed')).toBeUndefined();
+    store.commit('automations/appendRun', {
+      id: 4, automationId: 'closed', triggerName: 'action', at: '2026-12-10T12:00:02Z', origin: 'device', outcome: 'success', generation: 2,
+    });
+    expect(store.getters['automations/runSummary']('closed')).toMatchObject({ total: 1, lastOutcome: 'success' });
   });
 
   test('inventory init preserves history for recipes that remain', async () => {

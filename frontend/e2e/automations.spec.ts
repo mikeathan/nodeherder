@@ -251,18 +251,23 @@ test.describe('automations', () => {
     await expect(history).toContainText('Failed');
     await history.getByRole('button', { name: 'Close', exact: true }).last().click();
 
+    // The cleanup count comes from the hub summary endpoint, not only the visible
+    // inventory rows, so recipes omitted from the inventory are still counted.
+    await page.route('**/api/automations/history/summary', (route) =>
+      route.fulfill({ contentType: 'application/json', body: JSON.stringify({ runs: 5, automations: 2 }) })
+    );
     await page.goto('/settings?section=cleanup');
     await expect(page.getByRole('heading', { level: 2, name: 'Data & cleanup', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Hub maintenance', exact: true })).toBeVisible();
     const maintenance = page.locator('.nh-card').filter({ has: page.getByRole('heading', { name: 'Hub maintenance', exact: true }) });
-    await expect(page.getByText(/1 saved run across 1 automation/)).toBeVisible();
+    await expect(page.getByText(/5 saved runs across 2 automations/)).toBeVisible();
     await expect(maintenance.getByRole('link', { name: 'Storage & retention', exact: true })).toBeVisible();
     await expect(maintenance.getByRole('link', { name: 'Logs & diagnostics', exact: true })).toBeVisible();
     await expect(page.getByText('History and archived log deletion stay on the hub roadmap')).toHaveCount(0);
 
     await page.getByRole('button', { name: 'Clear history' }).click();
     const confirmDialog = page.getByRole('dialog', { name: 'Clear all automation run history?' });
-    await expect(confirmDialog).toContainText('Permanently removes 1 saved run record across 1 automation');
+    await expect(confirmDialog).toContainText('Permanently removes 5 saved run records across 2 automations');
     await confirmDialog.getByRole('button', { name: 'Clear history' }).click();
     await expect(page.getByText('Cleared 1 run record across 1 automation.')).toBeVisible();
     await expect(page.getByText('No saved run history.')).toBeVisible();

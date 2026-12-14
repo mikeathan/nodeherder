@@ -191,6 +191,42 @@ func TestPurgeSpatialHistoryRateLimitsAndBoundsErrors(t *testing.T) {
 	}
 }
 
+type fakeAutomationHistoryTotals struct {
+	calls       int
+	runs        int
+	automations int
+}
+
+func (f *fakeAutomationHistoryTotals) AutomationHistoryTotals() (int, int) {
+	f.calls++
+	return f.runs, f.automations
+}
+
+func TestAutomationHistorySummaryReturnsAuthoritativeCounts(t *testing.T) {
+	totals := &fakeAutomationHistoryTotals{runs: 9, automations: 4}
+	handler := api.NewAutomationHistorySummaryHandler(totals)
+	req := httptest.NewRequest(http.MethodGet, "/api/automations/history/summary", nil)
+	w := httptest.NewRecorder()
+	handler.ServeHTTP(w, req)
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200: %s", w.Code, w.Body.String())
+	}
+	var response api.ClearAutomationHistoryResponse
+	if err := json.Unmarshal(w.Body.Bytes(), &response); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if response.Runs != 9 || response.Automations != 4 || totals.calls != 1 {
+		t.Fatalf("response=%+v calls=%d", response, totals.calls)
+	}
+	unavailable := api.NewAutomationHistorySummaryHandler(nil)
+	req = httptest.NewRequest(http.MethodGet, "/api/automations/history/summary", nil)
+	w = httptest.NewRecorder()
+	unavailable.ServeHTTP(w, req)
+	if w.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unavailable status = %d, want 503", w.Code)
+	}
+}
+
 type fakeAutomationHistoryClearer struct {
 	calls  int
 	result automations.AutomationHistoryClearResult

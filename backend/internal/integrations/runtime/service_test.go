@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -848,5 +849,30 @@ func TestStatusReportsShutdownAsUnavailable(t *testing.T) {
 	status := service.Status()
 	if status.Available || !strings.Contains(status.Error, "shutting down") {
 		t.Fatalf("status = %+v, want unavailable during shutdown", status)
+	}
+}
+
+func TestServiceCompactSynchronizesWithClose(t *testing.T) {
+	for i := 0; i < 8; i++ {
+		s, _ := serviceFixture(t, providerFunc(standardProvider))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			for j := 0; j < 50; j++ {
+				_, _ = s.Compact()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = s.Close(ctx)
+		}()
+		close(start)
+		wg.Wait()
 	}
 }

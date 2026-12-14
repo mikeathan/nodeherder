@@ -249,6 +249,9 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 	err := h.mqtt.Connect()
 	if err != nil {
 		utils.LogErrorf("Failed to connect to MQTT broker: %v", err)
+		// Join the persistent recorder's flush worker and release its owned
+		// store before returning nil; the caller must not close it again.
+		h.shutdownLanes()
 		return nil
 	}
 	return h
@@ -692,7 +695,11 @@ func (h *HubController) registerEventHubEvents() {
 		if err != nil {
 			return nil, err
 		}
-		records, generation := h.automationEngine.ClearHistorySnapshot(id)
+		records, generation, err := h.automationEngine.ClearHistorySnapshot(id)
+		if err != nil {
+			utils.LogErrorf("clear automation history %s failed: %v", id, err)
+			return nil, errors.New("could not clear automation history")
+		}
 		return automations.AutomationHistory{
 			AutomationID: id,
 			Records:      records,
@@ -820,10 +827,18 @@ func (h *HubController) ReloadAutomations() {
 	h.automationEngine.Initialize()
 }
 
-// ClearAutomationHistory removes one automation's in-memory run records.
+// ClearAutomationHistory removes one automation's run records.
 // Harnesses use it to isolate browser cases; the UI uses the WS clear request.
 func (h *HubController) ClearAutomationHistory(id string) {
-	h.automationEngine.ClearHistory(id)
+	if err := h.automationEngine.ClearHistory(id); err != nil {
+		utils.LogErrorf("clear automation history %s failed: %v", id, err)
+	}
+}
+
+// AutomationHistoryTotals reports all retained run records and automations,
+// including recipes omitted from the current inventory.
+func (h *HubController) AutomationHistoryTotals() (runs, automations int) {
+	return h.automationEngine.HistoryTotals()
 }
 
 // ClearAllAutomationHistory removes every automation's retained run history,

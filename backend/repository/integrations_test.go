@@ -260,3 +260,60 @@ func TestIntegrationRepositoryPreservesOpaqueNumbers(t *testing.T) {
 		t.Fatal(e)
 	}
 }
+
+func TestIntegrationRepositoryRecoversAfterFailedReopen(t *testing.T) {
+	dir := t.TempDir()
+	r, err := OpenIntegrationRepository(dir, testIntegrationKeys("a"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	if err := r.Update(func(tx *IntegrationTx) error {
+		return tx.Put("instances", "one", map[string]string{"postcode": "RECOVERED"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	path := filepath.Join(dir, "integrations.db")
+	// Simulate a compaction swap whose post-swap reopen failed and left db nil.
+	r.mu.Lock()
+	if err := r.db.Close(); err != nil {
+		r.mu.Unlock()
+		t.Fatal(err)
+	}
+	r.db = nil
+	r.mu.Unlock()
+
+	// Hold the bbolt file lock so the lazy reopen fails, then release it and
+	// prove a later ordinary operation recovers without restarting the hub.
+	blocker, err := bolt.Open(path, 0600, &bolt.Options{Timeout: time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := r.View(func(tx *IntegrationTx) error { return nil }); err == nil {
+		_ = blocker.Close()
+		t.Fatal("view succeeded while reopen was blocked")
+	}
+	if err := blocker.Close(); err != nil {
+		t.Fatal(err)
+	}
+	var got map[string]string
+	if err := r.View(func(tx *IntegrationTx) error {
+		ok, err := tx.Get("instances", "one", &got)
+		if !ok && err == nil {
+			return errors.New("missing recovered record")
+		}
+		return err
+	}); err != nil {
+		t.Fatalf("recovered view: %v", err)
+	}
+	if got["postcode"] != "RECOVERED" {
+		t.Fatalf("recovered record = %+v", got)
+	}
+	snapshot, err := r.Snapshot()
+	if err != nil {
+		t.Fatalf("recovered snapshot: %v", err)
+	}
+	if err := snapshot.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

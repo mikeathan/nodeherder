@@ -925,6 +925,18 @@ export function clearAutomationHistory(automationId) {
   automationHistoryMap.delete(automationId);
 }
 
+/** Count every retained mock automation history record. */
+export function getAutomationHistoryTotals() {
+  let runs = 0;
+  let automations = 0;
+  for (const records of automationHistoryMap.values()) {
+    if (!records.length) continue;
+    runs += records.length;
+    automations += 1;
+  }
+  return { runs, automations };
+}
+
 /** Clear every mock automation history record and return the same counts as the hub. */
 export function clearAllAutomationHistory() {
   let runs = 0;

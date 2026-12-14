@@ -6,10 +6,10 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 - [x] T001 — Add lifecycle gate, snapshot drain, idempotent Close and `Compact()` to
   `repository.IntegrationRepository`; companion tests; IDs: FR-01/AC-01,02.
-  Evidence: `TestIntegrationRepositoryCompactPreservesDataAndDrainsSnapshots`.
+  Evidence: `TestIntegrationRepositoryCompactPreservesDataAndDrainsSnapshots`, `TestIntegrationRepositoryRecoversAfterFailedReopen`.
 - [x] T002 — Add `Compact()`/availability delegation on runtime Service, EnrollmentRepository and
   Manager; tests; IDs: FR-02/AC-01,03.
-  Evidence: runtime/enrollment/manager tests listed in plan traceability.
+  Evidence: runtime/enrollment/manager tests listed in plan traceability (including race sync and busy-close retry).
 - [x] T003 — Wire integration/provider targets in hub coordinator and add storage usage entries;
   update tests; IDs: FR-02/AC-03,04.
   Evidence: `encryptedStorageCompactionTargets` + `TestEncryptedStorageCompactionTargetsSkipDegradedAndCompactOpenStores`; storage usage entries/tests.

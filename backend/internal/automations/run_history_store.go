@@ -96,36 +96,36 @@ func (s *RunHistoryStore) load() (map[string]storedAutomationHistory, uint64, er
 	return entries, meta.NextID, nil
 }
 
-// write updates or deletes entries and stores the next-id metadata. Updates are written
-// before the meta value; a partial failure leaves enough state for the next retry to
-// converge because each entry is a complete per-automation snapshot.
+// write updates or deletes entries and stores the next-id metadata in one
+// atomic transaction, so a failure cannot leave a mixture of old records and
+// cleared generations.
 func (s *RunHistoryStore) write(updates map[string]storedAutomationHistory, deletes []string, nextID uint64) error {
-	for _, id := range deletes {
-		if err := s.kv.DeleteKey([]byte(id)); err != nil {
-			return fmt.Errorf("delete automation history %q: %w", id, err)
-		}
-	}
+	entries := make([]storage.KeyValueEntry, 0, len(updates)+1)
 	for id, entry := range updates {
 		encoded, err := json.Marshal(entry)
 		if err != nil {
 			return fmt.Errorf("encode automation history %q: %w", id, err)
 		}
-		if err := s.kv.Set([]byte(id), encoded); err != nil {
-			return fmt.Errorf("write automation history %q: %w", id, err)
-		}
+		entries = append(entries, storage.KeyValueEntry{Key: []byte(id), Value: encoded})
 	}
 	metadata, err := json.Marshal(storedRunHistoryMeta{NextID: nextID})
 	if err != nil {
 		return fmt.Errorf("encode automation history metadata: %w", err)
 	}
-	if err := s.kv.Set([]byte(runHistoryMetaKey), metadata); err != nil {
-		return fmt.Errorf("write automation history metadata: %w", err)
+	entries = append(entries, storage.KeyValueEntry{Key: []byte(runHistoryMetaKey), Value: metadata})
+	deleteKeys := make([][]byte, 0, len(deletes))
+	for _, id := range deletes {
+		deleteKeys = append(deleteKeys, []byte(id))
+	}
+	if err := s.kv.ApplyBatch(entries, deleteKeys); err != nil {
+		return fmt.Errorf("write automation history: %w", err)
 	}
 	return nil
 }
 
-// reset deletes every stored automation entry and writes the next-id metadata. It is
-// used by ClearAll and leaves the database empty rather than accumulating stale keys.
+// reset deletes every stored automation entry and writes the next-id metadata in
+// one atomic transaction. It is used by ClearAll and leaves the database empty
+// rather than accumulating stale keys.
 func (s *RunHistoryStore) reset(nextID uint64) error {
 	var keys [][]byte
 	if err := s.kv.GetAll(func(key, _ []byte) error {
@@ -134,17 +134,15 @@ func (s *RunHistoryStore) reset(nextID uint64) error {
 	}); err != nil {
 		return err
 	}
-	for _, key := range keys {
-		if err := s.kv.DeleteKey(key); err != nil {
-			return fmt.Errorf("reset automation history key %q: %w", string(key), err)
-		}
-	}
 	metadata, err := json.Marshal(storedRunHistoryMeta{NextID: nextID})
 	if err != nil {
 		return fmt.Errorf("encode automation history metadata: %w", err)
 	}
-	if err := s.kv.Set([]byte(runHistoryMetaKey), metadata); err != nil {
-		return fmt.Errorf("write automation history metadata: %w", err)
+	if err := s.kv.ApplyBatch(
+		[]storage.KeyValueEntry{{Key: []byte(runHistoryMetaKey), Value: metadata}},
+		keys,
+	); err != nil {
+		return fmt.Errorf("reset automation history: %w", err)
 	}
 	return nil
 }

@@ -76,9 +76,9 @@ Actual results (2026-12-09, local):
 - Archived the external-integrations research note under `docs/archive/` and updated
   every reference.
 - `docs/api/openapi.yaml` parses as YAML (56 paths, 70 operations, 31 schemas) and every
-  internal `$ref` resolves. `npx @redocly/cli lint docs/api/openapi.yaml` reports a valid
-  description with warnings only (mostly missing `operationId`/4xx responses); no
-  OpenAPI linter is wired into CI yet.
+  internal `$ref` resolves. `npx @redocly/cli@2.92.0 lint docs/api/openapi.yaml` reports a
+  valid description with warnings only (mostly missing `operationId`/4xx responses);
+  the pinned linter is wired into the CI deployment-tooling job (spec 120).
 - A local relative-link/anchor check passed. No automated link checker is configured in
   CI; a full `lychee`/`markdown-link-check` run is UNRUN.
 - `git diff --check` is clean.

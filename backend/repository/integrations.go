@@ -220,8 +220,40 @@ func (r *IntegrationRepository) readMetadata(tx *bolt.Tx) error {
 	return nil
 }
 
-// withDB runs fn under the shared lifecycle lock after checking the handle.
+// ensureAvailable lazily reopens a handle left nil by a failed post-swap
+// reopen. It does not run while Compact/Close own lifecycleMu; a normal
+// operation that loses the race sees the closed/unavailable state on its next
+// lock acquisition.
+func (r *IntegrationRepository) ensureAvailable() error {
+	r.mu.RLock()
+	available := r.db != nil
+	closed := r.closed
+	r.mu.RUnlock()
+	if closed {
+		return ErrIntegrationDatabaseClosed
+	}
+	if available {
+		return nil
+	}
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return ErrIntegrationDatabaseClosed
+	}
+	if r.db != nil {
+		return nil
+	}
+	return r.openLockedWithTimeout(200 * time.Millisecond)
+}
+
+// withDB runs fn under the shared lifecycle lock after ensuring the handle is
+// available, lazily recovering from a transient reopen failure.
 func (r *IntegrationRepository) withDB(fn func(*bolt.DB) error) error {
+	if err := r.ensureAvailable(); err != nil {
+		return err
+	}
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 	if r.closed {
@@ -407,6 +439,9 @@ func (r *IntegrationRepository) Compact() (storage.CompactionResult, error) {
 // Snapshot opens a consistent read view of the encrypted integration database. The
 // snapshot is ciphertext; the separate keyring is not included here.
 func (r *IntegrationRepository) Snapshot() (storage.Snapshot, error) {
+	if err := r.ensureAvailable(); err != nil {
+		return storage.Snapshot{}, err
+	}
 	if err := r.acquireSnapshot(); err != nil {
 		return storage.Snapshot{}, err
 	}

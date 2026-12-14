@@ -11,15 +11,16 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 - [x] T003 — Add `RunHistoryStore` (`internal/automations/run_history_store.go`) with load/write/
   reset/snapshot/close + unit tests; IDs: FR-01/FR-02/AC-01..06; depends: T002.
-  Evidence: `run_history_store_test.go` round-trip/corrupt/write/reset + snapshot flush tests PASS.
+  Evidence: `run_history_store_test.go` round-trip/corrupt/write/reset/snapshot flush + atomic failure tests PASS.
 - [x] T004 — Extend `RunHistory` with persistent mode, async dirty flush, sync clear/remove,
   caps/corruption handling, flush/close and tests; update engine delete/retarget; IDs:
   FR-01/AC-01..05; depends: T003.
-  Evidence: `run_history.go`, `engine.go`; restart/clear/remove/caps/retry/close tests PASS; race PASS.
+  Evidence: `run_history.go`, `engine.go`; restart/clear/remove/caps/retry/close/clear-failure rollback tests PASS; race PASS.
 - [x] T005 — Wire controller option, hub open/fallback/shutdown/backup source; integration and
   restart tests; IDs: FR-02/AC-06; depends: T004.
-  Evidence: `hub-controller.go`, `hub.go`, `TestHubControllerRestoresPersistedAutomationHistory` PASS;
-  `Snapshot` flush test PASS; shutdown hook joins lanes and closes history.
+  Evidence: `hub-controller.go`, `hub.go`, `TestHubControllerRestoresPersistedAutomationHistory`,
+  `TestHubControllerConnectFailureClosesHistoryWorker` PASS; `Snapshot` flush test PASS;
+  shutdown hook joins lanes and closes history; connect failure joins worker and avoids double close.
 - [x] T006 — Update docs (operations/data file, websocket wording if stale); IDs: NH-04.
   Evidence: `docs/operations.md`, `docs/setup.md`, `docs/api/websocket-events.md`,
   `backend/docs/architecture.md`, `docs/improvement-plans/09-features.md` updated.
@@ -48,7 +49,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 ## Results
 
 - Backend explicit package tests, affected race suites, vet and targeted build: PASS.
-- Frontend Node 24: Jest 186/1285 PASS, production/e2e build PASS, lint 0 errors,
+- Frontend Node 24: Jest 186/1289 PASS, production/e2e build PASS, lint 0 errors,
   e2e type-check PASS, Playwright desktop 12 PASS, mobile 7 PASS.
-- Not run: full desktop/mobile Playwright matrix, OpenAPI lint, `go test ./...` blocked by
-  pre-existing unreadable data directory.
+- Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks;
+  `go test ./...` remains blocked by the pre-existing unreadable data directory.

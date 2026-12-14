@@ -22,7 +22,7 @@
 		}
 	}
 
-	@hub path /api/* /ws
+	@hub path /api/* /metrics /ws
 	handle @hub {
 		reverse_proxy backend:4110 {
 			header_up X-Real-IP {remote_host}
