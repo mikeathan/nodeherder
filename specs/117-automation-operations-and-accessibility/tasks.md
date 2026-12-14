@@ -12,13 +12,13 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `POST /api/automations/history/clear`, `GET /api/automations/history/summary`, `AutomationHistoryCleared` broadcast; handler/route/controller tests PASS (including hidden/omitted-recipe totals).
 - [x] T003 — Update frontend types/domain/contracts/store for summaries and clear-all event;
   Jest tests; IDs: FR-02/AC-01..03.
-  Evidence: `domain/automation-history.ts`, automation store (bounded/deduped/fenced summaries and clear-all generations); Jest 186 suites/1289 tests PASS.
+  Evidence: `domain/automation-history.ts`, automation store (bounded/deduped/fenced summaries, compact outcome ring, closed-view clears, watermark reconciliation and clear-all generations); Jest 186 suites/1292 tests PASS.
 - [x] T004 — Add polished row run/failure indicator opening history; extend Go browser fixture;
   IDs: FR-02/AC-02.
   Evidence: `AutomationList.vue`, `/__test/record-failure`; Playwright failure-row flow PASS.
 - [x] T005 — Update CleanupSection with accurate hub maintenance card/count/confirm/links;
   Node mock parity; browser coverage desktop/mobile; IDs: FR-03/AC-06,08.
-  Evidence: `CleanupSection.vue` uses authoritative `GET /api/automations/history/summary`, Node mock route/state; `routes.test.mjs` hidden-recipe totals PASS; Playwright cleanup flow desktop+mobile PASS.
+  Evidence: `CleanupSection.vue` uses authoritative `GET /api/automations/history/summary`, refreshes on live runs/before confirm, invalidates requests on unmount; Node mock route/state; `routes.test.mjs` hidden-recipe totals/watermark PASS; Playwright cleanup flow desktop+mobile PASS.
 - [x] T006 — Add axe dependency and desktop main-route axe check; triage/fix findings;
   IDs: FR-04/AC-07.
   Evidence: `@axe-core/playwright` 4.14.1; `layout.spec.ts` scan clean for serious/critical after contrast-token and accessible-name fixes.
@@ -34,5 +34,5 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 ## Results
 
 - Backend tests, affected race suites, vet and build: PASS.
-- Frontend Node 24: Jest 186/1289 PASS; lint 0 errors; type-check:e2e/build/build:e2e PASS.
-- Playwright targeted desktop/mobile and axe scan: PASS; full matrix planned in spec 120.
+- Frontend Node 24: Jest 186/1292 PASS; lint 0 errors; type-check:e2e/build/build:e2e PASS.
+- Post-review affected desktop 20 / mobile 10 Playwright and axe scan PASS; full matrix and OpenAPI lint recorded in spec 120.

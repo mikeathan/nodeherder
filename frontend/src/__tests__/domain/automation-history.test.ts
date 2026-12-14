@@ -51,7 +51,8 @@ test('validates and summarizes bounded run data', () => {
   expect(isAutomationRunSummary({ total: 1, failures: 0, lastOutcome: 'unknown' })).toBe(false);
   expect(isAutomationRunSummary(null)).toBe(false);
 
-  expect(isAutomationHistoryCleared({ runs: 3, automations: 2, generations: { a: 1 } })).toBe(true);
+  expect(isAutomationHistoryCleared({ runs: 3, automations: 2, generations: { a: 1 }, clearedThrough: 7 })).toBe(true);
+  expect(isAutomationHistoryCleared({ runs: 1, automations: 1, clearedThrough: -1 })).toBe(false);
   expect(isAutomationHistoryCleared({ runs: -1, automations: 0 })).toBe(false);
   expect(isAutomationHistoryCleared({ runs: 1, automations: 1, generations: { a: -1 } })).toBe(false);
   expect(isAutomationHistoryCleared({ runs: 1, automations: 1, generations: [] })).toBe(false);

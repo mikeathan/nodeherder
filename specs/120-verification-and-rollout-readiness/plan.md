@@ -77,9 +77,9 @@ Commands/results actually run:
 
 - OpenAPI: Docker Node 24 `npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml` — valid (124 warnings, exit 0); fixed 3 OpenAPI 3.1 `nullable` schema errors; YAML parse `.github/workflows/ci.yml`/OpenAPI OK.
 - Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.compose.test.cjs scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 106 passed, 1 skipped (`real Compose configuration` requires `NODEHERDER_COMPOSE_TESTS=1`); includes compose nginx/Caddy `/metrics` routing assertions, mock summary/clear-all test and nginx `/metrics` proxy test.
-- Frontend (`frontend/`, Node 24 Docker): Jest 186 suites / 1289 tests PASS (spec 119 run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
+- Frontend (`frontend/`, Node 24 Docker): Jest 186 suites / 1292 tests PASS (spec 119 run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
 - Full Playwright local matrix (pre-remediation baseline): desktop — 279 passed, 9 skipped (5.5 m); mobile — 109 passed (2.5 m); sequential containers, no failures.
-- Post-review affected Playwright rerun (`e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 20 tests passed after updating the cap-test assertion (initial ConsoleViewer cap test timed out on expected footer wording, then 4/4 passed); mobile — 10 passed.
+- Post-review affected Playwright rerun (`e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 20 passed; mobile — 10 passed; `e2e/StorageSettings.spec.ts` desktop 17 / mobile 5 passed.
 - Backend (`backend/`): explicit package tests `go test ./internal/... ./store/... ./repository/... ./models/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` PASS; `-race` on automations/controllers/ws/api/deviceproviders/integrations-runtime/systemhealth/compaction/store/repository PASS; `go vet` and targeted `go build` PASS.
 - Nested ESPHome module: `go test -race -count=1 ./...`, `go vet ./...` PASS (rerun after review fixes); both 3 s fuzz runs PASS (spec 119 run).
 - `git diff --check` clean.
@@ -97,6 +97,14 @@ Independent review remediation (commit after `554366b4`):
   GoDoc/docs/OpenAPI/Caddy wording cleanup.
 - Added companion tests across automations, controllers, spatial history, integrations runtime,
   device providers, repository, system health, API, frontend store/mock routes and Playwright.
+- Second independent review remediation: cloned generation maps on clear-all rollback
+  (verified across reopen); FIFO spatial work queue plus buffered/disabled session retention
+  on failed flush; migration cursor revisit of newly-created legacy buckets sorting before the
+  cursor; closed-view clear handling and retained generation fencing; `clearedThrough` run-id
+  watermark on clear responses/events preserving raced-ahead runs; bounded outcome ring for
+  exact closed summaries at cap; history observer invoked outside locks; single-transaction
+  reset flush; context-bounded controller `Shutdown`; cleanup summary refresh on live runs and
+  before confirmation plus unmount invalidation. Companion tests added in all affected domains.
 
 UNRUN external gates (not claimed):
 

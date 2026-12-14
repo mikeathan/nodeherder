@@ -1,12 +1,148 @@
 import { Module } from 'vuex';
 import { RootState } from '../../state';
-import { AutomationModuleState } from './state';
-import { AutomationHistoryCleared, AutomationHistorySnapshot, AutomationMap, Automation, Automations, AutomationRun, AutomationRunSummary } from '../../../types/automation.type';
+import { AutomationModuleState, AutomationRunSummaryEntry } from './state';
+import { AutomationHistoryCleared, AutomationHistorySnapshot, AutomationMap, Automation, Automations, AutomationOutcome, AutomationRun, AutomationRunSummary } from '../../../types/automation.type';
 import { automationPayload } from '@/contracts/automations';
-import { isAutomationHistoryCleared, isAutomationRun, isAutomationRunSummary, summarizeAutomationRuns } from '@/domain/automation-history';
+import { isAutomationHistoryCleared, isAutomationRun, isAutomationRunSummary } from '@/domain/automation-history';
 
 /** Keep the browser copy bounded even if the hub sends more (spec 071). */
 const MAX_HISTORY_PER_AUTOMATION = 100;
+
+/** Summarize bounded outcome entries directly (no full records needed). */
+function summarizeEntries(entries: readonly AutomationRunSummaryEntry[]): AutomationRunSummary | undefined {
+  if (!entries.length) return undefined;
+  let failures = 0;
+  for (const entry of entries) {
+    if (entry.outcome === 'failure') failures += 1;
+  }
+  const last = entries[entries.length - 1];
+  return {
+    total: entries.length,
+    failures,
+    ...(last.at ? { lastAt: last.at } : {}),
+    lastOutcome: last.outcome,
+  };
+}
+
+function entriesFromRecords(records: readonly AutomationRun[]): AutomationRunSummaryEntry[] {
+  return records.slice(-MAX_HISTORY_PER_AUTOMATION).map((record) => ({
+    id: record.id,
+    outcome: record.outcome,
+    at: record.at,
+  }));
+}
+
+/**
+ * Build a bounded outcome ring from an inventory summary when no per-run IDs
+ * were available. Counts are preserved; baseline entries use id 0 so a clear
+ * watermark always removes them.
+ */
+function entriesFromInventorySummary(summary: AutomationRunSummary): AutomationRunSummaryEntry[] {
+  const total = Math.min(MAX_HISTORY_PER_AUTOMATION, Math.max(0, Math.floor(summary.total)));
+  if (!total) return [];
+  const failures = Math.min(total, Math.max(0, Math.floor(summary.failures)));
+  let lastOutcome: AutomationOutcome = summary.lastOutcome ?? (failures > 0 ? 'failure' : 'success');
+  if (lastOutcome === 'failure' && failures === 0) lastOutcome = 'success';
+  if (lastOutcome === 'success' && failures === total) lastOutcome = 'failure';
+  const outcomes: AutomationOutcome[] = Array.from({ length: total }, () => 'success');
+  let remaining = failures;
+  if (lastOutcome === 'failure' && remaining > 0) {
+    outcomes[total - 1] = 'failure';
+    remaining -= 1;
+  }
+  for (let index = 0; index < total - 1 && remaining > 0; index += 1) {
+    outcomes[index] = 'failure';
+    remaining -= 1;
+  }
+  if (remaining > 0) outcomes[total - 1] = 'failure';
+  return outcomes.map((outcome, index) => ({
+    id: 0,
+    outcome,
+    at: index === total - 1 ? summary.lastAt ?? '' : '',
+  }));
+}
+
+function syncSummaryFromEntries(
+  state: AutomationModuleState,
+  id: string,
+  entries: readonly AutomationRunSummaryEntry[]
+): void {
+  const bounded = entries.slice(-MAX_HISTORY_PER_AUTOMATION);
+  if (!bounded.length) {
+    delete state.runSummaryRecent[id];
+    delete state.runSummaries[id];
+    return;
+  }
+  state.runSummaryRecent[id] = bounded;
+  state.runSummaries[id] = summarizeEntries(bounded)!;
+}
+
+function syncSummaryFromRecords(state: AutomationModuleState, id: string, records: readonly AutomationRun[]): void {
+  const entries = entriesFromRecords(records);
+  syncSummaryFromEntries(state, id, entries);
+  if (entries.length) {
+    state.runSummaryLastId[id] = Math.max(state.runSummaryLastId[id] ?? 0, entries[entries.length - 1].id);
+  }
+}
+
+/**
+ * Apply a clear to one automation's local summary/history. When a clearedThrough
+ * watermark is present, newer records that raced ahead of the clear broadcast are
+ * preserved and the summary is recomputed from them.
+ */
+function applyCleared(state: AutomationModuleState, id: string, clearedThrough: number | undefined): void {
+  const open = Boolean(state.historyOpen[id]);
+  if (clearedThrough === undefined) {
+    if (open) {
+      state.history[id] = [];
+      state.historyLoaded[id] = true;
+      delete state.historyPending[id];
+      delete state.historyError[id];
+    } else {
+      delete state.history[id];
+      delete state.historyLoaded[id];
+      delete state.historyPending[id];
+      delete state.historyError[id];
+    }
+    delete state.runSummaryRecent[id];
+    delete state.runSummaries[id];
+    delete state.runSummaryLastId[id];
+    return;
+  }
+  if (open) {
+    const combined = [...(state.history[id] ?? []), ...(state.historyPending[id] ?? [])]
+      .filter((record) => record.id > clearedThrough)
+      .sort((a, b) => a.id - b.id)
+      .slice(-MAX_HISTORY_PER_AUTOMATION);
+    state.history[id] = combined;
+    state.historyLoaded[id] = true;
+    delete state.historyPending[id];
+    delete state.historyError[id];
+    syncSummaryFromRecords(state, id, combined);
+    state.runSummaryLastId[id] = Math.max(state.runSummaryLastId[id] ?? 0, clearedThrough);
+    if (!combined.length) {
+      delete state.runSummaryRecent[id];
+      delete state.runSummaries[id];
+      state.runSummaryLastId[id] = clearedThrough;
+    }
+    return;
+  }
+  delete state.history[id];
+  delete state.historyLoaded[id];
+  delete state.historyPending[id];
+  delete state.historyError[id];
+  let entries = state.runSummaryRecent[id];
+  if (!entries && state.runSummaries[id]) entries = entriesFromInventorySummary(state.runSummaries[id]);
+  const kept = (entries ?? []).filter((entry) => entry.id > clearedThrough);
+  if (kept.length) {
+    syncSummaryFromEntries(state, id, kept);
+    state.runSummaryLastId[id] = Math.max(clearedThrough, kept[kept.length - 1].id);
+  } else {
+    delete state.runSummaryRecent[id];
+    delete state.runSummaries[id];
+    state.runSummaryLastId[id] = clearedThrough;
+  }
+}
 
 export const AutomationModule: Module<AutomationModuleState, RootState> = {
   namespaced: true,
@@ -15,6 +151,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
     automationsMap: {} as AutomationMap,
     initialized: false,
     runSummaries: {} as Record<string, AutomationRunSummary>,
+    runSummaryRecent: {} as Record<string, AutomationRunSummaryEntry[]>,
     runSummaryLastId: {} as Record<string, number>,
     history: {} as Record<string, AutomationRun[]>,
     historyLoaded: {} as Record<string, boolean>,
@@ -80,6 +217,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
     delete(state: AutomationModuleState, id: string) {
       delete state.automationsMap[id];
       delete state.runSummaries[id];
+      delete state.runSummaryRecent[id];
       delete state.runSummaryLastId[id];
     },
 
@@ -90,6 +228,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
 
       state.initialized = false;
       state.runSummaries = {};
+      state.runSummaryRecent = {};
       state.runSummaryLastId = {};
       state.history = {};
       state.historyLoaded = {};
@@ -102,23 +241,20 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
     /** Merge a snapshot with any live records already received, deduped by run id. */
     setHistory(state: AutomationModuleState, snapshot: AutomationHistorySnapshot) {
       if (!snapshot || typeof snapshot.automationId !== 'string' || !Array.isArray(snapshot.records)) return;
-      if (!state.historyOpen[snapshot.automationId]) return;
-      const current = state.historyGeneration[snapshot.automationId] ?? 0;
+      const id = snapshot.automationId;
+      const current = state.historyGeneration[id] ?? 0;
       if (snapshot.generation !== undefined && snapshot.generation < current) return;
-      if (snapshot.generation !== undefined) state.historyGeneration[snapshot.automationId] = snapshot.generation;
+      if (snapshot.generation !== undefined) state.historyGeneration[id] = snapshot.generation;
       if (snapshot.cleared) {
-        state.history[snapshot.automationId] = [];
-        state.historyLoaded[snapshot.automationId] = true;
-        delete state.historyPending[snapshot.automationId];
-        delete state.historyError[snapshot.automationId];
-        delete state.runSummaries[snapshot.automationId];
-        delete state.runSummaryLastId[snapshot.automationId];
+        // Cleared snapshots advance fencing and summaries even for closed views.
+        applyCleared(state, id, typeof snapshot.clearedThrough === 'number' ? snapshot.clearedThrough : undefined);
         return;
       }
+      if (!state.historyOpen[id]) return;
       const merged = new Map<number, AutomationRun>();
       for (const run of [
-        ...(state.history[snapshot.automationId] ?? []),
-        ...(state.historyPending[snapshot.automationId] ?? []),
+        ...(state.history[id] ?? []),
+        ...(state.historyPending[id] ?? []),
         ...snapshot.records,
       ]) {
         if (!isAutomationRun(run)) continue;
@@ -127,18 +263,17 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         if (snapshot.generation !== undefined && run.generation !== undefined && run.generation < snapshot.generation) continue;
         merged.set(run.id, run);
       }
-      delete state.historyPending[snapshot.automationId];
-      state.history[snapshot.automationId] = [...merged.values()]
+      delete state.historyPending[id];
+      const bounded = [...merged.values()]
         .sort((a, b) => a.id - b.id)
         .slice(-MAX_HISTORY_PER_AUTOMATION);
-      state.historyLoaded[snapshot.automationId] = true;
-      delete state.historyError[snapshot.automationId];
-      const summary = summarizeAutomationRuns(state.history[snapshot.automationId]);
-      if (summary.total > 0) state.runSummaries[snapshot.automationId] = summary;
-      else delete state.runSummaries[snapshot.automationId];
-      const lastId = state.history[snapshot.automationId].reduce((max, record) => Math.max(max, record.id), 0);
-      if (lastId > 0) {
-        state.runSummaryLastId[snapshot.automationId] = Math.max(state.runSummaryLastId[snapshot.automationId] ?? 0, lastId);
+      state.history[id] = bounded;
+      state.historyLoaded[id] = true;
+      delete state.historyError[id];
+      syncSummaryFromRecords(state, id, bounded);
+      if (!bounded.length) {
+        delete state.runSummaryRecent[id];
+        delete state.runSummaries[id];
       }
     },
 
@@ -162,25 +297,20 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
             .sort((a, b) => a.id - b.id)
             .slice(-MAX_HISTORY_PER_AUTOMATION);
           state.history[id] = bounded;
-          const summary = summarizeAutomationRuns(bounded);
-          if (summary.total > 0) state.runSummaries[id] = summary;
-          else delete state.runSummaries[id];
-          state.runSummaryLastId[id] = Math.max(state.runSummaryLastId[id] ?? 0, run.id);
+          syncSummaryFromRecords(state, id, bounded);
           return;
         }
       }
       const lastId = state.runSummaryLastId[id] ?? 0;
       if (run.id <= lastId) return;
+      const existing = state.runSummaryRecent[id]
+        ?? (state.runSummaries[id] ? entriesFromInventorySummary(state.runSummaries[id]) : []);
+      const entries = [
+        ...existing,
+        { id: run.id, outcome: run.outcome, at: run.at },
+      ].slice(-MAX_HISTORY_PER_AUTOMATION);
+      syncSummaryFromEntries(state, id, entries);
       state.runSummaryLastId[id] = run.id;
-      const previous = state.runSummaries[id];
-      const total = Math.min(MAX_HISTORY_PER_AUTOMATION, (previous?.total ?? 0) + 1);
-      const failures = Math.min(total, (previous?.failures ?? 0) + (run.outcome === 'failure' ? 1 : 0));
-      state.runSummaries[id] = {
-        total,
-        failures,
-        lastAt: run.at,
-        lastOutcome: run.outcome,
-      };
     },
 
     /** Mark one history dialog mounted; live appends are only kept while open. */
@@ -199,8 +329,9 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       delete state.history[id];
       delete state.historyLoaded[id];
       delete state.historyError[id];
-      delete state.historyGeneration[id];
       delete state.historyPending[id];
+      // Keep the generation (and compact summary ring) for lifecycle fencing
+      // while the dialog is closed; only the detailed cache is dropped.
     },
 
     /** Drop cached history after a hub reconnect so the next open view reloads. */
@@ -229,8 +360,6 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
 
     /** Clear every local summary/history view after the hub confirms a clear-all. */
     clearAllHistory(state: AutomationModuleState, payload: unknown) {
-      state.runSummaries = {};
-      state.runSummaryLastId = {};
       const parsed: AutomationHistoryCleared | null = isAutomationHistoryCleared(payload) ? payload : null;
       const generations = parsed?.generations ?? {};
       for (const [id, next] of Object.entries(generations)) {
@@ -238,19 +367,35 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
           state.historyGeneration[id] = Math.max(state.historyGeneration[id] ?? 0, next);
         }
       }
-      for (const id of Object.keys(state.historyOpen)) {
-        state.history[id] = [];
-        state.historyLoaded[id] = true;
-        delete state.historyPending[id];
-        delete state.historyError[id];
+      const clearedThrough = typeof parsed?.clearedThrough === 'number' ? parsed.clearedThrough : undefined;
+      if (clearedThrough === undefined) {
+        state.runSummaries = {};
+        state.runSummaryRecent = {};
+        state.runSummaryLastId = {};
+        for (const id of Object.keys(state.historyOpen)) {
+          state.history[id] = [];
+          state.historyLoaded[id] = true;
+          delete state.historyPending[id];
+          delete state.historyError[id];
+        }
+        for (const id of Object.keys(state.history)) {
+          if (state.historyOpen[id]) continue;
+          delete state.history[id];
+          delete state.historyLoaded[id];
+          delete state.historyError[id];
+          delete state.historyPending[id];
+        }
+        return;
       }
-      for (const id of Object.keys(state.history)) {
-        if (state.historyOpen[id]) continue;
-        delete state.history[id];
-        delete state.historyLoaded[id];
-        delete state.historyError[id];
-        delete state.historyPending[id];
-      }
+      const ids = new Set([
+        ...Object.keys(state.automationsMap),
+        ...Object.keys(state.runSummaries),
+        ...Object.keys(state.runSummaryRecent),
+        ...Object.keys(state.runSummaryLastId),
+        ...Object.keys(state.history),
+        ...Object.keys(state.historyOpen),
+      ]);
+      for (const id of ids) applyCleared(state, id, clearedThrough);
     },
   },
 
@@ -262,6 +407,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         if (next.has(id)) continue;
         delete state.automationsMap[id];
         delete state.runSummaries[id];
+        delete state.runSummaryRecent[id];
         delete state.runSummaryLastId[id];
         delete state.history[id];
         delete state.historyLoaded[id];
@@ -271,11 +417,15 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         delete state.historyPending[id];
       }
       state.runSummaries = {};
+      state.runSummaryRecent = {};
       state.runSummaryLastId = {};
       automations.forEach((item: Automation) => {
         const { run, ...recipe } = item;
         state.automationsMap[item.id] = recipe as Automation;
-        if (run && isAutomationRunSummary(run) && run.total > 0) state.runSummaries[item.id] = run;
+        if (run && isAutomationRunSummary(run) && run.total > 0) {
+          state.runSummaries[item.id] = run;
+          state.runSummaryRecent[item.id] = entriesFromInventorySummary(run);
+        }
       });
       state.initialized = true;
     },

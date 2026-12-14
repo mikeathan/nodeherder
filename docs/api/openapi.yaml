@@ -941,8 +941,9 @@ paths:
       summary: Clear all persisted automation run history (spec 117)
       description: >-
         Rate-limited to one request per 10 seconds. Removes every retained automation run record
-        without changing recipes or enabled state. Broadcasts automationHistoryCleared to open
-        WebSocket clients; returns counts only.
+        without changing recipes or enabled state. Broadcasts automationHistoryCleared (with
+        generations and a clearedThrough run-id watermark) to open WebSocket clients; returns
+        counts only.
       responses:
         '200':
           description: Cleared record and automation counts

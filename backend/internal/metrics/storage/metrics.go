@@ -1108,6 +1108,23 @@ func (s *MetricsRepo) migrateLegacy() error {
 			start = index
 		}
 	}
+	// Buckets sorting before the cursor were previously treated as complete,
+	// but a legacy device bucket may have been created after that pass. A
+	// completed non-empty migration has at least one nested expose bucket, so
+	// revisit earlier buckets that have no nested buckets and copy any newly
+	// arrived direct v1 keys before publishing the v2 layout marker.
+	for index := 0; index < start; index++ {
+		hasNested, err := s.hasNestedBuckets(names[index])
+		if err != nil {
+			return fmt.Errorf("inspect migrated device %s: %w", names[index], err)
+		}
+		if hasNested {
+			continue
+		}
+		if err := s.migrateDevice(names[index], nil); err != nil {
+			return err
+		}
+	}
 	for index := start; index < len(names); index++ {
 		var from []byte
 		if index == start && len(resumeAfter) > 0 {
@@ -1131,6 +1148,18 @@ func (s *MetricsRepo) migrateLegacy() error {
 	}
 	s.setMigrationState(domain.MigrationStateComplete, "")
 	return nil
+}
+
+// hasNestedBuckets reports whether a device bucket already contains a v2
+// expose sub-bucket. Completed migrations of non-empty v1 devices create one;
+// a newly-created legacy bucket sorting before a cursor has none.
+func (s *MetricsRepo) hasNestedBuckets(deviceID string) (bool, error) {
+	hasNested := false
+	err := s.kvdb.ViewNestedBucketNames(deviceID, func(string) error {
+		hasNested = true
+		return nil
+	})
+	return hasNested, err
 }
 
 func (s *MetricsRepo) migrateDevice(deviceID string, from []byte) error {

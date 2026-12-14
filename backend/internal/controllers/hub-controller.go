@@ -695,16 +695,17 @@ func (h *HubController) registerEventHubEvents() {
 		if err != nil {
 			return nil, err
 		}
-		records, generation, err := h.automationEngine.ClearHistorySnapshot(id)
+		records, generation, clearedThrough, err := h.automationEngine.ClearHistorySnapshot(id)
 		if err != nil {
 			utils.LogErrorf("clear automation history %s failed: %v", id, err)
 			return nil, errors.New("could not clear automation history")
 		}
 		return automations.AutomationHistory{
-			AutomationID: id,
-			Records:      records,
-			Generation:   generation,
-			Cleared:      true,
+			AutomationID:   id,
+			Records:        records,
+			Generation:     generation,
+			Cleared:        true,
+			ClearedThrough: clearedThrough,
 		}, nil
 	})
 
@@ -1128,7 +1129,7 @@ func (m *HubController) Shutdown(ctx context.Context) error {
 	if m == nil {
 		return nil
 	}
-	m.shutdownLanes()
+	go m.shutdownLanes()
 	if m.shutdownDone == nil {
 		return nil
 	}

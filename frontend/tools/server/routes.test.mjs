@@ -108,6 +108,7 @@ test('automation history clear returns counts and broadcasts convergence', async
   await post('/api/automations/history/clear');
   const cleared = await waitFor('automationHistoryCleared', (payload) => payload.runs === 3);
   assert.equal(cleared.payload.automations, 2);
+  assert.ok(cleared.payload.clearedThrough >= 3);
   assert.equal(getAutomations().find((item) => item.id === automationId).run, undefined);
   assert.deepEqual(await post('/api/automations/history/clear'), { runs: 0, automations: 0 });
   const empty = await (await fetch(`${base}/api/automations/history/summary`)).json();

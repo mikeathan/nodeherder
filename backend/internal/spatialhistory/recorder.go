@@ -25,6 +25,13 @@ type job struct {
 	disabled bool
 }
 
+// queuedWork is one FIFO work item for the recorder worker. Purge requests share
+// the frame queue so earlier accepted frames are always handled before a purge.
+type queuedWork struct {
+	frame job
+	purge *purgeRequest
+}
+
 type sourceState struct {
 	session    string
 	lastSeen   time.Time
@@ -32,6 +39,9 @@ type sourceState struct {
 	lastPoint  map[int]Point
 	buffer     []Point
 	capped     bool
+	// disabled keeps a failed-to-flush disabled session's buffer for retry
+	// instead of accepting new points or dropping the buffer.
+	disabled bool
 }
 
 type dayKey struct {
@@ -49,8 +59,7 @@ type Recorder struct {
 	ctx     context.Context
 	cancel  context.CancelFunc
 	wg      sync.WaitGroup
-	queue   chan job
-	purge   chan purgeRequest
+	queue   chan queuedWork
 	started sync.Once
 	stopped sync.Once
 
@@ -70,7 +79,7 @@ func NewRecorder(repo Repository, enabled func(string) bool, clock utils.Clock) 
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Recorder{
 		repo: repo, service: NewService(repo), enabled: enabled, clock: clock,
-		ctx: ctx, cancel: cancel, queue: make(chan job, 256), purge: make(chan purgeRequest),
+		ctx: ctx, cancel: cancel, queue: make(chan queuedWork, 256),
 		sources: make(map[string]*sourceState), daily: make(map[dayKey]int),
 	}
 }
@@ -110,7 +119,7 @@ func (r *Recorder) Observe(frame *devices.SpatialFrame) {
 		targets = append(targets, rawTarget{slot: target.ID, x: x, y: y, active: true})
 	}
 	select {
-	case r.queue <- job{device: frame.Id, at: frame.At, targets: targets, active: active, disabled: disabled}:
+	case r.queue <- queuedWork{frame: job{device: frame.Id, at: frame.At, targets: targets, active: active, disabled: disabled}}:
 	default:
 	}
 }
@@ -132,8 +141,10 @@ func (r *Recorder) PurgeBefore(before time.Time) error {
 		return errors.New("spatial history purge cutoff is required")
 	}
 	request := purgeRequest{before: before, result: make(chan error, 1)}
+	// Enqueue the purge in the same FIFO as frames so every frame accepted before
+	// this request is handled (and its buffered points flushed/pruned) first.
 	select {
-	case r.purge <- request:
+	case r.queue <- queuedWork{purge: &request}:
 	case <-r.ctx.Done():
 		return context.Canceled
 	}
@@ -155,22 +166,28 @@ func (r *Recorder) worker() {
 			_ = r.flushAll()
 			_ = r.repo.Close()
 			return
-		case frame := <-r.queue:
-			r.handle(frame)
-		case request := <-r.purge:
-			// Flush first so pre-cutoff buffered points are stored and then removed by
-			// the prune instead of being written after the purge returns. A failed
-			// flush must fail the purge rather than acknowledge while old buffered
-			// points remain pending.
-			if err := r.flushAll(); err != nil {
-				request.result <- fmt.Errorf("flush spatial history before purge: %w", err)
-				continue
+		case item := <-r.queue:
+			if item.purge != nil {
+				r.handlePurge(item.purge)
+			} else {
+				r.handle(item.frame)
 			}
-			request.result <- r.repo.Prune(request.before)
 		case <-ticker.C:
 			r.tick()
 		}
 	}
+}
+
+func (r *Recorder) handlePurge(request *purgeRequest) {
+	// Flush first so pre-cutoff buffered points are stored and then removed by
+	// the prune instead of being written after the purge returns. A failed flush
+	// must fail the purge rather than acknowledge while old buffered points
+	// remain pending.
+	if err := r.flushAll(); err != nil {
+		request.result <- fmt.Errorf("flush spatial history before purge: %w", err)
+		return
+	}
+	request.result <- r.repo.Prune(request.before)
 }
 
 func (r *Recorder) handle(frame job) {
@@ -179,8 +196,21 @@ func (r *Recorder) handle(frame job) {
 		state.lastSeen = frame.at
 	}
 	if frame.disabled {
+		if state != nil {
+			state.disabled = true
+		}
 		r.closeSession(frame.device)
 		return
+	}
+	if state != nil && state.disabled {
+		// The device was disabled but its buffered session failed to save. Retry
+		// that flush before accepting new points; on failure keep the buffer and
+		// remain disabled so a later frame/tick can retry.
+		if err := r.flush(frame.device, state); err != nil {
+			return
+		}
+		delete(r.sources, frame.device)
+		state = nil
 	}
 	if len(frame.targets) == 0 {
 		// A complete frame with no active flag set is the firmware clearing the slots. An active
@@ -248,7 +278,11 @@ func (r *Recorder) closeSession(device string) {
 	if state == nil {
 		return
 	}
-	_ = r.flush(device, state)
+	if err := r.flush(device, state); err != nil {
+		// Keep the state and buffer so a later tick/frame retries instead of
+		// silently losing the session slice on transient storage failure.
+		return
+	}
 	delete(r.sources, device)
 }
 

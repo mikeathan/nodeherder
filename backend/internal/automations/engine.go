@@ -32,7 +32,7 @@ type Engine interface { // TODO: might need to move it to Models????
 	History(automationID string) []AutomationRun
 	HistoryGeneration(automationID string) uint64
 	HistorySnapshot(automationID string) ([]AutomationRun, uint64)
-	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, error)
+	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, uint64, error)
 	ClearHistory(automationID string) error
 	ClearAllHistorySnapshot() (AutomationHistoryClearResult, error)
 	HistoryTotals() (runs, automations int)
@@ -243,7 +243,7 @@ func (a *AutomationEngine) HistorySnapshot(automationID string) ([]AutomationRun
 // ClearHistorySnapshot clears one automation's history and returns the empty
 // snapshot with its new generation atomically. A persistence failure restores
 // the prior state and is returned to the caller.
-func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, error) {
+func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, uint64, error) {
 	return a.runHistory.ClearSnapshot(automationID)
 }
 

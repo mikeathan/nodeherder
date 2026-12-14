@@ -2701,6 +2701,7 @@ func TestHubControllerClearAllAutomationHistoryBroadcasts(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 2, result.Runs)
 	require.Equal(t, 2, result.Automations)
+	require.GreaterOrEqual(t, result.ClearedThrough, uint64(1))
 	require.Equal(t, ws.AutomationHistoryCleared, broadcastEvent)
 	cleared, ok := broadcastPayload.(automations.AutomationHistoryClearResult)
 	require.True(t, ok)

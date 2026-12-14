@@ -13,7 +13,8 @@ import (
 
 type failingSetKV struct {
 	storage.KeyValueDatabase
-	fail atomic.Bool
+	fail       atomic.Bool
+	batchCalls atomic.Int32
 }
 
 func (f *failingSetKV) Set(key, value []byte) error {
@@ -24,6 +25,7 @@ func (f *failingSetKV) Set(key, value []byte) error {
 }
 
 func (f *failingSetKV) ApplyBatch(entries []storage.KeyValueEntry, deletes [][]byte) error {
+	f.batchCalls.Add(1)
 	if f.fail.Load() {
 		return errors.New("injected batch failure")
 	}
@@ -119,7 +121,7 @@ func TestPersistentRunHistoryClearAndRemoveAreDurableWithoutClose(t *testing.T) 
 	defer func() { _ = history.Close() }()
 
 	history.Record(AutomationRun{AutomationID: "a", TriggerName: "action", Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess})
-	if _, generation, err := history.ClearSnapshot("a"); err != nil || generation != 1 {
+	if _, generation, _, err := history.ClearSnapshot("a"); err != nil || generation != 1 {
 		t.Fatalf("clear generation = %d err %v, want 1", generation, err)
 	}
 	entries, nextID, err := store.load()
@@ -211,7 +213,7 @@ func TestPersistentRunHistoryClearFailureRestoresStateAndRetries(t *testing.T) {
 	}
 
 	failing.fail.Store(true)
-	if _, _, err := history.ClearSnapshot("a"); err == nil {
+	if _, _, _, err := history.ClearSnapshot("a"); err == nil {
 		t.Fatal("single clear concealed persistence failure")
 	}
 	if got := history.List("a"); len(got) != 2 || history.Generation("a") != 0 {
@@ -420,5 +422,105 @@ func TestPersistentRunHistoryCompactFlushesAndPreservesRecords(t *testing.T) {
 	}
 	if err := reopened.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestPersistentRunHistoryClearAllFailurePreservesGenerationsAcrossReopen(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "automation-history.db")
+	kv, err := storage.NewBoltKeyValueDatabase(path, runHistoryBucketName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failing := &failingSetKV{KeyValueDatabase: kv}
+	store := &RunHistoryStore{kv: failing}
+	history, err := NewPersistentRunHistory(store, WithRunHistoryFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	history.Record(AutomationRun{AutomationID: "a", TriggerName: "action", Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess})
+	history.Record(AutomationRun{AutomationID: "b", TriggerName: "sunset", Origin: AutomationOriginSun, Outcome: AutomationOutcomeSuccess})
+	if err := history.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	if _, generation, _, err := history.ClearSnapshot("a"); err != nil || generation != 1 {
+		t.Fatalf("clear a generation = %d err %v", generation, err)
+	}
+	history.Record(AutomationRun{AutomationID: "a", TriggerName: "action", Origin: AutomationOriginManual, Outcome: AutomationOutcomeFailure})
+	if err := history.Flush(); err != nil {
+		t.Fatal(err)
+	}
+
+	failing.fail.Store(true)
+	if _, err := history.ClearAllSnapshot(); err == nil {
+		t.Fatal("clear-all concealed persistence failure")
+	}
+	if got := history.Generation("a"); got != 1 {
+		t.Fatalf("generation after failed clear-all = %d, want restored 1", got)
+	}
+	if got := history.List("a"); len(got) != 1 || got[0].Generation != 1 {
+		t.Fatalf("restored a records = %+v, want generation 1 record", got)
+	}
+	if got := history.List("b"); len(got) != 1 || got[0].Generation != 0 {
+		t.Fatalf("restored b records = %+v, want generation 0 record", got)
+	}
+	entries, _, err := store.load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if entries["a"].Generation != 1 || len(entries["a"].Records) != 1 || entries["a"].Records[0].Generation != 1 {
+		t.Fatalf("failed clear-all changed persisted a: %+v", entries["a"])
+	}
+	if entries["b"].Generation != 0 || len(entries["b"].Records) != 1 {
+		t.Fatalf("failed clear-all changed persisted b: %+v", entries["b"])
+	}
+
+	failing.fail.Store(false)
+	if err := history.Close(); err != nil {
+		t.Fatalf("close after failed clear-all: %v", err)
+	}
+	reopenedStore, err := OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewPersistentRunHistory(reopenedStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.Generation("a"); got != 1 {
+		t.Fatalf("reopened generation = %d, want 1", got)
+	}
+	if got := reopened.List("a"); len(got) != 1 || got[0].Generation != 1 {
+		t.Fatalf("reopened a records = %+v", got)
+	}
+	if got := reopened.List("b"); len(got) != 1 || got[0].Generation != 0 {
+		t.Fatalf("reopened b records = %+v", got)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestPersistentRunHistoryClearAllUsesSingleResetTransaction(t *testing.T) {
+	kv, err := storage.NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "automation-history.db"), runHistoryBucketName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	counting := &failingSetKV{KeyValueDatabase: kv}
+	store := &RunHistoryStore{kv: counting}
+	history, err := NewPersistentRunHistory(store, WithRunHistoryFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = history.Close() }()
+	history.Record(AutomationRun{AutomationID: "a", TriggerName: "action", Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess})
+	if err := history.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	counting.batchCalls.Store(0)
+	if _, err := history.ClearAllSnapshot(); err != nil {
+		t.Fatalf("clear-all: %v", err)
+	}
+	if calls := counting.batchCalls.Load(); calls != 1 {
+		t.Fatalf("clear-all transactions = %d, want 1", calls)
 	}
 }

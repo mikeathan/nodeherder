@@ -99,6 +99,8 @@ export type AutomationHistorySnapshot = {
   generation?: number;
   /** True for the empty snapshot returned by a clear request. */
   cleared?: boolean;
+  /** Highest run id removed by the clear; newer runs raced ahead and survive. */
+  clearedThrough?: number;
 };
 
 /** Bounded per-automation health summary sent additively with inventory rows (spec 117). */
@@ -116,6 +118,8 @@ export type AutomationHistoryCleared = {
   automations: number;
   /** New per-automation generations; keys are automation ids. */
   generations?: Record<string, number>;
+  /** Highest run id removed by the clear-all; newer runs survive reconciliation. */
+  clearedThrough?: number;
 };
 
 export type TimeRange = {

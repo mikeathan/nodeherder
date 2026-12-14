@@ -170,9 +170,9 @@ func TestRunHistoryGenerationAdvancesOnClear(t *testing.T) {
 	if len(records) != 1 || generation != 0 {
 		t.Fatalf("snapshot = %+v gen %d", records, generation)
 	}
-	cleared, generation, err := history.ClearSnapshot("a")
-	if err != nil || len(cleared) != 0 || generation != 1 {
-		t.Fatalf("clear snapshot = %+v gen %d err %v", cleared, generation, err)
+	cleared, generation, clearedThrough, err := history.ClearSnapshot("a")
+	if err != nil || len(cleared) != 0 || generation != 1 || clearedThrough < 1 {
+		t.Fatalf("clear snapshot = %+v gen %d through %d err %v", cleared, generation, clearedThrough, err)
 	}
 	history.Record(automations.AutomationRun{
 		AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
@@ -268,7 +268,7 @@ func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) 
 		Origin: automations.AutomationOriginSun, Outcome: automations.AutomationOutcomeFailure,
 		Error: "line one\nline two",
 	})
-	_, generation, err := history.ClearSnapshot("a")
+	_, generation, _, err := history.ClearSnapshot("a")
 	if err != nil || generation != 1 {
 		t.Fatalf("clear generation = %d err %v, want 1", generation, err)
 	}
@@ -341,5 +341,33 @@ func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) 
 	}
 	if err := final.Close(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestRunHistoryObserverRunsOutsideOperationLock(t *testing.T) {
+	var history *automations.RunHistory
+	observed := make(chan struct{})
+	history = automations.NewRunHistory(automations.WithRunHistoryObserver(func(run automations.AutomationRun) {
+		// Clear acquires opMu; if Record still held it while invoking the
+		// observer this would deadlock.
+		if err := history.Clear("other"); err != nil {
+			t.Errorf("observer clear: %v", err)
+		}
+		close(observed)
+	}))
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		history.Record(automations.AutomationRun{AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess})
+	}()
+	select {
+	case <-done:
+	case <-time.After(2 * time.Second):
+		t.Fatal("Record blocked observer while holding operation lock")
+	}
+	select {
+	case <-observed:
+	case <-time.After(2 * time.Second):
+		t.Fatal("observer did not run")
 	}
 }

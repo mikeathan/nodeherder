@@ -947,7 +947,8 @@ export function clearAllAutomationHistory() {
     automations += 1;
   }
   automationHistoryMap.clear();
-  return { runs, automations };
+  const clearedThrough = historyRunID;
+  return clearedThrough > 0 ? { runs, automations, clearedThrough } : { runs, automations };
 }
 
 // Bridge permit join mock impl

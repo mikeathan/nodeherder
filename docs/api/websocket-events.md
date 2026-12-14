@@ -67,8 +67,8 @@ produce a reply.
 | --- | --- | --- |
 | `automations` | Array of automation objects; each may include additive bounded `run: { total, failures, lastAt?, lastOutcome? }` when retained runs exist | Load or delete result; shared state |
 | `automationUpdated` | Automation object | A trigger/automation changed |
-| `automationHistory` | `{ automationId, records, generation, cleared? }` | Reply to history load/clear; cleared broadcast to every tab |
-| `automationHistoryCleared` | `{ runs, automations, generations? }` | Broadcast after `POST /api/automations/history/clear`; open history views clear and advance generations |
+| `automationHistory` | `{ automationId, records, generation, cleared?, clearedThrough? }` | Reply to history load/clear; cleared broadcast to every tab (`clearedThrough` is the highest cleared run id watermark) |
+| `automationHistoryCleared` | `{ runs, automations, generations?, clearedThrough? }` | Broadcast after `POST /api/automations/history/clear`; views clear records up to `clearedThrough` and preserve newer raced-ahead runs |
 | `automationRun` | One `AutomationRun` record with generation | A trigger executed; failure frames also add a browser-local inbox notification and update the row summary |
 | `deviceList` | Device snapshot list | Bridge/device list changed |
 | `device` | Device object | One device reloaded |

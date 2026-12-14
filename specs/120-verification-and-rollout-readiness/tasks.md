@@ -24,6 +24,6 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `specs/README.md`, `specs/116-*`, improvement-plans README/plans; external UNRUN gates recorded in plan.md.
 - [x] T007 — Address independent review findings across specs 114–120 with focused regression
   tests and rerun affected checks; IDs: FR-02/FR-03/SC-01.
-  Evidence: plan.md "Independent review remediation" list; backend explicit + race, nested
-  module, Jest 186/1289, lint/type-check/build, mock/deployment 106 passed/1 skipped, affected
-  desktop/mobile Playwright, OpenAPI lint valid (124 warnings, exit 0).
+  Evidence: plan.md "Independent review remediation" list (two review rounds); backend
+  explicit + race, nested module, Jest 186/1292, lint/type-check/build, mock/deployment 106
+  passed/1 skipped, affected desktop/mobile Playwright, OpenAPI lint valid (124 warnings, exit 0).

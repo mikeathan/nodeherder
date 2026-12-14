@@ -1843,6 +1843,9 @@ func TestMetricsMigrationResumesFromPersistedCursor(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// A legacy device bucket created after the interrupted pass sorts before the
+	// cursor; resume must still migrate it rather than skipping it as complete.
+	writeLegacyBatch(t, resumedDB, "0-device", "temperature", base, 2)
 	probe := &probeMigrationDatabase{
 		KeyValueDatabase: resumedDB,
 		skipBucket:       "a-device",
@@ -1871,7 +1874,7 @@ func TestMetricsMigrationResumesFromPersistedCursor(t *testing.T) {
 	if cursor, err := verify.Get([]byte("metrics_migration_cursor")); err != nil || len(cursor) != 0 {
 		t.Fatalf("cursor after completion = %q, err=%v", cursor, err)
 	}
-	for device, want := range map[string]int{"a-device": 1, "b-device": 1001} {
+	for device, want := range map[string]int{"0-device": 2, "a-device": 1, "b-device": 1001} {
 		got := 0
 		from := encodeTimestampForTest(base.Add(-time.Second))
 		to := encodeTimestampForTest(base.Add(time.Hour))

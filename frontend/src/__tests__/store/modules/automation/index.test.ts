@@ -403,6 +403,95 @@ describe('test automation module', () => {
     expect(store.getters['automations/runSummary']('closed')).toMatchObject({ total: 1, lastOutcome: 'success' });
   });
 
+
+  test('cleared snapshots converge closed views and keep generation fencing', async () => {
+    await store.dispatch('automations/init', [{
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: { total: 2, failures: 1, lastOutcome: 'failure' },
+    }]);
+    const baseRun: AutomationRun = {
+      id: 5, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:05:00Z', origin: 'manual', outcome: 'success', generation: 1,
+    };
+    store.commit('automations/appendRun', baseRun);
+    // The history dialog is closed, but a clear broadcast still resets the row
+    // summary and advances the generation fence.
+    store.commit('automations/setHistory', {
+      automationId: 'a', records: [], generation: 2, cleared: true, clearedThrough: 5,
+    });
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    store.commit('automations/appendRun', { ...baseRun, id: 4, generation: 1 });
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    store.commit('automations/appendRun', { ...baseRun, id: 6, generation: 2 });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 0, lastOutcome: 'success' });
+
+    // Reopening and closing the dialog retains the generation fence.
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', { automationId: 'a', records: [{ ...baseRun, generation: 2 }], generation: 2 });
+    expect(store.getters['automations/history']('a')).toHaveLength(1);
+    store.commit('automations/closeHistory', 'a');
+    expect(store.getters['automations/history']('a')).toEqual([]);
+    store.commit('automations/appendRun', { ...baseRun, id: 7, generation: 1 });
+    expect(store.getters['automations/history']('a')).toEqual([]);
+    // A cleared snapshot from an older generation is ignored.
+    store.commit('automations/setHistory', {
+      automationId: 'a', records: [], generation: 1, cleared: true, clearedThrough: 7,
+    });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1 });
+  });
+
+  test('clear watermarks preserve newer runs that raced ahead of clear broadcasts', async () => {
+    await store.dispatch('automations/init', [
+      { id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [] },
+      { id: 'closed', type: 'device', friendlyname: 'Closed', description: '', enabled: true, schedules: [], triggers: [] },
+    ]);
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/setHistory', {
+      automationId: 'a',
+      generation: 1,
+      records: [{
+        id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'success', generation: 1,
+      }],
+    });
+    // A new-generation run arrives before the clear response/broadcast.
+    const raced: AutomationRun = {
+      id: 11, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:01:00Z', origin: 'device', outcome: 'failure', generation: 2,
+    };
+    store.commit('automations/appendRun', raced);
+    store.commit('automations/appendRun', { ...raced, automationId: 'closed', outcome: 'success' });
+    store.commit('automations/setHistory', {
+      automationId: 'a', records: [], generation: 2, cleared: true, clearedThrough: 5,
+    });
+    expect(store.getters['automations/history']('a').map((run: AutomationRun) => run.id)).toEqual([11]);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1, lastOutcome: 'failure' });
+    store.commit('automations/clearAllHistory', {
+      runs: 2, automations: 2, generations: { a: 3, closed: 2 }, clearedThrough: 10,
+    });
+    expect(store.getters['automations/history']('a').map((run: AutomationRun) => run.id)).toEqual([11]);
+    expect(store.getters['automations/runSummary']('closed')).toMatchObject({ total: 1, failures: 0, lastOutcome: 'success' });
+    // Everything at/below the watermark is removed.
+    store.commit('automations/clearAllHistory', {
+      runs: 1, automations: 1, generations: { a: 4, closed: 3 }, clearedThrough: 11,
+    });
+    expect(store.getters['automations/history']('a')).toEqual([]);
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    expect(store.getters['automations/runSummary']('closed')).toBeUndefined();
+  });
+
+  test('closed-view failure summaries stay exact after cap eviction', async () => {
+    await store.dispatch('automations/init', []);
+    const run: AutomationRun = {
+      id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'failure',
+    };
+    for (let i = 0; i < 100; i++) {
+      store.commit('automations/appendRun', { ...run, id: 1 + i });
+    }
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 100, failures: 100 });
+    for (let i = 0; i < 100; i++) {
+      store.commit('automations/appendRun', { ...run, id: 101 + i, outcome: 'success' });
+    }
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 100, failures: 0, lastOutcome: 'success' });
+  });
+
   test('inventory init preserves history for recipes that remain', async () => {
     const source: Automation = {
       id: 'old', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],

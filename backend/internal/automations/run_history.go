@@ -73,6 +73,10 @@ type AutomationHistory struct {
 	Records      []AutomationRun `json:"records"`
 	Generation   uint64          `json:"generation"`
 	Cleared      bool            `json:"cleared,omitempty"`
+	// ClearedThrough is the highest assigned run id removed by a clear; any
+	// record with a newer id raced ahead of the clear broadcast and must survive
+	// client-side reconciliation.
+	ClearedThrough uint64 `json:"clearedThrough,omitempty"`
 }
 
 // AutomationRunSummary is the bounded health summary attached to an automation
@@ -87,9 +91,10 @@ type AutomationRunSummary struct {
 // AutomationHistoryClearResult reports the records removed by a clear-all and
 // the new per-automation generations used by live history views.
 type AutomationHistoryClearResult struct {
-	Runs        int               `json:"runs"`
-	Automations int               `json:"automations"`
-	Generations map[string]uint64 `json:"generations,omitempty"`
+	Runs           int               `json:"runs"`
+	Automations    int               `json:"automations"`
+	Generations    map[string]uint64 `json:"generations,omitempty"`
+	ClearedThrough uint64            `json:"clearedThrough,omitempty"`
 }
 
 // RunObserver receives each record after it is stored. Implementations must be
@@ -301,7 +306,6 @@ func (h *RunHistory) Record(run AutomationRun) {
 	}
 	run.Error = sanitizeRunError(run.Error)
 	h.opMu.Lock()
-	defer h.opMu.Unlock()
 	h.mu.Lock()
 	run.Generation = h.generations[run.AutomationID]
 	assigned := run.ID == 0
@@ -335,6 +339,7 @@ func (h *RunHistory) Record(run AutomationRun) {
 	}
 	observer := h.observer
 	h.mu.Unlock()
+	h.opMu.Unlock()
 	if observer != nil {
 		observer(run)
 	}
@@ -464,25 +469,26 @@ func (h *RunHistory) Snapshot(automationID string) ([]AutomationRun, uint64) {
 }
 
 // ClearSnapshot clears one automation, persists the generation, and returns the
-// empty snapshot with its new generation. On persistence failure the prior state
-// is restored and the error is returned.
-func (h *RunHistory) ClearSnapshot(automationID string) ([]AutomationRun, uint64, error) {
+// empty snapshot with its new generation and the highest cleared run id. On
+// persistence failure the prior state is restored and the error is returned.
+func (h *RunHistory) ClearSnapshot(automationID string) ([]AutomationRun, uint64, uint64, error) {
 	if h == nil {
-		return []AutomationRun{}, 0, nil
+		return []AutomationRun{}, 0, 0, nil
 	}
 	h.opMu.Lock()
 	defer h.opMu.Unlock()
 	h.mu.Lock()
 	rollback := h.applyClearLocked(automationID)
 	generation := h.generations[automationID]
+	clearedThrough := h.nextID.Load()
 	h.mu.Unlock()
 	if err := h.persistNow(); err != nil {
 		h.mu.Lock()
 		h.restoreClearLocked(rollback)
 		h.mu.Unlock()
-		return []AutomationRun{}, 0, fmt.Errorf("clear automation history: %w", err)
+		return []AutomationRun{}, 0, 0, fmt.Errorf("clear automation history: %w", err)
 	}
-	return []AutomationRun{}, generation, nil
+	return []AutomationRun{}, generation, clearedThrough, nil
 }
 
 // Totals returns the retained run-record count and the number of automations
@@ -551,7 +557,10 @@ func (h *RunHistory) ClearAllSnapshot() (AutomationHistoryClearResult, error) {
 	defer h.opMu.Unlock()
 	h.mu.Lock()
 	oldRecords := h.records
-	oldGenerations := h.generations
+	oldGenerations := make(map[string]uint64, len(h.generations))
+	for id, generation := range h.generations {
+		oldGenerations[id] = generation
+	}
 	oldTotal := h.total
 	automations := 0
 	for _, records := range h.records {
@@ -577,6 +586,7 @@ func (h *RunHistory) ClearAllSnapshot() (AutomationHistoryClearResult, error) {
 			result.Generations[id] = h.generations[id]
 		}
 	}
+	result.ClearedThrough = h.nextID.Load()
 	h.records = make(map[string][]AutomationRun)
 	h.total = 0
 	if h.store != nil {
@@ -717,7 +727,7 @@ func (h *RunHistory) flushPending() error {
 	var err error
 	if reset {
 		err = h.store.reset(nextID)
-		if err == nil {
+		if err == nil && (len(updates) > 0 || len(deletes) > 0) {
 			err = h.store.write(updates, deletes, nextID)
 		}
 	} else {

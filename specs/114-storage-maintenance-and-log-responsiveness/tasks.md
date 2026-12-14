@@ -11,7 +11,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 - [x] T003 — Add recorder-serialized purge + controller hook (`internal/spatialhistory/recorder.go`,
   `internal/controllers/hub-controller.go`) with unit tests; IDs: FR-01/AC-01,02; depends: T002.
-  Evidence: `TestRecorderPurgeBeforeFlushesBuffersAndPrunesOldChunks`, `TestRecorderPurgeBeforeFailsWhenFlushFails`; `go test ./internal/spatialhistory/...` PASS.
+  Evidence: `TestRecorderPurgeBeforeFlushesBuffersAndPrunesOldChunks`, `TestRecorderPurgeBeforeFailsWhenFlushFails`, `TestRecorderPurgeBeforeOrdersQueuedFramesBeforePrune`, `TestRecorderCloseSessionRetainsBufferUntilFlushSucceeds`; `go test ./internal/spatialhistory/...` PASS.
 - [x] T004 — Add `POST /api/spatial/history/purge` handler, route, usage invalidation and audit log;
   handler validation/error tests; IDs: AC-01,03,04; depends: T003.
   Evidence: `internal/api/maintenance.go`, `hub.go`; handler tests (cutoff/JSON/rate/503/500/usage invalidation) PASS.
@@ -23,7 +23,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 - [x] T006 — Persist/resume/clear `metrics_migration_cursor` in metrics migration with injected
   failure/reopen and idempotency tests; IDs: FR-03/AC-07..11; depends: T002.
-  Evidence: `TestMetricsMigrationResumesFromPersistedCursor`, `TestMetricsMigrationIgnoresMalformedCursor`; storage suite PASS.
+  Evidence: `TestMetricsMigrationResumesFromPersistedCursor` (including a new bucket sorting before the cursor), `TestMetricsMigrationIgnoresMalformedCursor`; storage suite PASS.
 
 ## Bundle C — Bounded log viewer
 
@@ -46,6 +46,6 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - Go explicit package tests, `-race` affected packages, `go vet`, and targeted `go build`: PASS.
 - `go test ./...` / `go build ./...`: blocked by pre-existing `backend/data/device-providers` permissions;
   equivalent explicit package sets run green.
-- Frontend Node 24: Jest 186/1289 PASS, build PASS, lint 0 errors, e2e type-check PASS,
+- Frontend Node 24: Jest 186/1292 PASS, build PASS, lint 0 errors, e2e type-check PASS,
   Playwright updated affected desktop/mobile suite PASS.
 - Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks.

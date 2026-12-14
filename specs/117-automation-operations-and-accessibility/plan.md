@@ -36,15 +36,20 @@ Design:
    maps unavailable/nil to 503, persistence errors to bounded 500, and is rate-limited 1/10 s.
 3. Frontend validation/domain: add guard/summary helpers in `domain/automation-history.ts`;
    strip `run` from recipe payloads (`contracts/automations.ts`); store run summaries
-   separately, initialise from inventory, update from live `automationRun` while closed,
-   reconcile on snapshots, reset on single/all clear. `automationHistoryCleared` WS event
-   commits the clear-all mutation.
+   separately with a bounded compact outcome ring (recomputing exact failures after cap
+   eviction), initialise from inventory, update from live `automationRun` while closed,
+   reconcile on snapshots, and process cleared snapshots/broadcasts even for closed views,
+   retaining generation fencing across dialog close. Clear snapshots/events carry an optional
+   `clearedThrough` run-id watermark so a newer-generation run that races ahead survives.
+   `automationHistoryCleared` WS event commits the clear-all mutation.
 4. `AutomationList.vue`: compact failure/run indicator button with accessible label opens
    `AutomationHistoryDialog`; responsive styles reuse chips/tokens.
 5. `CleanupSection.vue`: keep browser card; add Hub maintenance card with saved-run counts
-   loaded from the hub summary endpoint (not derived from visible inventory), confirmed
-   `POST automations/history/clear`, inline success/error, loading/error/offline/busy states;
-   replace roadmap note with `RouterLink`s to Storage & retention and Logs & diagnostics.
+   loaded from the hub summary endpoint (not derived from visible inventory), refreshed on
+   live `automationRun` events and before confirmation, with unmount request invalidation;
+   confirmed `POST automations/history/clear`, inline success/error,
+   loading/error/offline/busy states; replace roadmap note with `RouterLink`s to Storage &
+   retention and Logs & diagnostics.
    Update Node mock route/state for summary and clear-all parity; keep clear enabled when the
    summary cannot load so an operator can still request a hub-side clear.
 6. Accessibility: add `@axe-core/playwright` devDependency; add desktop-only axe scan in
@@ -75,7 +80,8 @@ Design:
 
 - Additive `run` field on automation inventory; additive protected
   `GET /api/automations/history/summary` and `POST /api/automations/history/clear`, plus
-  `automationHistoryCleared` WS event. Existing history load/clear shapes unchanged.
+  `automationHistoryCleared` WS event. Clear responses/events add optional `clearedThrough`
+  watermark (generations already additive); existing history load/clear shapes unchanged.
 - No schema migration; clear-all uses the existing reset path and writes next-id metadata.
 - Version: PR already carries its single MINOR bump (`3.8.0`, spec 114).
 - Rollback: revert UI/store/route/event; persisted data remains compatible (reset writes
@@ -87,14 +93,14 @@ Design:
 | --- | --- | --- | --- |
 | FR-01/AC-01..03 | `internal/automations/{run_history,engine,inventory}.go` | `TestRunHistorySummaryAndClearAllSnapshot`, `TestEngineInventoryIncludesBoundedRunSummary`, persistent reset tests | PASS |
 | FR-02/AC-04,05 | `controllers/hub-controller.go`, `api/maintenance.go`, `hub.go`, `ws/eventhub.go` | `TestClearAutomationHistoryReturnsCounts`, `TestClearAutomationHistoryRateLimitsAndBoundsErrors`, `TestAutomationHistorySummaryReturnsAuthoritativeCounts`, `TestEngineHistoryTotalsIncludeOmittedRecipes`, `TestHubControllerClearAllAutomationHistoryBroadcasts`, `TestClearAutomationHistoryRouteRequiresAuthentication`; race suite | PASS |
-| FR-02/03/AC-06 | frontend automation store/types/domain, `CleanupSection.vue`, Node mock | Jest store/domain tests (186 suites/1289 tests); Playwright cleanup flow with authoritative summary intercept desktop+mobile | PASS |
+| FR-02/03/AC-06 | frontend automation store/types/domain, `CleanupSection.vue`, Node mock | Jest store/domain tests (186 suites/1292 tests); closed-view clear/fencing, clear-watermark race, exact cap summaries, authoritative summary refresh; Playwright cleanup flow with authoritative summary intercept desktop+mobile | PASS |
 | FR-04/AC-07,08 | `e2e/layout.spec.ts`, `package.json` | desktop axe scan clean for serious/critical across all main routes + 5 settings sections; Playwright layout/DevicesLens/DeviceDashboard/panel/Settings desktop; mobile automations/Settings/DevicesLens; lint/type-check/build | PASS |
 | NFR-01..02, SC-01 | all above | full checks recorded below | PASS |
 
 Commands actually run:
 
 - Backend (`backend/`): `go test ./internal/automations/... ./internal/api/... ./internal/controllers/... ./internal/ws/... -count=1`; `go test -race ./internal/automations/... ./internal/controllers/... ./internal/api/... ./internal/ws/... -count=1`; `go vet` and targeted `go build` — PASS.
-- Frontend (`frontend/`, Node 24 Docker): `npm test -- --runInBand` — 186 suites / 1289 tests PASS; `npm run lint` — 0 errors (116 pre-existing warnings); `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` — PASS.
+- Frontend (`frontend/`, Node 24 Docker): `npm test -- --runInBand` — 186 suites / 1292 tests PASS; `npm run lint` — 0 errors (116 pre-existing warnings); `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` — PASS.
 - Playwright desktop: `automations.spec.ts`, `Settings.spec.ts`, `DevicesLens.spec.ts`, `DeviceDashboard.spec.ts`, `panel.spec.ts`, `PanelButton.spec.ts`, `PanelDeviceSheet.spec.ts`, `layout.spec.ts` — all PASS; post-review affected rerun `automations.spec.ts`+`Settings.spec.ts` desktop 16 passed / mobile 9 passed.
 - Full desktop/mobile matrix and OpenAPI lint are recorded in spec 120 plan/tasks; live deployment scrape remains UNRUN.
 

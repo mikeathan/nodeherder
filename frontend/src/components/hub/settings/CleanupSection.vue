@@ -4,7 +4,7 @@
    * maintenance is either performed through a confirmed protected action or linked
    * to its dedicated Settings section so the two scopes are not conflated.
    */
-  import { computed, ref, watch } from 'vue';
+  import { computed, onUnmounted, ref, watch } from 'vue';
   import { store } from '@/store';
   import { get, post } from '@/contracts/api';
   import { useActivityFeed } from '@/composables/useActivityFeed';
@@ -29,10 +29,12 @@
   const historySummaryLoading = ref(false);
   const historySummaryError = ref('');
   let historySummaryRequest = 0;
+  let historyRefreshTimer: ReturnType<typeof setTimeout> | null = null;
+  let disposed = false;
 
   /** Load the hub's authoritative totals, including recipes omitted from the inventory. */
   async function loadHistorySummary() {
-    if (offline.value) return;
+    if (disposed || offline.value) return;
     const request = ++historySummaryRequest;
     historySummaryLoading.value = true;
     historySummaryError.value = '';
@@ -57,20 +59,33 @@
       ) {
         throw new Error('The hub returned an invalid run history summary.');
       }
-      if (request !== historySummaryRequest) return;
+      if (disposed || request !== historySummaryRequest) return;
       historyTotals.value = { runs: body.runs, automations: body.automations };
     } catch (cause) {
-      if (request !== historySummaryRequest) return;
+      if (disposed || request !== historySummaryRequest) return;
       historyTotals.value = null;
       historySummaryError.value = cause instanceof Error ? cause.message : 'The hub could not load saved run history.';
     } finally {
-      if (request === historySummaryRequest) historySummaryLoading.value = false;
+      if (!disposed && request === historySummaryRequest) historySummaryLoading.value = false;
     }
+  }
+
+  function scheduleHistoryRefresh() {
+    if (disposed || offline.value) return;
+    if (historyRefreshTimer !== null) clearTimeout(historyRefreshTimer);
+    historyRefreshTimer = setTimeout(() => {
+      historyRefreshTimer = null;
+      void loadHistorySummary();
+    }, 250);
   }
 
   watch(
     offline,
     (isOffline) => {
+      if (historyRefreshTimer !== null) {
+        clearTimeout(historyRefreshTimer);
+        historyRefreshTimer = null;
+      }
       if (isOffline) {
         historySummaryRequest += 1;
         historyTotals.value = null;
@@ -82,6 +97,19 @@
     },
     { immediate: true }
   );
+
+  const unsubscribeSummaryEvents = store.subscribe((mutation) => {
+    if (mutation.type === 'automations/appendRun') scheduleHistoryRefresh();
+  });
+  onUnmounted(() => {
+    disposed = true;
+    unsubscribeSummaryEvents();
+    historySummaryRequest += 1;
+    if (historyRefreshTimer !== null) {
+      clearTimeout(historyRefreshTimer);
+      historyRefreshTimer = null;
+    }
+  });
 
   async function clearNotifications() {
     if (!notifications.value.length) return;
@@ -123,6 +151,14 @@
    */
   async function clearAutomationHistory() {
     if (offline.value || historyBusy.value) return;
+    if (historyRefreshTimer !== null) {
+      clearTimeout(historyRefreshTimer);
+      historyRefreshTimer = null;
+    }
+    // Refresh before confirmation so the stated scope reflects any runs that
+    // arrived while this section stayed open.
+    await loadHistorySummary();
+    if (disposed) return;
     const totals = historyTotals.value;
     const runs = totals?.runs ?? 0;
     const automationCount = totals?.automations ?? 0;

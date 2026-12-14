@@ -353,7 +353,8 @@ export function registerRoutes(app) {
   app.post('/api/automations/history/clear', (_req, res) => {
     const result = clearAllAutomationHistory();
     broadcastMessage('automationHistoryCleared', result);
-    res.json(result);
+    const { runs, automations } = result;
+    res.json({ runs, automations });
   });
 
   app.post('/api/automation/trigger', (req, res) => {
