@@ -43,7 +43,7 @@ const (
 	DeleteAutomationTrigger = "deleteAutomationTrigger"
 	// LoadAutomationHistory requests one automation's bounded run snapshot.
 	LoadAutomationHistory = "loadAutomationHistory"
-	// ClearAutomationHistory clears one automation's in-memory run records.
+	// ClearAutomationHistory clears one automation's retained run history.
 	ClearAutomationHistory = "clearAutomationHistory"
 	// RetargetAutomation moves a missing-device recipe to a replacement host.
 	RetargetAutomation = "retargetAutomation"
@@ -356,7 +356,7 @@ func (h *eventHubImpl) OnLoadAutomationHistory(action func(p interface{}) (inter
 	h.onLoadAutomationHistory = action
 }
 
-// OnClearAutomationHistory registers the in-memory run-history clear handler.
+// OnClearAutomationHistory registers the retained run-history clear handler.
 // It returns the empty snapshot so every tab converges.
 func (h *eventHubImpl) OnClearAutomationHistory(action func(p interface{}) (interface{}, error)) {
 	h.onClearAutomationHistory = action

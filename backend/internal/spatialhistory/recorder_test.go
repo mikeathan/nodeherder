@@ -244,3 +244,32 @@ func TestRecorderCloseSessionRetainsBufferUntilFlushSucceeds(t *testing.T) {
 	}
 	recorder.Close()
 }
+
+func TestRecorderFailedNormalCloseStartsFreshSession(t *testing.T) {
+	store := newTestStore(t)
+	repo := &failingSaveRepository{Repository: store}
+	repo.failSave.Store(true)
+	recorder := NewRecorder(repo, func(string) bool { return true }, utils.NewRealClock())
+	base := time.Now().UTC().Truncate(time.Second)
+	recorder.handle(job{device: "radar", at: base, targets: []rawTarget{{slot: 1, x: 1000, y: 2000, active: true}}})
+	recorder.handle(job{device: "radar", at: base.Add(time.Second), targets: nil})
+	pending := recorder.sources["radar"]
+	if pending == nil || !pending.pendingClose || len(pending.buffer) != 1 {
+		t.Fatalf("failed normal close dropped pending session: %+v", pending)
+	}
+	repo.failSave.Store(false)
+	recorder.handle(job{device: "radar", at: base.Add(3 * time.Second), targets: []rawTarget{{slot: 1, x: 5000, y: 2000, active: true}}})
+	fresh := recorder.sources["radar"]
+	if fresh == nil || fresh == pending || fresh.pendingClose || fresh.session == pending.session || len(fresh.buffer) != 1 {
+		t.Fatalf("new frame merged into closed session: old=%+v fresh=%+v", pending, fresh)
+	}
+	recorder.handle(job{device: "radar", at: base.Add(4 * time.Second), targets: nil})
+	chunks, err := store.Chunks("radar", base.Add(-time.Minute), base.Add(time.Minute))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(chunks) != 2 || chunks[0].Session == chunks[1].Session || len(chunks[0].Points) != 1 || len(chunks[1].Points) != 1 {
+		t.Fatalf("session boundary not preserved: %+v", chunks)
+	}
+	recorder.Close()
+}

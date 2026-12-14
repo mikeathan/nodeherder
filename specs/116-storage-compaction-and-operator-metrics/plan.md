@@ -114,7 +114,7 @@ Design:
 | FR-02/AC-02,03,05 | `internal/storage/compaction/online.go`, `internal/api/system_storage.go`, `store/store.go`, `internal/hub.go` | `online_test.go` success/busy/partial/invalid; `system_storage_test.go` compact-all success/rate/busy/failure/nil; existing compact tests; storage usage test 10 entries | PASS |
 | FR-03/AC-04 | `frontend/src/components/hub/settings/StorageSettings.vue`, `e2e/StorageSettings.spec.ts` | StorageSettings desktop 17 passed, mobile 5 passed including compact-all success/error/mobile layout | PASS |
 | FR-04/AC-06..09 | `internal/systemhealth/prometheus.go`, `internal/api/system_metrics.go`, nginx/Caddy/docs | `prometheus_test.go` (incl. nil-source omission), `system_metrics_test.go`, `TestSystemHealthRouteRequiresAuthentication` (includes `/metrics`), nginx test 6 passed, Caddy/compose routing test, docs/OpenAPI updated | PASS |
-| NFR-01..03, SC-01 | all above | race + Jest 186/1292 + lint/type-check/build + targeted Playwright | PASS |
+| NFR-01..03, SC-01 | all above | race + Jest 186/1295 + lint/type-check/build + targeted Playwright | PASS |
 
 Commands actually run:
 
@@ -125,7 +125,7 @@ Commands actually run:
   - `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
   - UNRUN/BLOCKED: `go test ./...` / `go build ./...` remain blocked by the pre-existing unreadable `backend/data/device-providers` directory; explicit package set above covers all packages.
 - Frontend (`frontend/`, Node 24 via Docker because host Node is 18 and `.nvmrc` requires 24):
-  - `npm test -- --runInBand` — 186 suites / 1292 tests PASS.
+  - `npm test -- --runInBand` — 186 suites / 1295 tests PASS.
   - `npm run build` and `npm run build:e2e` — PASS.
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed code clean.
   - `npm run type-check:e2e` — PASS.

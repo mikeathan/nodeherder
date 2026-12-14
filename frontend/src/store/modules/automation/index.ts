@@ -1,7 +1,7 @@
 import { Module } from 'vuex';
 import { RootState } from '../../state';
-import { AutomationModuleState, AutomationRunSummaryEntry } from './state';
-import { AutomationHistoryCleared, AutomationHistorySnapshot, AutomationMap, Automation, Automations, AutomationOutcome, AutomationRun, AutomationRunSummary } from '../../../types/automation.type';
+import { AutomationModuleState } from './state';
+import { AutomationHistoryCleared, AutomationHistorySnapshot, AutomationMap, Automation, Automations, AutomationRun, AutomationRunSummary, AutomationRunSummaryEntry } from '../../../types/automation.type';
 import { automationPayload } from '@/contracts/automations';
 import { isAutomationHistoryCleared, isAutomationRun, isAutomationRunSummary } from '@/domain/automation-history';
 
@@ -32,34 +32,14 @@ function entriesFromRecords(records: readonly AutomationRun[]): AutomationRunSum
   }));
 }
 
-/**
- * Build a bounded outcome ring from an inventory summary when no per-run IDs
- * were available. Counts are preserved; baseline entries use id 0 so a clear
- * watermark always removes them.
- */
-function entriesFromInventorySummary(summary: AutomationRunSummary): AutomationRunSummaryEntry[] {
-  const total = Math.min(MAX_HISTORY_PER_AUTOMATION, Math.max(0, Math.floor(summary.total)));
-  if (!total) return [];
-  const failures = Math.min(total, Math.max(0, Math.floor(summary.failures)));
-  let lastOutcome: AutomationOutcome = summary.lastOutcome ?? (failures > 0 ? 'failure' : 'success');
-  if (lastOutcome === 'failure' && failures === 0) lastOutcome = 'success';
-  if (lastOutcome === 'success' && failures === total) lastOutcome = 'failure';
-  const outcomes: AutomationOutcome[] = Array.from({ length: total }, () => 'success');
-  let remaining = failures;
-  if (lastOutcome === 'failure' && remaining > 0) {
-    outcomes[total - 1] = 'failure';
-    remaining -= 1;
-  }
-  for (let index = 0; index < total - 1 && remaining > 0; index += 1) {
-    outcomes[index] = 'failure';
-    remaining -= 1;
-  }
-  if (remaining > 0) outcomes[total - 1] = 'failure';
-  return outcomes.map((outcome, index) => ({
-    id: 0,
-    outcome,
-    at: index === total - 1 ? summary.lastAt ?? '' : '',
-  }));
+/** Read the bounded real-run ring provided by the hub inventory summary. */
+function entriesFromSummary(summary: AutomationRunSummary | undefined): AutomationRunSummaryEntry[] {
+  if (!summary?.recent?.length) return [];
+  return summary.recent
+    .slice(-MAX_HISTORY_PER_AUTOMATION)
+    .map((entry) => ({ id: entry.id, outcome: entry.outcome, at: entry.at }))
+    .sort((a, b) => a.id - b.id)
+    .slice(-MAX_HISTORY_PER_AUTOMATION);
 }
 
 function syncSummaryFromEntries(
@@ -131,9 +111,7 @@ function applyCleared(state: AutomationModuleState, id: string, clearedThrough: 
   delete state.historyLoaded[id];
   delete state.historyPending[id];
   delete state.historyError[id];
-  let entries = state.runSummaryRecent[id];
-  if (!entries && state.runSummaries[id]) entries = entriesFromInventorySummary(state.runSummaries[id]);
-  const kept = (entries ?? []).filter((entry) => entry.id > clearedThrough);
+  const kept = (state.runSummaryRecent[id] ?? []).filter((entry) => entry.id > clearedThrough);
   if (kept.length) {
     syncSummaryFromEntries(state, id, kept);
     state.runSummaryLastId[id] = Math.max(clearedThrough, kept[kept.length - 1].id);
@@ -303,13 +281,29 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       }
       const lastId = state.runSummaryLastId[id] ?? 0;
       if (run.id <= lastId) return;
-      const existing = state.runSummaryRecent[id]
-        ?? (state.runSummaries[id] ? entriesFromInventorySummary(state.runSummaries[id]) : []);
-      const entries = [
-        ...existing,
-        { id: run.id, outcome: run.outcome, at: run.at },
-      ].slice(-MAX_HISTORY_PER_AUTOMATION);
-      syncSummaryFromEntries(state, id, entries);
+      const previous = state.runSummaries[id];
+      const existing = state.runSummaryRecent[id] ?? [];
+      if (existing.some((entry) => entry.id === run.id)) return;
+      const entry = { id: run.id, outcome: run.outcome, at: run.at };
+      if (previous === undefined || existing.length === previous.total) {
+        // The ring covers every retained run, so cap eviction is exact.
+        const entries = [...existing, entry].slice(-MAX_HISTORY_PER_AUTOMATION);
+        syncSummaryFromEntries(state, id, entries);
+      } else {
+        // Compatibility path for an older inventory summary without per-run
+        // entries: keep aggregate counts and still retain observed entries for
+        // future clear-watermark reconciliation.
+        const total = Math.min(MAX_HISTORY_PER_AUTOMATION, (previous.total ?? 0) + 1);
+        const failures = Math.min(total, (previous.failures ?? 0) + (run.outcome === 'failure' ? 1 : 0));
+        state.runSummaries[id] = {
+          ...previous,
+          total,
+          failures,
+          lastAt: run.at,
+          lastOutcome: run.outcome,
+        };
+        state.runSummaryRecent[id] = [...existing, entry].slice(-MAX_HISTORY_PER_AUTOMATION);
+      }
       state.runSummaryLastId[id] = run.id;
     },
 
@@ -416,15 +410,45 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
         delete state.historyGeneration[id];
         delete state.historyPending[id];
       }
-      state.runSummaries = {};
-      state.runSummaryRecent = {};
-      state.runSummaryLastId = {};
       automations.forEach((item: Automation) => {
         const { run, ...recipe } = item;
         state.automationsMap[item.id] = recipe as Automation;
-        if (run && isAutomationRunSummary(run) && run.total > 0) {
-          state.runSummaries[item.id] = run;
-          state.runSummaryRecent[item.id] = entriesFromInventorySummary(run);
+        const validRun = run && isAutomationRunSummary(run) && run.total > 0 ? run : undefined;
+        const currentGeneration = state.historyGeneration[item.id] ?? 0;
+        const inventoryGeneration = validRun?.generation ?? 0;
+        const inventoryEntries = entriesFromSummary(validRun);
+        const latestInventoryId = inventoryEntries.length ? inventoryEntries[inventoryEntries.length - 1].id : 0;
+        const localLastId = state.runSummaryLastId[item.id];
+        const localEntries = state.runSummaryRecent[item.id] ?? [];
+        let applyInventory = true;
+        if (inventoryGeneration < currentGeneration) {
+          applyInventory = false;
+        } else if (inventoryGeneration === currentGeneration) {
+          if (localLastId !== undefined && latestInventoryId < localLastId) applyInventory = false;
+          if (
+            applyInventory && localEntries.length > 0 && inventoryEntries.length === 0 &&
+            (localLastId ?? 0) > 0
+          ) {
+            // Preserve exact locally observed entries over a legacy summary
+            // that lacks per-run identities.
+            applyInventory = false;
+          }
+        }
+        if (!applyInventory) return;
+        if (inventoryGeneration > currentGeneration) {
+          state.historyGeneration[item.id] = inventoryGeneration;
+        }
+        if (validRun) {
+          state.runSummaries[item.id] = validRun;
+          if (inventoryEntries.length) {
+            state.runSummaryRecent[item.id] = inventoryEntries;
+            state.runSummaryLastId[item.id] = Math.max(state.runSummaryLastId[item.id] ?? 0, latestInventoryId);
+          } else {
+            delete state.runSummaryRecent[item.id];
+          }
+        } else {
+          delete state.runSummaries[item.id];
+          delete state.runSummaryRecent[item.id];
         }
       });
       state.initialized = true;

@@ -76,16 +76,27 @@ type AutomationHistory struct {
 	// ClearedThrough is the highest assigned run id removed by a clear; any
 	// record with a newer id raced ahead of the clear broadcast and must survive
 	// client-side reconciliation.
-	ClearedThrough uint64 `json:"clearedThrough,omitempty"`
+	ClearedThrough uint64 `json:"clearedThrough"`
+}
+
+// AutomationRunSummaryEntry is one compact retained-run identity used to keep
+// closed-view summaries exact across cap eviction and clear reconciliation.
+type AutomationRunSummaryEntry struct {
+	ID      uint64            `json:"id"`
+	Outcome AutomationOutcome `json:"outcome"`
+	At      time.Time         `json:"at"`
 }
 
 // AutomationRunSummary is the bounded health summary attached to an automation
-// inventory row. It never carries full records or unbounded error text.
+// inventory row. It never carries full records or unbounded error text; Recent
+// contains only the same bounded IDs/outcomes/timestamps.
 type AutomationRunSummary struct {
-	Total       int               `json:"total"`
-	Failures    int               `json:"failures"`
-	LastAt      *time.Time        `json:"lastAt,omitempty"`
-	LastOutcome AutomationOutcome `json:"lastOutcome,omitempty"`
+	Total       int                         `json:"total"`
+	Failures    int                         `json:"failures"`
+	LastAt      *time.Time                  `json:"lastAt,omitempty"`
+	LastOutcome AutomationOutcome           `json:"lastOutcome,omitempty"`
+	Generation  uint64                      `json:"generation,omitempty"`
+	Recent      []AutomationRunSummaryEntry `json:"recent,omitempty"`
 }
 
 // AutomationHistoryClearResult reports the records removed by a clear-all and
@@ -94,7 +105,7 @@ type AutomationHistoryClearResult struct {
 	Runs           int               `json:"runs"`
 	Automations    int               `json:"automations"`
 	Generations    map[string]uint64 `json:"generations,omitempty"`
-	ClearedThrough uint64            `json:"clearedThrough,omitempty"`
+	ClearedThrough uint64            `json:"clearedThrough"`
 }
 
 // RunObserver receives each record after it is stored. Implementations must be
@@ -153,7 +164,10 @@ func WithRunHistoryFlushInterval(interval time.Duration) RunHistoryOption {
 type RunHistory struct {
 	// opMu serializes clear/remove operations with Record so a failed persistent
 	// clear can restore the prior memory state without racing a new run.
-	opMu          sync.Mutex
+	opMu sync.Mutex
+	// observeMu preserves observer callback order for assigned run IDs without
+	// holding opMu across a potentially slow WS broadcast.
+	observeMu     sync.Mutex
 	mu            sync.Mutex
 	clock         utils.Clock
 	perAutomation int
@@ -305,6 +319,8 @@ func (h *RunHistory) Record(run AutomationRun) {
 		return
 	}
 	run.Error = sanitizeRunError(run.Error)
+	h.observeMu.Lock()
+	defer h.observeMu.Unlock()
 	h.opMu.Lock()
 	h.mu.Lock()
 	run.Generation = h.generations[run.AutomationID]
@@ -525,6 +541,10 @@ func (h *RunHistory) Summary(automationID string) AutomationRunSummary {
 			failures++
 		}
 	}
+	recent := make([]AutomationRunSummaryEntry, len(records))
+	for index, record := range records {
+		recent[index] = AutomationRunSummaryEntry{ID: record.ID, Outcome: record.Outcome, At: record.At}
+	}
 	last := records[len(records)-1]
 	at := last.At
 	return AutomationRunSummary{
@@ -532,6 +552,8 @@ func (h *RunHistory) Summary(automationID string) AutomationRunSummary {
 		Failures:    failures,
 		LastAt:      &at,
 		LastOutcome: last.Outcome,
+		Generation:  h.generations[automationID],
+		Recent:      recent,
 	}
 }
 

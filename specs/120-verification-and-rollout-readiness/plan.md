@@ -77,7 +77,7 @@ Commands/results actually run:
 
 - OpenAPI: Docker Node 24 `npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml` — valid (124 warnings, exit 0); fixed 3 OpenAPI 3.1 `nullable` schema errors; YAML parse `.github/workflows/ci.yml`/OpenAPI OK.
 - Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.compose.test.cjs scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 106 passed, 1 skipped (`real Compose configuration` requires `NODEHERDER_COMPOSE_TESTS=1`); includes compose nginx/Caddy `/metrics` routing assertions, mock summary/clear-all test and nginx `/metrics` proxy test.
-- Frontend (`frontend/`, Node 24 Docker): Jest 186 suites / 1292 tests PASS (spec 119 run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
+- Frontend (`frontend/`, Node 24 Docker): Jest 186 suites / 1295 tests PASS (spec 119 run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
 - Full Playwright local matrix (pre-remediation baseline): desktop — 279 passed, 9 skipped (5.5 m); mobile — 109 passed (2.5 m); sequential containers, no failures.
 - Post-review affected Playwright rerun (`e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 20 passed; mobile — 10 passed; `e2e/StorageSettings.spec.ts` desktop 17 / mobile 5 passed.
 - Backend (`backend/`): explicit package tests `go test ./internal/... ./store/... ./repository/... ./models/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` PASS; `-race` on automations/controllers/ws/api/deviceproviders/integrations-runtime/systemhealth/compaction/store/repository PASS; `go vet` and targeted `go build` PASS.
@@ -105,6 +105,14 @@ Independent review remediation (commit after `554366b4`):
   exact closed summaries at cap; history observer invoked outside locks; single-transaction
   reset flush; context-bounded controller `Shutdown`; cleanup summary refresh on live runs and
   before confirmation plus unmount invalidation. Companion tests added in all affected domains.
+- Third independent review remediation: revisit migration buckets no longer overwrite the
+  durable forward cursor; observer callbacks are serialized in run-ID order via a dedicated
+  mutex while state/clear locks are released; any failed session close marks pending-close so
+  new points wait/flush then start a fresh session; `clearedThrough` is always serialized
+  (including zero); inventory summaries carry bounded real recent IDs/outcomes plus generation
+  so closed summaries stay exact across cap eviction; inventory reconciliation preserves newer
+  live summaries and clear-generation fencing; stale performance-plan/API/WS/spec wording fixed.
+  Added regression tests for each and reran the full affected check matrix.
 
 UNRUN external gates (not claimed):
 

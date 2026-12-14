@@ -103,6 +103,14 @@ export type AutomationHistorySnapshot = {
   clearedThrough?: number;
 };
 
+/** One compact retained-run identity inside an inventory summary. */
+export type AutomationRunSummaryEntry = {
+  id: number;
+  outcome: AutomationOutcome;
+  /** RFC3339 timestamp from the hub. */
+  at: string;
+};
+
 /** Bounded per-automation health summary sent additively with inventory rows (spec 117). */
 export type AutomationRunSummary = {
   total: number;
@@ -110,6 +118,10 @@ export type AutomationRunSummary = {
   /** RFC3339 timestamp of the newest retained run. */
   lastAt?: string;
   lastOutcome?: AutomationOutcome;
+  /** History generation the retained records belong to. */
+  generation?: number;
+  /** Bounded retained IDs/outcomes/timestamps for exact cap/clear reconciliation. */
+  recent?: AutomationRunSummaryEntry[];
 };
 
 /** Payload broadcast after a clear-all action so open views converge (spec 117). */

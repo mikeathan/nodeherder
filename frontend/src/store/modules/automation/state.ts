@@ -1,11 +1,4 @@
-import { AutomationMap, AutomationOutcome, AutomationRun, AutomationRunSummary } from '../../../types/automation.type';
-
-/** Bounded retained outcome metadata used to recompute closed-view summaries. */
-export type AutomationRunSummaryEntry = {
-  id: number;
-  outcome: AutomationOutcome;
-  at: string;
-};
+import { AutomationMap, AutomationRun, AutomationRunSummary, AutomationRunSummaryEntry } from '../../../types/automation.type';
 
 export interface AutomationModuleState {
   automationsMap: AutomationMap;

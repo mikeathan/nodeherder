@@ -1,6 +1,7 @@
 package storage_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/binary"
 	"encoding/json"
@@ -2617,5 +2618,54 @@ func TestCloseContextReturnsWhenFinalFlushBlocked(t *testing.T) {
 	case <-blocking.finished:
 	case <-time.After(2 * time.Second):
 		t.Fatal("blocked close flush did not finish after release")
+	}
+}
+
+func TestMetricsMigrationRevisitDoesNotClobberCursor(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "metrics.db")
+	kvdb, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	clock := mocks.NewMockClock(nil)
+	base := time.Date(2026, 12, 1, 12, 0, 0, 0, time.UTC)
+	clock.SetMockTime(base.Add(time.Hour))
+	writeLegacyBatch(t, kvdb, "a-device", "temperature", base, 1)
+	writeLegacyBatch(t, kvdb, "b-device", "temperature", base, 1001)
+	failing := &failWriteBatchAfter{KeyValueDatabase: kvdb, remaining: 2}
+	if _, err := metricsstorage.NewMetricsRepoFromDatabase(failing, clock, 0); err == nil {
+		t.Fatal("injected batch failure was not returned")
+	}
+	inspect, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	original, err := inspect.Get([]byte("metrics_migration_cursor"))
+	if err != nil || len(original) == 0 {
+		t.Fatalf("cursor = %q, err=%v", original, err)
+	}
+	if err := inspect.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	resumedDB, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeLegacyBatch(t, resumedDB, "0-device", "temperature", base, 2)
+	// Let the revisited 0-device bucket write once, then fail on the resumed
+	// b-device batch so the durable forward cursor must remain untouched.
+	revisitThenFail := &failWriteBatchAfter{KeyValueDatabase: resumedDB, remaining: 1}
+	if _, err := metricsstorage.NewMetricsRepoFromDatabase(revisitThenFail, clock, 0); err == nil {
+		t.Fatal("injected post-revisit failure was not returned")
+	}
+	verify, err := utilsstorage.NewBoltKeyValueDatabase(filename, "metrics")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = verify.Close() }()
+	got, err := verify.Get([]byte("metrics_migration_cursor"))
+	if err != nil || !bytes.Equal(got, original) {
+		t.Fatalf("cursor after revisit failure = %q, want original %q (err=%v)", got, original, err)
 	}
 }

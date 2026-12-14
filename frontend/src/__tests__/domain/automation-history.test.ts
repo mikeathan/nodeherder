@@ -45,6 +45,19 @@ test('validates run frames at the WS ingress', () => {
 
 test('validates and summarizes bounded run data', () => {
   expect(isAutomationRunSummary({ total: 2, failures: 1, lastAt: '2026-12-10T12:00:00Z', lastOutcome: 'failure' })).toBe(true);
+  expect(isAutomationRunSummary({
+    total: 1, failures: 1, generation: 2,
+    recent: [{ id: 3, outcome: 'failure', at: '2026-12-10T12:00:00Z' }],
+  })).toBe(true);
+  expect(isAutomationRunSummary({
+    total: 1, failures: 1,
+    recent: [{ id: 0, outcome: 'failure', at: '2026-12-10T12:00:00Z' }],
+  })).toBe(false);
+  expect(isAutomationRunSummary({
+    total: 1, failures: 1,
+    recent: [{ id: 1, outcome: 'failure', at: 'not-a-date' }],
+  })).toBe(false);
+  expect(isAutomationRunSummary({ total: 1, failures: 1, generation: -1 })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 2 })).toBe(false);
   expect(isAutomationRunSummary({ total: -1, failures: 0 })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 0, lastAt: 'yesterday' })).toBe(false);

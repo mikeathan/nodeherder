@@ -1,9 +1,11 @@
 package automations_test
 
 import (
+	"encoding/json"
 	"errors"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -205,7 +207,11 @@ func TestRunHistorySummaryAndClearAllSnapshot(t *testing.T) {
 	if summary.LastAt == nil || !summary.LastAt.Equal(base.Add(time.Minute)) {
 		t.Fatalf("summary lastAt = %v", summary.LastAt)
 	}
-	if empty := history.Summary("missing"); empty != (automations.AutomationRunSummary{}) {
+	if len(summary.Recent) != 2 || summary.Recent[0].Outcome != automations.AutomationOutcomeSuccess ||
+		summary.Recent[1].Outcome != automations.AutomationOutcomeFailure || summary.Recent[1].At.IsZero() {
+		t.Fatalf("summary recent = %+v", summary.Recent)
+	}
+	if empty := history.Summary("missing"); empty.Total != 0 || empty.Failures != 0 || empty.LastAt != nil || len(empty.Recent) != 0 {
 		t.Fatalf("missing summary = %+v", empty)
 	}
 
@@ -369,5 +375,64 @@ func TestRunHistoryObserverRunsOutsideOperationLock(t *testing.T) {
 	case <-observed:
 	case <-time.After(2 * time.Second):
 		t.Fatal("observer did not run")
+	}
+}
+
+func TestRunHistoryObserverCallbacksStayInRunIDOrder(t *testing.T) {
+	var mu sync.Mutex
+	var observed []uint64
+	history := automations.NewRunHistory(automations.WithRunHistoryObserver(func(run automations.AutomationRun) {
+		if run.ID == 1 {
+			time.Sleep(30 * time.Millisecond)
+		}
+		mu.Lock()
+		observed = append(observed, run.ID)
+		mu.Unlock()
+	}))
+	start := make(chan struct{})
+	var wg sync.WaitGroup
+	const count = 20
+	for i := 0; i < count; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			<-start
+			history.Record(automations.AutomationRun{
+				AutomationID: "a", TriggerName: "action",
+				Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
+			})
+		}()
+	}
+	close(start)
+	wg.Wait()
+	if len(observed) != count {
+		t.Fatalf("observed %d callbacks, want %d", len(observed), count)
+	}
+	for index, id := range observed {
+		if id != uint64(index+1) {
+			t.Fatalf("observer order = %v, want ascending run ids", observed)
+		}
+	}
+}
+
+func TestRunHistoryClearWatermarkSerializesZero(t *testing.T) {
+	history := automations.NewRunHistory()
+	_, _, through, err := history.ClearSnapshot("a")
+	if err != nil || through != 0 {
+		t.Fatalf("empty clear through = %d err = %v", through, err)
+	}
+	snapshot, err := json.Marshal(automations.AutomationHistory{AutomationID: "a", Records: []automations.AutomationRun{}, Cleared: true, ClearedThrough: through})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(snapshot), `"clearedThrough":0`) {
+		t.Fatalf("clear snapshot omitted zero watermark: %s", snapshot)
+	}
+	result, err := json.Marshal(automations.AutomationHistoryClearResult{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(result), `"clearedThrough":0`) {
+		t.Fatalf("clear result omitted zero watermark: %s", result)
 	}
 }

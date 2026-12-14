@@ -80,30 +80,43 @@ Independent verification: Playwright layout/a11y spec on desktop.
 
 ## Requirements and success
 
-- FR-01: `RunHistory` exposes a bounded summary (total, failures, last timestamp/outcome),
-  an all-clear snapshot returning removed counts and per-automation generations, and the
-  engine/inventory serialises `run` additively. Acceptance: AC-01..03.
-- FR-02: Add protected rate-limited `POST /api/automations/history/clear` and WS
-  `automationHistoryCleared` broadcast; update frontend automation state/summary and the
-  cleanup UI. Acceptance: AC-02..06.
+- FR-01: `RunHistory` exposes a bounded summary (total, failures, last timestamp/outcome,
+  generation and bounded recent entry ids/outcomes/timestamps for exact cap/clear
+  reconciliation), an all-clear snapshot returning removed counts, per-automation
+  generations and a `clearedThrough` run-id watermark, and the engine/inventory serialises
+  `run` additively. Acceptance: AC-01..03.
+- FR-02: Add protected rate-limited `POST /api/automations/history/clear`, protected
+  `GET /api/automations/history/summary` for authoritative all-record totals, and WS
+  `automationHistoryCleared` broadcast (generations + `clearedThrough`); update frontend
+  automation state/summary and the cleanup UI. Acceptance: AC-02..06.
 - FR-03: Replace stale cleanup copy with accurate browser/hub scope, links, and a
   confirmed clear-all operation. Acceptance: AC-06, AC-08.
 - FR-04: Add `@axe-core/playwright` dependency and desktop axe checks for main routes;
   document triage/exclusions if any. Acceptance: AC-07.
-- NFR-01: No history schema migration; summary is derived from retained in-memory records;
-  clear-all persistence uses existing reset path and remains bounded.
-- NFR-02: No new data exposure: summary contains only counts and timestamps; clear-all is
-  authenticated/rate-limited and returns counts only.
+- NFR-01: No history schema migration; summary is derived from persisted retained records
+  (bounded counts plus at most 100 compact id/outcome/timestamp entries per automation);
+  clear-all persistence uses existing atomic reset path and remains bounded.
+- NFR-02: No new data exposure: summary contains only counts, generations, timestamps and
+  bounded ids/outcomes; clear-all is authenticated/rate-limited and its HTTP response
+  returns counts only.
 - SC-01: Go race/tests, Jest, build/type-check/lint, Playwright automations/settings/layout
   (desktop+mobile) and axe reports pass; unrun checks recorded.
 
 ## Entities and external interfaces
 
-- Inventory additive field `run?: { total, failures, lastAt?, lastOutcome }`.
+- Inventory additive field
+  `run?: { total, failures, lastAt?, lastOutcome, generation?, recent?: [{ id, outcome, at }] }`
+  (recent bounded to 100 compact entries).
 - Route `POST /api/automations/history/clear` protected; success
   `{ runs: number, automations: number }`; errors `429`/`500`/`503`.
-- WS event `automationHistoryCleared`: `{ runs, automations, generations?: Record<string, number> }`,
-  broadcast to every tab after a successful clear; open history views clear locally.
+- Route `GET /api/automations/history/summary` protected; success
+  `{ runs: number, automations: number }` authoritative across all retained records;
+  unavailable returns `503`.
+- WS event `automationHistoryCleared`:
+  `{ runs, automations, generations?: Record<string, number>, clearedThrough?: number }`,
+  broadcast to every tab after a successful clear; views clear records up to the watermark
+  and preserve newer raced-ahead runs. `automationHistory` clear replies include
+  `clearedThrough?` with the same meaning.
 
 ## Questions and assumptions
 

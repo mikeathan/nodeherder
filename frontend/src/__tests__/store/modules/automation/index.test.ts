@@ -492,6 +492,85 @@ describe('test automation module', () => {
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 100, failures: 0, lastOutcome: 'success' });
   });
 
+
+  test('inventory recent entries keep closed summaries exact across cap eviction', async () => {
+    const at = (offset: number) => `2026-12-10T12:00:${String(offset % 60).padStart(2, '0')}Z`;
+    const recent = Array.from({ length: 100 }, (_, index) => ({
+      id: index + 1,
+      outcome: index === 0 ? 'success' as const : 'failure' as const,
+      at: at(index),
+    }));
+    await store.dispatch('automations/init', [{
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: { total: 100, failures: 99, lastAt: at(99), lastOutcome: 'failure', generation: 0, recent },
+    }]);
+    const run: AutomationRun = {
+      id: 101, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:02:00Z', origin: 'device', outcome: 'success',
+    };
+    // Evicts the actual oldest success, so failures stay 99.
+    store.commit('automations/appendRun', run);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 100, failures: 99, lastOutcome: 'success' });
+    // Evicts the next oldest (a failure), so failures decrement to 98.
+    store.commit('automations/appendRun', { ...run, id: 102 });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 100, failures: 98, lastOutcome: 'success' });
+  });
+
+  test('stale inventory does not discard live summaries or clear fencing', async () => {
+    const at = '2026-12-10T12:00:00Z';
+    const initial = {
+      id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],
+      run: {
+        total: 1, failures: 0, lastAt: at, lastOutcome: 'success' as const, generation: 0,
+        recent: [{ id: 1, outcome: 'success' as const, at }],
+      },
+    };
+    await store.dispatch('automations/init', [initial]);
+    const live: AutomationRun = {
+      id: 2, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:01:00Z', origin: 'device', outcome: 'failure',
+    };
+    store.commit('automations/appendRun', live);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 2, failures: 1 });
+    // Inventory broadcast built before the live frame must not roll the row back.
+    await store.dispatch('automations/init', [initial]);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 2, failures: 1, lastOutcome: 'failure' });
+
+    store.commit('automations/clearAllHistory', {
+      runs: 2, automations: 1, generations: { a: 1 }, clearedThrough: 2,
+    });
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    // A stale pre-clear inventory snapshot must not resurrect the old summary.
+    await store.dispatch('automations/init', [initial]);
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    store.commit('automations/appendRun', { ...live, id: 3, generation: 0 });
+    expect(store.getters['automations/runSummary']('a')).toBeUndefined();
+    store.commit('automations/appendRun', { ...live, id: 4, generation: 1 });
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
+  });
+
+  test('zero clear watermark still preserves raced-ahead runs', async () => {
+    await store.dispatch('automations/init', [
+      { id: 'a', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [] },
+      { id: 'closed', type: 'device', friendlyname: 'Closed', description: '', enabled: true, schedules: [], triggers: [] },
+    ]);
+    const raced: AutomationRun = {
+      id: 1, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:00Z', origin: 'device', outcome: 'success',
+    };
+    store.commit('automations/openHistory', 'a');
+    store.commit('automations/appendRun', raced);
+    store.commit('automations/setHistory', {
+      automationId: 'a', records: [], generation: 1, cleared: true, clearedThrough: 0,
+    });
+    expect(store.getters['automations/history']('a').map((run: AutomationRun) => run.id)).toEqual([1]);
+    expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1 });
+
+    store.commit('automations/appendRun', { ...raced, automationId: 'closed', id: 2 });
+    store.commit('automations/clearAllHistory', {
+      runs: 0, automations: 0, generations: { a: 1, closed: 1 }, clearedThrough: 0,
+    });
+    expect(store.getters['automations/history']('a').map((run: AutomationRun) => run.id)).toEqual([1]);
+    expect(store.getters['automations/runSummary']('closed')).toMatchObject({ total: 1 });
+  });
+
   test('inventory init preserves history for recipes that remain', async () => {
     const source: Automation = {
       id: 'old', type: 'device', friendlyname: 'Dial', description: '', enabled: true, schedules: [], triggers: [],

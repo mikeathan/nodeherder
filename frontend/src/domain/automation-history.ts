@@ -54,6 +54,17 @@ export function isAutomationRunSummary(value: unknown): value is AutomationRunSu
   if (typeof summary.failures !== 'number' || !Number.isFinite(summary.failures) || summary.failures < 0 || summary.failures > summary.total) return false;
   if (summary.lastAt !== undefined && (typeof summary.lastAt !== 'string' || !Number.isFinite(Date.parse(summary.lastAt)))) return false;
   if (summary.lastOutcome !== undefined && !HISTORY_OUTCOMES.has(summary.lastOutcome)) return false;
+  if (summary.generation !== undefined && (typeof summary.generation !== 'number' || !Number.isFinite(summary.generation) || summary.generation < 0)) return false;
+  if (summary.recent !== undefined) {
+    if (!Array.isArray(summary.recent) || summary.recent.length > 100 || summary.recent.length > summary.total) return false;
+    for (const entry of summary.recent) {
+      if (!entry || typeof entry !== 'object') return false;
+      const recent = entry as { id?: unknown; outcome?: unknown; at?: unknown };
+      if (typeof recent.id !== 'number' || !Number.isFinite(recent.id) || recent.id <= 0) return false;
+      if (typeof recent.outcome !== 'string' || !HISTORY_OUTCOMES.has(recent.outcome)) return false;
+      if (typeof recent.at !== 'string' || !Number.isFinite(Date.parse(recent.at))) return false;
+    }
+  }
   return true;
 }
 

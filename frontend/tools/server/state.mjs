@@ -889,6 +889,7 @@ export function getAutomations() {
         failures: records.filter((run) => run.outcome === 'failure').length,
         lastAt: last.at,
         lastOutcome: last.outcome,
+        recent: records.map((run) => ({ id: run.id, outcome: run.outcome, at: run.at })),
       },
     });
   });
@@ -947,8 +948,7 @@ export function clearAllAutomationHistory() {
     automations += 1;
   }
   automationHistoryMap.clear();
-  const clearedThrough = historyRunID;
-  return clearedThrough > 0 ? { runs, automations, clearedThrough } : { runs, automations };
+  return { runs, automations, clearedThrough: historyRunID };
 }
 
 // Bridge permit join mock impl

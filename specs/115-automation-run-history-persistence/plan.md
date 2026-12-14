@@ -140,7 +140,7 @@ Design:
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01/AC-01..03 | `internal/automations/run_history.go`, `run_history_store.go`, `engine.go`, `utils/storage/key-value.go` | `TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds`, `TestPersistentRunHistoryClearAndRemoveAreDurableWithoutClose`, `TestPersistentRunHistoryClearFailureRestoresStateAndRetries`, `TestPersistentRunHistoryClearAllFailurePreservesGenerationsAcrossReopen`, `TestPersistentRunHistoryClearAllUsesSingleResetTransaction`, `TestRunHistoryObserverRunsOutsideOperationLock`, `TestRunHistoryStoreAtomicResetRejectsFailureWithoutPartialDelete`, `TestBoltKeyValueDatabaseApplyBatchIsAtomic`, existing generation/caps tests | PASS |
+| FR-01/AC-01..03 | `internal/automations/run_history.go`, `run_history_store.go`, `engine.go`, `utils/storage/key-value.go` | `TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds`, `TestPersistentRunHistoryClearAndRemoveAreDurableWithoutClose`, `TestPersistentRunHistoryClearFailureRestoresStateAndRetries`, `TestPersistentRunHistoryClearAllFailurePreservesGenerationsAcrossReopen`, `TestPersistentRunHistoryClearAllUsesSingleResetTransaction`, `TestRunHistoryObserverRunsOutsideOperationLock`, `TestRunHistoryObserverCallbacksStayInRunIDOrder`, `TestRunHistoryClearWatermarkSerializesZero`, `TestRunHistoryStoreAtomicResetRejectsFailureWithoutPartialDelete`, `TestBoltKeyValueDatabaseApplyBatchIsAtomic`, existing generation/caps tests | PASS |
 | FR-02/AC-04..06 | store + controller + `internal/hub.go` | `TestRunHistoryStoreLoadSkipsCorruptEntriesAndRoundTrips`, `TestPersistentRunHistoryRetriesFailedWriteAndSnapshotFlushes`, `TestPersistentRunHistoryApplyLoadedEnforcesCapsAndValidity`, `TestPersistentRunHistoryRejectsClosedFlush`, `TestHubControllerRestoresPersistedAutomationHistory`, `TestHubControllerConnectFailureClosesHistoryWorker`; backup source wiring in `hub.go` reviewed against existing generic `backup.Source` snapshot tests | PASS (backup source wiring code-reviewed; store snapshot flush tested) |
 | FR-03/AC-07,08 | `frontend/src/domain/automation-history.ts`, `store/modules/ws/index.ts`, `store/modules/automation/index.ts` | `automation-history.test.ts` validator cases; ws store `automationRun failures create one deduplicated inbox item...`; `NotificationBell.spec.ts` failure inbox desktop + mobile | PASS |
 | FR-04/AC-09 | `AutomationHistoryDialog.vue`, `e2e/automations.spec.ts` | existing history live/clear browser spec updated to persisted copy; Jest automation history/store suites | PASS |
@@ -155,7 +155,7 @@ Commands actually run:
   - `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
   - UNRUN/BLOCKED: `go test ./...` / `go build ./...` remain blocked by pre-existing unreadable `backend/data/device-providers` (mode 700, uid 65532); explicit package set above covers all packages.
 - Frontend (`frontend/`, Node 24 via Docker because host Node is 18 and `.nvmrc` requires 24):
-  - `npm test -- --runInBand` — 186 suites / 1292 tests PASS.
+  - `npm test -- --runInBand` — 186 suites / 1295 tests PASS.
   - `npm run build` — PASS; `npm run build:e2e` — PASS.
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed source/test files clean.
   - `npm run type-check:e2e` — PASS.

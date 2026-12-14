@@ -42,6 +42,9 @@ type sourceState struct {
 	// disabled keeps a failed-to-flush disabled session's buffer for retry
 	// instead of accepting new points or dropping the buffer.
 	disabled bool
+	// pendingClose marks any session whose close flush failed; new points wait
+	// for that flush and start a fresh session instead of merging across a gap.
+	pendingClose bool
 }
 
 type dayKey struct {
@@ -202,10 +205,10 @@ func (r *Recorder) handle(frame job) {
 		r.closeSession(frame.device)
 		return
 	}
-	if state != nil && state.disabled {
-		// The device was disabled but its buffered session failed to save. Retry
-		// that flush before accepting new points; on failure keep the buffer and
-		// remain disabled so a later frame/tick can retry.
+	if state != nil && (state.disabled || state.pendingClose) {
+		// The prior session failed to save (idle/inactive close or disable).
+		// Retry that flush before accepting new points; on failure keep the
+		// buffer pending so a later frame/tick can retry.
 		if err := r.flush(frame.device, state); err != nil {
 			return
 		}
@@ -281,6 +284,7 @@ func (r *Recorder) closeSession(device string) {
 	if err := r.flush(device, state); err != nil {
 		// Keep the state and buffer so a later tick/frame retries instead of
 		// silently losing the session slice on transient storage failure.
+		state.pendingClose = true
 		return
 	}
 	delete(r.sources, device)
@@ -299,6 +303,12 @@ func (r *Recorder) flushAll() error {
 func (r *Recorder) tick() {
 	now := r.clock.Now()
 	for device, state := range r.sources {
+		if state.pendingClose || state.disabled {
+			if err := r.flush(device, state); err == nil {
+				delete(r.sources, device)
+			}
+			continue
+		}
 		// A still target stops producing frames; flush its buffered chunk on time instead of
 		// leaving recent points unqueryable until the session eventually closes.
 		if len(state.buffer) > 0 && now.Sub(state.chunkStart) >= chunkInterval {

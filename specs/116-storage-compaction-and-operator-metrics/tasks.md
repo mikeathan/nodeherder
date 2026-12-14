@@ -43,7 +43,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 ## Results
 
 - Backend explicit package tests, affected race suites, vet and build: PASS.
-- Frontend Node 24: Jest 186/1292 PASS, production/e2e build PASS, lint 0 errors,
+- Frontend Node 24: Jest 186/1295 PASS, production/e2e build PASS, lint 0 errors,
   e2e type-check PASS, nginx config test 6 PASS, Playwright desktop 17/mobile 5 PASS.
 - Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120; live Prometheus scrape remains UNRUN.
   Encrypted integration/provider database online compaction was completed by spec 118.

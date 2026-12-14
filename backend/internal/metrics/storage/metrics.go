@@ -1121,7 +1121,9 @@ func (s *MetricsRepo) migrateLegacy() error {
 		if hasNested {
 			continue
 		}
-		if err := s.migrateDevice(names[index], nil); err != nil {
+		// Revisited buckets do not advance the durable cursor: the real
+		// forward cursor must survive a crash or failure after the revisit.
+		if err := s.migrateDevice(names[index], nil, false); err != nil {
 			return err
 		}
 	}
@@ -1131,7 +1133,7 @@ func (s *MetricsRepo) migrateLegacy() error {
 			// Resume strictly after the last copied key from the interrupted batch.
 			from = append(bytes.Clone(resumeAfter), 0x00)
 		}
-		if err := s.migrateDevice(names[index], from); err != nil {
+		if err := s.migrateDevice(names[index], from, true); err != nil {
 			return err
 		}
 	}
@@ -1162,7 +1164,7 @@ func (s *MetricsRepo) hasNestedBuckets(deviceID string) (bool, error) {
 	return hasNested, err
 }
 
-func (s *MetricsRepo) migrateDevice(deviceID string, from []byte) error {
+func (s *MetricsRepo) migrateDevice(deviceID string, from []byte, trackCursor bool) error {
 	upper := bytes.Repeat([]byte{0xff}, 64)
 	for {
 		entries := make([]storage.BatchEntry, 0, migrationBatchSize)
@@ -1205,16 +1207,18 @@ func (s *MetricsRepo) migrateDevice(deviceID string, from []byte) error {
 				return fmt.Errorf("migrate device %s: %w", deviceID, writeErr)
 			}
 		}
-		switch {
-		case err == nil:
-			if cursorErr := s.saveMigrationCursor(migrationCursor{Device: deviceID, DeviceDone: true}); cursorErr != nil {
-				s.writeMu.Unlock()
-				return cursorErr
-			}
-		case errors.Is(err, errMigrationBatch) && len(last) > 0:
-			if cursorErr := s.saveMigrationCursor(migrationCursor{Device: deviceID, AfterKey: last}); cursorErr != nil {
-				s.writeMu.Unlock()
-				return cursorErr
+		if trackCursor {
+			switch {
+			case err == nil:
+				if cursorErr := s.saveMigrationCursor(migrationCursor{Device: deviceID, DeviceDone: true}); cursorErr != nil {
+					s.writeMu.Unlock()
+					return cursorErr
+				}
+			case errors.Is(err, errMigrationBatch) && len(last) > 0:
+				if cursorErr := s.saveMigrationCursor(migrationCursor{Device: deviceID, AfterKey: last}); cursorErr != nil {
+					s.writeMu.Unlock()
+					return cursorErr
+				}
 			}
 		}
 		s.writeMu.Unlock()
