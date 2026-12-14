@@ -33,6 +33,13 @@ type HubStateRevisions interface {
 	NotifyDeviceStateChanged(deviceID string)
 }
 
+// DatabaseCompactor is an optional capability for online compaction of the databases
+// owned by the application store. IDs are the fixed storage entries: metrics, devices,
+// settings and assistant.
+type DatabaseCompactor interface {
+	CompactDatabase(id string) (storage.CompactionResult, error)
+}
+
 // NotifyDeviceStateChanged invalidates one device's hub-state fragment when live state
 // changed without a persistence write (for example the availability timer). It is a no-op
 // for stores without the revision capability.
@@ -222,6 +229,40 @@ func (s *appStore) CompactMetrics() (storage.CompactionResult, error) {
 		return storage.CompactionResult{}, errors.New("metrics storage is unavailable")
 	}
 	return s.metrics.Compact()
+}
+
+// CompactDatabase compacts one of the store-owned key-value databases by id.
+func (s *appStore) CompactDatabase(id string) (storage.CompactionResult, error) {
+	switch id {
+	case "metrics":
+		return s.CompactMetrics()
+	case "devices":
+		compactor, ok := s.devices.(interface {
+			Compact() (storage.CompactionResult, error)
+		})
+		if !ok {
+			return storage.CompactionResult{}, errors.New("devices storage cannot be compacted")
+		}
+		return compactor.Compact()
+	case "settings":
+		if s.config == nil {
+			return storage.CompactionResult{}, errors.New("settings storage is unavailable")
+		}
+		return s.config.Compact()
+	case "assistant":
+		if s.assistantRepo == nil {
+			return storage.CompactionResult{}, errors.New("assistant storage is unavailable")
+		}
+		compactor, ok := s.assistantRepo.(interface {
+			Compact() (storage.CompactionResult, error)
+		})
+		if !ok {
+			return storage.CompactionResult{}, errors.New("assistant storage cannot be compacted")
+		}
+		return compactor.Compact()
+	default:
+		return storage.CompactionResult{}, fmt.Errorf("unknown database %q", id)
+	}
 }
 
 func (s *appStore) ViewMetrics(device *devices.Device, from time.Time, to time.Time) (*metrics.DeviceMetricsResult, error) {

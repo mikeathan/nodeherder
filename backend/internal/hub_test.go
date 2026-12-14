@@ -565,12 +565,17 @@ func TestSystemHealthRouteRequiresAuthentication(t *testing.T) {
 	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
 	require.NoError(t, err)
 
-	r := httptest.NewRequest(http.MethodGet, "/api/system/health", nil)
-	r.RemoteAddr = "203.0.113.9:5000"
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, r)
-	require.Equal(t, http.StatusUnauthorized, w.Code)
-	require.NotContains(t, w.Body.String(), "uptimeSeconds")
+	for _, probe := range []struct{ path, secret string }{
+		{"/api/system/health", "uptimeSeconds"},
+		{"/metrics", "nodeherder_info"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, probe.path, nil)
+		r.RemoteAddr = "203.0.113.9:5000"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		require.Equal(t, http.StatusUnauthorized, w.Code, probe.path)
+		require.NotContains(t, w.Body.String(), probe.secret)
+	}
 }
 
 // envString returns a trimmed environment value or fallback when it is empty.

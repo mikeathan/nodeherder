@@ -275,3 +275,41 @@ func TestPersistentRunHistoryApplyLoadedEnforcesCapsAndValidity(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestPersistentRunHistoryCompactFlushesAndPreservesRecords(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "automation-history.db")
+	store, err := OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := NewPersistentRunHistory(store, WithRunHistoryFlushInterval(time.Hour))
+	if err != nil {
+		t.Fatal(err)
+	}
+	history.Record(AutomationRun{
+		AutomationID: "a", TriggerName: "action", Origin: AutomationOriginDevice, Outcome: AutomationOutcomeSuccess,
+	})
+	if _, err := history.Compact(); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	if got := history.List("a"); len(got) != 1 {
+		t.Fatalf("records after compact = %+v", got)
+	}
+	if err := history.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopenedStore, err := OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewPersistentRunHistory(reopenedStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reopened.List("a"); len(got) != 1 {
+		t.Fatalf("records after reopen = %+v", got)
+	}
+	if err := reopened.Close(); err != nil {
+		t.Fatal(err)
+	}
+}

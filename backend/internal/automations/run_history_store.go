@@ -2,6 +2,7 @@ package automations
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"sync"
@@ -165,4 +166,21 @@ func (s *RunHistoryStore) Snapshot() (storage.Snapshot, error) {
 // Close releases the database file. Callers must stop the recorder before closing.
 func (s *RunHistoryStore) Close() error {
 	return s.kv.Close()
+}
+
+// Compact rewrites the open automation history database in place, keeping current entries.
+func (s *RunHistoryStore) Compact() (storage.CompactionResult, error) {
+	return s.kv.Compact()
+}
+
+// Compact flushes pending write-behind records and rewrites the persistent history
+// database in place. It returns an error when history is in memory (not persistent).
+func (h *RunHistory) Compact() (storage.CompactionResult, error) {
+	if h == nil || h.store == nil {
+		return storage.CompactionResult{}, errors.New("automation run history is not persistent")
+	}
+	if err := h.Flush(); err != nil {
+		return storage.CompactionResult{}, fmt.Errorf("flush automation run history before compaction: %w", err)
+	}
+	return h.store.Compact()
 }

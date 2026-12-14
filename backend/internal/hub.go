@@ -23,11 +23,13 @@ import (
 	"node-herder/internal/observations/summaries"
 	"node-herder/internal/ratelimiter"
 	"node-herder/internal/spatialhistory"
+	"node-herder/internal/storage/compaction"
 	"node-herder/internal/systemhealth"
 	"node-herder/internal/ws"
 	observationsmodel "node-herder/models/observations"
 	appstore "node-herder/store"
 	"node-herder/utils"
+	"node-herder/utils/storage"
 	"os"
 	"path/filepath"
 	"time"
@@ -99,6 +101,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	}
 	router.GET("/api/system/storage", api.NewSystemStorageHandler(storageUsage))
 	router.POST("/api/system/storage/compact", api.NewSystemStorageCompactHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store, storageUsage))
+	router.POST("/api/system/storage/compact/all", api.NewSystemStorageCompactAllHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), configuration.databaseCompactor, storageUsage))
 	// Position history has its own explicit-cutoff purge route (spec 114); registering it
 	// beside storage gives successful deletes the same usage-cache invalidation.
 	router.POST("/api/spatial/history/purge", api.NewPurgeSpatialHistoryHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), hub, storageUsage))
@@ -119,6 +122,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 		health = systemhealth.NewCollector(systemhealth.Sources{}, "", time.Now())
 	}
 	router.GET("/api/system/health", api.NewSystemHealthHandler(health))
+	router.GET("/metrics", api.NewPrometheusMetricsHandler(health))
 	// Hub location place search (spec 104) and outbound notifications
 	// (spec 105): protected like every other system route.
 	router.POST("/api/system/hub/location/search", api.NewLocationSearchHandler(ratelimiter.NewWindowRateLimiter(10, time.Minute), hublocation.NewService(nil)))
@@ -426,6 +430,45 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	})
 	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage))
 
+	// Online compaction covers every database using the shared key-value lifecycle gate.
+	// Encrypted integration/provider databases remain offline-only (spec 116 debt).
+	compactionTargets := make([]compaction.OnlineDatabase, 0, 7)
+	if compactor, ok := store.(appstore.DatabaseCompactor); ok {
+		for _, target := range []struct{ id, label string }{
+			{"metrics", "Metrics database"},
+			{"devices", "Device state"},
+			{"settings", "Hub settings"},
+			{"assistant", "Assistant conversations"},
+		} {
+			target := target
+			compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+				ID: target.id, Label: target.label,
+				Compact: func() (storage.CompactionResult, error) {
+					return compactor.CompactDatabase(target.id)
+				},
+			})
+		}
+	}
+	if spatialRepo != nil {
+		compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+			ID: "spatial", Label: "Spatial history",
+			Compact: spatialRepo.Compact,
+		})
+	}
+	if summaryStore != nil {
+		compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+			ID: "observation-summaries", Label: "Observation summaries",
+			Compact: summaryStore.Compact,
+		})
+	}
+	if history := hub.AutomationHistory(); history != nil && hub.AutomationHistoryStore() != nil {
+		compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+			ID: "automation-history", Label: "Automation run history",
+			Compact: history.Compact,
+		})
+	}
+	options = append(options, WithDatabaseCompactor(compaction.NewOnlineCoordinator(compactionTargets...)))
+
 	// Every repository that owns household state contributes one snapshot source. Device
 	// snapshots are included by the store (spec 102); bridge inventory is memory-only and
 	// rebuilt from retained MQTT messages, so it stays absent.
@@ -545,15 +588,16 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 }
 
 type optionsConfig struct {
-	connections     *integrations.Service
-	providers       *deviceproviders.Manager
-	summaryHistory  api.ObservationHistorySource
-	systemHealth    *systemhealth.Collector
-	storageUsage    *systemhealth.StorageUsageProvider
-	backup          *backup.Service
-	backupScheduler *backup.Scheduler
-	notify          *api.NotifyMaintenance
-	version         string
+	connections       *integrations.Service
+	providers         *deviceproviders.Manager
+	summaryHistory    api.ObservationHistorySource
+	systemHealth      *systemhealth.Collector
+	storageUsage      *systemhealth.StorageUsageProvider
+	databaseCompactor api.DatabaseCompactor
+	backup            *backup.Service
+	backupScheduler   *backup.Scheduler
+	notify            *api.NotifyMaintenance
+	version           string
 }
 
 // WithSystemHealth injects the collector shared by the HTTP route and WS event.
@@ -564,6 +608,11 @@ func WithSystemHealth(collector *systemhealth.Collector) Option {
 // WithStorageUsage injects the cached filesystem report shared by both routes.
 func WithStorageUsage(provider *systemhealth.StorageUsageProvider) Option {
 	return func(c *optionsConfig) { c.storageUsage = provider }
+}
+
+// WithDatabaseCompactor injects the online all-database compaction coordinator.
+func WithDatabaseCompactor(compactor api.DatabaseCompactor) Option {
+	return func(c *optionsConfig) { c.databaseCompactor = compactor }
 }
 
 // WithBackup injects the archive service used by the protected backup route.

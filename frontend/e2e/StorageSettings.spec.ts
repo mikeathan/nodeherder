@@ -195,6 +195,64 @@ test('online compaction confirms, reports freed bytes and refreshes usage', { ta
   expect(gets).toBeGreaterThanOrEqual(2);
 });
 
+test('compact all databases confirms, reports per-database freed bytes and refreshes usage', { tag: '@responsive' }, async ({ page }) => {
+  let calls = 0;
+  let gets = 0;
+  await page.route('**/api/system/storage', async (route) => {
+    gets += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        entries: [{ label: 'Metrics database', bytes: calls ? 524_288 : 1_048_576, retentionDays: 10 }],
+        dataDirBytes: calls ? 524_288 : 1_048_576,
+        diskFreeBytes: 1_000_000,
+        diskTotalBytes: 2_000_000,
+        metricsRetentionDays: 10,
+        positionsRetentionDays: 7,
+      },
+    });
+  });
+  await page.route('**/api/system/storage/compact/all', async (route) => {
+    calls += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        results: [
+          { id: 'metrics', label: 'Metrics database', before: 1_048_576, after: 524_288, freed: 524_288 },
+          { id: 'devices', label: 'Device state', before: 2048, after: 2048, freed: 0 },
+        ],
+        before: 1_050_624,
+        after: 526_336,
+        freed: 524_288,
+      },
+    });
+  });
+  await signIn(page, '/settings?section=storage');
+  await page.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compact all databases?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  await expect(page.getByText(/Reclaimed .* across 2 databases/)).toBeVisible();
+  await expect(page.locator('.compact-results')).toContainText('Metrics database');
+  await expect(page.locator('.compact-results')).toContainText('Device state');
+  expect(calls).toBe(1);
+  expect(gets).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+});
+
+test('compact all databases failure reports an inline error', async ({ page }) => {
+  await page.route('**/api/system/storage/compact/all', (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', json: { error: 'compaction_busy' } })
+  );
+  await signIn(page, '/settings?section=storage');
+  await page.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compact all databases?' });
+  await dialog.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('could not compact every database');
+});
+
 test('failed staged restore banner reports the quarantine', async ({ page }) => {
   await page.route('**/api/system/backup/status', (route) =>
     route.fulfill({

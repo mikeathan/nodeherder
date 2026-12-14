@@ -263,3 +263,23 @@ func TestAssistantRepoUpdateConversation(t *testing.T) {
 		t.Errorf("Messages count = %d, want 2", len(loaded.Messages))
 	}
 }
+
+func TestAssistantRepoCompactPreservesConversations(t *testing.T) {
+	repoIface, err := repository.NewAssistantRepoFromFile(utils_test.Tempfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := repoIface.(*repository.AssistantRepo)
+	defer repo.Close()
+	conv := &assistant.Conversation{ID: "conv-compact", Title: "Keep", CreatedAt: time.Now()}
+	if err := repo.SaveConversation(conv); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Compact(); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	loaded, err := repo.LoadConversation("conv-compact")
+	if err != nil || loaded.Title != "Keep" {
+		t.Fatalf("conversation after compact = %+v, %v", loaded, err)
+	}
+}

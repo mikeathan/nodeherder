@@ -95,3 +95,8 @@ func (r *AssistantRepo) Close() error {
 func (r *AssistantRepo) Snapshot() (storage.Snapshot, error) {
 	return r.kvdb.Snapshot()
 }
+
+// Compact rewrites the open assistant database in place, keeping all conversations.
+func (r *AssistantRepo) Compact() (storage.CompactionResult, error) {
+	return r.kvdb.Compact()
+}

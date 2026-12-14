@@ -51,6 +51,11 @@ func (s *FileSettingsRepo) Snapshot() (storage.Snapshot, error) {
 	return s.persistantStorage.Snapshot()
 }
 
+// Compact rewrites the open settings database in place, keeping all current settings.
+func (s *FileSettingsRepo) Compact() (storage.CompactionResult, error) {
+	return s.persistantStorage.Compact()
+}
+
 func (s *FileSettingsRepo) SaveAppConfig(value *settings.AppConfig) error {
 
 	buf, err := json.Marshal(value)

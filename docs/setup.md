@@ -317,8 +317,13 @@ curl -f -b cookies.txt -o backup.tar.gz http://<host>/api/system/backup
 # Restore stops the backend, validates the whole archive, swaps contents and restarts
 ./scripts/manage-stack.sh restore --from backups/nodeherder-2.2.0-20261206T120000Z.tar.gz
 
-# Reclaim space freed by retention; requires free space for the largest database
+# Offline compaction of every database (including encrypted integration databases);
+# requires free space for the largest database
 ./scripts/manage-stack.sh compact
+
+# Online compaction while the hub runs: Settings → Storage & retention, or:
+# POST /api/system/storage/compact/all (all key-value databases)
+# POST /api/system/storage/compact (metrics only)
 ```
 
 Keyring volumes are excluded by default. `--include-keys` archives the managed

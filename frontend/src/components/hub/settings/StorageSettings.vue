@@ -91,6 +91,10 @@
   const compactBusy = ref(false);
   const compactError = ref('');
   const compactMessage = ref('');
+  const compactAllBusy = ref(false);
+  const compactAllError = ref('');
+  const compactAllMessage = ref('');
+  const compactAllResults = ref<Array<{ id: string; label: string; freed: number }>>([]);
 
   // Backup card state (spec 103). Schedule drafts sync from the status payload
   // on load; reloads after restore actions keep unsaved drafts untouched.
@@ -303,6 +307,39 @@
       purgeSpatialError.value = (cause as Error).message;
     } finally {
       purgeSpatialBusy.value = false;
+    }
+  }
+
+  /** Rewrites every supported online database and reports the per-database headroom. */
+  async function compactAllDatabases() {
+    const ok = await confirm({
+      title: 'Compact all databases?',
+      message:
+        'Rewrites the hub’s key-value databases to reclaim free space. Charts, device state and settings stay intact, ' +
+        'but reads and writes wait briefly while each database is rewritten.',
+      confirmLabel: 'Compact all databases',
+    });
+    if (!ok) return;
+    compactAllBusy.value = true;
+    compactAllError.value = '';
+    compactAllMessage.value = '';
+    compactAllResults.value = [];
+    try {
+      const response = await post('system/storage/compact/all');
+      if (!response.ok) throw new Error('The hub could not compact every database.');
+      const body = (await response.json()) as {
+        freed?: number;
+        results?: Array<{ id: string; label: string; freed: number }>;
+      };
+      compactAllResults.value = Array.isArray(body.results) ? body.results : [];
+      compactAllMessage.value = body.freed && body.freed > 0
+        ? `Reclaimed ${formatQuantity(body.freed, 'bytes')} across ${compactAllResults.value.length} databases.`
+        : 'The databases were already compact.';
+      await loadUsage();
+    } catch (cause) {
+      compactAllError.value = (cause as Error).message;
+    } finally {
+      compactAllBusy.value = false;
     }
   }
 
@@ -533,13 +570,32 @@
 
     <UiCard title="Maintenance" icon="settingsRetention" :heading-level="3">
       <p class="nh-help">
-        Reclaim space left by deleted readings. Compaction rewrites the metrics database in place and keeps every current reading.
+        Reclaim space left by deleted data. Compaction rewrites database files in place and keeps current readings,
+        device state, settings and history. Use the metrics option for a focused rewrite or compact every supported
+        database at once.
       </p>
-      <UiButton icon="refresh" :loading="compactBusy" :disabled="offline || compactBusy" @click="compactDatabase">
-        Compact database
-      </UiButton>
+      <div class="backup-row">
+        <UiButton icon="refresh" :loading="compactBusy" :disabled="offline || compactBusy || compactAllBusy" @click="compactDatabase">
+          Compact database
+        </UiButton>
+        <UiButton
+          icon="settingsRetention"
+          :loading="compactAllBusy"
+          :disabled="offline || compactBusy || compactAllBusy"
+          @click="compactAllDatabases">
+          Compact all databases
+        </UiButton>
+      </div>
       <p v-if="compactError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ compactError }}</span></p>
       <p v-if="compactMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ compactMessage }}</span></p>
+      <p v-if="compactAllError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ compactAllError }}</span></p>
+      <p v-if="compactAllMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ compactAllMessage }}</span></p>
+      <ul v-if="compactAllResults.length" class="compact-results">
+        <li v-for="result in compactAllResults" :key="result.id">
+          <span>{{ result.label }}</span>
+          <span class="nh-muted">{{ formatQuantity(result.freed, 'bytes') }} reclaimed</span>
+        </li>
+      </ul>
     </UiCard>
 
     <UiCard title="Backup" icon="download" :heading-level="3">
@@ -677,5 +733,19 @@
     align-items: center;
     gap: var(--nh-space);
     margin: var(--nh-space) 0;
+  }
+  .compact-results {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+  }
+  .compact-results li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
   }
 </style>

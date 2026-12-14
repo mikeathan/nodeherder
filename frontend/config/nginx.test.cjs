@@ -26,7 +26,14 @@ test('API paths cannot be shadowed by static extensions', () => {
   assert.doesNotMatch(config, /host\.docker\.internal/);
   assert.match(config, /upstream nodeherder_backend/);
   assert.match(config, /server backend:4110;/);
-  assert.equal((config.match(/proxy_pass http:\/\/nodeherder_backend;/g) || []).length, 3);
+  assert.equal((config.match(/proxy_pass http:\/\/nodeherder_backend;/g) || []).length, 4);
+});
+
+test('Prometheus metrics is proxied with the standard auth headers', () => {
+  const metrics = locationBlock('location = /metrics');
+  assert.match(metrics, /proxy_pass http:\/\/nodeherder_backend;/);
+  assert.match(metrics, /X-Forwarded-For \$remote_addr;/);
+  assert.match(metrics, /proxy_set_header Host \$host;/);
 });
 
 test('only the hashed asset directory is long-cached and the shell revalidates', () => {

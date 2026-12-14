@@ -123,6 +123,7 @@ Generated from 111 spec directories on 2026-12-11.
 | 113 | [ESPHome client hardening](113-esphome-client-hardening/spec.md) | First increment implemented (unknown message types); independent interop and dialer seam open |
 | 114 | [Storage maintenance and log responsiveness](114-storage-maintenance-and-log-responsiveness/spec.md) | Implemented (local checks; maintainer review pending) |
 | 115 | [Persistent automation run history and failure inbox](115-automation-run-history-persistence/spec.md) | Implemented (local checks; maintainer review pending) |
+| 116 | [Storage compaction completion and operator metrics](116-storage-compaction-and-operator-metrics/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

@@ -25,7 +25,7 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 7 | FEAT-07 | Outbound notifications (ntfy, Pushover, Telegram, Web Push) (implemented ntfy-only v1: spec 105) | Med | M | FEAT-01 |
 | 8 | FEAT-08 | Fast long-range history (rollups) (implemented locally: spec 095) | Med | L | PERF-06 |
 | 9 | FEAT-09 | HTTPS out of the box (implemented: spec 108) | Med | M | SEC-08, DEP-03 |
-| 10 | FEAT-10 | Prometheus `/metrics` for operators | Low | S | PERF-00 |
+| 10 | FEAT-10 | Prometheus `/metrics` for operators (implemented: spec 116) | Low | S | PERF-00 |
 | 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell (implemented: spec 110) | Med | M | FEUI-06 |
 
 Already planned elsewhere (not duplicated): automation run history and duplicate —
@@ -80,8 +80,10 @@ Compose `tls` profile with Caddy, internal CA by default or public ACME, HTTPS o
 Secure cookies, HSTS only for ACME, and a manager command to export the root certificate
 for device trust.
 
-**FEAT-10 Prometheus.** `/metrics` (service-token scope `ops:read`) exposing process, lane, WS, MQTT,
-storage counters; no device values or names by default (NH-03).
+**FEAT-10 Prometheus.** Implemented by [spec 116](../../specs/116-storage-compaction-and-operator-metrics/spec.md):
+protected `GET /metrics` exposing process, lane, WS, MQTT, storage and notification counters;
+no device values or names (NH-03). Existing session/bearer auth is reused because roles/scopes
+were descoped in spec 075.
 
 **FEAT-11 Panel kiosk.** Implements FEUI-06 as a user-facing feature with settings (wake lock on/off,
 exit PIN, dim schedule tie-in with the existing ambient-light night mode).

@@ -330,3 +330,23 @@ func TestFileDeviceRepoConcurrentFlushStoreRemove(t *testing.T) {
 		t.Fatal("removed device reappeared after concurrent flush/remove and restart")
 	}
 }
+
+func TestFileDeviceRepoCompactFlushesAndPreservesDevices(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "devices.db")
+	repo := openFileRepo(t, filename)
+	device := newFileRepoDevice(t, "0x1", "Test Area 2", 21.5)
+	if _, err := repo.Store("0x1", device); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Compact(); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened := openFileRepo(t, filename)
+	defer reopened.Close()
+	if _, err := reopened.FindDevice("0x1"); err != nil {
+		t.Fatalf("device after compact = %v", err)
+	}
+}

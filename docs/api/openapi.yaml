@@ -357,6 +357,66 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+  /api/system/storage/compact/all:
+    post:
+      tags: [System]
+      summary: Compact every supported key-value database online
+      description: >-
+        Rate-limited to one request per 10 seconds. Compacts metrics, device state,
+        settings, assistant, spatial, observation summaries and automation run history
+        sequentially. Encrypted integration databases remain offline-only. Returns 409
+        when a database is busy; 503 when compaction is unavailable.
+      responses:
+        '200':
+          description: Per-database and aggregate compaction result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStorageCompactAllResponse'
+        '409':
+          description: Database busy (`compaction_busy`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Compaction failed (`compaction_failed`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Compaction unavailable (`compaction_unavailable`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /metrics:
+    get:
+      tags: [System]
+      summary: Prometheus text exposition of operational hub metrics
+      description: >-
+        Protected by the standard session cookie or bearer service token middleware.
+        Exposes bounded process, MQTT, Zigbee2MQTT, storage, lane, WebSocket,
+        integration and notification counters; never device names, values, topics or
+        raw errors. Content type is `text/plain; version=0.0.4; charset=utf-8`.
+      responses:
+        '200':
+          description: Prometheus text exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: System health is unavailable
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/system/backup:
     get:
       tags: [System]
@@ -2614,6 +2674,36 @@ components:
           type: integer
         lowDisk:
           type: boolean
+    SystemStorageCompactAllResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+              before:
+                type: integer
+                format: int64
+              after:
+                type: integer
+                format: int64
+              freed:
+                type: integer
+                format: int64
+        before:
+          type: integer
+          format: int64
+        after:
+          type: integer
+          format: int64
+        freed:
+          type: integer
+          format: int64
     SystemStorageCompactResponse:
       type: object
       properties:
