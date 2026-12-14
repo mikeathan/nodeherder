@@ -20,20 +20,29 @@ func TestStorageUsageProviderReportsSizesRetentionAndCache(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(dataDir, "automation-history.db"), make([]byte, 5), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	if err := os.WriteFile(filepath.Join(dataDir, "integrations.db"), make([]byte, 6), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Join(dataDir, "device-providers"), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dataDir, "device-providers", "integrations.db"), make([]byte, 4), 0o600); err != nil {
+		t.Fatal(err)
+	}
 
 	provider := NewStorageUsageProvider(dataDir, logsDir, func() int { return 10 }, 3)
 	first := provider.Usage()
 	if first.MetricsRetentionDays != 10 || first.PositionsRetentionDays != 3 {
 		t.Fatalf("retention = %+v", first)
 	}
-	if len(first.Entries) != 8 || first.Entries[0].Bytes != 12 || first.Entries[2].Bytes != 7 {
+	if len(first.Entries) != 10 || first.Entries[0].Bytes != 12 || first.Entries[2].Bytes != 7 {
 		t.Fatalf("entries = %+v", first.Entries)
 	}
 	byID := map[string]StorageEntry{}
 	for _, entry := range first.Entries {
 		byID[entry.ID] = entry
 	}
-	if byID["automation-history"].Bytes != 5 || byID["devices"].Bytes != 0 {
+	if byID["automation-history"].Bytes != 5 || byID["devices"].Bytes != 0 || byID["integrations"].Bytes != 6 || byID["device-providers"].Bytes != 4 {
 		t.Fatalf("database entries = %+v", first.Entries)
 	}
 	if first.DataDirBytes < 12 || first.DiskTotalBytes == 0 {

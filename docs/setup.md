@@ -322,7 +322,7 @@ curl -f -b cookies.txt -o backup.tar.gz http://<host>/api/system/backup
 ./scripts/manage-stack.sh compact
 
 # Online compaction while the hub runs: Settings → Storage & retention, or:
-# POST /api/system/storage/compact/all (all key-value databases)
+# POST /api/system/storage/compact/all (all databases, including encrypted integration/provider files)
 # POST /api/system/storage/compact (metrics only)
 ```
 

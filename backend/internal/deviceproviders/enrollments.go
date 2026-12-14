@@ -82,6 +82,15 @@ func (r *EnrollmentRepository) Close() error {
 	return r.closeErr
 }
 
+// Compact rewrites the encrypted provider enrollment database in place, keeping
+// current enrollments, credentials and identity bindings.
+func (r *EnrollmentRepository) Compact() (storage.CompactionResult, error) {
+	if r == nil || r.storage == nil {
+		return storage.CompactionResult{}, errors.New("device-provider storage is unavailable")
+	}
+	return r.storage.Compact()
+}
+
 // Snapshot opens a consistent read view of provider enrollment data for backup.
 func (r *EnrollmentRepository) Snapshot() (storage.Snapshot, error) {
 	return r.storage.Snapshot()

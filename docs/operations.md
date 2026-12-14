@@ -69,7 +69,7 @@ state, storage usage, retention, lane queues and WebSocket diagnostics.
 | `GET /api/system/health` | Session/bearer | Full snapshot used by Settings → System |
 | `GET /metrics` | Session/bearer | Prometheus text exposition of operational counters (no household data) |
 | `GET /api/system/storage` | Session/bearer | Cached data/log size and disk usage |
-| `POST /api/system/storage/compact/all` | Session/bearer | Online compaction of all supported key-value databases |
+| `POST /api/system/storage/compact/all` | Session/bearer | Online compaction of all supported databases, including encrypted integration/provider storage |
 
 `/healthz` and `/readyz` are served by the backend inside the Compose project and are not
 proxied by nginx. Use the container health status or:
@@ -180,9 +180,10 @@ tar -xOzf "$ARCHIVE" manifest.json
   largest database. While the hub is running, Settings → Storage & retention can compact the
   metrics database or **Compact all databases** (`POST /api/system/storage/compact/all`) for
   the key-value databases (metrics, device state, settings, assistant, spatial history,
-  observation summaries and automation run history). Encrypted integration/provider databases
-  still use the offline `compact` path because their keyed repositories do not use the shared
-  lifecycle gate.
+  observation summaries and automation run history) plus encrypted integration and
+  device-provider storage when those optional stores opened successfully. Snapshots are
+  drained with a bounded wait; a busy or failed database returns a bounded error and leaves
+  the original file readable. Degraded optional stores are skipped rather than shown as empty.
 - `GET /metrics` exposes Prometheus text metrics with the same session/bearer auth as the
   health API. For Prometheus, obtain a service token from `POST /api/auth/token` and configure
   an `authorization` bearer credential (there is no separate `ops:read` scope; see

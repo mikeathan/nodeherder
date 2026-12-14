@@ -77,6 +77,8 @@ func (p *StorageUsageProvider) Usage() StorageUsage {
 			{ID: "assistant", Label: "Assistant conversations", Bytes: fileBytes(filepath.Join(p.dataDir, "assistant.db"))},
 			{ID: "observation-summaries", Label: "Observation summaries", Bytes: fileBytes(filepath.Join(p.dataDir, "observation-summaries.db"))},
 			{ID: "automation-history", Label: "Automation run history", Bytes: fileBytes(filepath.Join(p.dataDir, "automation-history.db"))},
+			{ID: "integrations", Label: "Integrations", Bytes: fileBytes(filepath.Join(p.dataDir, "integrations.db"))},
+			{ID: "device-providers", Label: "Device providers", Bytes: fileBytes(filepath.Join(p.dataDir, "device-providers", "integrations.db"))},
 		},
 	}
 	usage.DataDirBytes = dirBytes(p.dataDir)

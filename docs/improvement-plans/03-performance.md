@@ -145,8 +145,10 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full de
   online compaction for `metrics.db` through a snapshot-drain gate and a Storage
   settings action. Spec 116 extends online compaction to the key-value-owned databases
   (devices, settings, assistant, spatial, observation summaries, automation history) through
-  `POST /api/system/storage/compact/all`. Encrypted integration/provider databases remain
-  offline-only because their keyed repositories do not use the shared lifecycle gate.
+  `POST /api/system/storage/compact/all`. Spec 118 adds a snapshot-draining lifecycle gate and
+  online compaction for the encrypted integration and device-provider databases, including
+  storage usage entries; degraded optional stores remain explicitly unavailable/unregistered
+  rather than appearing empty.
 - PERF-05 now opens one `<baseTopic>/#` subscription and resolves device names from the
   controller store through `mqtt.TopicAuthority` (spec 101). Removed and renamed names
   follow the next `bridge/devices` refresh, matching the previous AddTopic latency; the

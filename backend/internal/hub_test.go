@@ -15,9 +15,11 @@ import (
 	defaults "node-herder/configs/integrations"
 	"node-herder/internal/automations"
 	"node-herder/internal/controllers"
+	"node-herder/internal/deviceproviders"
 	connections "node-herder/internal/integrations"
 	mcpserver "node-herder/internal/mcp/server"
 	metricservices "node-herder/internal/metrics/services"
+	"node-herder/internal/storage/compaction"
 	"node-herder/internal/ws"
 	"node-herder/models/devices"
 	observationsmodel "node-herder/models/observations"
@@ -588,6 +590,37 @@ func TestSystemHealthRouteRequiresAuthentication(t *testing.T) {
 		require.Equal(t, http.StatusUnauthorized, w.Code, probe.path)
 		require.NotContains(t, w.Body.String(), probe.secret)
 	}
+}
+
+func TestEncryptedStorageCompactionTargetsSkipDegradedAndCompactOpenStores(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	degraded := connections.DegradedService("key_unavailable")
+	require.Empty(t, encryptedStorageCompactionTargets(degraded, nil))
+
+	service := browserConnectionService(t, ctx)
+	keys := repository.IntegrationKeyring{ActiveKeyID: "fixture", Keys: map[string]string{"fixture": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32))}}
+	repo, err := deviceproviders.OpenEnrollments(t.TempDir(), keys)
+	require.NoError(t, err)
+	manager, err := deviceproviders.NewManager(ctx, repo, map[string]deviceproviders.Driver{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer closeCancel()
+		if closeErr := manager.Close(closeCtx); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	targets := encryptedStorageCompactionTargets(service, manager)
+	require.Len(t, targets, 2)
+	results, err := compaction.NewOnlineCoordinator(targets...).CompactAll()
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	require.Equal(t, "integrations", results[0].ID)
+	require.Equal(t, "device-providers", results[1].ID)
+	require.Equal(t, "Integrations", results[0].Label)
+	require.Equal(t, "Device providers", results[1].Label)
 }
 
 func TestClearAutomationHistoryRouteRequiresAuthentication(t *testing.T) {

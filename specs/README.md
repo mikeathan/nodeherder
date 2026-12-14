@@ -125,6 +125,7 @@ Generated from 111 spec directories on 2026-12-11.
 | 115 | [Persistent automation run history and failure inbox](115-automation-run-history-persistence/spec.md) | Implemented (local checks; maintainer review pending) |
 | 116 | [Storage compaction completion and operator metrics](116-storage-compaction-and-operator-metrics/spec.md) | Implemented (local checks; maintainer review pending) |
 | 117 | [Automation operations polish, cleanup truth and accessibility](117-automation-operations-and-accessibility/spec.md) | Implemented (local checks; maintainer review pending) |
+| 118 | [Online compaction for encrypted integration and provider databases](118-encrypted-database-online-compaction/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

@@ -172,6 +172,28 @@ func (s *Service) Snapshot() (storage.Snapshot, error) {
 	return s.repo.Snapshot()
 }
 
+// StorageAvailable reports whether integration storage is open and available for
+// online maintenance actions such as compaction. Degraded or closing services
+// return false so callers do not treat an unavailable store as empty.
+func (s *Service) StorageAvailable() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.repo != nil && s.availability == nil && !s.closed && (s.ctx == nil || s.ctx.Err() == nil)
+}
+
+// Compact rewrites the encrypted integration database in place while the service
+// is running. It returns a bounded unavailable error for degraded, closing or
+// closed storage and never changes encryption keys or logical records.
+func (s *Service) Compact() (storage.CompactionResult, error) {
+	if s.repo == nil {
+		return storage.CompactionResult{}, errors.New("integration storage is unavailable")
+	}
+	if err := s.ready(); err != nil {
+		return storage.CompactionResult{}, err
+	}
+	return s.repo.Compact()
+}
+
 func (s *Service) Close(ctx context.Context) error {
 	if s.repo == nil {
 		return nil

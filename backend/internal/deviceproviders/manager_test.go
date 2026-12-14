@@ -145,6 +145,26 @@ func TestManagerRecoversAfterCanceledChange(t *testing.T) {
 	}
 }
 
+func TestManagerCompactDelegatesToEnrollmentStore(t *testing.T) {
+	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))}}
+	repo, err := OpenEnrollments(t.TempDir(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	manager, err := NewManager(context.Background(), repo, map[string]Driver{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close(context.Background())
+	result, err := manager.Compact()
+	if err != nil {
+		t.Fatalf("manager Compact: %v", err)
+	}
+	if result.After <= 0 || result.Before < result.After {
+		t.Fatalf("compact result = %+v", result)
+	}
+}
+
 func TestManagerPersistsStartsAndJoins(t *testing.T) {
 	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))}}
 	dir := t.TempDir()

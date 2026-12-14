@@ -77,6 +77,42 @@ func TestEnrollmentRepositoryBackupAndIsolation(t *testing.T) {
 	}
 }
 
+func TestEnrollmentRepositoryCompactPreservesEnrollments(t *testing.T) {
+	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))}}
+	dir := t.TempDir()
+	r, err := OpenEnrollments(dir, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	item := Enrollment{ID: uuid.NewString(), Provider: "esphome", Name: "Compact fixture", Address: "192.168.50.162", Port: 6053, Credential: "private-test-credential", PhysicalID: "private-device-identity"}
+	if err := r.Save(item); err != nil {
+		t.Fatal(err)
+	}
+	result, err := r.Compact()
+	if err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	if result.Before < result.After || result.After <= 0 {
+		t.Fatalf("compact result = %+v", result)
+	}
+	items, err := r.List()
+	if err != nil || len(items) != 1 || items[0].Credential != item.Credential || items[0].PhysicalID != item.PhysicalID {
+		t.Fatalf("list after compact = %+v, %v", items, err)
+	}
+	if err := r.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := OpenEnrollments(dir, keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	items, err = reopened.List()
+	if err != nil || len(items) != 1 || items[0].Credential != item.Credential {
+		t.Fatalf("reopened list = %+v, %v", items, err)
+	}
+}
+
 func TestEnrollmentRepositoryRejectsUnsupportedRecordVersion(t *testing.T) {
 	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{7}, 32))}}
 	r, err := OpenEnrollments(t.TempDir(), keys)

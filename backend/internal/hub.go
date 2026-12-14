@@ -431,9 +431,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	})
 	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage))
 
-	// Online compaction covers every database using the shared key-value lifecycle gate.
-	// Encrypted integration/provider databases remain offline-only (spec 116 debt).
-	compactionTargets := make([]compaction.OnlineDatabase, 0, 7)
+	// Online compaction covers every key-value database plus the lifecycle-gated
+	// encrypted integration and device-provider databases (spec 118).
+	compactionTargets := make([]compaction.OnlineDatabase, 0, 9)
 	if compactor, ok := store.(appstore.DatabaseCompactor); ok {
 		for _, target := range []struct{ id, label string }{
 			{"metrics", "Metrics database"},
@@ -468,6 +468,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 			Compact: history.Compact,
 		})
 	}
+	compactionTargets = append(compactionTargets, encryptedStorageCompactionTargets(configuration.connections, providerManager)...)
 	options = append(options, WithDatabaseCompactor(compaction.NewOnlineCoordinator(compactionTargets...)))
 
 	// Every repository that owns household state contributes one snapshot source. Device
@@ -654,6 +655,26 @@ func WithConnections(service *integrations.Service) Option {
 // WithDeviceProviders supplies the independently owned device provider manager.
 func WithDeviceProviders(manager *deviceproviders.Manager) Option {
 	return func(c *optionsConfig) { c.providers = manager }
+}
+
+// encryptedStorageCompactionTargets registers the encrypted integration and
+// device-provider databases only when their owners actually opened storage.
+// Degraded or absent optional stores are not advertised as empty targets.
+func encryptedStorageCompactionTargets(service *integrations.Service, providers *deviceproviders.Manager) []compaction.OnlineDatabase {
+	targets := make([]compaction.OnlineDatabase, 0, 2)
+	if service != nil && service.StorageAvailable() {
+		targets = append(targets, compaction.OnlineDatabase{
+			ID: "integrations", Label: "Integrations",
+			Compact: service.Compact,
+		})
+	}
+	if providers != nil {
+		targets = append(targets, compaction.OnlineDatabase{
+			ID: "device-providers", Label: "Device providers",
+			Compact: providers.Compact,
+		})
+	}
+	return targets
 }
 
 func startDeviceProviders(ctx context.Context, pipeline *controllers.HubController, observations *observations.Service) *deviceproviders.Manager {

@@ -360,12 +360,13 @@ paths:
   /api/system/storage/compact/all:
     post:
       tags: [System]
-      summary: Compact every supported key-value database online
+      summary: Compact every supported database online
       description: >-
         Rate-limited to one request per 10 seconds. Compacts metrics, device state,
-        settings, assistant, spatial, observation summaries and automation run history
-        sequentially. Encrypted integration databases remain offline-only. Returns 409
-        when a database is busy; 503 when compaction is unavailable.
+        settings, assistant, spatial, observation summaries, automation run history,
+        encrypted integrations and encrypted device-provider enrollments sequentially
+        when those optional stores are open. Returns 409 when a database is busy; 503
+        when compaction is unavailable.
       responses:
         '200':
           description: Per-database and aggregate compaction result

@@ -65,6 +65,7 @@ type enrollmentStore interface {
 	Save(Enrollment) error
 	Delete(string) error
 	Snapshot() (storage.Snapshot, error)
+	Compact() (storage.CompactionResult, error)
 	Close() error
 }
 
@@ -483,6 +484,15 @@ func (m *Manager) restart(worker *managedInstance) {
 // Snapshot opens a consistent read view of provider enrollment data for backup.
 func (m *Manager) Snapshot() (storage.Snapshot, error) {
 	return m.store.Snapshot()
+}
+
+// Compact rewrites the encrypted provider enrollment database in place while
+// workers run; enrollment mutations serialize through the store lifecycle gate.
+func (m *Manager) Compact() (storage.CompactionResult, error) {
+	if m == nil || m.store == nil {
+		return storage.CompactionResult{}, errors.New("device-provider storage is unavailable")
+	}
+	return m.store.Compact()
 }
 
 func (m *Manager) Close(ctx context.Context) error {

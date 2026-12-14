@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
@@ -461,6 +462,52 @@ func TestServiceSaveReceiptAndCandidateTampering(t *testing.T) {
 	b, _ := json.Marshal(again)
 	if bytes.Contains(b, []byte("p:synthetic")) {
 		t.Fatal("receipt exposed provider property ID")
+	}
+}
+
+func TestServiceCompactPreservesEncryptedStateAndReportsDegraded(t *testing.T) {
+	s, _ := serviceFixture(t, providerFunc(func(*http.Request) (*http.Response, error) {
+		return reply(500, `{}`), nil
+	}))
+	if !s.StorageAvailable() {
+		t.Fatal("open service storage reported unavailable")
+	}
+	if err := s.repo.Update(func(tx *repository.IntegrationTx) error {
+		return tx.Put("instances", "compact-fixture", map[string]string{"value": strings.Repeat("x", 32*1024)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.repo.Update(func(tx *repository.IntegrationTx) error {
+		return tx.Put("instances", "compact-fixture", map[string]string{"value": "preserved"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Compact()
+	if err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	if result.Before <= result.After || result.After <= 0 {
+		t.Fatalf("compact result = %+v", result)
+	}
+	if err := s.repo.View(func(tx *repository.IntegrationTx) error {
+		var value map[string]string
+		ok, err := tx.Get("instances", "compact-fixture", &value)
+		if !ok && err == nil {
+			return io.ErrUnexpectedEOF
+		}
+		if value["value"] != "preserved" {
+			return errors.New("compacted value changed")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	degraded := DegradedService("key_unavailable")
+	if degraded.StorageAvailable() {
+		t.Fatal("degraded service reported storage available")
+	}
+	if _, err := degraded.Compact(); err == nil {
+		t.Fatal("degraded service compacted storage")
 	}
 }
 
