@@ -39,6 +39,8 @@ type DeviceOffliner interface {
 type Health struct {
 	Status, Diagnostic string
 	Reconnects         uint64
+	// SkippedMessages counts ignored unknown, well-framed messages (spec 119).
+	SkippedMessages uint64
 }
 
 // HealthReporter is optional for providers that expose connection diagnostics.
@@ -188,6 +190,7 @@ func (m *Manager) List() ([]Enrollment, error) {
 				health := reporter.Health()
 				items[i].Status, items[i].Diagnostic = health.Status, health.Diagnostic
 				items[i].Reconnects = health.Reconnects
+				items[i].SkippedMessages = health.SkippedMessages
 			} else {
 				items[i].Status = StatusConnecting
 			}

@@ -23,6 +23,7 @@ type fakeSessionClient struct {
 	once         sync.Once
 	overflow     bool
 	incompatible bool
+	skipped      uint64
 	sent         chan proto.Message
 }
 
@@ -199,6 +200,9 @@ func (f *fakeSessionClient) Send(message proto.Message) error {
 	return nil
 }
 func (f *fakeSessionClient) Ping() error { return nil }
+func (f *fakeSessionClient) SkippedMessages() uint64 {
+	return f.skipped
+}
 
 type fakeSessionSink struct {
 	inventory    chan []Descriptor
@@ -255,7 +259,7 @@ func TestSessionDiscoversAndForwardsState(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	fake := &fakeSessionClient{done: make(chan struct{}), sent: make(chan proto.Message, 1)}
+	fake := &fakeSessionClient{done: make(chan struct{}), sent: make(chan proto.Message, 1), skipped: 3}
 	session := newSession(func(_ context.Context, _, _ string, callback func(proto.Message)) (nativeClient, error) {
 		fake.callback = callback
 		return fake, nil
@@ -265,6 +269,9 @@ func TestSessionDiscoversAndForwardsState(t *testing.T) {
 	result := make(chan error, 1)
 	go func() { result <- session.Run(ctx, endpoint, "", sink) }()
 	inventory := <-sink.inventory
+	if got := session.SkippedMessages(); got != 3 {
+		t.Fatalf("session skipped messages = %d, want 3", got)
+	}
 	if len(inventory) != 2 {
 		t.Fatalf("inventory: %+v", inventory)
 	}

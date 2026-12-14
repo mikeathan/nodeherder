@@ -18,6 +18,82 @@ import (
 	"google.golang.org/protobuf/proto"
 )
 
+type recordingDialer struct {
+	network  string
+	address  string
+	deadline time.Time
+	conn     net.Conn
+	err      error
+}
+
+func (d *recordingDialer) DialContext(ctx context.Context, network, address string) (net.Conn, error) {
+	d.network, d.address = network, address
+	d.deadline, _ = ctx.Deadline()
+	if d.err != nil {
+		return nil, d.err
+	}
+	return d.conn, nil
+}
+
+type trackingConn struct {
+	net.Conn
+	closed bool
+}
+
+func (c *trackingConn) Close() error {
+	c.closed = true
+	return c.Conn.Close()
+}
+
+func TestDialContextWithDialerUsesInjectedTransport(t *testing.T) {
+	clientConn, peerConn := net.Pipe()
+	defer peerConn.Close()
+	dialer := &recordingDialer{conn: clientConn}
+	client, err := DialContextWithDialer(context.Background(), "fixture", "example.invalid:6053", "", time.Second, nil, dialer)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer client.Close()
+	if dialer.network != "tcp" || dialer.address != "example.invalid:6053" || dialer.deadline.IsZero() {
+		t.Fatalf("dialer args network=%q address=%q deadline=%v", dialer.network, dialer.address, dialer.deadline)
+	}
+	peer, err := connection.NewPlaintextConnection(peerConn, time.Second)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reader := bufio.NewReader(peerConn)
+	hello := make(chan error, 1)
+	go func() {
+		_, err := client.Hello()
+		hello <- err
+	}()
+	if _, err := peer.Read(reader); err != nil {
+		t.Fatal(err)
+	}
+	if err := peer.Write(&api.HelloResponse{ApiVersionMajor: 1, ApiVersionMinor: 14, Name: "injected"}); err != nil {
+		t.Fatal(err)
+	}
+	if err := <-hello; err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestDialContextWithDialerClosesSocketOnSetupFailure(t *testing.T) {
+	clientConn, peerConn := net.Pipe()
+	defer peerConn.Close()
+	tracked := &trackingConn{Conn: clientConn}
+	dialer := &recordingDialer{conn: tracked}
+	if _, err := DialContextWithDialer(context.Background(), "fixture", "example.invalid:6053", "invalid-key", time.Second, nil, dialer); err == nil {
+		t.Fatal("invalid encryption key accepted")
+	}
+	if !tracked.closed {
+		t.Fatal("dialed connection was not closed after setup failure")
+	}
+	if _, err := DialContextWithDialer(context.Background(), "fixture", "example.invalid:6053", "", time.Second, nil, nil); err == nil {
+		t.Fatal("nil dialer accepted")
+	}
+}
+
 func TestCloseContextCancelsAndConcurrentCloseCompletes(t *testing.T) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {

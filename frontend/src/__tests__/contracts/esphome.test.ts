@@ -26,4 +26,16 @@ describe('ESPHome enrollment wire contract', () => {
     expect(enrollment.status).toBeUndefined();
     expect(enrollment.reconnections).toBeUndefined();
   });
+
+  test('ignored unknown-frame counts are parsed defensively', () => {
+    const [withSkipped, invalid] = parseESPHomeEnrollments({
+      data: [
+        { id: 'a', address: '192.168.1.2', port: 6053, skippedMessages: 3 },
+        { id: 'b', address: '192.168.1.3', port: 6053, skippedMessages: -2 },
+      ],
+      error: null,
+    });
+    expect(withSkipped.skippedMessages).toBe(3);
+    expect(invalid.skippedMessages).toBeUndefined();
+  });
 });

@@ -2,6 +2,12 @@ package connection
 
 import (
 	"bufio"
+	"bytes"
+	"crypto/cipher"
+	"crypto/ecdh"
+	"crypto/hmac"
+	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
 	"encoding/binary"
 	"errors"
@@ -15,6 +21,7 @@ import (
 	"github.com/flynn/noise"
 	"github.com/mycontroller-org/esphome_api/pkg/api"
 	types "github.com/mycontroller-org/esphome_api/pkg/types"
+	"golang.org/x/crypto/chacha20poly1305"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -205,6 +212,378 @@ func FuzzDecodeEncryptedMessage(f *testing.F) {
 	f.Fuzz(func(t *testing.T, frame []byte) {
 		_, _ = decodeEncryptedMessage(frame)
 	})
+}
+
+// independentNoiseSymmetric implements the symmetric state operations required
+// by the ESPHome Noise NNpsk0 transcript using only standard primitives.
+type independentNoiseSymmetric struct {
+	ck     []byte
+	h      []byte
+	aead   cipher.AEAD
+	nonce  uint64
+	hasKey bool
+}
+
+func independentNoiseHKDF(ck, ikm []byte, outputs int) [][]byte {
+	mac := func(key []byte, parts ...[]byte) []byte {
+		h := hmac.New(sha256.New, key)
+		for _, part := range parts {
+			h.Write(part)
+		}
+		return h.Sum(nil)
+	}
+	tempKey := mac(ck, ikm)
+	out1 := mac(tempKey, []byte{0x01})
+	if outputs == 1 {
+		return [][]byte{out1}
+	}
+	out2 := mac(tempKey, out1, []byte{0x02})
+	if outputs == 2 {
+		return [][]byte{out1, out2}
+	}
+	out3 := mac(tempKey, out2, []byte{0x03})
+	return [][]byte{out1, out2, out3}
+}
+
+func newIndependentNoiseSymmetric(psk []byte) (*independentNoiseSymmetric, error) {
+	initial := sha256.Sum256([]byte("Noise_NNpsk0_25519_ChaChaPoly_SHA256"))
+	ck := append([]byte(nil), initial[:]...)
+	prologue := sha256.Sum256(append(initial[:], []byte("NoiseAPIInit\x00\x00")...))
+	s := &independentNoiseSymmetric{ck: ck, h: append([]byte(nil), prologue[:]...)}
+	s.mixKeyAndHash(psk)
+	return s, nil
+}
+
+func (s *independentNoiseSymmetric) mixHash(data []byte) {
+	hash := sha256.New()
+	hash.Write(s.h)
+	hash.Write(data)
+	s.h = hash.Sum(nil)
+}
+
+func (s *independentNoiseSymmetric) mixKey(ikm []byte) error {
+	out := independentNoiseHKDF(s.ck, ikm, 2)
+	s.ck = out[0]
+	aead, err := chacha20poly1305.New(out[1])
+	if err != nil {
+		return err
+	}
+	s.aead = aead
+	s.nonce = 0
+	s.hasKey = true
+	return nil
+}
+
+func (s *independentNoiseSymmetric) mixKeyAndHash(data []byte) {
+	out := independentNoiseHKDF(s.ck, data, 3)
+	s.ck = out[0]
+	s.mixHash(out[1])
+	aead, err := chacha20poly1305.New(out[2])
+	if err != nil {
+		panic(err)
+	}
+	s.aead = aead
+	s.nonce = 0
+	s.hasKey = true
+}
+
+func independentNoiseNonce(n uint64) []byte {
+	var nonce [12]byte
+	binary.LittleEndian.PutUint64(nonce[4:], n)
+	return nonce[:]
+}
+
+func (s *independentNoiseSymmetric) encryptAndHash(plaintext []byte) ([]byte, error) {
+	if !s.hasKey {
+		s.mixHash(plaintext)
+		return append([]byte(nil), plaintext...), nil
+	}
+	ciphertext := s.aead.Seal(nil, independentNoiseNonce(s.nonce), plaintext, s.h)
+	s.nonce++
+	s.mixHash(ciphertext)
+	return ciphertext, nil
+}
+
+func (s *independentNoiseSymmetric) decryptAndHash(data []byte) ([]byte, error) {
+	if !s.hasKey {
+		s.mixHash(data)
+		return append([]byte(nil), data...), nil
+	}
+	plaintext, err := s.aead.Open(nil, independentNoiseNonce(s.nonce), data, s.h)
+	if err != nil {
+		return nil, err
+	}
+	s.nonce++
+	s.mixHash(data)
+	return plaintext, nil
+}
+
+type independentNoiseSession struct {
+	send      cipher.AEAD
+	recv      cipher.AEAD
+	sendNonce uint64
+	recvNonce uint64
+}
+
+func independentNoiseReadFrame(conn net.Conn) ([]byte, error) {
+	var header [3]byte
+	if _, err := io.ReadFull(conn, header[:]); err != nil {
+		return nil, err
+	}
+	if header[0] != 0x01 {
+		return nil, ErrInvalidEncryptionPreamble
+	}
+	body := make([]byte, binary.BigEndian.Uint16(header[1:]))
+	_, err := io.ReadFull(conn, body)
+	return body, err
+}
+
+func independentNoiseWriteRawFrame(conn net.Conn, body []byte) error {
+	if len(body) > 65535 {
+		return errors.New("frame too large")
+	}
+	frame := append([]byte{0x01, byte(len(body) >> 8), byte(len(body))}, body...)
+	_, err := conn.Write(frame)
+	return err
+}
+
+// independentNoiseResponder performs the responder side of Noise NNpsk0 directly
+// from stdlib X25519/SHA-256/HMAC plus ChaCha20-Poly1305, independently of
+// github.com/flynn/noise.
+func independentNoiseResponder(conn net.Conn, key []byte) (*independentNoiseSession, error) {
+	if _, err := independentNoiseReadFrame(conn); err != nil {
+		return nil, err
+	}
+	if err := independentNoiseWriteRawFrame(conn, []byte{0x01}); err != nil {
+		return nil, err
+	}
+	frame, err := independentNoiseReadFrame(conn)
+	if err != nil {
+		return nil, err
+	}
+	if len(frame) < 1 || frame[0] != 0x00 {
+		return nil, errors.New("invalid handshake selector")
+	}
+	message := frame[1:]
+	if len(message) < 32+encryptedTagSize {
+		return nil, errors.New("short handshake message")
+	}
+	sym, err := newIndependentNoiseSymmetric(key)
+	if err != nil {
+		return nil, err
+	}
+	peerEphemeral := append([]byte(nil), message[:32]...)
+	sym.mixHash(peerEphemeral)
+	if err := sym.mixKey(peerEphemeral); err != nil {
+		return nil, err
+	}
+	payload, err := sym.decryptAndHash(message[32:])
+	if err != nil {
+		return nil, err
+	}
+	if len(payload) != 0 {
+		return nil, errors.New("unexpected handshake payload")
+	}
+
+	ephemeral, err := ecdh.X25519().GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, err
+	}
+	ephemeralPublic := ephemeral.PublicKey().Bytes()
+	sym.mixHash(ephemeralPublic)
+	if err := sym.mixKey(ephemeralPublic); err != nil {
+		return nil, err
+	}
+	peerKey, err := ecdh.X25519().NewPublicKey(peerEphemeral)
+	if err != nil {
+		return nil, err
+	}
+	shared, err := ephemeral.ECDH(peerKey)
+	if err != nil {
+		return nil, err
+	}
+	if err := sym.mixKey(shared); err != nil {
+		return nil, err
+	}
+	tag, err := sym.encryptAndHash(nil)
+	if err != nil {
+		return nil, err
+	}
+	response := append([]byte{0x00}, ephemeralPublic...)
+	response = append(response, tag...)
+	if err := independentNoiseWriteRawFrame(conn, response); err != nil {
+		return nil, err
+	}
+
+	keys := independentNoiseHKDF(sym.ck, nil, 2)
+	decrypt, err := chacha20poly1305.New(keys[0])
+	if err != nil {
+		return nil, err
+	}
+	encrypt, err := chacha20poly1305.New(keys[1])
+	if err != nil {
+		return nil, err
+	}
+	return &independentNoiseSession{send: encrypt, recv: decrypt}, nil
+}
+
+func (s *independentNoiseSession) frame(plaintext []byte) ([]byte, error) {
+	ciphertext := s.send.Seal(nil, independentNoiseNonce(s.sendNonce), plaintext, nil)
+	s.sendNonce++
+	outer := append([]byte{0x01, byte(len(ciphertext) >> 8), byte(len(ciphertext))}, ciphertext...)
+	return outer, nil
+}
+
+func (s *independentNoiseSession) read(conn net.Conn) ([]byte, error) {
+	frame, err := independentNoiseReadFrame(conn)
+	if err != nil {
+		return nil, err
+	}
+	plaintext, err := s.recv.Open(nil, independentNoiseNonce(s.recvNonce), frame, nil)
+	if err != nil {
+		return nil, err
+	}
+	s.recvNonce++
+	return plaintext, nil
+}
+
+func independentHandshakePair(t *testing.T, key []byte) (*EncryptedConnection, net.Conn, *independentNoiseSession) {
+	t.Helper()
+	clientConn, peerConn := net.Pipe()
+	wrapped, err := NewEncryptedConnection(clientConn, time.Second, base64.StdEncoding.EncodeToString(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := wrapped.(*EncryptedConnection)
+	sessionCh := make(chan *independentNoiseSession, 1)
+	errCh := make(chan error, 1)
+	go func() {
+		session, err := independentNoiseResponder(peerConn, key)
+		if err != nil {
+			errCh <- err
+			return
+		}
+		sessionCh <- session
+	}()
+	if err := conn.Handshake(); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	var session *independentNoiseSession
+	select {
+	case err := <-errCh:
+		t.Fatalf("independent responder: %v", err)
+	case session = <-sessionCh:
+	}
+	t.Cleanup(func() {
+		_ = peerConn.Close()
+		_ = clientConn.Close()
+	})
+	return conn, peerConn, session
+}
+
+func TestHandshakeWithIndependentNoiseResponder(t *testing.T) {
+	key := make([]byte, 32)
+	for i := range key {
+		key[i] = byte(i + 1)
+	}
+	client, peer := net.Pipe()
+	wrapped, err := NewEncryptedConnection(client, 2*time.Second, base64.StdEncoding.EncodeToString(key))
+	if err != nil {
+		t.Fatal(err)
+	}
+	conn := wrapped.(*EncryptedConnection)
+	peerResult := make(chan error, 1)
+	go func() {
+		session, err := independentNoiseResponder(peer, key)
+		if err != nil {
+			peerResult <- err
+			return
+		}
+		plain, err := session.read(peer)
+		if err != nil {
+			peerResult <- err
+			return
+		}
+		if len(plain) < 4 || binary.BigEndian.Uint16(plain[0:2]) != uint16(api.PingRequestTypeID) {
+			peerResult <- fmt.Errorf("unexpected client frame %x", plain)
+			return
+		}
+		body, err := proto.Marshal(&api.PingResponse{})
+		if err != nil {
+			peerResult <- err
+			return
+		}
+		response := []byte{0, 0, 0, 0}
+		binary.BigEndian.PutUint16(response[0:2], uint16(api.PingResponseTypeID))
+		binary.BigEndian.PutUint16(response[2:4], uint16(len(body)))
+		response = append(response, body...)
+		frame, err := session.frame(response)
+		if err != nil {
+			peerResult <- err
+			return
+		}
+		_, err = peer.Write(frame)
+		peerResult <- err
+	}()
+	if err := conn.Handshake(); err != nil {
+		t.Fatalf("handshake: %v", err)
+	}
+	if err := conn.Write(&api.PingRequest{}); err != nil {
+		t.Fatal(err)
+	}
+	reply, err := conn.Read(bufio.NewReader(client))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := reply.(*api.PingResponse); !ok {
+		t.Fatalf("unexpected reply %T", reply)
+	}
+	if err := <-peerResult; err != nil {
+		t.Fatalf("independent peer: %v", err)
+	}
+}
+
+func TestEncryptedReadRejectsMalformedFrames(t *testing.T) {
+	key := make([]byte, 32)
+	cases := []struct {
+		name string
+		raw  func(*independentNoiseSession) []byte
+		want error
+	}{
+		{"wrong preamble", func(*independentNoiseSession) []byte { return []byte{0x00, 0, 0} }, ErrInvalidEncryptionPreamble},
+		{"empty frame", func(*independentNoiseSession) []byte { return []byte{0x01, 0, 0} }, ErrInvalidEncryptedFrame},
+		{"short auth tag", func(*independentNoiseSession) []byte { return []byte{0x01, 0, 4, 1, 2, 3, 4} }, ErrInvalidEncryptedFrame},
+		{"truncated body", func(*independentNoiseSession) []byte { return []byte{0x01, 0, 32, 1, 2} }, io.ErrUnexpectedEOF},
+		{"tampered ciphertext", func(s *independentNoiseSession) []byte {
+			frame, _ := s.frame([]byte{0, 1, 0, 0})
+			frame[len(frame)-1] ^= 0xff
+			return frame
+		}, ErrInvalidEncryptedFrame},
+		{"decrypted length mismatch", func(s *independentNoiseSession) []byte {
+			frame, _ := s.frame([]byte{0, 1, 0, 1})
+			return frame
+		}, ErrInvalidEncryptedFrame},
+		{"decrypted header incomplete", func(s *independentNoiseSession) []byte {
+			frame, _ := s.frame([]byte{0})
+			return frame
+		}, ErrInvalidEncryptedFrame},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			conn, _, session := independentHandshakePair(t, key)
+			raw := tc.raw(session)
+			_, err := conn.Read(bufio.NewReader(bytes.NewReader(raw)))
+			if err == nil {
+				t.Fatal("malformed frame accepted")
+			}
+			if tc.want != nil && !errors.Is(err, tc.want) {
+				t.Fatalf("error = %v, want %v", err, tc.want)
+			}
+			if errors.Is(err, types.ErrUnknownMessageType) {
+				t.Fatalf("malformed frame treated as skippable: %v", err)
+			}
+		})
+	}
 }
 
 func TestDecodeEncryptedMessageUnknownTypeIsSkippable(t *testing.T) {

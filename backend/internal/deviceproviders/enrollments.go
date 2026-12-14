@@ -25,17 +25,18 @@ var ErrPhysicalIdentityConflict = errors.New("physical device is already enrolle
 // Enrollment contains connection configuration and optional health metadata, never
 // entity state. Credentials and private identity bindings are excluded from JSON.
 type Enrollment struct {
-	ID          string            `json:"id"`
-	Provider    string            `json:"provider"`
-	Name        string            `json:"name,omitempty"`
-	Address     string            `json:"address"`
-	Port        int               `json:"port"`
-	Status      string            `json:"status,omitempty"`
-	Diagnostic  string            `json:"diagnostic,omitempty"`
-	Reconnects  uint64            `json:"reconnections,omitempty"`
-	Credential  string            `json:"-"`
-	PhysicalID  string            `json:"-"`
-	EntityKinds map[string]string `json:"-"`
+	ID              string            `json:"id"`
+	Provider        string            `json:"provider"`
+	Name            string            `json:"name,omitempty"`
+	Address         string            `json:"address"`
+	Port            int               `json:"port"`
+	Status          string            `json:"status,omitempty"`
+	Diagnostic      string            `json:"diagnostic,omitempty"`
+	Reconnects      uint64            `json:"reconnections,omitempty"`
+	SkippedMessages uint64            `json:"skippedMessages,omitempty"`
+	Credential      string            `json:"-"`
+	PhysicalID      string            `json:"-"`
+	EntityKinds     map[string]string `json:"-"`
 }
 
 type enrollmentRecord struct {

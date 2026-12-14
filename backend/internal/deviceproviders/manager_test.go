@@ -16,6 +16,7 @@ type testDriver struct {
 	stopped  chan string
 	removed  chan string
 	exitGate <-chan struct{}
+	health   *Health
 }
 
 func TestManagerBindsPhysicalIdentityAcrossUpdates(t *testing.T) {
@@ -97,6 +98,12 @@ func (i *testInstance) Run(ctx context.Context) error {
 	return ctx.Err()
 }
 func (i *testInstance) Command(context.Context, string, any) error { return nil }
+func (i *testInstance) Health() Health {
+	if i.driver.health != nil {
+		return *i.driver.health
+	}
+	return Health{}
+}
 
 func TestManagerRecoversAfterCanceledChange(t *testing.T) {
 	for _, operation := range []string{"update", "remove"} {
@@ -162,6 +169,35 @@ func TestManagerCompactDelegatesToEnrollmentStore(t *testing.T) {
 	}
 	if result.After <= 0 || result.Before < result.After {
 		t.Fatalf("compact result = %+v", result)
+	}
+}
+
+func TestManagerListIncludesSkippedUnknownFrames(t *testing.T) {
+	keys := repository.IntegrationKeyring{ActiveKeyID: "test", Keys: map[string]string{"test": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{3}, 32))}}
+	repo, err := OpenEnrollments(t.TempDir(), keys)
+	if err != nil {
+		t.Fatal(err)
+	}
+	driver := &testDriver{
+		started: make(chan string, 2), stopped: make(chan string, 2), removed: make(chan string, 2),
+		health: &Health{Status: StatusOnline, SkippedMessages: 4},
+	}
+	manager, err := NewManager(context.Background(), repo, map[string]Driver{"fake": driver})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer manager.Close(context.Background())
+	item, err := manager.Add(Enrollment{Provider: "fake", Address: "192.168.1.3", Port: 6053})
+	if err != nil {
+		t.Fatal(err)
+	}
+	<-driver.started
+	items, err := manager.List()
+	if err != nil || len(items) != 1 || items[0].SkippedMessages != 4 {
+		t.Fatalf("list = %+v, %v", items, err)
+	}
+	if items[0].Credential != "" || item.Credential != "" {
+		t.Fatal("credential exposed in list")
 	}
 }
 

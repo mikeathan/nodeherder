@@ -21,7 +21,13 @@ var (
 	ErrHandshakeFailed           = errors.New("esphome_api: handshake failed")
 	ErrHandshakeNotDone          = errors.New("esphome_api: handshake not done")
 	ErrInvalidEncryptionPreamble = errors.New("esphome_api: invalid preamble. encrypted message should starts with 0x01")
+	// ErrInvalidEncryptedFrame marks an empty, short, truncated or malformed
+	// encrypted frame; every such frame fails closed rather than being skipped.
+	ErrInvalidEncryptedFrame = errors.New("esphome_api: invalid encrypted frame")
 )
+
+// encryptedTagSize is the ChaCha20-Poly1305 authentication tag overhead.
+const encryptedTagSize = 16
 
 // encryption is based on noise protocol
 // reference: https://noiseprotocol.org
@@ -229,6 +235,12 @@ func (ec *EncryptedConnection) Read(reader *bufio.Reader) (proto.Message, error)
 	}
 
 	encryptedMessageSize := binary.BigEndian.Uint16(header[1:3])
+	if encryptedMessageSize == 0 {
+		return nil, fmt.Errorf("%w: empty frame", ErrInvalidEncryptedFrame)
+	}
+	if int(encryptedMessageSize) < encryptedTagSize {
+		return nil, fmt.Errorf("%w: encrypted payload too short", ErrInvalidEncryptedFrame)
+	}
 
 	// get encrypted message bytes
 	encryptedMessageBytes := make([]byte, encryptedMessageSize)
@@ -237,15 +249,10 @@ func (ec *EncryptedConnection) Read(reader *bufio.Reader) (proto.Message, error)
 		return nil, err
 	}
 
-	// if there is no bytes to decrypt, return from here
-	if len(encryptedMessageBytes) == 0 {
-		return nil, nil
-	}
-
 	// decrypt the message
 	decryptedMessageBytes, err := ec.decrypt(encryptedMessageBytes)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrInvalidEncryptedFrame, err)
 	}
 	return decodeEncryptedMessage(decryptedMessageBytes)
 }
@@ -253,7 +260,7 @@ func (ec *EncryptedConnection) Read(reader *bufio.Reader) (proto.Message, error)
 // decodeEncryptedMessage validates the authenticated frame header before inspecting its fields.
 func decodeEncryptedMessage(decryptedMessageBytes []byte) (proto.Message, error) {
 	if len(decryptedMessageBytes) < 4 {
-		return nil, errors.New("esphome_api: encrypted message header is incomplete")
+		return nil, fmt.Errorf("%w: encrypted message header is incomplete", ErrInvalidEncryptedFrame)
 	}
 	messageTypeID := uint64(binary.BigEndian.Uint16(decryptedMessageBytes[0:2]))
 	messageSize := int(binary.BigEndian.Uint16(decryptedMessageBytes[2:4]))
@@ -261,7 +268,7 @@ func decodeEncryptedMessage(decryptedMessageBytes []byte) (proto.Message, error)
 	messageBytes := decryptedMessageBytes[4:]
 
 	if len(messageBytes) != messageSize {
-		return nil, fmt.Errorf("esphome_api: message length mismatched. expected:%d, actual:%d", messageSize, len(messageBytes))
+		return nil, fmt.Errorf("%w: message length mismatched. expected:%d, actual:%d", ErrInvalidEncryptedFrame, messageSize, len(messageBytes))
 	}
 
 	message := api.NewMessageByTypeID(messageTypeID)
@@ -271,7 +278,7 @@ func decodeEncryptedMessage(decryptedMessageBytes []byte) (proto.Message, error)
 
 	err := proto.Unmarshal(messageBytes, message)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("%w: %v", ErrInvalidEncryptedFrame, err)
 	}
 
 	return message, nil

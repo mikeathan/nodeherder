@@ -2885,6 +2885,11 @@ components:
         reconnections:
           type: integer
           format: int64
+        skippedMessages:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Ignored unknown, well-framed messages since enrollment (spec 119); omitted when zero.
     ESPHomeInput:
       type: object
       required: [address, port]

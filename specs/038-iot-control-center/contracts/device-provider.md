@@ -118,7 +118,7 @@ in deterministic entity-ID order and do not optimistically alter automation cont
 
 ## Privacy and persistence
 
-Provider configuration and optional encryption secrets are encrypted in a provider-owned repository independent of optional HTTP integrations. API writes accept a key. Reads return a redacted enrollment record — `id`, `provider`, optional `name`, numeric `address`, `port`, `status`, `diagnostic` and `reconnections` — and never serialize the credential, bound physical identity or entity-kind history. Logs and metric labels contain neither keys nor raw provider payloads. New devices are excluded from the existing public `/api/context/devices` and unauthenticated MCP projections and query lookups by default. Authenticated device UI uses existing session-protected routes and origin checks. Test all public consumers, including MCP prompt and metrics lookup, rather than filtering only list responses.
+Provider configuration and optional encryption secrets are encrypted in a provider-owned repository independent of optional HTTP integrations. API writes accept a key. Reads return a redacted enrollment record — `id`, `provider`, optional `name`, numeric `address`, `port`, `status`, `diagnostic`, `reconnections` and additive optional `skippedMessages` (ignored unknown, well-framed protocol messages, omitted when zero; spec 119) — and never serialize the credential, bound physical identity or entity-kind history. Logs and metric labels contain neither keys nor raw provider payloads. New devices are excluded from the existing public `/api/context/devices` and unauthenticated MCP projections and query lookups by default. Authenticated device UI uses existing session-protected routes and origin checks. Test all public consumers, including MCP prompt and metrics lookup, rather than filtering only list responses.
 
 Preserve current device records and Zigbee commands without migration. The additive provider binding and encrypted records use a version-1 enrollment schema with atomic writes, backup/restore and fail-closed key handling. Schema migration and downgrade fixtures, and the backup of the default managed keyring location, remain required before release (plan WP-03). Deleting an enrollment must stop its session, fence stale events and remove key material; historical metrics remain under their existing retention policy and are not removed.
 
@@ -181,7 +181,7 @@ with no provider database; Docker must provide a writable persistent private key
 `GET /api/esphome/devices` and `POST /api/esphome/devices` are authenticated and
 return `{ "data": ..., "error": ... }` with `Cache-Control: private, no-store`.
 GET returns redacted enrollment records (`id`, `provider`, optional `name`, numeric
-`address`, `port`, `status`, `diagnostic`, `reconnections`); credentials never appear. POST accepts one JSON object containing
+`address`, `port`, `status`, `diagnostic`, `reconnections`, additive optional `skippedMessages`); credentials never appear. POST accepts one JSON object containing
 `name` (optional), `address`, `port`, and `encryption_key` (optional). It assigns the ID,
 validates and persists configuration before starting a background connection; 201 means
 enrolled, not online. Invalid input returns 400 without echoing secrets, unauthenticated
@@ -260,7 +260,7 @@ behaviour change or maintainer decision is still required and is tracked in
 | Pending commands | 32 queued plus at most one in flight | Documented above |
 | Number step tolerance | Accepts the stricter of 1e-3 steps absolute and 1e-5 relative error from float32 metadata, within range | Documented above |
 | Unsupported text pattern | Entity stays discoverable but read-only | Documented above (matches spec review correction) |
-| Enrollment read schema | Redacted record includes status, diagnostic and reconnections | Documented above |
+| Enrollment read schema | Redacted record includes status, diagnostic, reconnections and additive optional skippedMessages | Documented above (skippedMessages added by spec 119) |
 | Password-mode text | Read-only entity is published with an always-unavailable value | **Open (WP-04b):** hide the entity or amend this rule with security review |
 | Unknown message type IDs | Both transports return `ErrUnknownMessageType`; the client skips and counts the frame, keeping the session alive | Resolved by [spec 113](../../113-esphome-client-hardening/spec.md); provider health reporting remains Q-02 there |
 | Physical identity length | Requires a 6-byte MAC; rejects 8-byte EUI-64 unicast identifiers | **Open (WP-04b):** accept both unicast lengths or document the narrower rule |

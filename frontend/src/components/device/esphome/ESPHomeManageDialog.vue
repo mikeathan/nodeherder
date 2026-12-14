@@ -53,7 +53,7 @@
     <div v-for="item in items" :key="item.id" class="nh-provider-row">
       <div>
         <strong>{{ displayName(item) }}</strong><br />
-        <span class="nh-muted">{{ item.address }}:{{ item.port }} · {{ connectionStatusLabel(item.status) }}<template v-if="item.reconnections"> · {{ item.reconnections }} reconnection attempts</template></span>
+        <span class="nh-muted">{{ item.address }}:{{ item.port }} · {{ connectionStatusLabel(item.status) }}<template v-if="item.reconnections"> · {{ item.reconnections }} reconnection attempts</template><template v-if="item.skippedMessages"> · {{ item.skippedMessages }} ignored unknown frame{{ item.skippedMessages === 1 ? '' : 's' }}</template></span>
         <p v-if="item.diagnostic" class="nh-muted">{{ diagnosticMessage(item.diagnostic) }}</p>
       </div>
       <div>
