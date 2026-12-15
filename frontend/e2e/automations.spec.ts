@@ -1,4 +1,4 @@
-import { test, expect, signIn, signInAutomationHub, AUTOMATION_HUB_API } from './support/fixtures';
+import { test, expect, signIn, signInAutomationHub, seedMockAutomations, AUTOMATION_HUB_API } from './support/fixtures';
 import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 
@@ -109,8 +109,11 @@ test.describe('automations', () => {
     await expect(row).toBeVisible();
     await expect(row.locator('.nh-auto-meta')).toContainText('Scheduled');
     await expect(row.locator('.nh-auto-enable')).toContainText(/On|Off/);
+    await expect(row.locator('.nh-auto-flow')).toContainText('WHEN');
+    await expect(row.locator('.nh-auto-flow')).toContainText('THEN');
+    await expect(row).not.toContainText('Test Light Automation');
     const toggle = row.getByRole('switch');
-    for (const width of [320, 390, 1280]) {
+    for (const width of [320, 390, 768, 1280]) {
       await page.setViewportSize({ width, height: 844 });
       const overflow = await page.evaluate(() => {
         const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
@@ -142,6 +145,59 @@ test.describe('automations', () => {
         }
       }
     }
+  });
+
+  test('automation grid shows search and keeps card width stable with many automations', { tag: '@responsive' }, async ({ page }) => {
+    await signIn(page, ui.automations.path);
+    await seedMockAutomations(page, 12);
+    const list = page.locator('.nh-auto-list');
+    const count = page.locator('.nh-auto-count');
+    const search = page.getByRole('searchbox', { name: 'Search automations' });
+    await expect(page.locator('.nh-auto')).toHaveCount(14);
+    await expect(search).toBeVisible();
+    await expect(count).toHaveText('14 automations · sorted A–Z');
+
+    // Wide desktop: the grid aligns with the page title, stays in 72rem and uses 3 columns.
+    await page.setViewportSize({ width: 1600, height: 1000 });
+    const titleBox = (await page.locator('#nh-content h1').boundingBox())!;
+    const listBox = (await list.boundingBox())!;
+    expect(Math.abs(listBox.x - titleBox.x)).toBeLessThanOrEqual(1);
+    expect(listBox.width).toBeLessThanOrEqual(72 * 16 + 1);
+    const columns = await list.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length);
+    expect(columns).toBe(3);
+
+    const first = page.locator('.nh-auto').first();
+    await expect(first.locator('.nh-auto-flow-row')).toHaveCount(2);
+    await expect(first.locator('.nh-auto-flow')).toContainText('WHEN');
+    await expect(first.locator('.nh-auto-flow')).toContainText('THEN');
+    await expect(first).not.toContainText('Synthetic card fixture');
+
+    // Filtering keeps card width stable, reports the count and preserves the no-match state.
+    const before = (await first.boundingBox())!;
+    await search.fill('Test automation 12');
+    await expect(page.locator('.nh-auto')).toHaveCount(1);
+    await expect(count).toHaveText('1 of 14 shown');
+    const filtered = (await page.locator('.nh-auto').boundingBox())!;
+    expect(Math.abs(filtered.width - before.width)).toBeLessThanOrEqual(1);
+
+    await search.fill('no such automation');
+    await expect(page.getByText('No automations match')).toBeVisible();
+    await expect(count).toHaveText('0 of 14 shown');
+    await expect(search).toBeVisible();
+    await search.fill('');
+    await expect(page.locator('.nh-auto')).toHaveCount(14);
+
+    // Mobile collapses to one column with inline controls and no horizontal overflow.
+    await page.setViewportSize({ width: 390, height: 844 });
+    const overflow = await page.evaluate(() => {
+      const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
+      return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((d) => d > 1);
+    });
+    expect(overflow).toEqual([]);
+    const mobileColumns = await list.evaluate((el) => getComputedStyle(el).gridTemplateColumns.split(' ').filter(Boolean).length);
+    expect(mobileColumns).toBe(1);
+    await expect(first.locator('.nh-auto-enable')).toContainText(/On|Off/);
+    await expect(first.getByRole('switch')).toBeVisible();
   });
 
   // Spec 104 + 105: WHEN gains a sun choice and THEN a notify action; the

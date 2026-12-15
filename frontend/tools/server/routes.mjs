@@ -1,5 +1,11 @@
 /* eslint-disable no-console */
-import { hubStatePayload, clearAllAutomationHistory, getAutomationHistoryTotals } from './state.mjs';
+import {
+  hubStatePayload,
+  clearAllAutomationHistory,
+  getAutomationHistoryTotals,
+  automationMap,
+  getAutomations,
+} from './state.mjs';
 import { appendAutomationRun } from './state.mjs';
 import { createMockToken } from './utils.mjs';
 import { registerHistoryRoute } from './history.mjs';
@@ -44,6 +50,42 @@ export function registerRoutes(app) {
     setObservationEnabled(enabled);
     broadcastObservationSnapshot();
     res.json({ observing: enabled, version: ++fixtureVersion });
+  });
+  // Spec 122: synthetic list fixture for wide/many-automation layout assertions.
+  // The automation id stays synthetic (no matching device) because the UI only needs
+  // card labels/triggers for geometry/search; reset clears these exact prefix ids.
+  const manyAutomationPrefix = '0x000000000000e2';
+  const clearManyAutomations = () => {
+    for (const id of [...automationMap.keys()]) {
+      if (id.startsWith(manyAutomationPrefix)) automationMap.delete(id);
+    }
+  };
+  app.post('/api/__test/automations-many', (req, res) => {
+    const requested = Number(req.body?.count ?? 12);
+    const count = Number.isInteger(requested) ? Math.max(5, Math.min(requested, 20)) : 12;
+    clearManyAutomations();
+    for (let index = 1; index <= count; index += 1) {
+      const id = `${manyAutomationPrefix}${String(index).padStart(2, '0')}`;
+      automationMap.set(id, {
+        id,
+        friendlyname: `Test automation ${String(index).padStart(2, '0')}`,
+        description: index % 2 ? 'Synthetic card fixture' : '',
+        enabled: index % 3 !== 0,
+        schedules: index % 5 === 0 ? [{ startAt: '11:30', type: 'enable' }] : [],
+        triggers: [{
+          name: index % 2 ? 'state' : 'presence',
+          conditions: [],
+          actions: [{ id: '0x0000000000000009', type: 'trigger', exposes: [{ name: 'state', data: 'TOGGLE' }], publishMode: 'batch' }],
+        }],
+      });
+    }
+    broadcastMessage('automations', getAutomations());
+    res.status(204).end();
+  });
+  app.post('/api/__test/automations-many/clear', (_req, res) => {
+    clearManyAutomations();
+    broadcastMessage('automations', getAutomations());
+    res.status(204).end();
   });
   // Deterministic pushes replace the mock's background update timers in browser tests.
   app.post('/api/__test/device/:id/update', (req, res) => {

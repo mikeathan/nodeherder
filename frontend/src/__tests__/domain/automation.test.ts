@@ -3,6 +3,7 @@ import {
   cloneAutomation,
   describeCondition,
   describeTrigger,
+  describeTriggerParts,
   enabledRunnableCount,
   isAutomationUnready,
   issuesUnder,
@@ -61,6 +62,83 @@ describe('describeTrigger', () => {
     const a = automation([]);
     expect(describeTrigger(a, undefined, lookup)).toBe('No triggers yet.');
     expect(describeTrigger(a, trigger({ conditions: [], actions: [] }), lookup)).toMatch(/, then …\.$/);
+  });
+});
+
+describe('describeTriggerParts', () => {
+  it('splits a matching expose condition and action into compact WHEN/THEN parts', () => {
+    const t = trigger();
+    const a = automation([t]);
+    expect(describeTriggerParts(a, t, lookup)).toEqual({
+      when: 'occupancy = Detected',
+      then: 'Desk lamp · state to On',
+    });
+    // The editor's full sentence remains unchanged for the same trigger.
+    expect(describeTrigger(a, t, lookup)).toBe(
+      'When Hall sensor occupancy changes, if occupancy = Detected, then set Desk lamp state to On.'
+    );
+  });
+
+  it('keeps non-matching conditions and action delays explicit', () => {
+    const t = trigger({
+      conditions: [{ type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } }],
+      actions: [{ id: 'lamp', type: 'trigger', exposes: [{ name: 'brightness', data: 127 }], publishMode: 'batch', delay: { value: 5, unit: 'seconds' } } as never],
+    });
+    expect(describeTriggerParts(automation([t]), t, lookup)).toEqual({
+      when: 'occupancy changes if the time is between 22:00 and 06:00 (overnight)',
+      then: 'Desk lamp · brightness to 50 % after 5 seconds',
+    });
+  });
+
+  it('handles missing triggers, missing conditions and missing actions', () => {
+    const a = automation([]);
+    expect(describeTriggerParts(a, undefined, lookup)).toEqual({ when: 'No triggers yet', then: '' });
+    const bare = trigger({ conditions: [], actions: [] });
+    expect(describeTriggerParts(a, bare, lookup)).toEqual({ when: 'occupancy changes', then: '…' });
+  });
+
+  it('omits a repeated same-device target and joins multiple actions', () => {
+    const t = trigger({
+      name: 'occupancy',
+      conditions: [{ type: 'expose', name: 'occupancy', value: true, equality: '=' }],
+      actions: [
+        { id: 'pir', type: 'trigger', exposes: [{ name: 'occupancy', data: false }], publishMode: 'batch' } as never,
+        { id: 'lamp', type: 'trigger', exposes: [{ name: 'state', data: 'OFF' }], publishMode: 'batch' } as never,
+      ],
+    });
+    const a = { ...automation([t]), friendlyname: 'Night motion' };
+    expect(describeTriggerParts(a, t, lookup)).toEqual({
+      when: 'occupancy = Detected',
+      then: 'occupancy to Clear, then Desk lamp · state to Off',
+    });
+  });
+
+  it('keeps sun offsets, step formulas, preset cycling and notify text', () => {
+    const sun = {
+      name: 'sunset',
+      type: 'sun' as const,
+      event: 'sunset' as const,
+      offsetMinutes: 15,
+      conditions: [],
+      actions: [{ id: 'lamp', type: 'trigger', exposes: [{ name: 'state', data: 'ON' }], publishMode: 'batch' } as never],
+    };
+    expect(describeTriggerParts(automation([sun]), sun, lookup)).toEqual({
+      when: 'the sun sets, 15 minutes later',
+      then: 'Desk lamp · state to On',
+    });
+
+    const step = trigger({
+      actions: [{ id: 'lamp', type: 'step', property: 'brightness', data: 0.5, steps: [{ id: 'lamp', property: 'brightness', operator: '+' }, { id: 'pir', property: 'action_time', operator: '*' }] } as never],
+    });
+    expect(describeTriggerParts(automation([step]), step, lookup).then).toBe(
+      'Desk lamp · brightness to brightness + (action time × 0.5)'
+    );
+
+    const preset = trigger({ actions: [{ id: 'lamp', type: 'preset', property: 'mode' } as never] });
+    expect(describeTriggerParts(automation([preset]), preset, lookup).then).toBe('Desk lamp · cycle mode presets');
+
+    const notify = trigger({ actions: [{ id: '', type: 'notify', title: 'Lamp on', message: 'The lamp turned on', priority: 4 } as never] });
+    expect(describeTriggerParts(automation([notify]), notify, lookup).then).toBe('send a notification “Lamp on”');
   });
 });
 

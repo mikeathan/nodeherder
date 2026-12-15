@@ -156,6 +156,62 @@ export function describeTrigger(automation: Automation, t: AutomationTrigger | u
   return `${when}${ifs}${thens}.`;
 }
 
+/** Compact WHEN/THEN text for automation list cards; empty `then` when there is no trigger. */
+export type AutomationTriggerParts = { when: string; then: string };
+
+/** Formats an action for a list card, keeping the target explicit unless it is the automation's own device. */
+function describeActionCompact(automation: Automation, a: AutomationAction, lookup: DeviceLookup): string {
+  const device = a.id ? lookup(a.id) : undefined;
+  const target = device?.friendly_name ?? (a.id ? a.id : '…');
+  // Compare ids: friendly names can be changed or duplicated while the source device
+  // identity is what makes the card title and target the same thing.
+  const targetPrefix = a.id && a.id === automation.id ? '' : `${target} · `;
+  if (isNotifyAction(a)) return a.title ? `send a notification “${a.title}”` : 'send a notification';
+  if (isTriggerAction(a)) {
+    const describeValue = (row: { name: string; data: unknown }): string => {
+      const entity = device?.exposes[row.name];
+      if (entity?.type === 'button') return `run ${exposeDisplayLabel(entity)}`;
+      return `${lower(row.name)} to ${valueText(device, row.name, row.data, true)}`;
+    };
+    const values = a.exposes.length ? a.exposes.map(describeValue).join(', ') : '…';
+    const wait = a.delay && a.delay.value > 0 ? ` after ${a.delay.value} ${a.delay.unit}` : '';
+    return `${targetPrefix}${values}${wait}`;
+  }
+  if (isStepAction(a)) return `${targetPrefix}${lower(a.property)} to ${stepFormula(a)}`;
+  if (isPresetCyclingAction(a)) return `${targetPrefix}cycle ${lower(a.property)} presets`;
+  return 'do something unknown';
+}
+
+/**
+ * Compact WHEN/THEN summary for list cards. Uses the same condition and value
+ * formatting as the editor sentence but drops repeated trigger property names and
+ * the leading "set target" wording; a matching single expose condition becomes the
+ * whole WHEN clause. The full sentence remains available through `describeTrigger`.
+ */
+export function describeTriggerParts(
+  automation: Automation,
+  t: AutomationTrigger | undefined,
+  lookup: DeviceLookup
+): AutomationTriggerParts {
+  if (!t) return { when: 'No triggers yet', then: '' };
+  const base = isSunTrigger(t)
+    ? `${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`
+    : `${lower(t.name)} changes`;
+  const conditions = t.conditions.map((c) => describeCondition(automation, c, lookup));
+  const matchesSingleCondition =
+    !isSunTrigger(t) &&
+    t.conditions.length === 1 &&
+    isExposeCondition(t.conditions[0]) &&
+    t.conditions[0].name === t.name;
+  const when = !conditions.length
+    ? base
+    : matchesSingleCondition
+      ? conditions[0]
+      : `${base}${isSunTrigger(t) ? ', if ' : ' if '}${conditions.join(' and ')}`;
+  const then = t.actions.length ? t.actions.map((a) => describeActionCompact(automation, a, lookup)).join(', then ') : '…';
+  return { when, then };
+}
+
 /** Whether an inventory entry cannot execute (spec 107). */
 export function isAutomationUnready(a: Automation): boolean {
   return a.status === 'missing-device' || a.status === 'unavailable';

@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 118 spec directories on 2026-12-15.
+Generated from 120 spec directories on 2026-12-15.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -129,6 +129,7 @@ Generated from 118 spec directories on 2026-12-15.
 | 119 | [ESPHome transport hardening and ignored-frame diagnostics](119-esphome-transport-hardening/spec.md) | Implemented (local checks; maintainer review pending) |
 | 120 | [Verification, CI contract gate and rollout readiness](120-verification-and-rollout-readiness/spec.md) | Implemented (local checks; external rollout/review gates pending) |
 | 121 | [Automation list responsive card layout](121-automation-list-layout/spec.md) | Implemented (local checks; maintainer review pending) |
+| 122 | [Automation list compact card grid](122-automation-card-grid/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

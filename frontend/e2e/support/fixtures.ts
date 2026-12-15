@@ -48,6 +48,23 @@ export async function resetHomeLayout(page: Page): Promise<string> {
 }
 
 /**
+ * Seed synthetic automations into the Node mock and broadcast the inventory.
+ *
+ * @param count requested synthetic automations (the mock clamps to 5..20).
+ * @throws when the fixture rejects the seed request.
+ */
+export async function seedMockAutomations(page: Page, count = 12): Promise<void> {
+  const response = await page.request.post(`${HUB_API}/__test/automations-many`, { data: { count } });
+  if (!response.ok()) throw new Error(`automation seed failed: ${response.status()} ${await response.text()}`);
+}
+
+/** Remove synthetic spec 122 automations and broadcast the fixture inventory. */
+async function resetMockAutomations(page: Page): Promise<void> {
+  const response = await page.request.post(`${HUB_API}/__test/automations-many/clear`);
+  if (!response.ok()) throw new Error(`automation reset failed: ${response.status()} ${await response.text()}`);
+}
+
+/**
  * Push one live device report through the mock, the way the hub broadcasts an MQTT update.
  *
  * Browser tests used to wait for the mock's background timer, which made the report arrive at a
@@ -324,7 +341,7 @@ function startHub(hubPort: number, runId: string, dataDir: string, logsDir: stri
   });
 }
 
-type Fixtures = { ws: WsRecorder; routeTeardown: void; homeReset: void };
+type Fixtures = { ws: WsRecorder; routeTeardown: void; homeReset: void; automationsReset: void };
 
 export const test = base.extend<Fixtures, WorkerFixtures>({
   /**
@@ -439,6 +456,14 @@ export const test = base.extend<Fixtures, WorkerFixtures>({
     async ({ page }, use) => {
       await use();
       await resetHomeLayout(page);
+    },
+    { auto: true },
+  ],
+  /** Remove spec 122 synthetic automation cards after every test. */
+  automationsReset: [
+    async ({ page }, use) => {
+      await use();
+      await resetMockAutomations(page);
     },
     { auto: true },
   ],
