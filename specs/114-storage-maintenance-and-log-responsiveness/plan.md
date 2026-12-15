@@ -141,7 +141,7 @@ Commands actually run (working directory noted):
   - `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
   - UNRUN/BLOCKED: `go test ./...` and `go build ./...` fail during pattern expansion on the pre-existing `backend/data/device-providers` directory (mode 700 owned by uid 65532, not touched by this change); all Go packages were run explicitly above.
 - Frontend (`frontend/`, Node 24 via Docker because the host default is Node 18 and `.nvmrc` requires 24; `vite` fails on host Node 18 loading `import.meta.dirname` in an existing plugin):
-  - `npm test -- --runInBand` — 187 suites / 1300 tests PASS.
+  - `npm test -- --runInBand` — 187 suites / 1301 tests PASS.
   - `npm run build` — PASS (vue-tsc + vite production build).
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed frontend files pass `npx eslint` with no output.
   - `npm run type-check:e2e` — PASS.

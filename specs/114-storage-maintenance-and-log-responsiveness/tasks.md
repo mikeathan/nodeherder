@@ -46,6 +46,6 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - Go explicit package tests, `-race` affected packages, `go vet`, and targeted `go build`: PASS.
 - `go test ./...` / `go build ./...`: blocked by pre-existing `backend/data/device-providers` permissions;
   equivalent explicit package sets run green.
-- Frontend Node 24: Jest 187/1300 PASS, build PASS, lint 0 errors, e2e type-check PASS,
+- Frontend Node 24: Jest 187/1301 PASS, build PASS, lint 0 errors, e2e type-check PASS,
   Playwright updated affected desktop/mobile suite PASS.
 - Full desktop/mobile Playwright matrix and OpenAPI lint are recorded in spec 120 plan/tasks.

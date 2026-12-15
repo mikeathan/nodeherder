@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 111 spec directories on 2026-12-11.
+Generated from 118 spec directories on 2026-12-15.
 
 | ID | Spec | Status |
 | --- | --- | --- |

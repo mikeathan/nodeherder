@@ -25,5 +25,5 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - [x] T007 — Address independent review findings across specs 114–120 with focused regression
   tests and rerun affected checks; IDs: FR-02/FR-03/SC-01.
   Evidence: plan.md "Independent review remediation" list (multiple review rounds); backend
-  explicit + race, nested module, Jest 187/1300, lint/type-check/build, mock/deployment 107
+  explicit + race, nested module, Jest 187/1301, lint/type-check/build, mock/deployment 107
   passed/1 skipped, affected desktop/mobile Playwright (25/12 including layout axe), OpenAPI lint valid (124 warnings, exit 0).

@@ -155,7 +155,7 @@ Commands actually run:
   - `go build . ./internal/... ./store/... ./models/... ./repository/... ./utils/...` — PASS.
   - UNRUN/BLOCKED: `go test ./...` / `go build ./...` remain blocked by pre-existing unreadable `backend/data/device-providers` (mode 700, uid 65532); explicit package set above covers all packages.
 - Frontend (`frontend/`, Node 24 via Docker because host Node is 18 and `.nvmrc` requires 24):
-  - `npm test -- --runInBand` — 187 suites / 1300 tests PASS.
+  - `npm test -- --runInBand` — 187 suites / 1301 tests PASS.
   - `npm run build` — PASS; `npm run build:e2e` — PASS.
   - `npm run lint` — 0 errors, 116 pre-existing warnings; changed source/test files clean.
   - `npm run type-check:e2e` — PASS.

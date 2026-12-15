@@ -34,12 +34,17 @@ test('validates run frames at the WS ingress', () => {
   expect(isAutomationRun(run)).toBe(true);
   expect(isAutomationRun({ ...run, error: undefined })).toBe(true);
   expect(isAutomationRun({ ...run, id: '1' })).toBe(false);
+  expect(isAutomationRun({ ...run, id: 0 })).toBe(false);
+  expect(isAutomationRun({ ...run, id: -1 })).toBe(false);
+  expect(isAutomationRun({ ...run, id: 1.5 })).toBe(false);
   expect(isAutomationRun({ ...run, automationId: '' })).toBe(false);
   expect(isAutomationRun({ ...run, at: 'not-a-date' })).toBe(false);
   expect(isAutomationRun({ ...run, origin: 'future' })).toBe(false);
   expect(isAutomationRun({ ...run, outcome: 'maybe' })).toBe(false);
   expect(isAutomationRun({ ...run, error: 3 })).toBe(false);
   expect(isAutomationRun({ ...run, generation: '2' })).toBe(false);
+  expect(isAutomationRun({ ...run, generation: -1 })).toBe(false);
+  expect(isAutomationRun({ ...run, generation: 1.5 })).toBe(false);
   expect(isAutomationRun(null)).toBe(false);
 });
 
@@ -57,7 +62,12 @@ test('validates and summarizes bounded run data', () => {
     total: 1, failures: 1,
     recent: [{ id: 1, outcome: 'failure', at: 'not-a-date' }],
   })).toBe(false);
+  expect(isAutomationRunSummary({
+    total: 1, failures: 1,
+    recent: [{ id: 1.5, outcome: 'failure', at: '2026-12-10T12:00:00Z' }],
+  })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 1, generation: -1 })).toBe(false);
+  expect(isAutomationRunSummary({ total: 1, failures: 1, generation: 1.5 })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 2 })).toBe(false);
   expect(isAutomationRunSummary({ total: -1, failures: 0 })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 0, lastAt: 'yesterday' })).toBe(false);

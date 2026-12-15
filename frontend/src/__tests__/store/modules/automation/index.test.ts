@@ -376,6 +376,7 @@ describe('test automation module', () => {
       { automationId: 'a', records: [], cleared: true },
       { automationId: 'a', records: [], cleared: true, clearedThrough: -1 },
       { automationId: 'a', records: [], cleared: true, clearedThrough: '1' },
+      { automationId: 'a', records: [], cleared: 'yes', clearedThrough: 1 },
     ]) {
       store.commit('automations/setHistory', malformed as unknown as AutomationHistorySnapshot);
     }

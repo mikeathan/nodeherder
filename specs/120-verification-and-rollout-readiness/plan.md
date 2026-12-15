@@ -69,7 +69,7 @@ Design:
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
 | FR-01/AC-01 | `.github/workflows/ci.yml`, docs/api/README.md, docs/ci.md, plan 08 | pinned Redocly lint local + workflow review | PASS: `@redocly/cli@2.92.0 lint docs/api/openapi.yaml` valid with 124 non-blocking warnings, exit 0; YAML parsed; workflow step added |
-| FR-02/AC-02,03 | `internal/hub_test.go`, `frontend/tools/server/routes.test.mjs` | Go router scrape test; node mock route test | PASS: `TestPrometheusMetricsScrapeUsesProtectedServiceToken`, `TestSystemHealthRouteRequiresAuthentication`, mock routes (9 tests) |
+| FR-02/AC-02,03 | `internal/hub_test.go`, `frontend/tools/server/routes.test.mjs` | Go router scrape test; node mock route test | PASS: `TestPrometheusMetricsScrapeUsesProtectedServiceToken`, `TestSystemHealthRouteRequiresAuthentication`, mock routes (10 tests) |
 | FR-03/AC-04,05 | full frontend/backend check matrix | commands recorded below | PASS |
 | NFR-01, SC-01 | all above | diff/check + unrun list | PASS (local); external gates UNRUN |
 
@@ -77,7 +77,7 @@ Commands/results actually run:
 
 - OpenAPI: Docker Node 24 `npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml` — valid (124 warnings, exit 0); fixed 3 OpenAPI 3.1 `nullable` schema errors; YAML parse `.github/workflows/ci.yml`/OpenAPI OK.
 - Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.compose.test.cjs scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 107 passed, 1 skipped (`real Compose configuration` requires `NODEHERDER_COMPOSE_TESTS=1`); includes compose nginx/Caddy `/metrics` routing assertions, mock summary/clear-all/history-snapshot contract tests and nginx `/metrics` proxy test.
-- Frontend (`frontend/`, Node 24 Docker): Jest 187 suites / 1300 tests PASS (final run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
+- Frontend (`frontend/`, Node 24 Docker): Jest 187 suites / 1301 tests PASS (final run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
 - Full Playwright local matrix (pre-remediation baseline): desktop — 279 passed, 9 skipped (5.5 m); mobile — 109 passed (2.5 m); sequential containers, no failures.
 - Post-review affected Playwright rerun (`e2e/layout.spec.ts e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 25 passed (axe scan now covers all 10 settings sections; overflow sweep covers all 10); mobile — 12 passed; `e2e/StorageSettings.spec.ts` desktop 17 / mobile 5 passed. The full desktop/mobile matrix was not rerun after remediation; its pre-remediation baseline remains recorded above.
 - Backend (`backend/`): explicit package tests `go test ./internal/... ./store/... ./repository/... ./models/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` PASS; `-race` on automations/controllers/ws/api/deviceproviders/integrations-runtime/systemhealth/compaction/store/repository PASS; `go vet` and targeted `go build` PASS.
@@ -143,6 +143,11 @@ Independent review remediation (commit after `554366b4`):
   validated before fencing; StorageSettings purge tests compute local-calendar dates/expected
   local-midnight ISO. Reran full frontend/backend checks and affected Console/Storage/layout
   Playwright (final Console+Storage desktop 22 / mobile 6 passed).
+- Ninth independent review remediation: `isAutomationRun` rejects non-positive/non-integer
+  IDs and negative/non-integer generations (summary recent/generation tightened too);
+  `useAutomationHistory` reloads an open dialog when a newer generation invalidates its loaded
+  cache; `setHistory` rejects non-boolean `cleared`; spec index/mock-test evidence counts
+  refreshed. Added regression coverage and reran affected checks.
 
 UNRUN external gates (not claimed):
 

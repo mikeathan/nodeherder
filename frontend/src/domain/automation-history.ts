@@ -19,14 +19,19 @@ const HISTORY_OUTCOMES = new Set(['success', 'failure']);
 export function isAutomationRun(value: unknown): value is AutomationRun {
   if (!value || typeof value !== 'object') return false;
   const run = value as Partial<AutomationRun>;
-  if (typeof run.id !== 'number' || !Number.isFinite(run.id)) return false;
+  if (typeof run.id !== 'number' || !Number.isFinite(run.id) || !Number.isInteger(run.id) || run.id <= 0) return false;
   if (typeof run.automationId !== 'string' || !run.automationId) return false;
   if (typeof run.triggerName !== 'string') return false;
   if (typeof run.at !== 'string' || !Number.isFinite(Date.parse(run.at))) return false;
   if (typeof run.origin !== 'string' || !HISTORY_ORIGINS.has(run.origin)) return false;
   if (typeof run.outcome !== 'string' || !HISTORY_OUTCOMES.has(run.outcome)) return false;
   if (run.error !== undefined && typeof run.error !== 'string') return false;
-  if (run.generation !== undefined && (typeof run.generation !== 'number' || !Number.isFinite(run.generation))) return false;
+  if (run.generation !== undefined && (
+    typeof run.generation !== 'number' ||
+    !Number.isFinite(run.generation) ||
+    !Number.isInteger(run.generation) ||
+    run.generation < 0
+  )) return false;
   return true;
 }
 
@@ -54,13 +59,13 @@ export function isAutomationRunSummary(value: unknown): value is AutomationRunSu
   if (typeof summary.failures !== 'number' || !Number.isFinite(summary.failures) || summary.failures < 0 || summary.failures > summary.total) return false;
   if (summary.lastAt !== undefined && (typeof summary.lastAt !== 'string' || !Number.isFinite(Date.parse(summary.lastAt)))) return false;
   if (summary.lastOutcome !== undefined && !HISTORY_OUTCOMES.has(summary.lastOutcome)) return false;
-  if (summary.generation !== undefined && (typeof summary.generation !== 'number' || !Number.isFinite(summary.generation) || summary.generation < 0)) return false;
+  if (summary.generation !== undefined && (typeof summary.generation !== 'number' || !Number.isFinite(summary.generation) || !Number.isInteger(summary.generation) || summary.generation < 0)) return false;
   if (summary.recent !== undefined) {
     if (!Array.isArray(summary.recent) || summary.recent.length > 100 || summary.recent.length > summary.total) return false;
     for (const entry of summary.recent) {
       if (!entry || typeof entry !== 'object') return false;
       const recent = entry as { id?: unknown; outcome?: unknown; at?: unknown };
-      if (typeof recent.id !== 'number' || !Number.isFinite(recent.id) || recent.id <= 0) return false;
+      if (typeof recent.id !== 'number' || !Number.isFinite(recent.id) || !Number.isInteger(recent.id) || recent.id <= 0) return false;
       if (typeof recent.outcome !== 'string' || !HISTORY_OUTCOMES.has(recent.outcome)) return false;
       if (typeof recent.at !== 'string' || !Number.isFinite(Date.parse(recent.at))) return false;
     }
