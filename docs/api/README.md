@@ -40,6 +40,7 @@ or otherwise constrained:
 | `/api/auth/mode`, `/login`, `/logout`, `/callback`, `/offline/start`, `/token` | Public by design; token and PIN failures are rate-limited |
 | `/healthz`, `/readyz` | Public booleans only; no household data |
 | `/api/mcp*`, `/api/context/devices` | `MCP_ACCESS` (default `local`); token required outside loopback/RFC1918/ULA/IPv6 link-local |
+| `/metrics` | Session cookie or bearer service token (same protected middleware; no separate scope) |
 | Everything else | Session cookie or bearer token |
 
 `MCP_ACCESS=local` admits any loopback, RFC1918/ULA or IPv6 link-local (`fe80::/10`)
@@ -95,9 +96,21 @@ Check the handler if an error media type is not listed. Common statuses:
 | `429` | Rate limit or busy operation; check `Retry-After` when present |
 | `503` | Dependency unavailable or not ready |
 
-Known limits: metrics queries 4/s per hub; history purge and storage compaction 1/10 s;
-manual triggers 1/s per automation; device context 1/s per client; service-token and PIN
-failures 5/min per client. Limits are process-local.
+Known limits: metrics queries 4/s per hub; history purge, position-history purge, automation
+history clear, storage compaction and compact-all 1/10 s; manual triggers 1/s per automation;
+device context 1/s per client; service-token and PIN failures 5/min per client. Limits are
+process-local.
+
+## Prometheus metrics
+
+`GET /metrics` returns Prometheus text exposition (`text/plain; version=0.0.4`). It uses the
+same protected auth as `/api/system/health`: send a session cookie or an `Authorization:
+Bearer <token>` obtained from `POST /api/auth/token` (roles/scopes are descoped in spec 075,
+so a service token has ordinary hub access). The payload contains bounded process, MQTT,
+Zigbee2MQTT, storage/maintenance, lane, WebSocket, integration and notification counters; it
+never contains device names, values, topics, URLs or raw error text. No household data is
+exported. In Compose deployments nginx proxies `/metrics` to the backend; native deployment
+nginx templates do the same.
 
 ## Versioning and compatibility
 
@@ -122,11 +135,11 @@ See the [event catalogue](websocket-events.md) for request/response types and pa
 
 ## Validating this reference
 
-A local Redocly lint currently reports a valid description with warnings only (mostly
-missing `operationId`/4xx responses); no OpenAPI linter is wired into CI yet. Run:
+CI runs pinned Redocly lint in the deployment-tooling job and fails on OpenAPI/schema
+errors (style warnings remain visible but non-blocking). Run the same check locally:
 
 ```bash
-npx --yes @redocly/cli lint docs/api/openapi.yaml
+npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml
 ```
 
 When you change a route, handler or WebSocket event, update this directory and the

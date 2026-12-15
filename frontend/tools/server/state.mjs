@@ -875,12 +875,32 @@ export function initState() {
 
 export function getAutomations() {
   const items = [];
-  automationMap.forEach((v) => items.push(v));
+  automationMap.forEach((v) => {
+    const records = automationHistoryMap.get(v.id) ?? [];
+    if (!records.length) {
+      items.push(v);
+      return;
+    }
+    const last = records[records.length - 1];
+    const generation = getAutomationHistoryGeneration(v.id);
+    items.push({
+      ...v,
+      run: {
+        total: records.length,
+        failures: records.filter((run) => run.outcome === 'failure').length,
+        lastAt: last.at,
+        lastOutcome: last.outcome,
+        ...(generation ? { generation } : {}),
+        recent: records.map((run) => ({ id: run.id, outcome: run.outcome, at: run.at })),
+      },
+    });
+  });
   return items;
 }
 
 // In-memory run history for the development server. Tests use the Go fixture.
 export const automationHistoryMap = new Map();
+export const automationHistoryGeneration = new Map();
 let historyRunID = 0;
 
 /** Record one mock run and return the frame the hub would broadcast. */
@@ -893,6 +913,7 @@ export function appendAutomationRun({ automationId, triggerName, origin, outcome
     at: new Date().toISOString(),
     origin,
     outcome,
+    generation: getAutomationHistoryGeneration(automationId),
     ...(error ? { error } : {}),
   };
   const records = automationHistoryMap.get(automationId) ?? [];
@@ -905,8 +926,52 @@ export function getAutomationHistory(automationId) {
   return automationHistoryMap.get(automationId) ?? [];
 }
 
+export function getAutomationHistoryGeneration(automationId) {
+  return automationHistoryGeneration.get(automationId) ?? 0;
+}
+
 export function clearAutomationHistory(automationId) {
+  const generation = getAutomationHistoryGeneration(automationId) + 1;
+  automationHistoryGeneration.set(automationId, generation);
   automationHistoryMap.delete(automationId);
+  return { generation, clearedThrough: historyRunID };
+}
+
+/** Count every retained mock automation history record. */
+export function getAutomationHistoryTotals() {
+  let runs = 0;
+  let automations = 0;
+  for (const records of automationHistoryMap.values()) {
+    if (!records.length) continue;
+    runs += records.length;
+    automations += 1;
+  }
+  return { runs, automations };
+}
+
+/** Clear every mock automation history record and return the same counts as the hub. */
+export function clearAllAutomationHistory() {
+  let runs = 0;
+  let automations = 0;
+  for (const records of automationHistoryMap.values()) {
+    if (!records.length) continue;
+    runs += records.length;
+    automations += 1;
+  }
+  const ids = new Set([...automationHistoryGeneration.keys(), ...automationHistoryMap.keys()]);
+  automationHistoryMap.clear();
+  const generations = {};
+  for (const id of ids) {
+    const generation = getAutomationHistoryGeneration(id) + 1;
+    automationHistoryGeneration.set(id, generation);
+    generations[id] = generation;
+  }
+  return {
+    runs,
+    automations,
+    ...(ids.size ? { generations } : {}),
+    clearedThrough: historyRunID,
+  };
 }
 
 // Bridge permit join mock impl

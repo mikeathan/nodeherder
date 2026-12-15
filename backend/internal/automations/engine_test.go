@@ -2072,6 +2072,27 @@ func TestEngineRetargetRejectsMissingSunConditionProperty(t *testing.T) {
 	}
 }
 
+func TestEngineHistoryTotalsIncludeOmittedRecipes(t *testing.T) {
+	// A persisted history entry for a recipe no longer in the inventory must
+	// still be counted and clearable through the hub summary/clear-all path.
+	history := automations.NewRunHistory()
+	history.Record(automations.AutomationRun{
+		AutomationID: "hidden", TriggerName: "action", Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure,
+	})
+	engine := automations.NewEngine(nil, &inventoryRegistrar{}, &mocks.MockMqttClient{}, automations.WithRunHistory(history))
+	runs, automationsCount := engine.HistoryTotals()
+	if runs != 1 || automationsCount != 1 {
+		t.Fatalf("HistoryTotals = %d/%d, want 1/1", runs, automationsCount)
+	}
+	result, err := engine.ClearAllHistorySnapshot()
+	if err != nil || result.Runs != 1 || result.Automations != 1 {
+		t.Fatalf("ClearAllHistorySnapshot = %+v err=%v", result, err)
+	}
+	if runs, automationsCount := engine.HistoryTotals(); runs != 0 || automationsCount != 0 {
+		t.Fatalf("HistoryTotals after clear = %d/%d, want 0/0", runs, automationsCount)
+	}
+}
+
 func TestEngineRetargetClearsTargetHistory(t *testing.T) {
 	r := &inventoryRegistrar{missing: map[string]bool{"old": true}}
 	disk := reloadDisk(t)
@@ -2150,5 +2171,36 @@ func TestEngineRetargetSerialisesUpdates(t *testing.T) {
 	}
 	if _, err := engine.Load("target"); err != nil {
 		t.Fatal("move did not publish target", err)
+	}
+}
+
+func TestEngineReloadRemovesHistoryForMissingReadyRecipe(t *testing.T) {
+	disk := reloadDisk(t)
+	registrar := &reloadRegistrar{}
+	history := automations.NewRunHistory()
+	engine := automations.NewEngine(nil, registrar, &mocks.MockMqttClient{}, automations.WithRunHistory(history))
+	engine.WithStorage(disk)
+	if err := engine.Add(reloadRecipe(false)); err != nil {
+		t.Fatal(err)
+	}
+	history.Record(automations.AutomationRun{
+		AutomationID: "source", TriggerName: "action",
+		Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeFailure,
+	})
+	if got := history.List("source"); len(got) != 1 {
+		t.Fatalf("history before reload = %+v", got)
+	}
+	if err := disk.Delete("source"); err != nil {
+		t.Fatal(err)
+	}
+	engine.Initialize()
+	if _, err := engine.Load("source"); err == nil {
+		t.Fatal("deleted recipe still active")
+	}
+	if got := history.List("source"); len(got) != 0 {
+		t.Fatalf("history after runtime deletion = %+v", got)
+	}
+	if runs, _ := history.Totals(); runs != 0 {
+		t.Fatalf("history totals after runtime deletion = %d", runs)
 	}
 }

@@ -373,6 +373,21 @@ func (s *AppConfigCache) Snapshot() (storage.Snapshot, error) {
 	return s.store.Snapshot()
 }
 
+// Compact rewrites the settings database in place when the wrapped repository supports
+// online compaction. Current settings remain readable through the cache.
+func (s *AppConfigCache) Compact() (storage.CompactionResult, error) {
+	if s.store == nil {
+		return storage.CompactionResult{}, fmt.Errorf("settings storage is unavailable")
+	}
+	compactor, ok := s.store.(interface {
+		Compact() (storage.CompactionResult, error)
+	})
+	if !ok {
+		return storage.CompactionResult{}, fmt.Errorf("settings storage cannot be compacted")
+	}
+	return compactor.Compact()
+}
+
 // LoadAppConfig returns an owned public snapshot, excluding private Home placement references.
 func (s *AppConfigCache) LoadAppConfig() (*AppConfig, error) {
 	s.mutex.RLock()

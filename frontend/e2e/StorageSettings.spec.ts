@@ -1,5 +1,16 @@
 import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 
+function localDateDaysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function localMidnightISO(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).toISOString();
+}
+
 // Spec 059 US-02: retention and usage in one section, with real saves and inline errors.
 test('retention edits save without rewriting the other field', async ({ page, ws }) => {
   await signIn(page, '/settings?section=storage');
@@ -94,7 +105,7 @@ test('history purge sends an explicit cutoff and confirms the result', async ({ 
     await route.fulfill({ status: 200, contentType: 'application/json', json: { purgedBefore: '2026-11-25T00:00:00Z', purgedAt: '2026-11-26T10:00:00Z' } });
   });
   await signIn(page, '/settings?section=storage');
-  const date = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const date = localDateDaysAgo(1);
   await page.getByLabel('Delete readings before').fill(date);
   await page.getByRole('button', { name: 'Delete history', exact: true }).click();
 
@@ -102,7 +113,44 @@ test('history purge sends an explicit cutoff and confirms the result', async ({ 
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Delete history', exact: true }).click();
   await expect(page.getByText(`History before ${date} was deleted.`)).toBeVisible();
-  expect(payload).toEqual({ before: `${date}T00:00:00.000Z` });
+  expect(payload).toEqual({ before: localMidnightISO(date) });
+});
+
+test('position history purge sends an explicit cutoff and confirms the result', { tag: '@responsive' }, async ({ page }) => {
+  let payload: unknown;
+  await page.route('**/api/spatial/history/purge', async (route) => {
+    payload = route.request().postDataJSON();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: { purgedBefore: '2026-11-25T00:00:00Z', purgedAt: '2026-11-26T10:00:00Z' },
+    });
+  });
+  await signIn(page, '/settings?section=storage');
+  const date = localDateDaysAgo(1);
+  await page.getByLabel('Delete position history before').fill(date);
+  await page.getByRole('button', { name: 'Delete position history', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: /Delete position history before/ });
+  await expect(dialog).toBeVisible();
+  await expect(dialog).toContainText('crossing that boundary is removed with it');
+  await dialog.getByRole('button', { name: 'Delete position history', exact: true }).click();
+  await expect(page.getByText(`Position history before ${date} was deleted.`)).toBeVisible();
+  expect(payload).toEqual({ before: localMidnightISO(date) });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+});
+
+test('position history purge failure reports an inline alert', async ({ page }) => {
+  await page.route('**/api/spatial/history/purge', (route) =>
+    route.fulfill({ status: 503, contentType: 'text/plain', body: 'Spatial history is unavailable' })
+  );
+  await signIn(page, '/settings?section=storage');
+  const date = localDateDaysAgo(1);
+  await page.getByLabel('Delete position history before').fill(date);
+  await page.getByRole('button', { name: 'Delete position history', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: /Delete position history before/ });
+  await dialog.getByRole('button', { name: 'Delete position history', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('could not delete that position history');
 });
 
 test('online compaction failure reports an alert', { tag: '@responsive' }, async ({ page }) => {
@@ -156,6 +204,64 @@ test('online compaction confirms, reports freed bytes and refreshes usage', { ta
   expect(calls).toBe(1);
   await expect(usageCard.locator('.nh-kv dd').first()).toContainText('512 KB');
   expect(gets).toBeGreaterThanOrEqual(2);
+});
+
+test('compact all databases confirms, reports per-database freed bytes and refreshes usage', { tag: '@responsive' }, async ({ page }) => {
+  let calls = 0;
+  let gets = 0;
+  await page.route('**/api/system/storage', async (route) => {
+    gets += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        entries: [{ label: 'Metrics database', bytes: calls ? 524_288 : 1_048_576, retentionDays: 10 }],
+        dataDirBytes: calls ? 524_288 : 1_048_576,
+        diskFreeBytes: 1_000_000,
+        diskTotalBytes: 2_000_000,
+        metricsRetentionDays: 10,
+        positionsRetentionDays: 7,
+      },
+    });
+  });
+  await page.route('**/api/system/storage/compact/all', async (route) => {
+    calls += 1;
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      json: {
+        results: [
+          { id: 'metrics', label: 'Metrics database', before: 1_048_576, after: 524_288, freed: 524_288 },
+          { id: 'devices', label: 'Device state', before: 2048, after: 2048, freed: 0 },
+        ],
+        before: 1_050_624,
+        after: 526_336,
+        freed: 524_288,
+      },
+    });
+  });
+  await signIn(page, '/settings?section=storage');
+  await page.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compact all databases?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  await expect(page.getByText(/Reclaimed .* across 2 databases/)).toBeVisible();
+  await expect(page.locator('.compact-results')).toContainText('Metrics database');
+  await expect(page.locator('.compact-results')).toContainText('Device state');
+  expect(calls).toBe(1);
+  expect(gets).toBeGreaterThanOrEqual(2);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+});
+
+test('compact all databases failure reports an inline error', async ({ page }) => {
+  await page.route('**/api/system/storage/compact/all', (route) =>
+    route.fulfill({ status: 409, contentType: 'application/json', json: { error: 'compaction_busy' } })
+  );
+  await signIn(page, '/settings?section=storage');
+  await page.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Compact all databases?' });
+  await dialog.getByRole('button', { name: 'Compact all databases', exact: true }).click();
+  await expect(page.getByRole('alert')).toContainText('could not compact every database');
 });
 
 test('failed staged restore banner reports the quarantine', async ({ page }) => {

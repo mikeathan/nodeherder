@@ -119,3 +119,6 @@ func (s *Store) Close() error { return s.kv.Close() }
 
 // Snapshot opens a consistent read view of the spatial history database for backup.
 func (s *Store) Snapshot() (storage.Snapshot, error) { return s.kv.Snapshot() }
+
+// Compact rewrites the open spatial history database in place, keeping current chunks.
+func (s *Store) Compact() (storage.CompactionResult, error) { return s.kv.Compact() }

@@ -1,6 +1,6 @@
 # Plan: New features
 
-Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending); FEAT-04 by [spec 102](../../specs/102-last-known-device-state/spec.md) and FEAT-05 by [spec 103](../../specs/103-backup-ui-and-scheduling/spec.md) (local checks; maintainer review pending); FEAT-06 by [spec 104](../../specs/104-sun-based-triggers/spec.md), FEAT-07 (ntfy-only v1) by [spec 105](../../specs/105-outbound-notifications/spec.md) and FEAT-09 by [spec 108](../../specs/108-https-tls-profile/spec.md) and FEAT-11 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); automation recipes moved under `DATA_DIR/automations` by [spec 106](../../specs/106-automation-storage-data-dir/spec.md); spec 071 and spec 107 implemented locally (2026-12-10) | Updated: 2026-12-10
+Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending); FEAT-04 by [spec 102](../../specs/102-last-known-device-state/spec.md) and FEAT-05 by [spec 103](../../specs/103-backup-ui-and-scheduling/spec.md) (local checks; maintainer review pending); FEAT-06 by [spec 104](../../specs/104-sun-based-triggers/spec.md), FEAT-07 (ntfy-only v1) by [spec 105](../../specs/105-outbound-notifications/spec.md), FEAT-09 by [spec 108](../../specs/108-https-tls-profile/spec.md), FEAT-11 by [spec 110](../../specs/110-panel-kiosk/spec.md) and FEAT-10 by [spec 116](../../specs/116-storage-compaction-and-operator-metrics/spec.md) (local checks; maintainer review pending); automation recipes moved under `DATA_DIR/automations` by [spec 106](../../specs/106-automation-storage-data-dir/spec.md); spec 071 and spec 107 implemented locally (2026-12-10); persistent history/failure inbox by spec 115 and operations/accessibility polish by spec 117 (local checks; maintainer review pending) | Updated: 2026-12-14
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Features (FEAT)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -25,12 +25,13 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 7 | FEAT-07 | Outbound notifications (ntfy, Pushover, Telegram, Web Push) (implemented ntfy-only v1: spec 105) | Med | M | FEAT-01 |
 | 8 | FEAT-08 | Fast long-range history (rollups) (implemented locally: spec 095) | Med | L | PERF-06 |
 | 9 | FEAT-09 | HTTPS out of the box (implemented: spec 108) | Med | M | SEC-08, DEP-03 |
-| 10 | FEAT-10 | Prometheus `/metrics` for operators | Low | S | PERF-00 |
+| 10 | FEAT-10 | Prometheus `/metrics` for operators (implemented: spec 116) | Low | S | PERF-00 |
 | 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell (implemented: spec 110) | Med | M | FEUI-06 |
 
 Already planned elsewhere (not duplicated): automation run history and duplicate —
-[spec 071](../../specs/071-automation-run-history/spec.md) (implemented locally: in-memory,
-WS request/event, no duplicate; maintainer review pending), orphaned automation recovery and
+[spec 071](../../specs/071-automation-run-history/spec.md) (implemented locally: WS
+request/event, no duplicate; durable persistence added by spec 115; maintainer review
+pending), orphaned automation recovery and
 re-targeting — [spec 107](../../specs/107-orphaned-automation-recovery/spec.md) (implemented
 locally; maintainer review pending); manual-override latch (Option B) needs its own spec per
 AGENTS.md.
@@ -79,8 +80,10 @@ Compose `tls` profile with Caddy, internal CA by default or public ACME, HTTPS o
 Secure cookies, HSTS only for ACME, and a manager command to export the root certificate
 for device trust.
 
-**FEAT-10 Prometheus.** `/metrics` (service-token scope `ops:read`) exposing process, lane, WS, MQTT,
-storage counters; no device values or names by default (NH-03).
+**FEAT-10 Prometheus.** Implemented by [spec 116](../../specs/116-storage-compaction-and-operator-metrics/spec.md):
+protected `GET /metrics` exposing process, lane, WS, MQTT, storage and notification counters;
+no device values or names (NH-03). Existing session/bearer auth is reused because roles/scopes
+were descoped in spec 075.
 
 **FEAT-11 Panel kiosk.** Implements FEUI-06 as a user-facing feature with settings (wake lock on/off,
 exit PIN, dim schedule tie-in with the existing ambient-light night mode).

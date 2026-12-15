@@ -25,17 +25,18 @@ var ErrPhysicalIdentityConflict = errors.New("physical device is already enrolle
 // Enrollment contains connection configuration and optional health metadata, never
 // entity state. Credentials and private identity bindings are excluded from JSON.
 type Enrollment struct {
-	ID          string            `json:"id"`
-	Provider    string            `json:"provider"`
-	Name        string            `json:"name,omitempty"`
-	Address     string            `json:"address"`
-	Port        int               `json:"port"`
-	Status      string            `json:"status,omitempty"`
-	Diagnostic  string            `json:"diagnostic,omitempty"`
-	Reconnects  uint64            `json:"reconnections,omitempty"`
-	Credential  string            `json:"-"`
-	PhysicalID  string            `json:"-"`
-	EntityKinds map[string]string `json:"-"`
+	ID              string            `json:"id"`
+	Provider        string            `json:"provider"`
+	Name            string            `json:"name,omitempty"`
+	Address         string            `json:"address"`
+	Port            int               `json:"port"`
+	Status          string            `json:"status,omitempty"`
+	Diagnostic      string            `json:"diagnostic,omitempty"`
+	Reconnects      uint64            `json:"reconnections,omitempty"`
+	SkippedMessages uint64            `json:"skippedMessages,omitempty"`
+	Credential      string            `json:"-"`
+	PhysicalID      string            `json:"-"`
+	EntityKinds     map[string]string `json:"-"`
 }
 
 type enrollmentRecord struct {
@@ -53,9 +54,9 @@ type enrollmentRecord struct {
 // EnrollmentRepository owns a separate encrypted database for provider settings.
 // It has no dependency on the optional HTTP integration service's lifecycle.
 type EnrollmentRepository struct {
-	storage   *repository.IntegrationRepository
-	closeOnce sync.Once
-	closeErr  error
+	storage *repository.IntegrationRepository
+	closeMu sync.Mutex
+	closed  bool
 }
 
 // OpenEnrollments opens the device-providers child of dataDirectory using its
@@ -76,10 +77,28 @@ func OpenEnrollments(dataDirectory string, keyring repository.IntegrationKeyring
 	return r, nil
 }
 
-// Close releases the database handle and is safe to call repeatedly.
+// Close releases the database handle and is safe to call repeatedly. A busy
+// close (for example, an open backup snapshot) can be retried once it clears.
 func (r *EnrollmentRepository) Close() error {
-	r.closeOnce.Do(func() { r.closeErr = r.storage.Close() })
-	return r.closeErr
+	r.closeMu.Lock()
+	defer r.closeMu.Unlock()
+	if r.closed {
+		return nil
+	}
+	if err := r.storage.Close(); err != nil {
+		return err
+	}
+	r.closed = true
+	return nil
+}
+
+// Compact rewrites the encrypted provider enrollment database in place, keeping
+// current enrollments, credentials and identity bindings.
+func (r *EnrollmentRepository) Compact() (storage.CompactionResult, error) {
+	if r == nil || r.storage == nil {
+		return storage.CompactionResult{}, errors.New("device-provider storage is unavailable")
+	}
+	return r.storage.Compact()
 }
 
 // Snapshot opens a consistent read view of provider enrollment data for backup.

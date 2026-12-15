@@ -291,6 +291,7 @@ func (c *Collector) integrations() IntegrationsStatus {
 		Running:    telemetry.Running,
 		Capacity:   telemetry.Capacity,
 		Error:      telemetry.Error,
+		present:    true,
 	}
 	if !telemetry.Available {
 		status.Status = StateDegraded

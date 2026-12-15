@@ -237,3 +237,24 @@ func createMockAppConfig() *settings.AppConfig {
 
 	return appconfig
 }
+
+func TestFileSettingsRepoCompactPreservesSettings(t *testing.T) {
+	repoIface, err := repository.NewFileSettingsRepoFromFile(utils_test.Tempfile())
+	if err != nil {
+		t.Fatal(err)
+	}
+	repo := repoIface.(*repository.FileSettingsRepo)
+	defer func() { _ = repo.Close() }()
+	cfg := createMockAppConfig()
+	if err := repo.SaveAppConfig(cfg); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := repo.Compact(); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	loaded, err := repo.Load()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertAppConfig(t, loaded, cfg)
+}

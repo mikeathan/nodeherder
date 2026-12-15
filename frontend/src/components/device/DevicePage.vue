@@ -205,8 +205,8 @@
     cursor: pointer;
   }
   .nh-tab[aria-selected='true'] {
-    color: var(--nh-accent);
-    border-color: var(--nh-accent);
+    color: var(--nh-accent-strong);
+    border-color: var(--nh-accent-strong);
     font-weight: 650;
   }
   .nh-tab:hover {

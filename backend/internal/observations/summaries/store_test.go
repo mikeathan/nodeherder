@@ -352,3 +352,18 @@ func TestStoreStorageStaysWithinTheStatedCeiling(t *testing.T) {
 		t.Errorf("read %d rows, above the %d-row limit", len(rows), maxRowsPerRead)
 	}
 }
+
+func TestStoreCompactPreservesSummaries(t *testing.T) {
+	store := storeAt(t)
+	want := summary("addr:aa:bb:cc:dd:ee:09", 0)
+	if err := store.SaveSummary(want); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Compact(); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	rows, err := store.Summaries(want.Key, 10)
+	if err != nil || len(rows) != 1 || rows[0].Key != want.Key {
+		t.Fatalf("summaries after compact = %+v, %v", rows, err)
+	}
+}

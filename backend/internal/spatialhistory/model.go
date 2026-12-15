@@ -5,10 +5,14 @@ package spatialhistory
 import (
 	"crypto/rand"
 	"encoding/hex"
+	"errors"
 	"math"
 	"sort"
 	"time"
 )
+
+// ErrUnavailable reports that no spatial history recorder/store is configured.
+var ErrUnavailable = errors.New("spatial history is unavailable")
 
 const (
 	// Retention is intentionally shorter than metrics history: positions are bulkier and reveal

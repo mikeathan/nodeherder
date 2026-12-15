@@ -97,6 +97,9 @@ func (s *Store) Close() error { return s.kv.Close() }
 // Snapshot opens a consistent read view of the observation summary database for backup.
 func (s *Store) Snapshot() (storage.Snapshot, error) { return s.kv.Snapshot() }
 
+// Compact rewrites the open observation summary database in place, keeping current rows.
+func (s *Store) Compact() (storage.CompactionResult, error) { return s.kv.Compact() }
+
 // The store satisfies the recorder's needs; the assertion keeps the two from drifting apart.
 var _ Repository = (*Store)(nil)
 

@@ -10,6 +10,8 @@ import { getEnv } from '@/config/env';
 import { resolveWebSocketUrl } from '@/utils/env.utils';
 import { restoreSession } from '@/services/auth.service';
 import { createUUID } from '@/utils/unique';
+import { isAutomationRun } from '@/domain/automation-history';
+import { RouteName } from '@/types/router';
 
 type Context = ActionContext<WSClientState, RootState>;
 type Timer = ReturnType<typeof setTimeout>;
@@ -237,6 +239,7 @@ const actionEvents = new Map([
 ]);
 const mutationEvents = new Map([
   [DEVICE_CONFIG_SAVE_RESULT, 'ws/setDeviceConfigSaveResult'],
+  ['automationHistoryCleared', 'automations/clearAllHistory'],
   ['automationUpdated', 'automations/update'], ['automationRun', 'automations/appendRun'],
   ['deviceUpdated', 'hub/updateDevice'],
   // Complete, synchronized spatial snapshots; additive to deviceUpdated (spec 040).
@@ -276,6 +279,33 @@ function decodeMessage(raw: string): HubMessage | null {
   return null;
 }
 
+/**
+ * Creates one durable inbox row for a failed automation run, regardless of whether the
+ * history dialog is open. Unread repeats for the same automation/trigger update the same
+ * row through the inbox dedupe key; successful or malformed frames are ignored.
+ */
+function notifyAutomationFailure(context: Context, payload: unknown) {
+  if (!isAutomationRun(payload) || payload.outcome !== 'failure') return;
+  const automations = (context.rootState as {
+    automations?: { automationsMap?: Record<string, { friendlyname?: string }> };
+  }).automations?.automationsMap;
+  const name = automations?.[payload.automationId]?.friendlyname?.trim() || payload.automationId;
+  const trigger = payload.triggerName.trim();
+  const error = (payload.error?.trim() || 'The trigger could not complete.').slice(0, 500);
+  context.dispatch(
+    'notifications/notify',
+    {
+      severity: 'error',
+      category: 'automation',
+      title: `Automation failed: ${name}`,
+      body: `${trigger ? `Trigger “${trigger}” failed: ` : ''}${error}`,
+      dedupeKey: `automation-failure:${payload.automationId}:${payload.triggerName}`,
+      action: { label: 'View automations', to: { name: RouteName.Viewer } },
+    },
+    { root: true }
+  );
+}
+
 function routeMessage(context: Context, message: HubMessage) {
   touchLastSynced(context);
   const historyFailure = failPendingHistory(context, message);
@@ -288,6 +318,7 @@ function routeMessage(context: Context, message: HubMessage) {
   const mutation = mutationEvents.get(message.type);
   if (mutation) {
     context.commit(mutation, message.payload, { root: true });
+    if (message.type === 'automationRun') notifyAutomationFailure(context, message.payload);
     return;
   }
   if (message.type === 'operationFailed') {

@@ -67,7 +67,7 @@
           @click="update({ accent: hex })">
           <span :style="{ background: hex }" />
         </button>
-        <label class="nh-swatch is-custom" :aria-pressed="customAccent !== null" title="Custom colour">
+        <label class="nh-swatch is-custom" :class="{ 'is-selected': customAccent !== null }" title="Custom colour">
           <span class="sr-only">Custom accent colour</span>
           <input type="color" :value="customAccent ?? '#1b7fb0'" @input="update({ accent: ($event.target as HTMLInputElement).value })" />
         </label>
@@ -155,7 +155,8 @@
     width: 1.6rem;
     border-radius: 50%;
   }
-  .nh-swatch[aria-pressed='true'] {
+  .nh-swatch[aria-pressed='true'],
+  .nh-swatch.is-selected {
     border-color: var(--nh-accent);
     box-shadow: 0 0 0 2px var(--nh-accent-soft);
   }

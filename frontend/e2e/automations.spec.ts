@@ -215,7 +215,7 @@ test.describe('automations', () => {
     await expect(row).toBeVisible();
     expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/dial`)).ok()).toBeTruthy();
     await row.locator('summary').click();
-    await row.getByRole('button', { name: 'History for Test dial' }).click();
+    await row.getByRole('button', { name: 'History for Test dial', exact: true }).click();
 
     const dialog = page.getByRole('dialog', { name: 'Run history' });
     await expect(dialog).toBeVisible();
@@ -230,6 +230,77 @@ test.describe('automations', () => {
     await dialog.getByRole('button', { name: 'Clear history' }).click();
     await expect(dialog.getByText('Clear all run records? The automation stays enabled.')).toBeVisible();
     await dialog.getByRole('button', { name: 'Clear history' }).click();
-    await expect(dialog.getByText('No runs since hub start.')).toBeVisible();
+    await expect(dialog.getByText('No runs recorded yet. History is saved on the hub and kept across restarts.')).toBeVisible();
   });
+
+  test('failed runs appear on the row and can be cleared from Settings', { tag: '@responsive' }, async ({ page }) => {
+    const dial = '0x0000000000000001';
+    await signInAutomationHub(page, ui.automations.path);
+    expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/seed-dial`)).status()).toBe(204);
+    expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/record-failure`)).status()).toBe(204);
+    await page.reload();
+
+    const row = page.locator(`[data-automation="${dial}"]`);
+    await expect(row).toBeVisible();
+    const indicator = row.getByRole('button', { name: /1 failed run of 1/ });
+    await expect(indicator).toBeVisible();
+    await expect(indicator).toContainText('Failed 1×');
+    await indicator.click();
+    const history = page.getByRole('dialog', { name: 'Run history' });
+    await expect(history).toContainText('publish failed');
+    await expect(history).toContainText('Failed');
+    await history.getByRole('button', { name: 'Close', exact: true }).last().click();
+
+    // The cleanup count comes from the hub summary endpoint, not only the visible
+    // inventory rows, so recipes omitted from the inventory are still counted.
+    let historyCleared = false;
+    await page.route('**/api/automations/history/summary', (route) =>
+      route.fulfill({
+        contentType: 'application/json',
+        body: JSON.stringify(historyCleared ? { runs: 0, automations: 0 } : { runs: 5, automations: 2 }),
+      })
+    );
+    page.on('request', (request) => {
+      if (request.method() === 'POST' && request.url().endsWith('/api/automations/history/clear')) {
+        historyCleared = true;
+      }
+    });
+    await page.goto('/settings?section=cleanup');
+    await expect(page.getByRole('heading', { level: 2, name: 'Data & cleanup', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { level: 3, name: 'Hub maintenance', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => {
+      const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
+      return scrollers.every((el) => el.scrollWidth - el.clientWidth <= 1);
+    })).toBe(true);
+    const maintenance = page.locator('.nh-card').filter({ has: page.getByRole('heading', { name: 'Hub maintenance', exact: true }) });
+    await expect(page.getByText(/5 saved runs across 2 automations/)).toBeVisible();
+    await expect(maintenance.getByRole('link', { name: 'Storage & retention', exact: true })).toBeVisible();
+    await expect(maintenance.getByRole('link', { name: 'Logs & diagnostics', exact: true })).toBeVisible();
+    await expect(page.getByText('History and archived log deletion stay on the hub roadmap')).toHaveCount(0);
+
+    await page.getByRole('button', { name: 'Clear history' }).click();
+    const confirmDialog = page.getByRole('dialog', { name: 'Clear all automation run history?' });
+    await expect(confirmDialog).toContainText('Permanently removes 5 saved run records across 2 automations');
+    await confirmDialog.getByRole('button', { name: 'Clear history' }).click();
+    await expect(page.getByText('Cleared 1 run record across 1 automation.')).toBeVisible();
+    await expect(page.getByText('No saved run history.')).toBeVisible();
+
+    await page.goto(ui.automations.path);
+    await expect(page.locator(`[data-automation="${dial}"]`).getByRole('button', { name: /Failed/ })).toHaveCount(0);
+  });
+});
+
+test('cleanup maps malformed history summary responses to a bounded error', async ({ page }) => {
+  let body = 'null';
+  await page.route('**/api/automations/history/summary', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body })
+  );
+  await signIn(page, '/settings?section=cleanup');
+  const message = 'The hub returned an invalid run history summary. You can still clear all saved run history.';
+  await expect(page.getByText(message)).toBeVisible();
+  for (const nextBody of ['not-json', JSON.stringify({ runs: 1.5, automations: 0 })]) {
+    body = nextBody;
+    await page.reload();
+    await expect(page.getByText(message)).toBeVisible();
+  }
 });

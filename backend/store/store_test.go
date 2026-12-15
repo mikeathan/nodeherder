@@ -1051,3 +1051,27 @@ func TestHubStateRevisionsAdvanceOnDeviceAndConfigChanges(t *testing.T) {
 		t.Fatalf("notification revision did not advance: %d -> %d", beforeNotify, after)
 	}
 }
+
+func TestAppStoreCompactDatabaseRoutesOwnedTargets(t *testing.T) {
+	app, cleanup, err := utils_test.CreateStoreWithTasks(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer cleanup()
+	compactor, ok := app.(store.DatabaseCompactor)
+	if !ok {
+		t.Fatal("app store does not implement DatabaseCompactor")
+	}
+	if _, err := compactor.CompactDatabase("metrics"); err != nil {
+		t.Fatalf("metrics compact: %v", err)
+	}
+	if _, err := compactor.CompactDatabase("settings"); err != nil {
+		t.Fatalf("settings compact: %v", err)
+	}
+	if _, err := compactor.CompactDatabase("assistant"); err == nil {
+		t.Fatal("missing assistant storage unexpectedly compacted")
+	}
+	if _, err := compactor.CompactDatabase("mystery"); err == nil {
+		t.Fatal("unknown database id unexpectedly compacted")
+	}
+}

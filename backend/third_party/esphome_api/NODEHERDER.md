@@ -16,13 +16,15 @@ unblock response waiters when the reader exits. Close is idempotent and context-
 encrypted writes serialize nonce advancement with frame delivery. Outbound frames are bounded and
 short writes are reported. Handshake reads are bounded, validate protocol selection and do not
 consume subsequent application frames. Companion tests exercise these cases with local fake peers, including
-a Noise responder that checks concurrent encrypted writes. That responder uses the same Noise
-library and is not an independent implementation or proof of device interoperability. Unknown, well-framed message types are skipped
-and counted instead of ending the session (spec 113). More work is required for broader
-encrypted-frame validation, independent Noise interoperability and a transport-level injected
-dialer; discovery, commands and reconnect are implemented in the NodeHerder provider layer
-(spec 038).
-See `specs/038-iot-control-center/` in the parent repository.
+a Noise responder that checks concurrent encrypted writes. Unknown, well-framed message types are skipped
+and counted instead of ending the session (spec 113). Spec 119 adds `Dialer`/`DialContextWithDialer`
+for injected transports, rejects empty/short/tampered encrypted frames as `ErrInvalidEncryptedFrame`,
+and retains an independent Noise NNpsk0 responder test implemented directly from X25519/SHA-256/
+HMAC/ChaCha20-Poly1305 (not the flynn/noise library). The independent responder is test evidence,
+not proof of physical firmware interoperability; discovery, commands and reconnect are implemented
+in the NodeHerder provider layer (spec 038), and physical interoperability remains WP-06 manual
+evidence.
+See `specs/038-iot-control-center/` and `specs/119-esphome-transport-hardening/` in the parent repository.
 
 Before updating: compare upstream changes and licenses, review the patch and protocol version,
 reproduce security regressions, run this module's tests and race checks with the project's

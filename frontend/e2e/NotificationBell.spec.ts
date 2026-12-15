@@ -78,6 +78,42 @@ test('a quick reconnect produces no notification', async ({ page }) => {
 });
 
 
+test('automation run failures create an actioned inbox item while no history dialog is open', { tag: '@responsive' }, async ({ page }) => {
+  let send: ((data: string) => void) | undefined;
+  await page.routeWebSocket(APP_WS_URL, (route) => {
+    route.connectToServer();
+    send = (data) => route.send(data);
+  });
+  await signIn(page, '/overview');
+  await expect.poll(() => typeof send).toBe('function');
+
+  const run = {
+    id: 1,
+    automationId: '0x0000000000000001',
+    triggerName: 'action',
+    at: new Date().toISOString(),
+    origin: 'device',
+    outcome: 'failure',
+    error: 'publish failed',
+  };
+  send!(JSON.stringify({ type: 'automationRun', payload: { ...run, outcome: 'success' } }));
+  await expect(page.getByRole('button', { name: 'Notifications', exact: true })).toBeVisible();
+
+  send!(JSON.stringify({ type: 'automationRun', payload: run }));
+  const bell = page.getByRole('button', { name: /Notifications, 1 unread/ });
+  await expect(bell).toBeVisible();
+  // A repeat of the same unread failure updates one row instead of stacking.
+  send!(JSON.stringify({ type: 'automationRun', payload: { ...run, id: 2, error: 'publish failed again' } }));
+  await bell.click();
+  const dialog = page.getByRole('dialog', { name: 'Notifications' });
+  await expect(dialog.locator('.nh-notif-item')).toHaveCount(1);
+  await expect(dialog).toContainText('Automation failed');
+  await expect(dialog).toContainText('Trigger “action” failed: publish failed again');
+
+  await dialog.getByRole('link', { name: 'View automations' }).click();
+  await expect(page).toHaveURL(/\/viewer$/);
+});
+
 test('legacy connection inbox rows are purged while other notifications survive', async ({ page }) => {
   const at = Date.now();
   await page.addInitScript((now) => {

@@ -69,12 +69,36 @@ type encryptedIntegrationRecord struct {
 // It never falls back to temporary storage or generates replacement keys.
 type IntegrationRepository struct {
 	db           *bolt.DB
+	path         string
 	installation string
 	active       string
 	keys         map[string]cipher.AEAD
-	closeOnce    sync.Once
-	closeErr     error
+
+	// mu is a lifecycle barrier: ordinary transactions hold RLock while a
+	// compaction or close swaps the file under the exclusive lock.
+	mu sync.RWMutex
+	// lifecycleMu serializes Close and Compact so only one file swap runs.
+	lifecycleMu sync.Mutex
+	// snapshotMu tracks open read snapshots so compaction can drain them
+	// without blocking ordinary readers behind a writer-preferring lock.
+	snapshotMu    sync.Mutex
+	snapshots     int
+	snapshotsDone chan struct{}
+	compacting    bool
+	closed        bool
 }
+
+var (
+	integrationCompactSnapshotWait = 30 * time.Second
+	integrationCloseSnapshotWait   = 5 * time.Second
+)
+
+var (
+	// ErrIntegrationDatabaseClosed reports operations after Close.
+	ErrIntegrationDatabaseClosed = errors.New("integration database is closed")
+	// ErrIntegrationDatabaseUnavailable reports a missing handle after a failed reopen.
+	ErrIntegrationDatabaseUnavailable = errors.New("integration database is unavailable")
+)
 
 // OpenIntegrationRepository opens one strict persistent database and verifies all decryption keys.
 func OpenIntegrationRepository(directory string, keyring IntegrationKeyring) (repo *IntegrationRepository, err error) {
@@ -113,7 +137,7 @@ func OpenIntegrationRepository(directory string, keyring IntegrationKeyring) (re
 	if e != nil {
 		return nil, fmt.Errorf("open integration database: %w", e)
 	}
-	r := &IntegrationRepository{db: db, active: keyring.ActiveKeyID, keys: keys}
+	r := &IntegrationRepository{db: db, path: path, active: keyring.ActiveKeyID, keys: keys}
 	defer func() {
 		if err != nil {
 			_ = db.Close()
@@ -196,17 +220,254 @@ func (r *IntegrationRepository) readMetadata(tx *bolt.Tx) error {
 	return nil
 }
 
-// Close releases the owned bbolt handle exactly once.
+// ensureAvailable lazily reopens a handle left nil by a failed post-swap
+// reopen. It does not run while Compact/Close own lifecycleMu; a normal
+// operation that loses the race sees the closed/unavailable state on its next
+// lock acquisition.
+func (r *IntegrationRepository) ensureAvailable() error {
+	r.mu.RLock()
+	available := r.db != nil
+	closed := r.closed
+	r.mu.RUnlock()
+	if closed {
+		return ErrIntegrationDatabaseClosed
+	}
+	if available {
+		return nil
+	}
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return ErrIntegrationDatabaseClosed
+	}
+	if r.db != nil {
+		return nil
+	}
+	return r.openLockedWithTimeout(200 * time.Millisecond)
+}
+
+// withDB runs fn under the shared lifecycle lock after ensuring the handle is
+// available, lazily recovering from a transient reopen failure.
+func (r *IntegrationRepository) withDB(fn func(*bolt.DB) error) error {
+	if err := r.ensureAvailable(); err != nil {
+		return err
+	}
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+	if r.closed {
+		return ErrIntegrationDatabaseClosed
+	}
+	if r.db == nil {
+		return ErrIntegrationDatabaseUnavailable
+	}
+	return fn(r.db)
+}
+
+// acquireSnapshot admits one read snapshot unless a file swap is in progress.
+func (r *IntegrationRepository) acquireSnapshot() error {
+	r.snapshotMu.Lock()
+	defer r.snapshotMu.Unlock()
+	if r.compacting {
+		return storage.ErrDatabaseBusy
+	}
+	r.snapshots++
+	if r.snapshots == 1 {
+		r.snapshotsDone = make(chan struct{})
+	}
+	return nil
+}
+
+// releaseSnapshot drops one snapshot and closes the drain channel when none remain.
+func (r *IntegrationRepository) releaseSnapshot() {
+	r.snapshotMu.Lock()
+	defer r.snapshotMu.Unlock()
+	if r.snapshots == 0 {
+		return
+	}
+	r.snapshots--
+	if r.snapshots == 0 && r.snapshotsDone != nil {
+		close(r.snapshotsDone)
+		r.snapshotsDone = nil
+	}
+}
+
+// beginExclusive blocks new snapshots and waits a bounded interval for existing
+// ones to drain. Ordinary transactions continue until the caller takes mu.Lock.
+func (r *IntegrationRepository) beginExclusive(timeout time.Duration) error {
+	r.snapshotMu.Lock()
+	if r.compacting {
+		r.snapshotMu.Unlock()
+		return storage.ErrDatabaseBusy
+	}
+	r.compacting = true
+	done := r.snapshotsDone
+	r.snapshotMu.Unlock()
+	if done == nil {
+		return nil
+	}
+	select {
+	case <-done:
+		return nil
+	case <-time.After(timeout):
+		r.snapshotMu.Lock()
+		r.compacting = false
+		r.snapshotMu.Unlock()
+		return storage.ErrDatabaseBusy
+	}
+}
+
+func (r *IntegrationRepository) endExclusive() {
+	r.snapshotMu.Lock()
+	r.compacting = false
+	r.snapshotMu.Unlock()
+}
+
+// openLockedWithTimeout reopens the encrypted database after construction or a
+// swap and verifies its metadata; the caller holds mu.
+func (r *IntegrationRepository) openLockedWithTimeout(timeout time.Duration) error {
+	db, err := bolt.Open(r.path, 0600, &bolt.Options{Timeout: timeout})
+	if err != nil {
+		r.db = nil
+		return fmt.Errorf("reopen integration database: %w", err)
+	}
+	r.db = db
+	if err := db.View(r.readMetadata); err != nil {
+		_ = db.Close()
+		r.db = nil
+		return fmt.Errorf("verify integration database: %w", err)
+	}
+	return nil
+}
+
+// openLockedWithRetry gives a transient lock a short window to clear after a swap.
+// The caller holds mu; ordinary operations are paused only during recovery.
+func (r *IntegrationRepository) openLockedWithRetry(attempts int) error {
+	var err error
+	for i := 0; i < attempts; i++ {
+		if err = r.openLockedWithTimeout(200 * time.Millisecond); err == nil {
+			return nil
+		}
+		if i+1 < attempts {
+			time.Sleep(50 * time.Millisecond)
+		}
+	}
+	return err
+}
+
+// Close releases the owned bbolt handle. It is idempotent and waits a bounded
+// interval for open snapshots to drain.
 func (r *IntegrationRepository) Close() error {
-	r.closeOnce.Do(func() { r.closeErr = r.db.Close() })
-	return r.closeErr
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+	r.mu.RLock()
+	closed := r.closed
+	r.mu.RUnlock()
+	if closed {
+		return nil
+	}
+	if err := r.beginExclusive(integrationCloseSnapshotWait); err != nil {
+		return err
+	}
+	defer r.endExclusive()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return nil
+	}
+	if r.db == nil {
+		r.closed = true
+		return nil
+	}
+	if err := r.db.Close(); err != nil {
+		return err
+	}
+	r.closed = true
+	r.db = nil
+	return nil
+}
+
+// Compact rewrites the open encrypted integration database in place using the
+// shared atomic file replacement. New snapshots are blocked and existing ones
+// drain within a bounded wait; ordinary transactions pause only for the swap.
+// Current ciphertext records and metadata remain readable after the rewrite.
+func (r *IntegrationRepository) Compact() (storage.CompactionResult, error) {
+	r.lifecycleMu.Lock()
+	defer r.lifecycleMu.Unlock()
+	r.mu.RLock()
+	closed := r.closed
+	r.mu.RUnlock()
+	if closed {
+		return storage.CompactionResult{}, ErrIntegrationDatabaseClosed
+	}
+	if err := r.beginExclusive(integrationCompactSnapshotWait); err != nil {
+		return storage.CompactionResult{}, err
+	}
+	defer r.endExclusive()
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	if r.closed {
+		return storage.CompactionResult{}, ErrIntegrationDatabaseClosed
+	}
+	if r.db == nil {
+		if err := r.openLockedWithRetry(5); err != nil {
+			return storage.CompactionResult{}, err
+		}
+	}
+	if err := r.db.Close(); err != nil {
+		r.db = nil
+		return storage.CompactionResult{}, fmt.Errorf("close integration database for compaction: %w", err)
+	}
+	r.db = nil
+	result, compactErr := storage.CompactFile(r.path)
+	reopenErr := r.openLockedWithRetry(5)
+	if compactErr != nil {
+		if reopenErr != nil {
+			return storage.CompactionResult{}, errors.Join(compactErr, reopenErr)
+		}
+		return storage.CompactionResult{}, compactErr
+	}
+	if reopenErr != nil {
+		return storage.CompactionResult{}, reopenErr
+	}
+	return result, nil
 }
 
 // Snapshot opens a consistent read view of the encrypted integration database. The
 // snapshot is ciphertext; the separate keyring is not included here.
 func (r *IntegrationRepository) Snapshot() (storage.Snapshot, error) {
+	if err := r.ensureAvailable(); err != nil {
+		return storage.Snapshot{}, err
+	}
+	if err := r.acquireSnapshot(); err != nil {
+		return storage.Snapshot{}, err
+	}
+	released := false
+	release := func() {
+		if released {
+			return
+		}
+		released = true
+		r.releaseSnapshot()
+	}
+	r.mu.RLock()
+	if r.closed {
+		r.mu.RUnlock()
+		release()
+		return storage.Snapshot{}, ErrIntegrationDatabaseClosed
+	}
+	if r.db == nil {
+		r.mu.RUnlock()
+		release()
+		return storage.Snapshot{}, ErrIntegrationDatabaseUnavailable
+	}
 	tx, err := r.db.Begin(false)
+	r.mu.RUnlock()
 	if err != nil {
+		release()
 		return storage.Snapshot{}, err
 	}
 	size := tx.Size()
@@ -221,7 +482,9 @@ func (r *IntegrationRepository) Snapshot() (storage.Snapshot, error) {
 				return nil
 			}
 			closed = true
-			return tx.Rollback()
+			err := tx.Rollback()
+			release()
+			return err
 		},
 	}, nil
 }
@@ -232,14 +495,19 @@ type IntegrationTx struct {
 	repo *IntegrationRepository
 }
 
-// View reads a consistent decrypted aggregate snapshot.
+// View reads a consistent decrypted aggregate snapshot under the shared gate.
 func (r *IntegrationRepository) View(fn func(*IntegrationTx) error) error {
-	return r.db.View(func(tx *bolt.Tx) error { return fn(&IntegrationTx{tx, r}) })
+	return r.withDB(func(db *bolt.DB) error {
+		return db.View(func(tx *bolt.Tx) error { return fn(&IntegrationTx{tx, r}) })
+	})
 }
 
-// Update commits all aggregate/identity/checkpoint changes together or rolls them back.
+// Update commits all aggregate/identity/checkpoint changes together or rolls
+// them back under the shared gate.
 func (r *IntegrationRepository) Update(fn func(*IntegrationTx) error) error {
-	return r.db.Update(func(tx *bolt.Tx) error { return fn(&IntegrationTx{tx, r}) })
+	return r.withDB(func(db *bolt.DB) error {
+		return db.Update(func(tx *bolt.Tx) error { return fn(&IntegrationTx{tx, r}) })
+	})
 }
 func (tx *IntegrationTx) bucket(name string) (*bolt.Bucket, error) {
 	for _, s := range integrationBuckets {
@@ -393,7 +661,9 @@ func (r *IntegrationRepository) Rotate(limit int) (int, error) {
 
 // Backup writes a consistent encrypted database snapshot. Back up YAML and keyring separately.
 func (r *IntegrationRepository) Backup(w io.Writer) error {
-	return r.db.View(func(tx *bolt.Tx) error { _, e := tx.WriteTo(w); return e })
+	return r.withDB(func(db *bolt.DB) error {
+		return db.View(func(tx *bolt.Tx) error { _, e := tx.WriteTo(w); return e })
+	})
 }
 
 // DecodeIntegrationRecord preserves exact opaque numeric captures in heterogeneous private state.

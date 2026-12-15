@@ -357,6 +357,67 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '500':
           $ref: '#/components/responses/ServerError'
+  /api/system/storage/compact/all:
+    post:
+      tags: [System]
+      summary: Compact every supported database online
+      description: >-
+        Rate-limited to one request per 10 seconds. Compacts metrics, device state,
+        settings, assistant, spatial, observation summaries, automation run history,
+        encrypted integrations and encrypted device-provider enrollments sequentially
+        when those optional stores are open. Returns 409 when a database is busy; 503
+        when compaction is unavailable.
+      responses:
+        '200':
+          description: Per-database and aggregate compaction result
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SystemStorageCompactAllResponse'
+        '409':
+          description: Database busy (`compaction_busy`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Compaction failed (`compaction_failed`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: Compaction unavailable (`compaction_unavailable`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /metrics:
+    get:
+      tags: [System]
+      summary: Prometheus text exposition of operational hub metrics
+      description: >-
+        Protected by the standard session cookie or bearer service token middleware.
+        Exposes bounded process, MQTT, Zigbee2MQTT, storage, lane, WebSocket,
+        integration and notification counters; never device names, values, topics or
+        raw errors. Content type is `text/plain; version=0.0.4; charset=utf-8`.
+      responses:
+        '200':
+          description: Prometheus text exposition
+          content:
+            text/plain:
+              schema:
+                type: string
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: System health is unavailable
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/system/backup:
     get:
       tags: [System]
@@ -405,8 +466,8 @@ paths:
                       enabled: { type: boolean }
                       retentionCount: { type: integer }
                       running: { type: boolean }
-                      lastRunAt: { type: string, format: date-time, nullable: true }
-                      nextRunAt: { type: string, format: date-time, nullable: true }
+                      lastRunAt: { type: [string, 'null'], format: date-time }
+                      nextRunAt: { type: [string, 'null'], format: date-time }
                       lastError: { type: string }
                       scheduledCount: { type: integer }
                   stagedRestore:
@@ -723,6 +784,58 @@ paths:
           description: Missing/invalid device or mode
         '503':
           $ref: '#/components/responses/ServiceUnavailable'
+  /api/spatial/history/purge:
+    post:
+      tags: [Devices and metrics]
+      summary: Delete stored position history older than an explicit cutoff
+      description: >-
+        Destructive. Deletes spatial chunks whose start time is before the cutoff, including any
+        points in a chunk crossing the boundary. Rate-limited to one request per 10 seconds.
+        Serialises with the recorder (flushing buffered points first). The cutoff must be RFC3339
+        and not in the future. Errors are plain text.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PurgeMetricsRequest'
+      responses:
+        '200':
+          description: Purge accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PurgeMetricsResponse'
+        '400':
+          description: Invalid cutoff
+          content:
+            text/plain:
+              schema:
+                type: string
+        '415':
+          description: Content-Type is not JSON
+          content:
+            text/plain:
+              schema:
+                type: string
+        '429':
+          description: Too many purge requests
+          content:
+            text/plain:
+              schema:
+                type: string
+        '500':
+          description: Purge failed
+          content:
+            text/plain:
+              schema:
+                type: string
+        '503':
+          description: Spatial history is unavailable
+          content:
+            text/plain:
+              schema:
+                type: string
   /api/observations/history:
     get:
       tags: [Devices and metrics]
@@ -802,6 +915,58 @@ paths:
             text/plain:
               schema:
                 type: string
+  /api/automations/history/summary:
+    get:
+      tags: [Automations]
+      summary: Authoritative persisted automation run-history counts (spec 117/120)
+      description: Counts every retained run record and automation with records, including recipes omitted from the current inventory.
+      responses:
+        '200':
+          description: Retained run and automation counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationHistoryClearResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: History unavailable (`history_unavailable`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+  /api/automations/history/clear:
+    post:
+      tags: [Automations]
+      summary: Clear all persisted automation run history (spec 117)
+      description: >-
+        Rate-limited to one request per 10 seconds. Removes every retained automation run record
+        without changing recipes or enabled state. Broadcasts automationHistoryCleared (with
+        generations and a clearedThrough run-id watermark) to open WebSocket clients; returns
+        counts only.
+      responses:
+        '200':
+          description: Cleared record and automation counts
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationHistoryClearResponse'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Persistence failed (`history_clear_failed`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
+        '503':
+          description: History unavailable (`history_unavailable`)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/automation/trigger:
     post:
       tags: [Automations]
@@ -2491,6 +2656,18 @@ components:
           type: string
         purgedAt:
           type: string
+    AutomationHistoryClearResponse:
+      type: object
+      required: [runs, automations]
+      properties:
+        runs:
+          type: integer
+          minimum: 0
+          description: Retained run records removed.
+        automations:
+          type: integer
+          minimum: 0
+          description: Automations whose history contained at least one record.
     AutomationTriggerRequest:
       type: object
       required: [automationId, triggerName]
@@ -2562,6 +2739,36 @@ components:
           type: integer
         lowDisk:
           type: boolean
+    SystemStorageCompactAllResponse:
+      type: object
+      properties:
+        results:
+          type: array
+          items:
+            type: object
+            properties:
+              id:
+                type: string
+              label:
+                type: string
+              before:
+                type: integer
+                format: int64
+              after:
+                type: integer
+                format: int64
+              freed:
+                type: integer
+                format: int64
+        before:
+          type: integer
+          format: int64
+        after:
+          type: integer
+          format: int64
+        freed:
+          type: integer
+          format: int64
     SystemStorageCompactResponse:
       type: object
       properties:
@@ -2617,9 +2824,8 @@ components:
         configured:
           type: boolean
         lastSentAt:
-          type: string
+          type: [string, 'null']
           format: date-time
-          nullable: true
         lastError:
           type: string
         sentCount:
@@ -2699,6 +2905,11 @@ components:
         reconnections:
           type: integer
           format: int64
+        skippedMessages:
+          type: integer
+          format: int64
+          minimum: 0
+          description: Ignored unknown, well-framed messages since enrollment (spec 119); omitted when zero.
     ESPHomeInput:
       type: object
       required: [address, port]

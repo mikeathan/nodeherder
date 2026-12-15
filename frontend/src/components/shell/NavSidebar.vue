@@ -121,11 +121,11 @@
   }
   .nh-nav-item.is-active {
     background: var(--nh-accent-soft);
-    color: var(--nh-accent);
+    color: var(--nh-accent-strong);
     font-weight: 650;
   }
   .nh-nav-item.is-on {
-    color: var(--nh-accent);
+    color: var(--nh-accent-strong);
   }
   @media (max-width: 960px) {
     .nh-nav-item { min-height: max(44px, var(--nh-ctl-h)); }

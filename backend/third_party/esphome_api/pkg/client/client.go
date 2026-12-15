@@ -46,24 +46,42 @@ type Client struct {
 	DisconnectReason api.DisconnectReason
 }
 
+// Dialer opens the initial transport connection; *net.Dialer satisfies it. Tests
+// and alternate transports can inject their own implementation.
+type Dialer interface {
+	DialContext(ctx context.Context, network, address string) (net.Conn, error)
+}
+
 // GetClient opens an ESPHome connection using timeout for dialing and the initial handshake.
 // The caller owns the returned client and must close it.
 func GetClient(clientID, address, encryptionKey string, timeout time.Duration, callBackFunc types.CallBackFunc) (*Client, error) {
 	return DialContext(context.Background(), clientID, address, encryptionKey, timeout, callBackFunc)
 }
 
-// DialContext opens an ESPHome connection, including its encryption handshake. Cancellation or
-// timeout interrupts setup and closes the socket; the caller owns a successfully returned client.
+// DialContext opens an ESPHome connection, including its encryption handshake, using
+// the default TCP dialer. Cancellation or timeout interrupts setup and closes the
+// socket; the caller owns a successfully returned client.
 func DialContext(ctx context.Context, clientID, address, encryptionKey string, timeout time.Duration, callBackFunc types.CallBackFunc) (*Client, error) {
+	return DialContextWithDialer(ctx, clientID, address, encryptionKey, timeout, callBackFunc, &net.Dialer{})
+}
+
+// DialContextWithDialer opens an ESPHome connection using the supplied dialer for the
+// initial transport connection. The dialer must be non-nil. Cancellation or timeout
+// interrupts dialing and handshake setup, closes the socket on any setup failure, and
+// transfers socket ownership to the returned client on success.
+func DialContextWithDialer(ctx context.Context, clientID, address, encryptionKey string, timeout time.Duration, callBackFunc types.CallBackFunc, dialer Dialer) (*Client, error) {
 	if ctx == nil {
 		return nil, errors.New("esphome_api: context is required")
 	}
 	if timeout <= 0 {
 		return nil, errors.New("esphome_api: timeout must be positive")
 	}
+	if dialer == nil {
+		return nil, errors.New("esphome_api: dialer is required")
+	}
 	setupCtx, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
-	conn, err := (&net.Dialer{}).DialContext(setupCtx, "tcp", address)
+	conn, err := dialer.DialContext(setupCtx, "tcp", address)
 	if err != nil {
 		return nil, err
 	}

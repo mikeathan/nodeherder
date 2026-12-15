@@ -12,7 +12,7 @@ exposing it beyond the LAN.
 
 | Component | Container (Compose) | Default host port | Purpose |
 | --- | --- | --- | --- |
-| nginx / SPA | `nodeherder-frontend` | `80` (HTTP mode); `127.0.0.1:8080` with `--tls` | Serves the UI; in HTTP mode proxy `/api/`, `/api/mcp*` and `/ws` to the backend (Caddy does this with `--tls`) |
+| nginx / SPA | `nodeherder-frontend` | `80` (HTTP mode); `127.0.0.1:8080` with `--tls` | Serves the UI; in HTTP mode proxies `/api/`, `/api/mcp*`, `/metrics` and `/ws` to the backend (Caddy does this with `--tls`) |
 | Caddy (optional) | `nodeherder-caddy` | `80/443` | TLS termination and HTTP→HTTPS redirect with `--tls` |
 | Backend | `nodeherder-backend` | none (internal `:4110`) | HTTP/WebSocket/MCP, automations, storage, health |
 | Mosquitto | `nodeherder-mqtt` | `1883` | MQTT broker for Zigbee2MQTT and the backend |
@@ -27,7 +27,7 @@ Persistent state:
 
 | Host path | Contents |
 | --- | --- |
-| `backend/data/` | Settings, metrics/history, assistant, spatial, observations, revoked sessions |
+| `backend/data/` | Settings, metrics/history, assistant, automation run history, spatial, observations, revoked sessions |
 | `backend/configs/` | Automations and integration configuration |
 | `backend/logs/` | Application log files |
 | `${DATA_ROOT}/mqtt/` | Broker configuration, credentials, data and logs |
@@ -67,7 +67,9 @@ state, storage usage, retention, lane queues and WebSocket diagnostics.
 | `GET /healthz` | Public | Process is alive; `200 {"status":"ok"}` |
 | `GET /readyz` | Public | `200` only while the MQTT broker is connected; otherwise `503` with `degraded` or `unknown` |
 | `GET /api/system/health` | Session/bearer | Full snapshot used by Settings → System |
+| `GET /metrics` | Session/bearer | Prometheus text exposition of operational counters (no household data) |
 | `GET /api/system/storage` | Session/bearer | Cached data/log size and disk usage |
+| `POST /api/system/storage/compact/all` | Session/bearer | Online compaction of all supported databases, including encrypted integration/provider storage |
 
 `/healthz` and `/readyz` are served by the backend inside the Compose project and are not
 proxied by nginx. Use the container health status or:
@@ -174,8 +176,18 @@ tar -xOzf "$ARCHIVE" manifest.json
   `.restore-old-<timestamp>` directories. Verify the hub, then remove them. Note the swap
   moves the whole `DATA_DIR/backups/` directory into the rollback tree, so scheduled
   archives from before the restore live under `.restore-old-<timestamp>/backups/`.
-- `compact` stops the backend and rewrites the databases; it needs free space for the
-  largest database.
+- `compact` stops the backend and rewrites all databases offline; it needs free space for the
+  largest database. While the hub is running, Settings → Storage & retention can compact the
+  metrics database or **Compact all databases** (`POST /api/system/storage/compact/all`) for
+  the key-value databases (metrics, device state, settings, assistant, spatial history,
+  observation summaries and automation run history) plus encrypted integration and
+  device-provider storage when those optional stores opened successfully. Snapshots are
+  drained with a bounded wait; a busy or failed database returns a bounded error and leaves
+  the original file readable. Degraded optional stores are skipped rather than shown as empty.
+- `GET /metrics` exposes Prometheus text metrics with the same session/bearer auth as the
+  health API. For Prometheus, obtain a service token from `POST /api/auth/token` and configure
+  an `authorization` bearer credential (there is no separate `ops:read` scope; see
+  `docs/api/README.md`).
 - Archives are mode `0600` and contain household data (and keys with `--include-keys`).
   Move them to encrypted storage off the host.
 

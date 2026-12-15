@@ -1,6 +1,6 @@
 # Plan: ESPHome client hardening
 
-Spec: [spec.md](spec.md) | Status: First increment implemented; follow-ups open | Author: mikeathan | Updated: 2026-12-11
+Spec: [spec.md](spec.md) | Status: First increment implemented; dialer/independent-Noise/frame-validation follow-ups implemented by spec 119; provider counter reporting added by spec 119 | Author: mikeathan | Updated: 2026-12-14
 Constitutions: parent 1.0.0; backend 1.0.0 (both proposed)
 
 ## Context and design

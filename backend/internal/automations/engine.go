@@ -32,8 +32,10 @@ type Engine interface { // TODO: might need to move it to Models????
 	History(automationID string) []AutomationRun
 	HistoryGeneration(automationID string) uint64
 	HistorySnapshot(automationID string) ([]AutomationRun, uint64)
-	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64)
-	ClearHistory(automationID string)
+	ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, uint64, error)
+	ClearHistory(automationID string) error
+	ClearAllHistorySnapshot() (AutomationHistoryClearResult, error)
+	HistoryTotals() (runs, automations int)
 	WithStorage(storage storage.Storage[Automation])
 }
 
@@ -197,10 +199,15 @@ func (a *AutomationEngine) GetInventory() []AutomationInventory {
 
 	inventory := make([]AutomationInventory, 0, len(ids))
 	for _, id := range ids {
+		var run *AutomationRunSummary
+		if summary := a.runHistory.Summary(id); summary.Total > 0 {
+			run = &summary
+		}
 		if automation, ok := ready[id]; ok {
 			inventory = append(inventory, AutomationInventory{
 				Automation: automation,
 				Status:     AutomationReady,
+				Run:        run,
 			})
 			continue
 		}
@@ -212,6 +219,7 @@ func (a *AutomationEngine) GetInventory() []AutomationInventory {
 			Automation: rejection.automation,
 			Status:     rejection.status,
 			Issue:      rejection.issue,
+			Run:        run,
 		})
 	}
 	return inventory
@@ -233,14 +241,28 @@ func (a *AutomationEngine) HistorySnapshot(automationID string) ([]AutomationRun
 }
 
 // ClearHistorySnapshot clears one automation's history and returns the empty
-// snapshot with its new generation atomically.
-func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64) {
+// snapshot with its new generation atomically. A persistence failure restores
+// the prior state and is returned to the caller.
+func (a *AutomationEngine) ClearHistorySnapshot(automationID string) ([]AutomationRun, uint64, uint64, error) {
 	return a.runHistory.ClearSnapshot(automationID)
 }
 
-// ClearHistory removes one automation's in-memory run records.
-func (a *AutomationEngine) ClearHistory(automationID string) {
-	a.runHistory.Clear(automationID)
+// ClearHistory removes one automation's run records and returns any persistence
+// error after restoring the prior state.
+func (a *AutomationEngine) ClearHistory(automationID string) error {
+	return a.runHistory.Clear(automationID)
+}
+
+// ClearAllHistorySnapshot clears every automation's history and returns removed
+// counts plus new generations for connected views.
+func (a *AutomationEngine) ClearAllHistorySnapshot() (AutomationHistoryClearResult, error) {
+	return a.runHistory.ClearAllSnapshot()
+}
+
+// HistoryTotals returns the retained run count and automations with records,
+// independent of which recipes are currently published in the inventory.
+func (a *AutomationEngine) HistoryTotals() (runs, automations int) {
+	return a.runHistory.Totals()
 }
 
 func (a *AutomationEngine) Load(id string) (Automation, error) {
@@ -307,7 +329,7 @@ func (a *AutomationEngine) Delete(id string) error {
 		if err := a.removeAutomation(id, true); err != nil {
 			return err
 		}
-		a.runHistory.Clear(id)
+		a.runHistory.Remove(id)
 		return nil
 	})
 }
@@ -341,17 +363,24 @@ func (a *AutomationEngine) reload() error {
 	// A recipe removed outside the engine (file deletion, restore) must not leave a
 	// stale inventory entry behind.
 	a.readyMu.Lock()
+	var removedRejected []string
 	for id := range a.rejected {
 		if !seen[id] {
 			delete(a.rejected, id)
+			removedRejected = append(removedRejected, id)
 		}
 	}
 	a.readyMu.Unlock()
+	for _, id := range removedRejected {
+		a.runHistory.Remove(id)
+	}
 	for _, old := range a.GetAllTriggers() {
-		if !seen[old.GetId()] {
-			if err := a.removeAutomation(old.GetId(), false); err != nil {
-				utils.LogErrorf("remove automation %s failed: %v", old.GetId(), err)
+		id := old.GetId()
+		if !seen[id] {
+			if err := a.removeAutomation(id, false); err != nil {
+				utils.LogErrorf("remove automation %s failed: %v", id, err)
 			}
+			a.runHistory.Remove(id)
 		}
 	}
 	return nil
@@ -548,8 +577,8 @@ func (a *AutomationEngine) Retarget(fromID string, automation Automation) error 
 		}
 		a.clearRejection(fromID)
 		a.clearRejection(newID)
-		a.runHistory.Clear(fromID)
-		a.runHistory.Clear(newID)
+		a.runHistory.Remove(fromID)
+		a.runHistory.Remove(newID)
 		return nil
 	})
 }

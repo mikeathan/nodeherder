@@ -130,10 +130,10 @@ composable-level `computed`; load only used font weights; review route chunks wi
 | --- | --- | --- | --- |
 | PERF-00 | internal/metrics/storage, internal/api, internal/ws | `go test -bench` baselines recorded in each spec | PASS by spec 094: Store/QueryRange/Prune/HubStateHandler/Broadcast benchmarks and health counters; v1 comparison recorded |
 | PERF-01 | internal/ws, frontend/src/store/modules/ws, tools/server/ws.mjs | `eventhub_test.go`: two sessions, reply only to requester; `src/__tests__/store/modules/ws/index.test.ts`; full desktop/mobile e2e | PASS by spec 076: targeted replies, correlated failures, bounded pending registry, full suites |
-| PERF-02/03 | utils/storage, internal/metrics/storage, store/tasks.go | `key-value_test.go`: batch durability on Close, prune early exit, chunk commits; `metrics_test.go` | PERF-03 PASS by spec 088; PERF-02 PASS by spec 094: bounded buffer, flush on Close, read-your-writes, purge drops pending, async failure counter; online metrics compaction PASS by spec 101: snapshot-drain gate, close/swap/reopen, protected route and Storage action |
+| PERF-02/03 | utils/storage, internal/metrics/storage, store/tasks.go | `key-value_test.go`: batch durability on Close, prune early exit, chunk commits; `metrics_test.go` | PERF-03 PASS by spec 088; PERF-02 PASS by spec 094: bounded buffer, flush on Close, read-your-writes, purge drops pending, async failure counter; online metrics compaction PASS by spec 101: snapshot-drain gate, close/swap/reopen, protected route and Storage action; all-database online compaction (including encrypted integration/provider stores) PASS by specs 116/118 |
 | PERF-04 | internal/api, store | `routes_test.go` invalidation per device/config; benchmark | PASS by spec 094: per-device fragment cache, revisions/tombstones, config revision, TTL fence, byte equality and race tests |
 | PERF-05 | internal/mqtt | `mqtt_test.go` with fake client: one subscribe, filtering | PASS by spec 092: one `<baseTopic>/#` subscription, unknown/echo filtering, race suite; PASS by spec 101: registry-backed `TopicAuthority`, removed/renamed names rejected, no accepted-name map |
-| PERF-06 | internal/metrics | migration fixture from v1 file, dual-read, rollup correctness | PASS by spec 094 for per-expose v2, binary keys, compact values, dual-write migration, retained v1 and prune; rollups implemented by spec 095 |
+| PERF-06 | internal/metrics | migration fixture from v1 file, durable cursor resume/reopen, dual-read, rollup correctness | PASS by spec 094 for per-expose v2, binary keys, compact values, dual-write migration, retained v1 and prune; rollups by spec 095; durable resume cursor + newly-created-before-cursor recovery by spec 114 |
 | PERF-07/08/09 | internal/api, utils/logger.go, frontend | existing route/logger tests; bundle report before/after | PASS by spec 092 for middleware/getters/bundle review; PERF-08 level policy and analyzer PASS by spec 094 |
 
 Commands: `go test ./...`, `go test -race ./internal/ws/... ./utils/storage/... ./internal/metrics/...`, `go test -bench . -run ^$` on affected packages;
@@ -143,8 +143,12 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full de
 
 - PERF-03 was implemented as an offline `-compact`/manager action in spec 088; spec 101 adds
   online compaction for `metrics.db` through a snapshot-drain gate and a Storage
-  settings action. The other six databases still use the offline path; extending the
-  lifecycle to every owner is a follow-up.
+  settings action. Spec 116 extends online compaction to the key-value-owned databases
+  (devices, settings, assistant, spatial, observation summaries, automation history) through
+  `POST /api/system/storage/compact/all`. Spec 118 adds a snapshot-draining lifecycle gate and
+  online compaction for the encrypted integration and device-provider databases, including
+  storage usage entries; degraded optional stores remain explicitly unavailable/unregistered
+  rather than appearing empty.
 - PERF-05 now opens one `<baseTopic>/#` subscription and resolves device names from the
   controller store through `mqtt.TopicAuthority` (spec 101). Removed and renamed names
   follow the next `bridge/devices` refresh, matching the previous AddTopic latency; the
@@ -156,5 +160,6 @@ frontend `npm test -- --runInBand`, `npm run lint`, `npm run build`, e2e full de
   post-migration writes.
 - PERF-01 touches every WS request path; stage by event type (metrics first, then config loads, then mutations).
 - PERF-06 storage v2 is implemented by spec 094; rollups (1 m/1 h resolution and its aggregation
-  semantics) are implemented by spec 095 (FEAT-08). Migration restarts from the beginning after an
-  interruption rather than persisting a cursor; it is idempotent and runs in the background.
+  semantics) are implemented by spec 095 (FEAT-08). Spec 114 adds a durable resume cursor for the
+  idempotent background migration, including recovery for legacy buckets created after the first
+  pass that sort before the cursor; revisit passes never move the durable cursor backwards.

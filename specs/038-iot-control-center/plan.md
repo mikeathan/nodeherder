@@ -82,11 +82,14 @@ reconciliation table lists every remaining divergence; the open rows (password-m
 EUI-64, desync diagnostic, control characters and plaintext identity) block WP-04b until an
 amendment or decision is chosen.
 
-**WP-01 progress (2026-12-11):** [spec 113](../113-esphome-client-hardening/spec.md)
+**WP-01 progress (2026-12-14):** [spec 113](../113-esphome-client-hardening/spec.md)
 introduced a sentinel for unknown message types; both transports report it and the client
 skips/counts the frame instead of ending the session. Malformed/truncated/oversized frames and
-authentication failures remain fatal. Still open in WP-01: retained independent Noise fixture,
-transport-level injected dialer and broader encrypted-frame validation.
+authentication failures remain fatal. [Spec 119](../119-esphome-transport-hardening/spec.md)
+adds the transport-level injected dialer seam, a retained independent Noise NNpsk0 responder
+fixture, broader encrypted-frame validation, and provider health/UI visibility of the ignored
+unknown-frame counter. Physical firmware interoperability remains WP-06 manual evidence; no
+maintainer/ADR-002 approval is claimed.
 
 **WP-03 progress (2026-12-11):** the managed device-provider keyring now defaults to a
 dedicated `<user-config>/nodeherder/device-provider/` directory; a legacy parent key is
@@ -168,7 +171,7 @@ Encrypted enrollment DB + separate keyring → manager; all public projections f
 | AC-07, 17–21 (spatial evidence and workspace) | spatial domain/settings tests, mocked browser flows; AC-21 heatmap superseded by [spec 056](../056-spatial-history/spec.md); AC-23 polygon writes implemented by [spec 042](../042-zone-writeback/spec.md) | Implemented under later specs; supersession pointers added 2026-12-11 (WP-04a), no restoration |
 | AC-08, Q-03/04 (secrets, exposure, keys, targets) | redacted DTOs, `public_devices.go` filtering, keyring fail-closed, endpoint validation, compose volumes, default-key backup and migration fixture | Key custody, migration fixture, body cap and deployment docs addressed in WP-03; Q-03 sign-off and D-12 plaintext decision remain (WP-05/D-12); CI drill unrun here |
 | AC-09, SC-01/02 (isolated tests, full checks) | fakes/clocks/temp storage in existing tests; all routine tests isolated | Partial: nested module unscanned (WP-02); CI builds and Trivy-scans images, but no post-correction local image/scan record exists (WP-09) |
-| AC-10, FR-06 (patched client gate) | local client/connection tests, two bounded fuzz runs, unknown-type skip/count regressions ([spec 113](../113-esphome-client-hardening/spec.md)); the in-suite Noise responder uses the same library, while the one-off independent Python NNpsk0 check in `tasks.md` T002b is not retained in CI | Partial: unknown-type handling closed; independent interop, dialer seam and broader encrypted framing remain (WP-01) |
+| AC-10, FR-06 (patched client gate) | local client/connection tests, two bounded fuzz runs, unknown-type skip/count regressions ([spec 113](../113-esphome-client-hardening/spec.md)); [spec 119](../119-esphome-transport-hardening/spec.md) adds retained independent Noise NNpsk0 responder, injected dialer seam and malformed encrypted-frame tests | Local WP-01 hardening evidence complete; physical firmware interoperability remains WP-06 manual evidence and ADR-002 approval remains open |
 
 Recorded commands (rerun as part of WP-09; not re-run by this planning update). Tool versions
 match CI: `govulncheck@v1.10.0`, `actionlint@v1.7.12`.

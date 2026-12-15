@@ -161,7 +161,7 @@ editor flow; persistence proven by reloading from the Go fixture.
   `automations` inventory so every tab converges; failures use `operationFailed`.
 - Stored identity remains the host device id: `<id>.json`. Re-target writes the new id and
   deletes the old file; there is no new persistence schema and no migration.
-- `Retarget` clears the old id's in-memory run history once spec 071 lands; the new id
+- `Retarget` clears the old id's retained run history (persisted since spec 115); the new id
   starts empty. History is not part of this contract.
 
 ## Questions and assumptions

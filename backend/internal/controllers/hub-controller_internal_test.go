@@ -425,3 +425,47 @@ func TestBoundedAutomationError(t *testing.T) {
 		t.Fatalf("error = %q", text)
 	}
 }
+
+type blockingShutdownLane struct {
+	release chan struct{}
+}
+
+func (l *blockingShutdownLane) Submit(string, func()) error { return nil }
+func (l *blockingShutdownLane) Do(context.Context, string, func() error) error {
+	return nil
+}
+func (l *blockingShutdownLane) Shutdown(ctx context.Context) error {
+	select {
+	case <-l.release:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
+	}
+}
+func (l *blockingShutdownLane) Stats() lanes.Stats { return lanes.Stats{} }
+
+func TestHubControllerShutdownHonorsContextWhileLanesDrain(t *testing.T) {
+	release := make(chan struct{})
+	lane := &blockingShutdownLane{release: release}
+	h := &HubController{
+		ingress:      lane,
+		deviceLanes:  lane,
+		shutdownDone: make(chan struct{}),
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Millisecond)
+	defer cancel()
+	started := time.Now()
+	err := h.Shutdown(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Shutdown error = %v, want context deadline", err)
+	}
+	if elapsed := time.Since(started); elapsed > time.Second {
+		t.Fatalf("Shutdown blocked for %v past its context", elapsed)
+	}
+	close(release)
+	select {
+	case <-h.shutdownDone:
+	case <-time.After(2 * time.Second):
+		t.Fatal("background shutdown did not finish after lanes released")
+	}
+}

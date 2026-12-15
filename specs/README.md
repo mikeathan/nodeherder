@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 111 spec directories on 2026-12-11.
+Generated from 118 spec directories on 2026-12-15.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -120,7 +120,14 @@ Generated from 111 spec directories on 2026-12-11.
 | 110 | [Panel kiosk controls](110-panel-kiosk/spec.md) | Implemented (local checks; maintainer review pending) |
 | 111 | [Restored and offline device presentation](111-restored-device-availability/spec.md) | Implemented (local checks; maintainer review pending) |
 | 112 | [Compact offline and restored indication](112-compact-offline-indication/spec.md) | Implemented (local checks; automated review passed; maintainer review pending) |
-| 113 | [ESPHome client hardening](113-esphome-client-hardening/spec.md) | First increment implemented (unknown message types); independent interop and dialer seam open |
+| 113 | [ESPHome client hardening](113-esphome-client-hardening/spec.md) | First increment implemented (unknown message types); dialer seam, independent Noise fixture and encrypted-frame validation implemented by spec 119 |
+| 114 | [Storage maintenance and log responsiveness](114-storage-maintenance-and-log-responsiveness/spec.md) | Implemented (local checks; maintainer review pending) |
+| 115 | [Persistent automation run history and failure inbox](115-automation-run-history-persistence/spec.md) | Implemented (local checks; maintainer review pending) |
+| 116 | [Storage compaction completion and operator metrics](116-storage-compaction-and-operator-metrics/spec.md) | Implemented (local checks; maintainer review pending) |
+| 117 | [Automation operations polish, cleanup truth and accessibility](117-automation-operations-and-accessibility/spec.md) | Implemented (local checks; maintainer review pending) |
+| 118 | [Online compaction for encrypted integration and provider databases](118-encrypted-database-online-compaction/spec.md) | Implemented (local checks; maintainer review pending) |
+| 119 | [ESPHome transport hardening and ignored-frame diagnostics](119-esphome-transport-hardening/spec.md) | Implemented (local checks; maintainer review pending) |
+| 120 | [Verification, CI contract gate and rollout readiness](120-verification-and-rollout-readiness/spec.md) | Implemented (local checks; external rollout/review gates pending) |
 
 ## Notes
 

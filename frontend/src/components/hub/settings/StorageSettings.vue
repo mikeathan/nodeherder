@@ -82,11 +82,20 @@
   const purgeBusy = ref(false);
   const purgeError = ref('');
   const purgeMessage = ref('');
-  const today = new Date().toISOString().slice(0, 10);
+  const purgeSpatialDate = ref('');
+  const purgeSpatialBusy = ref(false);
+  const purgeSpatialError = ref('');
+  const purgeSpatialMessage = ref('');
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   const compactBusy = ref(false);
   const compactError = ref('');
   const compactMessage = ref('');
+  const compactAllBusy = ref(false);
+  const compactAllError = ref('');
+  const compactAllMessage = ref('');
+  const compactAllResults = ref<Array<{ id: string; label: string; freed: number }>>([]);
 
   // Backup card state (spec 103). Schedule drafts sync from the status payload
   // on load; reloads after restore actions keep unsaved drafts untouched.
@@ -266,6 +275,72 @@
       compactError.value = (cause as Error).message;
     } finally {
       compactBusy.value = false;
+    }
+  }
+
+  /**
+   * Permanently deletes stored position-history chunks whose start precedes the chosen
+   * local midnight. The hub flushes the recorder first, so the success message is only
+   * shown after no buffered pre-cutoff points remain.
+   */
+  async function purgeSpatialHistory() {
+    if (!purgeSpatialDate.value) return;
+    const ok = await confirm({
+      title: `Delete position history before ${purgeSpatialDate.value}?`,
+      message:
+        'Recordings that started before local midnight on that date are permanently removed from this hub. ' +
+        'A recording crossing that boundary is removed with it. Metrics readings, automations and log files are untouched.',
+      confirmLabel: 'Delete position history',
+      danger: true,
+    });
+    if (!ok) return;
+    purgeSpatialBusy.value = true;
+    purgeSpatialError.value = '';
+    purgeSpatialMessage.value = '';
+    try {
+      const before = new Date(`${purgeSpatialDate.value}T00:00:00`).toISOString();
+      const response = await post('spatial/history/purge', { before });
+      if (!response.ok) throw new Error('The hub could not delete that position history.');
+      purgeSpatialMessage.value = `Position history before ${purgeSpatialDate.value} was deleted.`;
+      purgeSpatialDate.value = '';
+      await loadUsage();
+    } catch (cause) {
+      purgeSpatialError.value = (cause as Error).message;
+    } finally {
+      purgeSpatialBusy.value = false;
+    }
+  }
+
+  /** Rewrites every supported online database and reports the per-database headroom. */
+  async function compactAllDatabases() {
+    const ok = await confirm({
+      title: 'Compact all databases?',
+      message:
+        'Rewrites every supported hub database to reclaim free space. Charts, device state and settings stay intact, ' +
+        'but reads and writes wait briefly while each database is rewritten.',
+      confirmLabel: 'Compact all databases',
+    });
+    if (!ok) return;
+    compactAllBusy.value = true;
+    compactAllError.value = '';
+    compactAllMessage.value = '';
+    compactAllResults.value = [];
+    try {
+      const response = await post('system/storage/compact/all');
+      if (!response.ok) throw new Error('The hub could not compact every database.');
+      const body = (await response.json()) as {
+        freed?: number;
+        results?: Array<{ id: string; label: string; freed: number }>;
+      };
+      compactAllResults.value = Array.isArray(body.results) ? body.results : [];
+      compactAllMessage.value = body.freed && body.freed > 0
+        ? `Reclaimed ${formatQuantity(body.freed, 'bytes')} across ${compactAllResults.value.length} databases.`
+        : 'The databases were already compact.';
+      await loadUsage();
+    } catch (cause) {
+      compactAllError.value = (cause as Error).message;
+    } finally {
+      compactAllBusy.value = false;
     }
   }
 
@@ -463,15 +538,65 @@
       <p v-if="purgeMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ purgeMessage }}</span></p>
     </UiCard>
 
+    <UiCard title="Position history" icon="delete" :heading-level="3">
+      <p class="nh-help">
+        Room positions are kept for 7 days. Delete recordings that started before a chosen date; a recording
+        crossing that boundary is removed with it. Metrics readings, automations and log files are untouched.
+      </p>
+      <div class="purge-row">
+        <label for="purge-spatial-date" class="purge-label">Delete position history before</label>
+        <input
+          id="purge-spatial-date"
+          v-model="purgeSpatialDate"
+          class="nh-input"
+          type="date"
+          :max="today"
+          :disabled="offline || purgeSpatialBusy" />
+        <UiButton
+          variant="danger"
+          icon="delete"
+          :loading="purgeSpatialBusy"
+          :disabled="offline || !purgeSpatialDate"
+          @click="purgeSpatialHistory">
+          Delete position history
+        </UiButton>
+      </div>
+      <p v-if="purgeSpatialError" class="nh-alert is-danger" role="alert">
+        <UiIcon name="error" /><span>{{ purgeSpatialError }}</span>
+      </p>
+      <p v-if="purgeSpatialMessage" class="nh-alert is-info" role="status">
+        <UiIcon name="check" /><span>{{ purgeSpatialMessage }}</span>
+      </p>
+    </UiCard>
+
     <UiCard title="Maintenance" icon="settingsRetention" :heading-level="3">
       <p class="nh-help">
-        Reclaim space left by deleted readings. Compaction rewrites the metrics database in place and keeps every current reading.
+        Reclaim space left by deleted data. Compaction rewrites database files in place and keeps current readings,
+        device state, settings and history. Use the metrics option for a focused rewrite or compact every supported
+        database at once.
       </p>
-      <UiButton icon="refresh" :loading="compactBusy" :disabled="offline || compactBusy" @click="compactDatabase">
-        Compact database
-      </UiButton>
+      <div class="backup-row">
+        <UiButton icon="refresh" :loading="compactBusy" :disabled="offline || compactBusy || compactAllBusy" @click="compactDatabase">
+          Compact database
+        </UiButton>
+        <UiButton
+          icon="settingsRetention"
+          :loading="compactAllBusy"
+          :disabled="offline || compactBusy || compactAllBusy"
+          @click="compactAllDatabases">
+          Compact all databases
+        </UiButton>
+      </div>
       <p v-if="compactError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ compactError }}</span></p>
       <p v-if="compactMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ compactMessage }}</span></p>
+      <p v-if="compactAllError" class="nh-alert is-danger" role="alert"><UiIcon name="error" /><span>{{ compactAllError }}</span></p>
+      <p v-if="compactAllMessage" class="nh-alert is-info" role="status"><UiIcon name="check" /><span>{{ compactAllMessage }}</span></p>
+      <ul v-if="compactAllResults.length" class="compact-results">
+        <li v-for="result in compactAllResults" :key="result.id">
+          <span>{{ result.label }}</span>
+          <span class="nh-muted">{{ formatQuantity(result.freed, 'bytes') }} reclaimed</span>
+        </li>
+      </ul>
     </UiCard>
 
     <UiCard title="Backup" icon="download" :heading-level="3">
@@ -609,5 +734,19 @@
     align-items: center;
     gap: var(--nh-space);
     margin: var(--nh-space) 0;
+  }
+  .compact-results {
+    list-style: none;
+    margin: 0.5rem 0 0;
+    padding: 0;
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    font-size: 0.8rem;
+  }
+  .compact-results li {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.75rem;
   }
 </style>

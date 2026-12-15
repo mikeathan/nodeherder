@@ -47,12 +47,22 @@ type BatchEntry struct {
 	Value []byte
 }
 
+// KeyValueEntry is one root-level key/value write in an atomic ApplyBatch.
+type KeyValueEntry struct {
+	Key   []byte
+	Value []byte
+}
+
 type KeyValueDatabase interface {
 	Snapshotter
 
 	Close() error
 
 	Set(key, value []byte) error
+
+	// ApplyBatch applies root-level deletions and writes in one transaction. A
+	// failure leaves every key unchanged; entries must have non-empty keys.
+	ApplyBatch(entries []KeyValueEntry, deletes [][]byte) error
 
 	// Get returns owned bytes; a missing key is nil, an empty value is non-nil.
 	Get(key []byte) ([]byte, error)
@@ -488,6 +498,38 @@ func (b *BoltKeyValueDatabase) SetBatch(bucketName string, data map[string]any, 
 			}
 		}
 
+		return nil
+	})
+}
+
+// ApplyBatch applies root-level key deletions and replacements atomically in one
+// transaction. The caller owns encoding and must provide non-empty keys; any error
+// rolls back the whole transaction.
+func (b *BoltKeyValueDatabase) ApplyBatch(entries []KeyValueEntry, deletes [][]byte) error {
+	if len(entries) == 0 && len(deletes) == 0 {
+		return nil
+	}
+	return b.update(func(tx *bolt.Tx) error {
+		bucket, err := tx.CreateBucketIfNotExists([]byte(b.rootBucket))
+		if err != nil {
+			return err
+		}
+		for _, key := range deletes {
+			if len(key) == 0 {
+				return errors.New("batch delete key is required")
+			}
+			if err := bucket.Delete(key); err != nil {
+				return fmt.Errorf("delete batch key: %w", err)
+			}
+		}
+		for _, entry := range entries {
+			if len(entry.Key) == 0 {
+				return errors.New("batch entry key is required")
+			}
+			if err := bucket.Put(entry.Key, entry.Value); err != nil {
+				return fmt.Errorf("write batch entry: %w", err)
+			}
+		}
 		return nil
 	})
 }

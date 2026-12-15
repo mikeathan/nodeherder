@@ -69,6 +69,8 @@ export type Automation = {
   status?: AutomationStatus;
   /** Bounded diagnostic for an unready inventory entry (spec 107). */
   issue?: string;
+  /** Optional bounded run summary from the hub inventory (spec 117). */
+  run?: AutomationRunSummary;
 };
 
 /** What started one recorded automation run (spec 071). */
@@ -76,7 +78,7 @@ export type AutomationOrigin = 'device' | 'manual' | 'sun';
 /** Whether the trigger completed without an execution error (spec 071). */
 export type AutomationOutcome = 'success' | 'failure';
 
-/** One bounded in-memory automation run record (spec 071). */
+/** One bounded automation run record (spec 071); persisted by the hub since spec 115. */
 export type AutomationRun = {
   id: number;
   automationId: string;
@@ -90,13 +92,48 @@ export type AutomationRun = {
   generation?: number;
 };
 
-export type AutomationHistorySnapshot = {
+type AutomationHistorySnapshotBase = {
   automationId: string;
   records: AutomationRun[];
   /** Monotonic generation for ordering against live run frames. */
   generation?: number;
-  /** True for the empty snapshot returned by a clear request. */
-  cleared?: boolean;
+};
+
+/** A cleared snapshot always carries the numeric run-id watermark. */
+export type AutomationHistorySnapshot = AutomationHistorySnapshotBase & (
+  | { cleared?: false; clearedThrough?: number }
+  | { cleared: true; clearedThrough: number }
+);
+
+/** One compact retained-run identity inside an inventory summary. */
+export type AutomationRunSummaryEntry = {
+  id: number;
+  outcome: AutomationOutcome;
+  /** RFC3339 timestamp from the hub. */
+  at: string;
+};
+
+/** Bounded per-automation health summary sent additively with inventory rows (spec 117). */
+export type AutomationRunSummary = {
+  total: number;
+  failures: number;
+  /** RFC3339 timestamp of the newest retained run. */
+  lastAt?: string;
+  lastOutcome?: AutomationOutcome;
+  /** History generation the retained records belong to. */
+  generation?: number;
+  /** Bounded retained IDs/outcomes/timestamps for exact cap/clear reconciliation. */
+  recent?: AutomationRunSummaryEntry[];
+};
+
+/** Payload broadcast after a clear-all action so open views converge (spec 117). */
+export type AutomationHistoryCleared = {
+  runs: number;
+  automations: number;
+  /** New per-automation generations; keys are automation ids. */
+  generations?: Record<string, number>;
+  /** Highest run id removed by the clear-all; always numeric, including zero. */
+  clearedThrough: number;
 };
 
 export type TimeRange = {

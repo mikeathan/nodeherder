@@ -52,6 +52,26 @@ test.describe('devices', () => {
     expect(requests.some((r) => r.method === 'DELETE')).toBe(true);
   });
 
+  test('ESPHome management shows ignored unknown-frame diagnostics only when present', { tag: '@responsive' }, async ({ page }) => {
+    await page.route(`**/api${ESPHOME_DEVICES_PATH}`, (route) => route.fulfill({
+      json: {
+        data: [
+          { id: 'radar', name: 'Radar', address: '192.168.1.2', port: 6053, status: 'online', reconnections: 2, skippedMessages: 3 },
+          { id: 'quiet', name: 'Quiet', address: '192.168.1.4', port: 6053, status: 'online' },
+        ],
+        error: null,
+      },
+    }));
+    await signIn(page, '/devicedashboard');
+    await page.getByRole('button', { name: 'Manage ESPHome' }).click();
+    const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });
+    const radar = dialog.locator('.nh-provider-row').filter({ hasText: 'Radar' });
+    await expect(radar).toContainText('2 reconnection attempts');
+    await expect(radar).toContainText('3 ignored unknown frames');
+    const quiet = dialog.locator('.nh-provider-row').filter({ hasText: 'Quiet' });
+    await expect(quiet).not.toContainText('ignored unknown frame');
+  });
+
   test('ESPHome management distinguishes missing connection settings from an empty list', async ({ page }) => {
     await page.route('**/api/hubstate', async (route) => {
       const response = await route.fetch();

@@ -32,6 +32,9 @@ Source of truth: `backend/internal/ws/eventhub.go` and `frontend/src/store/modul
 | `saveAutomation` | Automation object | `operationSuccess` or `operationFailed` | Acknowledged only; the caller updates its local state |
 | `deleteAutomation` | `{ id }` | `automations` or `operationFailed` | Broadcast result: every tab converges |
 | `deleteAutomationTrigger` | `{ automationId, triggerName }` | `automationUpdated` or `operationFailed` | Broadcast result |
+| `loadAutomationHistory` | `{ automationId }` | `automationHistory` or `operationFailed` | Bounded persisted run history (newest 100 per automation, 1,000 globally) |
+| `clearAutomationHistory` | `{ automationId }` | `automationHistory` (broadcast, `cleared: true`) or `operationFailed` | Clears records and advances the generation; does not disable the automation |
+| `retargetAutomation` | `{ fromId, automation }` | `automations` or `operationFailed` | Moves an orphaned recipe to a replacement host id |
 | `deviceSetValue` | `{ id, name, value }` | No success ack | Confirmation arrives as `deviceUpdated`; a publish failure becomes `operationFailed` |
 | `deviceRename` | `{ from, to }` | No success ack | Device state follows as `deviceUpdated` |
 | `deviceRemove` | `{ id, force, block }` | No success ack | Device list/state follows |
@@ -62,8 +65,11 @@ produce a reply.
 
 | Type | Payload | When |
 | --- | --- | --- |
-| `automations` | Array of automation objects | Load or delete result; shared state |
+| `automations` | Array of automation objects; each may include additive bounded `run: { total, failures, lastAt?, lastOutcome?, generation?, recent?: [{ id, outcome, at }] }` (recent capped at 100) when retained runs exist | Load or delete result; shared state |
 | `automationUpdated` | Automation object | A trigger/automation changed |
+| `automationHistory` | `{ automationId, records, generation, cleared?, clearedThrough }` | Reply to history load/clear; `clearedThrough` is always numeric (0 when no run has been assigned; highest cleared run id on clear) and cleared broadcasts go to every tab |
+| `automationHistoryCleared` | `{ runs, automations, generations?, clearedThrough }` | Broadcast after `POST /api/automations/history/clear`; views clear records up to numeric `clearedThrough` (including 0) and preserve newer raced-ahead runs |
+| `automationRun` | One `AutomationRun` record with generation | A trigger executed; failure frames also add a browser-local inbox notification and update the row summary |
 | `deviceList` | Device snapshot list | Bridge/device list changed |
 | `device` | Device object | One device reloaded |
 | `deviceAdded` | Device object | A device joined/registered |

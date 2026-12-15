@@ -299,11 +299,12 @@ changing key custody or removing Docker volumes.
 
 ### Backup, restore and compaction
 
-Archives contain `backend/data` (settings, assistant conversations, metrics, spatial and
-observation history, encrypted integration/provider state, revoked sessions) and
-`backend/configs` (automations and integration files). Last-known device and bridge state is
-memory-only and is rebuilt from MQTT after a restore. Each database snapshot is internally
-consistent, but the seven databases are not one household-wide transaction.
+Archives contain `backend/data` (settings, assistant conversations, metrics, persisted
+device state, automation run history, spatial and observation history, encrypted
+integration/provider state, revoked sessions) and `backend/configs` (automations and
+integration files). Bridge inventory is memory-only and is rebuilt from MQTT after a
+restore. Each database snapshot is internally consistent, but the databases are not one
+household-wide transaction.
 
 ```bash
 # Authenticated, stop-free download of the same layout (409 while another runs)
@@ -316,8 +317,13 @@ curl -f -b cookies.txt -o backup.tar.gz http://<host>/api/system/backup
 # Restore stops the backend, validates the whole archive, swaps contents and restarts
 ./scripts/manage-stack.sh restore --from backups/nodeherder-2.2.0-20261206T120000Z.tar.gz
 
-# Reclaim space freed by retention; requires free space for the largest database
+# Offline compaction of every database (including encrypted integration databases);
+# requires free space for the largest database
 ./scripts/manage-stack.sh compact
+
+# Online compaction while the hub runs: Settings → Storage & retention, or:
+# POST /api/system/storage/compact/all (all databases, including encrypted integration/provider files)
+# POST /api/system/storage/compact (metrics only)
 ```
 
 Keyring volumes are excluded by default. `--include-keys` archives the managed

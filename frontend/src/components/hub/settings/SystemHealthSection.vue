@@ -282,11 +282,11 @@
   }
 
   .health-pill.is-ok {
-    color: var(--nh-ok, inherit);
+    color: var(--nh-ok-strong);
   }
 
   .health-pill.is-degraded {
-    color: var(--nh-danger, inherit);
-    border-color: var(--nh-danger, var(--nh-border));
+    color: var(--nh-danger-strong);
+    border-color: var(--nh-danger-strong);
   }
 </style>

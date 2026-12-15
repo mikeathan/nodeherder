@@ -850,13 +850,13 @@
     color: var(--nh-text);
   }
   .hp-dock button[aria-pressed='true']:not(.nh-default-view) {
-    background: var(--nh-accent);
+    background: var(--nh-accent-strong);
     color: var(--nh-accent-contrast);
   }
   /* Pin is a saved preference, distinct from the current Rooms/Status selection. */
   .hp-dock button.nh-default-view[aria-pressed='true'] {
     background: var(--nh-surface-2);
-    color: var(--nh-accent);
+    color: var(--nh-accent-strong);
     box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--nh-accent) 40%, transparent);
   }
   @media (max-width: 760px) {

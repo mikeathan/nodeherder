@@ -38,7 +38,7 @@
     white-space: nowrap;
   }
   .nh-logo-word b {
-    color: var(--nh-accent);
+    color: var(--nh-accent-strong);
   }
   .nh-logo-word small {
     font-size: 0.68rem;

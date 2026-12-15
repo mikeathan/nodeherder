@@ -23,11 +23,13 @@ import (
 	"node-herder/internal/observations/summaries"
 	"node-herder/internal/ratelimiter"
 	"node-herder/internal/spatialhistory"
+	"node-herder/internal/storage/compaction"
 	"node-herder/internal/systemhealth"
 	"node-herder/internal/ws"
 	observationsmodel "node-herder/models/observations"
 	appstore "node-herder/store"
 	"node-herder/utils"
+	"node-herder/utils/storage"
 	"os"
 	"path/filepath"
 	"time"
@@ -99,6 +101,10 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	}
 	router.GET("/api/system/storage", api.NewSystemStorageHandler(storageUsage))
 	router.POST("/api/system/storage/compact", api.NewSystemStorageCompactHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store, storageUsage))
+	router.POST("/api/system/storage/compact/all", api.NewSystemStorageCompactAllHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), configuration.databaseCompactor, storageUsage))
+	// Position history has its own explicit-cutoff purge route (spec 114); registering it
+	// beside storage gives successful deletes the same usage-cache invalidation.
+	router.POST("/api/spatial/history/purge", api.NewPurgeSpatialHistoryHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), hub, storageUsage))
 	if configuration.backup != nil {
 		router.GET("/api/system/backup", api.NewSystemBackupHandler(configuration.backup))
 		// Spec 103 maintenance routes: all behind the same protected middleware.
@@ -116,6 +122,7 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 		health = systemhealth.NewCollector(systemhealth.Sources{}, "", time.Now())
 	}
 	router.GET("/api/system/health", api.NewSystemHealthHandler(health))
+	router.GET("/metrics", api.NewPrometheusMetricsHandler(health))
 	// Hub location place search (spec 104) and outbound notifications
 	// (spec 105): protected like every other system route.
 	router.POST("/api/system/hub/location/search", api.NewLocationSearchHandler(ratelimiter.NewWindowRateLimiter(10, time.Minute), hublocation.NewService(nil)))
@@ -132,6 +139,8 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	router.POST("/api/logfile", api.NewLogFileHandler(fservice))
 	router.POST("/api/history/purge", api.NewPurgeMetricsHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), store))
 	router.POST("/api/automation/trigger", api.NewAutomationTriggerHandler(hub, 1*time.Second))
+	router.GET("/api/automations/history/summary", api.NewAutomationHistorySummaryHandler(hub))
+	router.POST("/api/automations/history/clear", api.NewClearAutomationHistoryHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), hub))
 	router.POST("/api/assistant/message", api.NewAssistantMessageHandler(store))
 	router.GET("/api/listlogs", api.NewListFileLogsHandler(fservice))
 	router.GET("/api/logfiles", api.NewListLogFilesHandler(fservice))
@@ -230,6 +239,15 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		}),
 	}
 	controllerOpts = append(controllerOpts, controllers.WithMCPServer(mcpServer))
+	// Run history persistence is optional/observational: if the database cannot be
+	// opened, the controller continues with in-memory history and the error is logged.
+	var historyStore *automations.RunHistoryStore
+	if opened, openErr := automations.OpenRunHistoryStore(); openErr != nil {
+		utils.LogWarnf("automation run history: persistence disabled: %v", openErr)
+	} else {
+		historyStore = opened
+		controllerOpts = append(controllerOpts, controllers.WithAutomationHistoryStore(historyStore))
+	}
 	var spatialRepo *spatialhistory.Store
 	if repo, err := spatialhistory.NewStore(); err != nil {
 		utils.LogErrorf("spatial history: open store: %v", err)
@@ -250,6 +268,8 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	}
 	hub := controllers.RegisterHubController(eventHub, store, mqtt, controllerOpts...)
 	if hub == nil {
+		// The controller closes the injected history store when registration
+		// fails; closing it again could race a retryable close.
 		return nil, fmt.Errorf("failed to register hub controller")
 	}
 	// Live observation state is memory-only; a restart loses the live view and nothing else.
@@ -411,6 +431,46 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	})
 	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage))
 
+	// Online compaction covers every key-value database plus the lifecycle-gated
+	// encrypted integration and device-provider databases (spec 118).
+	compactionTargets := make([]compaction.OnlineDatabase, 0, 9)
+	if compactor, ok := store.(appstore.DatabaseCompactor); ok {
+		for _, target := range []struct{ id, label string }{
+			{"metrics", "Metrics database"},
+			{"devices", "Device state"},
+			{"settings", "Hub settings"},
+			{"assistant", "Assistant conversations"},
+		} {
+			target := target
+			compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+				ID: target.id, Label: target.label,
+				Compact: func() (storage.CompactionResult, error) {
+					return compactor.CompactDatabase(target.id)
+				},
+			})
+		}
+	}
+	if spatialRepo != nil {
+		compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+			ID: "spatial", Label: "Spatial history",
+			Compact: spatialRepo.Compact,
+		})
+	}
+	if summaryStore != nil {
+		compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+			ID: "observation-summaries", Label: "Observation summaries",
+			Compact: summaryStore.Compact,
+		})
+	}
+	if history := hub.AutomationHistory(); history != nil && hub.AutomationHistoryStore() != nil {
+		compactionTargets = append(compactionTargets, compaction.OnlineDatabase{
+			ID: "automation-history", Label: "Automation run history",
+			Compact: history.Compact,
+		})
+	}
+	compactionTargets = append(compactionTargets, encryptedStorageCompactionTargets(configuration.connections, providerManager)...)
+	options = append(options, WithDatabaseCompactor(compaction.NewOnlineCoordinator(compactionTargets...)))
+
 	// Every repository that owns household state contributes one snapshot source. Device
 	// snapshots are included by the store (spec 102); bridge inventory is memory-only and
 	// rebuilt from retained MQTT messages, so it stays absent.
@@ -422,6 +482,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		File:     automations.AutomationsDir(),
 		Optional: true,
 	})
+	if store := hub.AutomationHistoryStore(); store != nil {
+		backupSources = append(backupSources, backup.Source{Name: "automation-history.db", Snapshotter: store})
+	}
 	if spatialRepo != nil {
 		backupSources = append(backupSources, backup.Source{Name: "spatial.db", Snapshotter: spatialRepo})
 	}
@@ -466,6 +529,13 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		defer cancel()
 		_ = providerManager.Close(closeCtx)
 	}
+	if err != nil {
+		if history := hub.AutomationHistory(); history != nil {
+			if closeErr := history.Close(); closeErr != nil {
+				utils.LogWarnf("close automation history after failed server registration: %v", closeErr)
+			}
+		}
+	}
 	// A failed registration returns a nil server, so shutdown hooks may only be attached once it
 	// succeeded. Close the recorder directly in the failure path instead, or the day in progress
 	// would be lost and the database left locked.
@@ -505,6 +575,10 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		server.AddShutdownHook(providerManager.Close)
 	}
 	if err == nil {
+		// Stop lanes and flush persisted automation history before the store closes.
+		server.AddShutdownHook(hub.Shutdown)
+	}
+	if err == nil {
 		switch closer := store.(type) {
 		case appstore.ContextCloser:
 			server.AddShutdownHook(closer.CloseContext)
@@ -516,15 +590,16 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 }
 
 type optionsConfig struct {
-	connections     *integrations.Service
-	providers       *deviceproviders.Manager
-	summaryHistory  api.ObservationHistorySource
-	systemHealth    *systemhealth.Collector
-	storageUsage    *systemhealth.StorageUsageProvider
-	backup          *backup.Service
-	backupScheduler *backup.Scheduler
-	notify          *api.NotifyMaintenance
-	version         string
+	connections       *integrations.Service
+	providers         *deviceproviders.Manager
+	summaryHistory    api.ObservationHistorySource
+	systemHealth      *systemhealth.Collector
+	storageUsage      *systemhealth.StorageUsageProvider
+	databaseCompactor api.DatabaseCompactor
+	backup            *backup.Service
+	backupScheduler   *backup.Scheduler
+	notify            *api.NotifyMaintenance
+	version           string
 }
 
 // WithSystemHealth injects the collector shared by the HTTP route and WS event.
@@ -535,6 +610,11 @@ func WithSystemHealth(collector *systemhealth.Collector) Option {
 // WithStorageUsage injects the cached filesystem report shared by both routes.
 func WithStorageUsage(provider *systemhealth.StorageUsageProvider) Option {
 	return func(c *optionsConfig) { c.storageUsage = provider }
+}
+
+// WithDatabaseCompactor injects the online all-database compaction coordinator.
+func WithDatabaseCompactor(compactor api.DatabaseCompactor) Option {
+	return func(c *optionsConfig) { c.databaseCompactor = compactor }
 }
 
 // WithBackup injects the archive service used by the protected backup route.
@@ -575,6 +655,26 @@ func WithConnections(service *integrations.Service) Option {
 // WithDeviceProviders supplies the independently owned device provider manager.
 func WithDeviceProviders(manager *deviceproviders.Manager) Option {
 	return func(c *optionsConfig) { c.providers = manager }
+}
+
+// encryptedStorageCompactionTargets registers the encrypted integration and
+// device-provider databases only when their owners actually opened storage.
+// Degraded or absent optional stores are not advertised as empty targets.
+func encryptedStorageCompactionTargets(service *integrations.Service, providers *deviceproviders.Manager) []compaction.OnlineDatabase {
+	targets := make([]compaction.OnlineDatabase, 0, 2)
+	if service != nil && service.StorageAvailable() {
+		targets = append(targets, compaction.OnlineDatabase{
+			ID: "integrations", Label: "Integrations",
+			Compact: service.Compact,
+		})
+	}
+	if providers != nil {
+		targets = append(targets, compaction.OnlineDatabase{
+			ID: "device-providers", Label: "Device providers",
+			Compact: providers.Compact,
+		})
+	}
+	return targets
 }
 
 func startDeviceProviders(ctx context.Context, pipeline *controllers.HubController, observations *observations.Service) *deviceproviders.Manager {

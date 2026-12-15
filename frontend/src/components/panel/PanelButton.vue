@@ -74,8 +74,8 @@
       class="pb-open"
       :class="{ 'has-power': !!sw }"
       :data-panel-device="deviceId"
-      :aria-label="`Open ${label} details, ${text}`"
       @click="openDetails">
+      <span class="sr-only">Open details: </span>
       <span class="pb-ic">
         <svg v-if="ring !== null" class="pb-ring" viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" pathLength="100" :stroke-dasharray="`${ring} 100`" /></svg>
         <UiIcon :path="icon" />

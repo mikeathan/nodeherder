@@ -2,7 +2,7 @@
   /* Automations list (spec 007 US-04): summary sentence, on/off, run, edit and delete. */
   import { computed, ref, watch } from 'vue';
   import { RouteName } from '@/types/router';
-  import { Automation } from '@/types/automation.type';
+  import { Automation, AutomationRunSummary } from '@/types/automation.type';
   import { canTriggerManually } from '@/contracts/automations';
   import { automationStatusLabel, describeTrigger, enabledRunnableCount, isAutomationUnready } from '@/domain/automation';
   import { useAutomations } from '@/composables/useAutomations';
@@ -38,6 +38,8 @@
         const device = findDevice(a.id);
         const unready = isAutomationUnready(a);
         const runnable = !unready && a.triggers?.length === 1 && canTriggerManually(a.triggers[0]) ? a.triggers[0] : null;
+        const runSummary = store.getters['automations/runSummary'](a.id) as AutomationRunSummary | undefined;
+        const failed = runSummary?.failures ?? 0;
         return {
           automation: a,
           icon: device ? deviceIcon(device) : ICONS.automation,
@@ -47,6 +49,11 @@
           scheduled: (a.schedules?.length ?? 0) > 0,
           runnable,
           unready,
+          runSummary,
+          runLabel: failed > 0 ? `Failed ${failed}×` : 'Last run ok',
+          runAria: failed > 0
+            ? `View run history for ${a.friendlyname}: ${failed} failed run${failed === 1 ? '' : 's'} of ${runSummary?.total ?? failed}`
+            : `View run history for ${a.friendlyname}: last run completed (${runSummary?.total ?? 0} run${runSummary?.total === 1 ? '' : 's'})`,
           statusLabel: automationStatusLabel(a),
           statusTone: a.status === 'missing-device' ? ('danger' as const) : ('warn' as const),
           issue: a.issue ?? '',
@@ -116,6 +123,17 @@
           </span>
         </RouterLink>
         <div class="nh-auto-side">
+          <button
+            v-if="r.runSummary"
+            type="button"
+            class="nh-chip nh-run-chip"
+            :class="r.runSummary.failures > 0 ? 'is-danger' : 'is-muted'"
+            :aria-label="r.runAria"
+            title="View run history"
+            @click="historyFor = r.automation">
+            <UiIcon :name="r.runSummary.failures > 0 ? 'error' : 'history'" />
+            <span>{{ r.runLabel }}</span>
+          </button>
           <UiChip v-if="r.unready" :tone="r.statusTone" icon="warn">{{ r.statusLabel }}</UiChip>
           <UiChip v-if="r.scheduled" icon="schedule" tone="info">Scheduled</UiChip>
           <UiButton v-if="r.runnable" size="sm" icon="run" @click="run(r.automation, r.runnable.name)">Run</UiButton>
@@ -154,8 +172,11 @@
   .nh-auto-t small { color: var(--nh-text-muted); }
   .nh-auto-issue { overflow-wrap: anywhere; }
   .nh-auto-sum { margin-top: 0.3rem; font-size: 0.82rem; color: var(--nh-text-muted); }
-  .nh-auto-sum em { color: var(--nh-accent); font-style: normal; }
+  .nh-auto-sum em { color: var(--nh-accent-strong); font-style: normal; }
   .nh-auto-side { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; }
+  .nh-run-chip { border: 0; font-family: inherit; cursor: pointer; }
+  .nh-run-chip:hover { filter: brightness(0.96); }
+  .nh-run-chip:focus-visible { outline: 2px solid var(--nh-focus); outline-offset: 2px; }
   .nh-auto-more { position: relative; }
   .nh-auto-more > summary { list-style: none; }
   .nh-auto-more > summary::-webkit-details-marker { display: none; }
@@ -177,6 +198,7 @@
   .nh-skel-card { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem; }
   @media (pointer: coarse) {
     .nh-auto-side :deep(.nh-btn.is-sm) { min-width: 2.5rem; min-height: 2.5rem; }
+    .nh-run-chip { min-height: 2.5rem; }
     .nh-auto :deep(.nh-toggle) { height: 2.5rem; }
     .nh-auto :deep(.nh-toggle-knob) { top: 50%; transform: translateY(-50%); }
     .nh-auto :deep(.nh-toggle[aria-checked='true'] .nh-toggle-knob) { transform: translate(1.3rem, -50%); }

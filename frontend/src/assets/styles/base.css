@@ -112,12 +112,12 @@ textarea {
   cursor: not-allowed;
 }
 .nh-btn.is-primary {
-  background: var(--nh-accent);
-  border-color: var(--nh-accent);
+  background: var(--nh-accent-strong);
+  border-color: var(--nh-accent-strong);
   color: var(--nh-accent-contrast);
 }
 .nh-btn.is-primary:hover:not(:disabled) {
-  background: color-mix(in srgb, var(--nh-accent) 85%, var(--nh-text));
+  background: color-mix(in srgb, var(--nh-accent-strong) 85%, var(--nh-text));
   border-color: transparent;
 }
 .nh-btn.is-ghost {
@@ -125,7 +125,7 @@ textarea {
   border-color: transparent;
 }
 .nh-btn.is-danger {
-  color: var(--nh-danger);
+  color: var(--nh-danger-strong);
 }
 .nh-btn.is-danger:hover:not(:disabled) {
   background: var(--nh-danger-soft);

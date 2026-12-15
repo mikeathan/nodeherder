@@ -31,3 +31,20 @@ func TestStorePrunesExpiredChunks(t *testing.T) {
 	}
 	_ = store.Close()
 }
+
+func TestStoreCompactPreservesChunks(t *testing.T) {
+	store := newTestStore(t)
+	at := time.Now().UTC().Truncate(time.Second)
+	chunk := Chunk{Session: "keep", From: at.UnixMilli(), To: at.UnixMilli(), Points: []Point{{At: at.UnixMilli(), Slot: 1, X: 100, Y: 200}}}
+	if err := store.SaveChunk("radar", chunk); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := store.Compact(); err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	chunks, err := store.Chunks("radar", at.Add(-time.Minute), at.Add(time.Minute))
+	if err != nil || len(chunks) != 1 || chunks[0].Session != "keep" {
+		t.Fatalf("chunks after compact = %+v, %v", chunks, err)
+	}
+	_ = store.Close()
+}

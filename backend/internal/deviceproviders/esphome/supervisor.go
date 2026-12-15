@@ -49,6 +49,7 @@ type Supervisor struct {
 	status     ConnectionStatus
 	diagnostic string
 	reconnects uint64
+	skipped    uint64
 	newAttempt func() sessionAttempt
 	wait       func(context.Context, time.Duration) error
 	now        func() time.Time
@@ -98,6 +99,9 @@ func (s *Supervisor) Run(ctx context.Context, endpoint deviceproviders.Endpoint,
 		wrapped := &supervisedSink{SupervisorSink: sink, now: s.now, supervisor: s}
 		err := attempt.Run(ctx, endpoint, key, wrapped)
 		s.mu.Lock()
+		if reporter, ok := attempt.(interface{ SkippedMessages() uint64 }); ok {
+			s.skipped += reporter.SkippedMessages()
+		}
 		s.current = nil
 		s.mu.Unlock()
 		if ctx.Err() != nil {
@@ -142,7 +146,16 @@ func connectionDiagnostic(err error) string {
 func (s *Supervisor) Health() deviceproviders.Health {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
-	return deviceproviders.Health{Status: string(s.status), Diagnostic: s.diagnostic, Reconnects: s.reconnects}
+	skipped := s.skipped
+	if reporter, ok := s.current.(interface{ SkippedMessages() uint64 }); ok {
+		skipped += reporter.SkippedMessages()
+	}
+	return deviceproviders.Health{
+		Status:          string(s.status),
+		Diagnostic:      s.diagnostic,
+		Reconnects:      s.reconnects,
+		SkippedMessages: skipped,
+	}
 }
 
 func (s *Supervisor) setHealth(status ConnectionStatus, diagnostic string) {

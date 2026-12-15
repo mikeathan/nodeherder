@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/binary"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"node-herder/internal/metrics/domain"
@@ -27,6 +28,25 @@ const metricsBucketName = "metrics"
 // root values, so the marker travels with the database and is never pruned.
 const metricsLayoutKey = "metrics_layout"
 const metricsLayoutV2 = "2"
+
+// metricsMigrationCursorKey is an internal root value storing the last completed
+// device/key position of the v1-to-v2 copy so an interrupted migration can resume.
+// Root values are skipped by DeleteBefore/DeleteNestedBefore and bucket listings.
+const metricsMigrationCursorKey = "metrics_migration_cursor"
+
+// migrationCursor is the durable resume position for migrateLegacy. AfterKey is the
+// last copied v1 key and resumes strictly after it; DeviceDone marks a completed device
+// bucket so a restart advances to the next sorted device.
+type migrationCursor struct {
+	Device     string `json:"device"`
+	AfterKey   []byte `json:"afterKey,omitempty"`
+	DeviceDone bool   `json:"deviceDone,omitempty"`
+	// Revisit tracks bounded progress through pre-cursor buckets that need a
+	// compatibility revisit without ever overwriting the forward Device fields.
+	RevisitDevice     string `json:"revisitDevice,omitempty"`
+	RevisitAfterKey   []byte `json:"revisitAfterKey,omitempty"`
+	RevisitDeviceDone bool   `json:"revisitDeviceDone,omitempty"`
+}
 
 // pruneBatchSize bounds one write transaction's deletions. Keys are timestamp-ordered, so
 // a larger value trades writer-lock time for transaction overhead on SD-card storage.
@@ -245,6 +265,46 @@ func (s *MetricsRepo) loadLayout() error {
 	}
 	if string(value) == metricsLayoutV2 {
 		s.v2Active.Store(true)
+		// A crash after writing the layout marker but before clearing the cursor is
+		// harmless; remove the stale resume value now that migration is complete.
+		// Read first so a normal v2 startup does not issue a needless write transaction.
+		if raw, err := s.kvdb.Get([]byte(metricsMigrationCursorKey)); err == nil && len(raw) > 0 {
+			if err := s.kvdb.DeleteKey([]byte(metricsMigrationCursorKey)); err != nil {
+				utils.LogWarnf("metrics migration: clear stale cursor: %v", err)
+			}
+		}
+	}
+	return nil
+}
+
+// loadMigrationCursor reads the bounded resume position. A malformed value restarts the
+// idempotent copy safely rather than failing startup.
+func (s *MetricsRepo) loadMigrationCursor() *migrationCursor {
+	raw, err := s.kvdb.Get([]byte(metricsMigrationCursorKey))
+	if err != nil {
+		utils.LogWarnf("metrics migration: read cursor: %v", err)
+		return nil
+	}
+	if len(raw) == 0 {
+		return nil
+	}
+	var cursor migrationCursor
+	if err := json.Unmarshal(raw, &cursor); err != nil || cursor.Device == "" {
+		utils.LogWarnf("metrics migration: ignoring invalid resume cursor")
+		return nil
+	}
+	return &cursor
+}
+
+// saveMigrationCursor persists one resume point. It is written under writeMu with the
+// batch it describes so a crash repeats at most that batch.
+func (s *MetricsRepo) saveMigrationCursor(cursor migrationCursor) error {
+	raw, err := json.Marshal(cursor)
+	if err != nil {
+		return fmt.Errorf("encode migration cursor: %w", err)
+	}
+	if err := s.kvdb.Set([]byte(metricsMigrationCursorKey), raw); err != nil {
+		return fmt.Errorf("write migration cursor: %w", err)
 	}
 	return nil
 }
@@ -1024,8 +1084,9 @@ func (s *MetricsRepo) runMigration() {
 	utils.LogInfo("metrics storage v2 migration complete")
 }
 
-// migrateLegacy copies direct v1 keys into per-expose v2 buckets. It is idempotent: a
-// restart repeats the copy, and the layout marker is written only after a complete pass.
+// migrateLegacy copies direct v1 keys into per-expose v2 buckets. It is idempotent and
+// resumes from the durable cursor after an interruption; the layout marker is written only
+// after a complete pass.
 func (s *MetricsRepo) migrateLegacy() error {
 	var names []string
 	if err := s.kvdb.ViewBucketNames(func(name string) error {
@@ -1035,8 +1096,120 @@ func (s *MetricsRepo) migrateLegacy() error {
 		return err
 	}
 	sort.Strings(names)
-	for _, name := range names {
-		if err := s.migrateDevice(name); err != nil {
+	persisted := migrationCursor{}
+	if cursor := s.loadMigrationCursor(); cursor != nil {
+		persisted = *cursor
+	}
+	start := 0
+	var resumeAfter []byte
+	if persisted.Device != "" {
+		index := sort.SearchStrings(names, persisted.Device)
+		switch {
+		case index < len(names) && names[index] == persisted.Device && persisted.DeviceDone:
+			start = index + 1
+		case index < len(names) && names[index] == persisted.Device:
+			start = index
+			resumeAfter = persisted.AfterKey
+		default:
+			// The cursor device disappeared (bucket removed) or the cursor names a
+			// device between remaining buckets. Everything before the cursor was already
+			// copied, so continue at the first bucket sorting at/after the cursor name.
+			start = index
+		}
+	}
+	// Buckets sorting before the forward cursor were previously treated as complete,
+	// but a legacy device bucket may have been created after that pass. Revisit them
+	// with separate durable progress that preserves the forward cursor; a partial
+	// revisit resumes from its own AfterKey instead of relying on a nested bucket
+	// already existing from the first batch.
+	if persisted.Device != "" && start > 0 {
+		revisit := func(name string, from []byte) error {
+			forward := migrationCursor{Device: persisted.Device, AfterKey: persisted.AfterKey, DeviceDone: persisted.DeviceDone}
+			return s.migrateDevice(name, from, func(done bool, afterKey []byte) error {
+				next := migrationCursor{
+					Device: forward.Device, AfterKey: forward.AfterKey, DeviceDone: forward.DeviceDone,
+					RevisitDevice: name, RevisitDeviceDone: done,
+				}
+				if !done {
+					next.RevisitAfterKey = afterKey
+				}
+				if err := s.saveMigrationCursor(next); err != nil {
+					return err
+				}
+				persisted = next
+				return nil
+			})
+		}
+		clearRevisit := func() error {
+			if persisted.RevisitDevice == "" && !persisted.RevisitDeviceDone && len(persisted.RevisitAfterKey) == 0 {
+				return nil
+			}
+			forward := migrationCursor{Device: persisted.Device, AfterKey: persisted.AfterKey, DeviceDone: persisted.DeviceDone}
+			if err := s.saveMigrationCursor(forward); err != nil {
+				return err
+			}
+			persisted = forward
+			return nil
+		}
+		// Finish an interrupted revisit first; another newly-appearing bucket must
+		// never overwrite the in-progress revisit marker.
+		if persisted.RevisitDevice != "" && !persisted.RevisitDeviceDone {
+			pending := persisted.RevisitDevice
+			index := sort.SearchStrings(names[:start], pending)
+			if index < start && names[index] == pending {
+				var from []byte
+				if len(persisted.RevisitAfterKey) > 0 {
+					from = append(bytes.Clone(persisted.RevisitAfterKey), 0x00)
+				}
+				if err := revisit(pending, from); err != nil {
+					return err
+				}
+			} else if err := clearRevisit(); err != nil {
+				return err
+			}
+		}
+		for index := 0; index < start; index++ {
+			name := names[index]
+			hasNested, err := s.hasNestedBuckets(name)
+			if err != nil {
+				return fmt.Errorf("inspect migrated device %s: %w", name, err)
+			}
+			if hasNested {
+				continue
+			}
+			// Persist the in-progress marker before the first batch creates a
+			// nested bucket, so a crash before the progress save resumes this
+			// bucket instead of treating it as complete via hasNestedBuckets.
+			marker := migrationCursor{
+				Device: persisted.Device, AfterKey: persisted.AfterKey, DeviceDone: persisted.DeviceDone,
+				RevisitDevice: name,
+			}
+			if err := s.saveMigrationCursor(marker); err != nil {
+				return err
+			}
+			persisted = marker
+			if err := revisit(name, nil); err != nil {
+				return err
+			}
+		}
+		if err := clearRevisit(); err != nil {
+			return err
+		}
+	}
+	for index := start; index < len(names); index++ {
+		name := names[index]
+		var from []byte
+		if index == start && len(resumeAfter) > 0 {
+			// Resume strictly after the last copied key from the interrupted batch.
+			from = append(bytes.Clone(resumeAfter), 0x00)
+		}
+		if err := s.migrateDevice(name, from, func(done bool, afterKey []byte) error {
+			next := migrationCursor{Device: name, DeviceDone: done}
+			if !done {
+				next.AfterKey = afterKey
+			}
+			return s.saveMigrationCursor(next)
+		}); err != nil {
 			return err
 		}
 	}
@@ -1046,12 +1219,28 @@ func (s *MetricsRepo) migrateLegacy() error {
 		return fmt.Errorf("write metrics layout marker: %w", err)
 	}
 	s.v2Active.Store(true)
+	if err := s.kvdb.DeleteKey([]byte(metricsMigrationCursorKey)); err != nil {
+		// The marker is authoritative; a stale cursor is cleaned by loadLayout on the
+		// next start, so this cannot fail an otherwise complete migration.
+		utils.LogWarnf("metrics migration: clear resume cursor: %v", err)
+	}
 	s.setMigrationState(domain.MigrationStateComplete, "")
 	return nil
 }
 
-func (s *MetricsRepo) migrateDevice(deviceID string) error {
-	from := []byte{}
+// hasNestedBuckets reports whether a device bucket already contains a v2
+// expose sub-bucket. Completed migrations of non-empty v1 devices create one;
+// a newly-created legacy bucket sorting before a cursor has none.
+func (s *MetricsRepo) hasNestedBuckets(deviceID string) (bool, error) {
+	hasNested := false
+	err := s.kvdb.ViewNestedBucketNames(deviceID, func(string) error {
+		hasNested = true
+		return nil
+	})
+	return hasNested, err
+}
+
+func (s *MetricsRepo) migrateDevice(deviceID string, from []byte, onCursor func(done bool, afterKey []byte) error) error {
 	upper := bytes.Repeat([]byte{0xff}, 64)
 	for {
 		entries := make([]storage.BatchEntry, 0, migrationBatchSize)
@@ -1092,6 +1281,20 @@ func (s *MetricsRepo) migrateDevice(deviceID string) error {
 			if writeErr := s.kvdb.WriteBatch(entries); writeErr != nil {
 				s.writeMu.Unlock()
 				return fmt.Errorf("migrate device %s: %w", deviceID, writeErr)
+			}
+		}
+		if onCursor != nil {
+			switch {
+			case err == nil:
+				if cursorErr := onCursor(true, nil); cursorErr != nil {
+					s.writeMu.Unlock()
+					return cursorErr
+				}
+			case errors.Is(err, errMigrationBatch) && len(last) > 0:
+				if cursorErr := onCursor(false, last); cursorErr != nil {
+					s.writeMu.Unlock()
+					return cursorErr
+				}
 			}
 		}
 		s.writeMu.Unlock()

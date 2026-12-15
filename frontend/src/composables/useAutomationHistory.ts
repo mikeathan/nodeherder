@@ -32,9 +32,11 @@ export function useAutomationHistory(id: () => string) {
   };
 
   const automationId = id();
+  let active = true;
   if (automationId) store.commit('automations/openHistory', automationId);
   if (getCurrentInstance()) {
     onBeforeUnmount(() => {
+      active = false;
       if (automationId) store.commit('automations/closeHistory', automationId);
     });
   }
@@ -48,6 +50,11 @@ export function useAutomationHistory(id: () => string) {
       if (status === 'connected' && (!loaded.value || !!error.value)) load();
     }
   );
+  // A newer generation invalidates an already-loaded open dialog; request the
+  // fresh snapshot so it does not remain on "Loading history..." indefinitely.
+  watch(loaded, (isLoaded, wasLoaded) => {
+    if (active && wasLoaded && !isLoaded) load();
+  });
 
   return { records, loaded, error, load, clear };
 }

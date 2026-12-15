@@ -50,6 +50,8 @@ type Session struct {
 	done           chan struct{}
 	commands       chan sessionCommand
 	keepaliveTicks <-chan time.Time
+	skippedMu      sync.RWMutex
+	skippedSource  func() uint64
 }
 
 type sessionCommand struct {
@@ -69,6 +71,22 @@ func NewSession() *Session {
 
 func newSession(dial dialSession) *Session {
 	return &Session{dial: dial, done: make(chan struct{}), commands: make(chan sessionCommand, commandQueueCapacity)}
+}
+
+// SkippedMessages reports the number of unknown, well-framed messages ignored
+// by this session's client connection; it remains available after the session
+// exits until the session value is discarded.
+func (s *Session) SkippedMessages() uint64 {
+	if s == nil {
+		return 0
+	}
+	s.skippedMu.RLock()
+	source := s.skippedSource
+	s.skippedMu.RUnlock()
+	if source == nil {
+		return 0
+	}
+	return source()
 }
 
 // Command submits one command to a ready session. Cancellation after a send
@@ -126,6 +144,11 @@ func (s *Session) Run(ctx context.Context, endpoint deviceproviders.Endpoint, ke
 	c, err := s.dial(ctx, endpoint.NetworkAddress(), key, callback)
 	if err != nil {
 		return fmt.Errorf("ESPHome connection failed: %w", err)
+	}
+	if reporter, ok := c.(interface{ SkippedMessages() uint64 }); ok {
+		s.skippedMu.Lock()
+		s.skippedSource = reporter.SkippedMessages
+		s.skippedMu.Unlock()
 	}
 	watchDone := make(chan struct{})
 	watchExited := make(chan struct{})

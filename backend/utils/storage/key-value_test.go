@@ -954,3 +954,33 @@ func TestBoltKeyValueDatabase_OperationsAfterCloseAreRejected(t *testing.T) {
 		t.Fatalf("Compact after Close = %v, want %v", err, errDatabaseClosed)
 	}
 }
+
+func TestBoltKeyValueDatabaseApplyBatchIsAtomic(t *testing.T) {
+	db, err := NewBoltKeyValueDatabase(filepath.Join(t.TempDir(), "apply-batch.db"), "root")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = db.Close() }()
+	if err := db.Set([]byte("old"), []byte("value")); err != nil {
+		t.Fatal(err)
+	}
+	err = db.ApplyBatch([]KeyValueEntry{{Key: []byte("new"), Value: []byte("next")}, {Key: nil, Value: []byte("bad")}}, [][]byte{[]byte("old")})
+	if err == nil {
+		t.Fatal("invalid batch entry accepted")
+	}
+	if old, err := db.Get([]byte("old")); err != nil || string(old) != "value" {
+		t.Fatalf("failed batch deleted old key: %q err=%v", old, err)
+	}
+	if next, err := db.Get([]byte("new")); err != nil || next != nil {
+		t.Fatalf("failed batch wrote new key: %q err=%v", next, err)
+	}
+	if err := db.ApplyBatch([]KeyValueEntry{{Key: []byte("new"), Value: []byte("next")}}, [][]byte{[]byte("old")}); err != nil {
+		t.Fatal(err)
+	}
+	if old, _ := db.Get([]byte("old")); old != nil {
+		t.Fatalf("applied batch left deleted key: %q", old)
+	}
+	if next, err := db.Get([]byte("new")); err != nil || string(next) != "next" {
+		t.Fatalf("applied batch missing new key: %q err=%v", next, err)
+	}
+}

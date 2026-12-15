@@ -72,6 +72,13 @@ func (p *StorageUsageProvider) Usage() StorageUsage {
 			{ID: "metrics", Label: "Metrics database", Bytes: fileBytes(filepath.Join(p.dataDir, "metrics.db")), RetentionDays: metricsDays},
 			{ID: "spatial", Label: "Spatial history", Bytes: fileBytes(filepath.Join(p.dataDir, "spatial.db")), RetentionDays: p.positionsRetentionDays},
 			{ID: "logs", Label: "Logs", Bytes: dirBytes(p.logsDir)},
+			{ID: "devices", Label: "Device state", Bytes: fileBytes(filepath.Join(p.dataDir, "devices.db"))},
+			{ID: "settings", Label: "Hub settings", Bytes: fileBytes(filepath.Join(p.dataDir, "settings.db"))},
+			{ID: "assistant", Label: "Assistant conversations", Bytes: fileBytes(filepath.Join(p.dataDir, "assistant.db"))},
+			{ID: "observation-summaries", Label: "Observation summaries", Bytes: fileBytes(filepath.Join(p.dataDir, "observation-summaries.db"))},
+			{ID: "automation-history", Label: "Automation run history", Bytes: fileBytes(filepath.Join(p.dataDir, "automation-history.db"))},
+			{ID: "integrations", Label: "Integrations", Bytes: fileBytes(filepath.Join(p.dataDir, "integrations.db"))},
+			{ID: "device-providers", Label: "Device providers", Bytes: fileBytes(filepath.Join(p.dataDir, "device-providers", "integrations.db"))},
 		},
 	}
 	usage.DataDirBytes = dirBytes(p.dataDir)

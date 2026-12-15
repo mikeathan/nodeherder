@@ -51,6 +51,7 @@ export function automationPayload(automation: Automation): Automation {
   // Inventory-only fields are not recipe data; never echo them to the hub/mock.
   delete recipe.status;
   delete recipe.issue;
+  delete recipe.run;
   return {
     ...recipe,
     triggers: automation.triggers.map((trigger) => ({

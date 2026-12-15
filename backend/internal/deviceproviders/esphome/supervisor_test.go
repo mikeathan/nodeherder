@@ -89,6 +89,64 @@ func TestSupervisorReconnectsAndStops(t *testing.T) {
 	}
 }
 
+type skippedAttempt struct {
+	skipped uint64
+	entered chan struct{}
+	release <-chan struct{}
+	fail    bool
+}
+
+func (a *skippedAttempt) Run(ctx context.Context, _ deviceproviders.Endpoint, _ string, sink Sink) error {
+	if err := sink.Ready(ctx); err != nil {
+		return err
+	}
+	close(a.entered)
+	if a.release != nil {
+		<-a.release
+	}
+	if a.fail {
+		return errors.New("disconnected")
+	}
+	<-ctx.Done()
+	return ctx.Err()
+}
+func (a *skippedAttempt) Command(context.Context, string, any) error { return nil }
+func (a *skippedAttempt) SkippedMessages() uint64                    { return a.skipped }
+
+func TestSupervisorHealthReportsSkippedUnknownFrames(t *testing.T) {
+	endpoint, _ := deviceproviders.NewEndpoint("192.168.1.2", 6053)
+	release := make(chan struct{})
+	first := &skippedAttempt{skipped: 2, entered: make(chan struct{}), release: release, fail: true}
+	second := &skippedAttempt{skipped: 5, entered: make(chan struct{})}
+	attempts := []sessionAttempt{first, second}
+	s := NewSupervisor()
+	s.newAttempt = func() sessionAttempt { next := attempts[0]; attempts = attempts[1:]; return next }
+	firstHealth := make(chan uint64, 1)
+	s.wait = func(context.Context, time.Duration) error {
+		firstHealth <- s.Health().SkippedMessages
+		return nil
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	result := make(chan error, 1)
+	go func() { result <- s.Run(ctx, endpoint, "", &supervisorTestSink{}) }()
+	<-first.entered
+	if got := s.Health().SkippedMessages; got != 2 {
+		t.Fatalf("active skipped messages = %d, want 2", got)
+	}
+	close(release)
+	if got := <-firstHealth; got != 2 {
+		t.Fatalf("completed skipped messages = %d, want 2", got)
+	}
+	<-second.entered
+	if got := s.Health().SkippedMessages; got != 7 {
+		t.Fatalf("cumulative skipped messages = %d, want 7", got)
+	}
+	cancel()
+	if err := <-result; !errors.Is(err, context.Canceled) {
+		t.Fatalf("run error = %v", err)
+	}
+}
+
 func TestConnectionDiagnostic(t *testing.T) {
 	if got := connectionDiagnostic(fmt.Errorf("connect: %w", &net.OpError{Op: "dial", Err: errors.New("unreachable")})); got != "network_unreachable" {
 		t.Fatalf("diagnostic: %s", got)

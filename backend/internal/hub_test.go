@@ -15,9 +15,11 @@ import (
 	defaults "node-herder/configs/integrations"
 	"node-herder/internal/automations"
 	"node-herder/internal/controllers"
+	"node-herder/internal/deviceproviders"
 	connections "node-herder/internal/integrations"
 	mcpserver "node-herder/internal/mcp/server"
 	metricservices "node-herder/internal/metrics/services"
+	"node-herder/internal/storage/compaction"
 	"node-herder/internal/ws"
 	"node-herder/models/devices"
 	observationsmodel "node-herder/models/observations"
@@ -278,6 +280,18 @@ func TestAutomationBrowserHub(t *testing.T) {
 			return
 		}
 		h.Hub.ReloadAutomations()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	router.POST("/api/__test/record-failure", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		controlMu.Lock()
+		defer controlMu.Unlock()
+		h.Hub.AutomationHistory().Record(automations.AutomationRun{
+			AutomationID: browserDialID,
+			TriggerName:  "action",
+			Origin:       automations.AutomationOriginManual,
+			Outcome:      automations.AutomationOutcomeFailure,
+			Error:        "publish failed",
+		})
 		w.WriteHeader(http.StatusNoContent)
 	}))
 	router.POST("/api/__test/dial", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -565,12 +579,117 @@ func TestSystemHealthRouteRequiresAuthentication(t *testing.T) {
 	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
 	require.NoError(t, err)
 
-	r := httptest.NewRequest(http.MethodGet, "/api/system/health", nil)
-	r.RemoteAddr = "203.0.113.9:5000"
-	w := httptest.NewRecorder()
-	router.ServeHTTP(w, r)
-	require.Equal(t, http.StatusUnauthorized, w.Code)
-	require.NotContains(t, w.Body.String(), "uptimeSeconds")
+	for _, probe := range []struct{ path, secret string }{
+		{"/api/system/health", "uptimeSeconds"},
+		{"/metrics", "nodeherder_info"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, probe.path, nil)
+		r.RemoteAddr = "203.0.113.9:5000"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		require.Equal(t, http.StatusUnauthorized, w.Code, probe.path)
+		require.NotContains(t, w.Body.String(), probe.secret)
+	}
+}
+
+func TestPrometheusMetricsScrapeUsesProtectedServiceToken(t *testing.T) {
+	for key, value := range map[string]string{
+		"APP_ENV":                "development",
+		"OAUTH_CALLBACK_URL":     "http://localhost:4120/api/auth/callback",
+		"JWT_SECRET_KEY":         "isolated-metrics-scrape-boundary",
+		"SERVICE_CLIENTS":        "scraper",
+		"SERVICE_SECRET_scraper": "scrape-secret",
+	} {
+		t.Setenv(key, value)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := hubharness.NewFromBridge(t, browserBridge, 2)
+	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
+	require.NoError(t, err)
+
+	tokenRequest := httptest.NewRequest(http.MethodPost, "/api/auth/token", strings.NewReader(`{"client_id":"scraper","client_secret":"scrape-secret"}`))
+	tokenRequest.RemoteAddr = "203.0.113.9:5000"
+	tokenResponse := httptest.NewRecorder()
+	router.ServeHTTP(tokenResponse, tokenRequest)
+	require.Equal(t, http.StatusOK, tokenResponse.Code, tokenResponse.Body.String())
+	var token struct {
+		AccessToken string `json:"access_token"`
+	}
+	require.NoError(t, json.Unmarshal(tokenResponse.Body.Bytes(), &token))
+	require.NotEmpty(t, token.AccessToken)
+
+	scrapeRequest := httptest.NewRequest(http.MethodGet, "/metrics", nil)
+	scrapeRequest.RemoteAddr = "203.0.113.9:5000"
+	scrapeRequest.Header.Set("Authorization", "Bearer "+token.AccessToken)
+	scrapeResponse := httptest.NewRecorder()
+	router.ServeHTTP(scrapeResponse, scrapeRequest)
+	require.Equal(t, http.StatusOK, scrapeResponse.Code, scrapeResponse.Body.String())
+	require.Equal(t, "text/plain; version=0.0.4; charset=utf-8", scrapeResponse.Header().Get("Content-Type"))
+	require.Equal(t, "no-store", scrapeResponse.Header().Get("Cache-Control"))
+	body := scrapeResponse.Body.String()
+	require.Contains(t, body, "nodeherder_info{version=")
+	require.Contains(t, body, "nodeherder_hub_status{status=\"unknown\"} 1")
+	require.Contains(t, body, "# HELP nodeherder_storage_bytes")
+	require.NotContains(t, body, "Test light")
+	require.NotContains(t, body, "Test dial")
+}
+
+func TestEncryptedStorageCompactionTargetsSkipDegradedAndCompactOpenStores(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	degraded := connections.DegradedService("key_unavailable")
+	require.Empty(t, encryptedStorageCompactionTargets(degraded, nil))
+
+	service := browserConnectionService(t, ctx)
+	keys := repository.IntegrationKeyring{ActiveKeyID: "fixture", Keys: map[string]string{"fixture": base64.StdEncoding.EncodeToString(bytes.Repeat([]byte{5}, 32))}}
+	repo, err := deviceproviders.OpenEnrollments(t.TempDir(), keys)
+	require.NoError(t, err)
+	manager, err := deviceproviders.NewManager(ctx, repo, map[string]deviceproviders.Driver{})
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 3*time.Second)
+		defer closeCancel()
+		if closeErr := manager.Close(closeCtx); closeErr != nil {
+			t.Error(closeErr)
+		}
+	})
+
+	targets := encryptedStorageCompactionTargets(service, manager)
+	require.Len(t, targets, 2)
+	results, err := compaction.NewOnlineCoordinator(targets...).CompactAll()
+	require.NoError(t, err)
+	require.Len(t, results, 2)
+	require.Equal(t, "integrations", results[0].ID)
+	require.Equal(t, "device-providers", results[1].ID)
+	require.Equal(t, "Integrations", results[0].Label)
+	require.Equal(t, "Device providers", results[1].Label)
+}
+
+func TestClearAutomationHistoryRouteRequiresAuthentication(t *testing.T) {
+	for key, value := range map[string]string{"APP_ENV": "development", "OAUTH_CALLBACK_URL": "http://localhost:4120/api/auth/callback", "JWT_SECRET_KEY": "isolated-history-boundary"} {
+		t.Setenv(key, value)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	h := hubharness.NewFromBridge(t, browserBridge, 2)
+	h.Hub.AutomationHistory().Record(automations.AutomationRun{
+		AutomationID: "a", TriggerName: "action", Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeSuccess,
+	})
+	router, err := newRouter(4120, h.EventHub, h.Hub, h.Store, nil, ctx)
+	require.NoError(t, err)
+	for _, request := range []struct{ method, path string }{
+		{http.MethodGet, "/api/automations/history/summary"},
+		{http.MethodPost, "/api/automations/history/clear"},
+	} {
+		r := httptest.NewRequest(request.method, request.path, nil)
+		r.RemoteAddr = "203.0.113.9:5000"
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, r)
+		require.Equal(t, http.StatusUnauthorized, w.Code, request.path)
+	}
+	require.Len(t, h.Hub.AutomationHistory().List("a"), 1)
+	require.Equal(t, 1, h.Hub.AutomationHistory().Summary("a").Total)
 }
 
 // envString returns a trimmed environment value or fallback when it is empty.

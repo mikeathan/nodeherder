@@ -53,7 +53,7 @@
     <template v-else>
       <p v-if="error" class="nh-help is-err" role="alert">{{ error }}</p>
       <p v-if="!records.length" class="nh-help">
-        No runs since hub start. History is in memory and clears when the hub restarts.
+        No runs recorded yet. History is saved on the hub and kept across restarts.
       </p>
       <ul v-else class="nh-history">
         <li v-for="run in records" :key="run.id" class="nh-history-row">
@@ -67,6 +67,7 @@
           </UiChip>
         </li>
       </ul>
+      <p v-if="records.length" class="nh-help nh-history-note">Saved on the hub · newest 100 runs per automation.</p>
     </template>
     <template #footer>
       <template v-if="confirming">
@@ -114,5 +115,8 @@
   }
   .nh-history-error {
     overflow-wrap: anywhere;
+  }
+  .nh-history-note {
+    margin: 0.6rem 0 0;
   }
 </style>

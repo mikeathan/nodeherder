@@ -110,6 +110,8 @@ type HubController struct {
 	responseHandlers                         map[string]handler // owned by the ingress lane
 	DeviceAvailabilityTimeoutOverrideInHours int
 	automationEngine                         automations.Engine
+	runHistory                               *automations.RunHistory
+	automationHistoryStore                   *automations.RunHistoryStore
 	registrar                                *services.HubRegisterService
 	ctx                                      context.Context
 	getDeviceProcessor                       func() *services.DeviceProcessor
@@ -118,6 +120,8 @@ type HubController struct {
 	mcpServer                                mcpserver.MCPStatusProvider
 	presenceEngine                           atomic.Pointer[spatial.Engine]
 	spatialRecorder                          atomic.Pointer[spatialhistory.Recorder]
+	shutdownOnce                             sync.Once
+	shutdownDone                             chan struct{}
 }
 type HubControllerOption func(*HubController)
 
@@ -149,6 +153,14 @@ func WithSpatialRecorder(recorder *spatialhistory.Recorder) HubControllerOption 
 	}
 }
 
+// WithAutomationHistoryStore injects the persisted automation run-history database
+// opened by the composition root. Without it the controller keeps history in memory.
+func WithAutomationHistoryStore(store *automations.RunHistoryStore) HubControllerOption {
+	return func(h *HubController) {
+		h.automationHistoryStore = store
+	}
+}
+
 func WithMCPServer(mcp mcpserver.MCPStatusProvider) HubControllerOption {
 	return func(h *HubController) {
 		h.mcpServer = mcp
@@ -168,6 +180,7 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 		responseHandlers:                         map[string]handler{},
 		DeviceAvailabilityTimeoutOverrideInHours: 24,
 		ctx:                                      context.Background(),
+		shutdownDone:                             make(chan struct{}),
 	}
 
 	for _, option := range options {
@@ -183,13 +196,28 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 	}
 
 	h.registrar = services.NewHubRegisterService(store, eventHub, 3600) // 3600 - is not used!!!!!!!!!!!!!!!!
-	runHistory := automations.NewRunHistory(automations.WithRunHistoryObserver(func(run automations.AutomationRun) {
+	historyOpts := []automations.RunHistoryOption{automations.WithRunHistoryObserver(func(run automations.AutomationRun) {
 		if err := eventHub.Broadcast(ws.AutomationRun, run); err != nil {
 			utils.LogErrorf("broadcast automation run failed: %v", err)
 		}
-	}))
+	})}
+	if h.automationHistoryStore != nil {
+		persisted, err := automations.NewPersistentRunHistory(h.automationHistoryStore, historyOpts...)
+		if err != nil {
+			// Persistence is observational; a corrupt/unopenable file must not prevent
+			// automation evaluation or startup. Fall back to in-memory history.
+			utils.LogErrorf("automation run history persistence disabled: %v", err)
+			_ = h.automationHistoryStore.Close()
+			h.automationHistoryStore = nil
+			h.runHistory = automations.NewRunHistory(historyOpts...)
+		} else {
+			h.runHistory = persisted
+		}
+	} else {
+		h.runHistory = automations.NewRunHistory(historyOpts...)
+	}
 	h.automationEngine = automations.NewEngine(h.automationHandlers, h.registrar, mqtt,
-		automations.WithNotifier(h.automationNotifier), automations.WithRunHistory(runHistory))
+		automations.WithNotifier(h.automationNotifier), automations.WithRunHistory(h.runHistory))
 
 	// Messages are routed on one ordered ingress lane, then handled on a lane per
 	// device topic (all bridge topics share one), so each device's messages are
@@ -221,6 +249,9 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 	err := h.mqtt.Connect()
 	if err != nil {
 		utils.LogErrorf("Failed to connect to MQTT broker: %v", err)
+		// Join the persistent recorder's flush worker and release its owned
+		// store before returning nil; the caller must not close it again.
+		h.shutdownLanes()
 		return nil
 	}
 	return h
@@ -664,12 +695,17 @@ func (h *HubController) registerEventHubEvents() {
 		if err != nil {
 			return nil, err
 		}
-		records, generation := h.automationEngine.ClearHistorySnapshot(id)
+		records, generation, clearedThrough, err := h.automationEngine.ClearHistorySnapshot(id)
+		if err != nil {
+			utils.LogErrorf("clear automation history %s failed: %v", id, err)
+			return nil, errors.New("could not clear automation history")
+		}
 		return automations.AutomationHistory{
-			AutomationID: id,
-			Records:      records,
-			Generation:   generation,
-			Cleared:      true,
+			AutomationID:   id,
+			Records:        records,
+			Generation:     generation,
+			Cleared:        true,
+			ClearedThrough: clearedThrough,
 		}, nil
 	})
 
@@ -792,10 +828,46 @@ func (h *HubController) ReloadAutomations() {
 	h.automationEngine.Initialize()
 }
 
-// ClearAutomationHistory removes one automation's in-memory run records.
+// ClearAutomationHistory removes one automation's run records.
 // Harnesses use it to isolate browser cases; the UI uses the WS clear request.
 func (h *HubController) ClearAutomationHistory(id string) {
-	h.automationEngine.ClearHistory(id)
+	if err := h.automationEngine.ClearHistory(id); err != nil {
+		utils.LogErrorf("clear automation history %s failed: %v", id, err)
+	}
+}
+
+// AutomationHistoryTotals reports all retained run records and automations,
+// including recipes omitted from the current inventory.
+func (h *HubController) AutomationHistoryTotals() (runs, automations int) {
+	return h.automationEngine.HistoryTotals()
+}
+
+// ClearAllAutomationHistory removes every automation's retained run history,
+// persists the reset, and broadcasts the new generations so open history views
+// converge. It never changes recipes or enabled state.
+func (h *HubController) ClearAllAutomationHistory() (automations.AutomationHistoryClearResult, error) {
+	result, err := h.automationEngine.ClearAllHistorySnapshot()
+	if err != nil {
+		return result, err
+	}
+	if h.eventHub != nil {
+		if broadcastErr := h.eventHub.Broadcast(ws.AutomationHistoryCleared, result); broadcastErr != nil {
+			utils.LogWarnf("broadcast automation history clear failed: %v", broadcastErr)
+		}
+	}
+	return result, nil
+}
+
+// AutomationHistory returns the run-history recorder owned by this controller.
+// It is the backup snapshotter when persistent history is active.
+func (h *HubController) AutomationHistory() *automations.RunHistory {
+	return h.runHistory
+}
+
+// AutomationHistoryStore returns the active persistent run-history store, or nil
+// when history is in memory (or persistence was unavailable at startup).
+func (h *HubController) AutomationHistoryStore() *automations.RunHistoryStore {
+	return h.automationHistoryStore
 }
 
 func (c *HubController) Enqueue(id string, payload map[string]interface{}, connType string) error {
@@ -989,6 +1061,17 @@ func (m *HubController) SpatialHistoryService() *spatialhistory.Service {
 	return nil
 }
 
+// PurgeSpatialHistory deletes stored position history before cutoff through the
+// recorder, serialising with in-memory buffers. It returns spatialhistory.ErrUnavailable
+// when no recorder is configured.
+func (m *HubController) PurgeSpatialHistory(before time.Time) error {
+	recorder := m.spatialRecorder.Load()
+	if recorder == nil {
+		return spatialhistory.ErrUnavailable
+	}
+	return recorder.PurgeBefore(before)
+}
+
 // LaneStats combines the ingress and device executors for health reporting.
 // Capacity is the larger per-lane bound across both executors (an upper bound,
 // not the capacity of every lane); busy, queued and rejected are summed.
@@ -1008,20 +1091,53 @@ func (m *HubController) LaneStats() lanes.Stats {
 }
 
 func (m *HubController) shutdownLanes() {
-	if recorder := m.spatialRecorder.Load(); recorder != nil {
-		recorder.Close()
+	m.shutdownOnce.Do(func() {
+		defer func() {
+			if m.shutdownDone != nil {
+				close(m.shutdownDone)
+			}
+		}()
+		if recorder := m.spatialRecorder.Load(); recorder != nil {
+			recorder.Close()
+		}
+		if engine := m.presenceEngine.Load(); engine != nil {
+			engine.Close()
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), laneShutdownTimeout)
+		defer cancel()
+		// Ingress first: draining it may still hand messages to device lanes.
+		if err := m.ingress.Shutdown(ctx); err != nil {
+			utils.LogErrorf("ingress lane shutdown: %v", err)
+		}
+		if err := m.deviceLanes.Shutdown(ctx); err != nil {
+			utils.LogErrorf("device lanes shutdown: %v", err)
+		}
+		// Device lanes are drained: no new automation runs can arrive, so flush pending
+		// history and release its database.
+		if m.runHistory != nil {
+			if err := m.runHistory.Close(); err != nil {
+				utils.LogErrorf("automation run history close: %v", err)
+			}
+		}
+	})
+}
+
+// Shutdown stops lane ingestion, waits for in-flight work to drain, flushes and closes
+// persisted automation history, and joins the shutdown goroutine. It is idempotent and
+// bounded by ctx once started.
+func (m *HubController) Shutdown(ctx context.Context) error {
+	if m == nil {
+		return nil
 	}
-	if engine := m.presenceEngine.Load(); engine != nil {
-		engine.Close()
+	go m.shutdownLanes()
+	if m.shutdownDone == nil {
+		return nil
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), laneShutdownTimeout)
-	defer cancel()
-	// Ingress first: draining it may still hand messages to device lanes.
-	if err := m.ingress.Shutdown(ctx); err != nil {
-		utils.LogErrorf("ingress lane shutdown: %v", err)
-	}
-	if err := m.deviceLanes.Shutdown(ctx); err != nil {
-		utils.LogErrorf("device lanes shutdown: %v", err)
+	select {
+	case <-m.shutdownDone:
+		return nil
+	case <-ctx.Done():
+		return ctx.Err()
 	}
 }
 

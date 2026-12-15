@@ -1,6 +1,6 @@
 # Plan: Documentation
 
-Status: Implemented (docs; local checks; maintainer review pending) | Updated: 2026-12-09
+Status: Implemented (docs; local checks; maintainer review pending) | Updated: 2026-12-14
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Documentation (DOC)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -76,9 +76,9 @@ Actual results (2026-12-09, local):
 - Archived the external-integrations research note under `docs/archive/` and updated
   every reference.
 - `docs/api/openapi.yaml` parses as YAML (56 paths, 70 operations, 31 schemas) and every
-  internal `$ref` resolves. `npx @redocly/cli lint docs/api/openapi.yaml` reports a valid
-  description with warnings only (mostly missing `operationId`/4xx responses); no
-  OpenAPI linter is wired into CI yet.
+  internal `$ref` resolves. `npx @redocly/cli@2.92.0 lint docs/api/openapi.yaml` reports a
+  valid description with warnings only (mostly missing `operationId`/4xx responses);
+  the pinned linter is wired into the CI deployment-tooling job (spec 120).
 - A local relative-link/anchor check passed. No automated link checker is configured in
   CI; a full `lychee`/`markdown-link-check` run is UNRUN.
 - `git diff --check` is clean.
@@ -94,7 +94,7 @@ Actual results (2026-12-09, local):
 | DOC-03 | `docs/operations.md` added and linked from setup/upgrade/service docs. |
 | DOC-04 | `SECURITY.md` added with exposure matrix, auth modes, reporting and hardening checklist. |
 | DOC-05 | `CONTRIBUTING.md` added; `CHANGELOG.md` points to GitHub Releases (the release job remains authoritative). |
-| DOC-06 | `docs/api/openapi.yaml`, `docs/api/README.md` and `docs/api/websocket-events.md` added. CI linting remains a follow-up. |
+| DOC-06 | `docs/api/openapi.yaml`, `docs/api/README.md` and `docs/api/websocket-events.md` added. Spec 120 wires pinned Redocly lint into the CI deployment-tooling job and records local lint results. |
 | DOC-07 | `specs/README.md` generated for 99 spec directories, including duplicate/missing-ID notes. |
 | DOC-08 | Backend/frontend READMEs refreshed and linked to the API reference. |
 | DOC-09 | Research note moved to `docs/archive/` with an index; links updated. |

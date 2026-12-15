@@ -7,6 +7,7 @@ import {
   automationMap,
   getAutomations,
   getAutomationHistory,
+  getAutomationHistoryGeneration,
   clearAutomationHistory,
   appConfig,
   runPermitJoin,
@@ -171,15 +172,19 @@ export function registerWebsocket(app, server) {
           sendReply(ws, obj, 'automationHistory', {
             automationId: obj.payload?.automationId,
             records: getAutomationHistory(obj.payload?.automationId),
+            generation: getAutomationHistoryGeneration(obj.payload?.automationId),
+            clearedThrough: 0,
           });
           break;
         case 'clearAutomationHistory': {
           const automationId = obj.payload?.automationId;
-          clearAutomationHistory(automationId);
+          const cleared = clearAutomationHistory(automationId);
           sendMessage(ws, 'automationHistory', {
             automationId,
             records: [],
+            generation: cleared.generation,
             cleared: true,
+            clearedThrough: cleared.clearedThrough,
           });
           break;
         }

@@ -86,6 +86,8 @@ export interface ESPHomeEnrollment {
   diagnostic?: string;
   /** Non-negative count of reconnects since enrollment. */
   reconnections?: number;
+  /** Non-negative count of ignored unknown frames since enrollment (spec 119). */
+  skippedMessages?: number;
 }
 
 export interface ESPHomeCandidate { name: string; address: string; port: number }
@@ -138,7 +140,7 @@ function optionalStatus(value: unknown): ESPHomeStatus | undefined {
 
 /** Narrows a reconnect counter; a negative or non-finite number is not evidence of anything. */
 function optionalCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
 function parseEnrollment(value: unknown): ESPHomeEnrollment {
@@ -151,6 +153,7 @@ function parseEnrollment(value: unknown): ESPHomeEnrollment {
     status: optionalStatus(value.status),
     diagnostic: optionalString(value.diagnostic),
     reconnections: optionalCount(value.reconnections),
+    skippedMessages: optionalCount(value.skippedMessages),
   };
 }
 

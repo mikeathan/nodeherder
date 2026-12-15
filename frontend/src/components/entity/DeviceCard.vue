@@ -22,9 +22,6 @@
   const presentation = computed(() => presentationStatusOf(props.device, now.value));
   const tone = computed(() => PRESENTATION_TONE[presentation.value]);
   const rows = computed(() => measurementExposes(props.device).filter((e) => !e.name.startsWith('action')));
-  const headerLabel = computed(
-    () => `Open ${props.device.friendly_name} device page${presentation.value !== 'online' ? ` — ${PRESENTATION_LABEL[presentation.value]}` : ''}`
-  );
 </script>
 
 <template>
@@ -37,17 +34,15 @@
     <RouterLink
       :to="{ name: RouteName.DevicePage, params: { id: device.id } }"
       class="nh-dcard-head"
-      :aria-label="headerLabel"
       :title="device.friendly_name">
+      <span class="sr-only">Open device page: </span>
       <span class="nh-dcard-ic"><UiIcon :path="deviceIcon(device)" /></span>
       <span class="nh-dcard-t">
         <b>{{ device.friendly_name }}</b>
         <small>{{ device.description || device.id }}</small>
       </span>
-      <!-- The link's aria-label already names the status; hide the visual chip from AT to avoid a duplicate announcement. -->
-      <span v-if="presentation !== 'online'" aria-hidden="true">
-        <DeviceStatusChip :device="device" :presentation="presentation" />
-      </span>
+      <DeviceStatusChip v-if="presentation !== 'online'" :device="device" :presentation="presentation" />
+      <span v-else class="sr-only">{{ PRESENTATION_LABEL[presentation] }}</span>
       <UiIcon name="chevronRight" class="nh-muted" />
     </RouterLink>
     <div v-if="presentation === 'offline' || presentation === 'disabled'" class="nh-overlay">

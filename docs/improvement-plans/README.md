@@ -16,13 +16,13 @@ lightweight path. Nothing here records approval, ratification or an exception.
 | --- | --- | --- | --- |
 | 01 | [Security](01-security.md) | SEC | Public routes, secrets in git, auth hardening, exposed ports (implemented: spec 075; optional TLS profile: spec 108; current-tree household-data cleanup: spec 109) |
 | 02 | [Backend correctness](02-backend-correctness.md) | BEC | Concrete bugs: caches, MQTT, shutdown, timezone, status codes (implemented: spec 075) |
-| 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088; PERF-05/07/09 and PERF-08 round-trip spec 092; online compaction and registry topics spec 101) |
-| 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA (implemented: FEUI-07 spec 092) |
+| 03 | [Performance](03-performance.md) | PERF | WS fan-out, metrics storage, write amplification, hub-state cache (implemented: PERF-01 spec 076; PERF-03 spec 088; PERF-05/07/09 and PERF-08 round-trip spec 092; online compaction and registry topics spec 101; complete online compaction spec 116/118; log responsiveness spec 114) |
+| 04 | [Frontend and UI](04-frontend-ui.md) | FEUI | Reconnect, command feedback, dead code, dependencies, panel/PWA (implemented: FEUI-07 spec 092; FEUI-08 axe checks and automation operations spec 117) |
 | 05 | [Deployment](05-deployment.md) | DEP | Images, Compose, nginx, health, backups, multi-arch (implemented: spec 083–084; DEP-06/07 specs 089–090; DEP-08/09 spec 098, local checks; review pending) |
 | 06 | [CI and tooling](06-ci-tooling.md) | CI | Linting, vulnerability scanning, pinning, releases (implemented: CI-01/02 spec 078; CI-07 release notes spec 099, live run UNRUN) |
 | 07 | [Test coverage](07-test-coverage.md) | TST | Regression tests for the findings, smoke stack |
-| 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene (implemented locally: DOC-02…DOC-09; TODO issue creation and DOC-01 deferred) |
-| 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092; FEAT-09 spec 108) |
+| 08 | [Documentation](08-documentation.md) | DOC | Stale docs, missing references, repository hygiene (implemented locally: DOC-02…DOC-09, OpenAPI CI lint spec 120; TODO issue creation and DOC-01 deferred) |
+| 09 | [Features](09-features.md) | FEAT | New capabilities ranked by value for effort (implemented: FEAT-01 spec 082; FEAT-02 spec 092; FEAT-09 spec 108; FEAT-10 spec 116) |
 | 10 | [E2E speed and reliability](10-e2e-speed-and-reliability.md) | E2E | Faster, deterministic browser tests (implemented: E2E-01 spec 075; E2E-02/08 spec 077; E2E-06/07/08/10/11 spec 096; E2E-09 spec 101, local checks) |
 
 ## Suggested order
@@ -47,10 +47,13 @@ lightweight path. Nothing here records approval, ratification or an exception.
    spec 103) are implemented locally; FEAT-06 (spec 104) and FEAT-07 ntfy-only v1
    (spec 105), plus the spec-106 recipe-storage move their live testing exposed,
    are implemented locally; FEAT-09 (spec 108) HTTPS and FEAT-11 panel kiosk
-   (spec 110) are implemented locally; FEAT-03 (dropped with SEC-03) and FEAT-10 remain.
-   Automation follow-ups are implemented locally: run history (spec 071) and
-   orphaned-recipe recovery/re-targeting (spec 107); maintainer review and full-suite
-   browser runs remain.
+   (spec 110) are implemented locally; FEAT-10 Prometheus `/metrics` is implemented by spec 116;
+   FEAT-03 was dropped with SEC-03. Automation follow-ups are implemented locally: run history (spec 071),
+   orphaned-recipe recovery/re-targeting (spec 107), persistent run history/failure inbox
+   (spec 115), and row failure visibility/cleanup/accessibility operations (spec 117);
+   ESPHome transport hardening and ignored-frame diagnostics are in spec 119; OpenAPI
+   CI lint and verification rollout checks are in spec 120 (local checks; external rollout
+   gates and maintainer review remain).
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.
 

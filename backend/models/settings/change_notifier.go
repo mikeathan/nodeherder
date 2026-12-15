@@ -1,6 +1,11 @@
 package settings
 
-import "sync"
+import (
+	"errors"
+	"sync"
+
+	"node-herder/utils/storage"
+)
 
 // changeNotifier calls listeners after every successful settings write. AppConfigCache wraps its
 // repository with notifyingRepository so every save path, current and future, reports a change
@@ -58,4 +63,15 @@ func (r *notifyingRepository) SaveDeviceConfig(config *DeviceConfig) error {
 
 func (r *notifyingRepository) DeleteDeviceConfig(id string) error {
 	return r.after(r.Repository.DeleteDeviceConfig(id))
+}
+
+// Compact forwards to a backing repository that supports online compaction without
+// notifying config listeners (compaction does not change settings values).
+func (r *notifyingRepository) Compact() (storage.CompactionResult, error) {
+	if compactor, ok := r.Repository.(interface {
+		Compact() (storage.CompactionResult, error)
+	}); ok {
+		return compactor.Compact()
+	}
+	return storage.CompactionResult{}, errors.New("settings storage cannot be compacted")
 }

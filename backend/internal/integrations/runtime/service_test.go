@@ -7,10 +7,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"io"
 	"net/http"
 	"reflect"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -464,6 +466,52 @@ func TestServiceSaveReceiptAndCandidateTampering(t *testing.T) {
 	}
 }
 
+func TestServiceCompactPreservesEncryptedStateAndReportsDegraded(t *testing.T) {
+	s, _ := serviceFixture(t, providerFunc(func(*http.Request) (*http.Response, error) {
+		return reply(500, `{}`), nil
+	}))
+	if !s.StorageAvailable() {
+		t.Fatal("open service storage reported unavailable")
+	}
+	if err := s.repo.Update(func(tx *repository.IntegrationTx) error {
+		return tx.Put("instances", "compact-fixture", map[string]string{"value": strings.Repeat("x", 32*1024)})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.repo.Update(func(tx *repository.IntegrationTx) error {
+		return tx.Put("instances", "compact-fixture", map[string]string{"value": "preserved"})
+	}); err != nil {
+		t.Fatal(err)
+	}
+	result, err := s.Compact()
+	if err != nil {
+		t.Fatalf("Compact: %v", err)
+	}
+	if result.Before <= result.After || result.After <= 0 {
+		t.Fatalf("compact result = %+v", result)
+	}
+	if err := s.repo.View(func(tx *repository.IntegrationTx) error {
+		var value map[string]string
+		ok, err := tx.Get("instances", "compact-fixture", &value)
+		if !ok && err == nil {
+			return io.ErrUnexpectedEOF
+		}
+		if value["value"] != "preserved" {
+			return errors.New("compacted value changed")
+		}
+		return err
+	}); err != nil {
+		t.Fatal(err)
+	}
+	degraded := DegradedService("key_unavailable")
+	if degraded.StorageAvailable() {
+		t.Fatal("degraded service reported storage available")
+	}
+	if _, err := degraded.Compact(); err == nil {
+		t.Fatal("degraded service compacted storage")
+	}
+}
+
 func TestServiceCloseJoinsCancelledWork(t *testing.T) {
 	started := make(chan struct{})
 	s, _ := serviceFixture(t, providerFunc(func(r *http.Request) (*http.Response, error) {
@@ -801,5 +849,30 @@ func TestStatusReportsShutdownAsUnavailable(t *testing.T) {
 	status := service.Status()
 	if status.Available || !strings.Contains(status.Error, "shutting down") {
 		t.Fatalf("status = %+v, want unavailable during shutdown", status)
+	}
+}
+
+func TestServiceCompactSynchronizesWithClose(t *testing.T) {
+	for i := 0; i < 8; i++ {
+		s, _ := serviceFixture(t, providerFunc(standardProvider))
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		wg.Add(2)
+		go func() {
+			defer wg.Done()
+			<-start
+			for j := 0; j < 50; j++ {
+				_, _ = s.Compact()
+			}
+		}()
+		go func() {
+			defer wg.Done()
+			<-start
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			_ = s.Close(ctx)
+		}()
+		close(start)
+		wg.Wait()
 	}
 }

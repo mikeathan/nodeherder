@@ -108,7 +108,7 @@ test('friendly-name headers navigate to online and offline device pages without 
   const fixture = await cardFixture(page);
   await signIn(page, '/devicedashboard');
   const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
-  const link = card.getByRole('link', { name: `Open ${MOCK.livingRoomLight.name} device page`, exact: true });
+  const link = card.getByRole('link', { name: new RegExp(`^Open device page: ${MOCK.livingRoomLight.name}`) });
   await expect(link).toHaveAttribute('href', `/devicepage/${MOCK.livingRoomLight.id}`);
   await card.locator('.nh-dcard-t b').click();
   await expect(page).toHaveURL(new RegExp(`/devicepage/${MOCK.livingRoomLight.id}$`));

@@ -292,6 +292,16 @@ func (r *FileDeviceRepo) Snapshot() (storage.Snapshot, error) {
 	return r.db.Snapshot()
 }
 
+// Compact flushes pending device snapshots and rewrites the open devices database in
+// place. The key-value lifecycle gate serialises the swap with concurrent writes and
+// snapshots; pending records that arrive later still write to the reopened handle.
+func (r *FileDeviceRepo) Compact() (storage.CompactionResult, error) {
+	if err := r.FlushPending(); err != nil {
+		return storage.CompactionResult{}, fmt.Errorf("flush devices before compaction: %w", err)
+	}
+	return r.db.Compact()
+}
+
 // Close stops the flush loop, writes any pending snapshots and closes the
 // database. It is idempotent. Stores after Close still update memory (the lane
 // must not fail on disk state) but their snapshots can no longer persist.

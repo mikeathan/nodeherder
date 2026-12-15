@@ -1,9 +1,10 @@
 // Package compaction rewrites bbolt databases so freed pages leave the file.
 //
-// It is an offline operation: bbolt allows only one process to hold a writable database
-// open, so the caller must stop the hub before compacting. Each database is copied to a
-// temporary file beside it, synced, and renamed over the original; a failure leaves the
-// original readable and removes the temporary file.
+// The offline facade (Directory/Database) requires the hub to be stopped: bbolt allows
+// only one process to hold a writable database, and each file is copied to a temporary
+// file, synced and renamed over the original. The online coordinator reuses the same
+// atomic rewrite through databases' lifecycle gates while the hub is running, including
+// the encrypted integration and device-provider repositories (spec 118).
 package compaction
 
 import (
