@@ -148,6 +148,9 @@ Independent review remediation (commit after `554366b4`):
   `useAutomationHistory` reloads an open dialog when a newer generation invalidates its loaded
   cache; `setHistory` rejects non-boolean `cleared`; spec index/mock-test evidence counts
   refreshed. Added regression coverage and reran affected checks.
+- Tenth independent review remediation: history snapshot/clear-all/summary guards now require
+  integer counts/generations/watermarks (rejecting fractional malformed frames), with
+  regressions and a final affected/full frontend verification run.
 
 UNRUN external gates (not claimed):
 

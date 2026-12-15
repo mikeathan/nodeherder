@@ -68,6 +68,8 @@ test('validates and summarizes bounded run data', () => {
   })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 1, generation: -1 })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 1, generation: 1.5 })).toBe(false);
+  expect(isAutomationRunSummary({ total: 1.5, failures: 0 })).toBe(false);
+  expect(isAutomationRunSummary({ total: 1, failures: 0.5 })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 2 })).toBe(false);
   expect(isAutomationRunSummary({ total: -1, failures: 0 })).toBe(false);
   expect(isAutomationRunSummary({ total: 1, failures: 0, lastAt: 'yesterday' })).toBe(false);
@@ -80,6 +82,10 @@ test('validates and summarizes bounded run data', () => {
   expect(isAutomationHistoryCleared({ runs: -1, automations: 0 })).toBe(false);
   expect(isAutomationHistoryCleared({ runs: 1, automations: 1, generations: { a: -1 } })).toBe(false);
   expect(isAutomationHistoryCleared({ runs: 1, automations: 1, generations: [] })).toBe(false);
+  expect(isAutomationHistoryCleared({ runs: 1.5, automations: 1, clearedThrough: 0 })).toBe(false);
+  expect(isAutomationHistoryCleared({ runs: 1, automations: 1.5, clearedThrough: 0 })).toBe(false);
+  expect(isAutomationHistoryCleared({ runs: 1, automations: 1, clearedThrough: 1.5 })).toBe(false);
+  expect(isAutomationHistoryCleared({ runs: 1, automations: 1, generations: { a: 1.5 }, clearedThrough: 0 })).toBe(false);
 
   const run = {
     id: 1,

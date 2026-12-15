@@ -367,15 +367,18 @@ describe('test automation module', () => {
       null, 'bad', { runs: -1, automations: 0 },
       { runs: 1, automations: 1, generations: { a: 2 } },
       { runs: 1, automations: 1, clearedThrough: '1' },
+      { runs: 1, automations: 1, clearedThrough: 1.5 },
     ]) {
       store.commit('automations/clearAllHistory', malformed);
     }
     for (const malformed of [
       { automationId: 'a', records: [], generation: '999' },
       { automationId: 'a', records: [], generation: -1 },
+      { automationId: 'a', records: [], generation: 1.5 },
       { automationId: 'a', records: [], cleared: true },
       { automationId: 'a', records: [], cleared: true, clearedThrough: -1 },
       { automationId: 'a', records: [], cleared: true, clearedThrough: '1' },
+      { automationId: 'a', records: [], cleared: true, clearedThrough: 1.5 },
       { automationId: 'a', records: [], cleared: 'yes', clearedThrough: 1 },
     ]) {
       store.commit('automations/setHistory', malformed as unknown as AutomationHistorySnapshot);

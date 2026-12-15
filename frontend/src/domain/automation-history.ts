@@ -55,8 +55,8 @@ export function formatAutomationRunTime(at: string): string {
 export function isAutomationRunSummary(value: unknown): value is AutomationRunSummary {
   if (!value || typeof value !== 'object') return false;
   const summary = value as Partial<AutomationRunSummary>;
-  if (typeof summary.total !== 'number' || !Number.isFinite(summary.total) || summary.total < 0) return false;
-  if (typeof summary.failures !== 'number' || !Number.isFinite(summary.failures) || summary.failures < 0 || summary.failures > summary.total) return false;
+  if (typeof summary.total !== 'number' || !Number.isFinite(summary.total) || !Number.isInteger(summary.total) || summary.total < 0) return false;
+  if (typeof summary.failures !== 'number' || !Number.isFinite(summary.failures) || !Number.isInteger(summary.failures) || summary.failures < 0 || summary.failures > summary.total) return false;
   if (summary.lastAt !== undefined && (typeof summary.lastAt !== 'string' || !Number.isFinite(Date.parse(summary.lastAt)))) return false;
   if (summary.lastOutcome !== undefined && !HISTORY_OUTCOMES.has(summary.lastOutcome)) return false;
   if (summary.generation !== undefined && (typeof summary.generation !== 'number' || !Number.isFinite(summary.generation) || !Number.isInteger(summary.generation) || summary.generation < 0)) return false;
@@ -82,15 +82,15 @@ export function isAutomationRunSummary(value: unknown): value is AutomationRunSu
 export function isAutomationHistoryCleared(value: unknown): value is AutomationHistoryCleared {
   if (!value || typeof value !== 'object') return false;
   const payload = value as Partial<AutomationHistoryCleared>;
-  if (typeof payload.runs !== 'number' || !Number.isFinite(payload.runs) || payload.runs < 0) return false;
-  if (typeof payload.automations !== 'number' || !Number.isFinite(payload.automations) || payload.automations < 0) return false;
+  if (typeof payload.runs !== 'number' || !Number.isFinite(payload.runs) || !Number.isInteger(payload.runs) || payload.runs < 0) return false;
+  if (typeof payload.automations !== 'number' || !Number.isFinite(payload.automations) || !Number.isInteger(payload.automations) || payload.automations < 0) return false;
   if (payload.generations !== undefined) {
     if (!payload.generations || typeof payload.generations !== 'object' || Array.isArray(payload.generations)) return false;
     for (const generation of Object.values(payload.generations)) {
-      if (typeof generation !== 'number' || !Number.isFinite(generation) || generation < 0) return false;
+      if (typeof generation !== 'number' || !Number.isFinite(generation) || !Number.isInteger(generation) || generation < 0) return false;
     }
   }
-  if (typeof payload.clearedThrough !== 'number' || !Number.isFinite(payload.clearedThrough) || payload.clearedThrough < 0) return false;
+  if (typeof payload.clearedThrough !== 'number' || !Number.isFinite(payload.clearedThrough) || !Number.isInteger(payload.clearedThrough) || payload.clearedThrough < 0) return false;
   return true;
 }
 

@@ -235,6 +235,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       if (snapshot.generation !== undefined && (
         typeof snapshot.generation !== 'number' ||
         !Number.isFinite(snapshot.generation) ||
+        !Number.isInteger(snapshot.generation) ||
         snapshot.generation < 0
       )) {
         return;
@@ -242,6 +243,7 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
       if (snapshot.cleared && (
         typeof snapshot.clearedThrough !== 'number' ||
         !Number.isFinite(snapshot.clearedThrough) ||
+        !Number.isInteger(snapshot.clearedThrough) ||
         snapshot.clearedThrough < 0
       )) {
         return;
