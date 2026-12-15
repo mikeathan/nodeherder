@@ -137,6 +137,12 @@ Independent review remediation (commit after `554366b4`):
   generation and clearedThrough with per-automation generations; axe/overflow sweeps cover all
   10 settings sections plus explicit cleanup no-overflow assertion; purge date max uses local
   calendar components. Added mock contract/omission regressions and reran affected checks.
+- Eighth independent review remediation: Console rows now use stable per-message keys with
+  pause-safe scroll/eviction handling (and guarded deferred scroll); mock run/summary records
+  include per-automation generation and are asserted by route tests; snapshot generation is
+  validated before fencing; StorageSettings purge tests compute local-calendar dates/expected
+  local-midnight ISO. Reran full frontend/backend checks and affected Console/Storage/layout
+  Playwright (final Console+Storage desktop 22 / mobile 6 passed).
 
 UNRUN external gates (not claimed):
 

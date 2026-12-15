@@ -371,6 +371,8 @@ describe('test automation module', () => {
       store.commit('automations/clearAllHistory', malformed);
     }
     for (const malformed of [
+      { automationId: 'a', records: [], generation: '999' },
+      { automationId: 'a', records: [], generation: -1 },
       { automationId: 'a', records: [], cleared: true },
       { automationId: 'a', records: [], cleared: true, clearedThrough: -1 },
       { automationId: 'a', records: [], cleared: true, clearedThrough: '1' },
@@ -379,6 +381,11 @@ describe('test automation module', () => {
     }
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
     expect(store.getters['automations/history']('a')).toHaveLength(1);
+    store.commit('automations/appendRun', {
+      id: 2, automationId: 'a', triggerName: 'action', at: '2026-12-10T12:00:01Z',
+      origin: 'device', outcome: 'success', generation: 0,
+    });
+    expect(store.getters['automations/history']('a').map((run: AutomationRun) => run.id)).toEqual([1, 2]);
   });
 
   test('run summaries initialise from inventory and update live while closed', async () => {

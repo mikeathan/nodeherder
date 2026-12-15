@@ -1,5 +1,16 @@
 import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 
+function localDateDaysAgo(days: number): string {
+  const date = new Date();
+  date.setDate(date.getDate() - days);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+}
+
+function localMidnightISO(date: string): string {
+  const [year, month, day] = date.split('-').map(Number);
+  return new Date(year, month - 1, day).toISOString();
+}
+
 // Spec 059 US-02: retention and usage in one section, with real saves and inline errors.
 test('retention edits save without rewriting the other field', async ({ page, ws }) => {
   await signIn(page, '/settings?section=storage');
@@ -94,7 +105,7 @@ test('history purge sends an explicit cutoff and confirms the result', async ({ 
     await route.fulfill({ status: 200, contentType: 'application/json', json: { purgedBefore: '2026-11-25T00:00:00Z', purgedAt: '2026-11-26T10:00:00Z' } });
   });
   await signIn(page, '/settings?section=storage');
-  const date = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const date = localDateDaysAgo(1);
   await page.getByLabel('Delete readings before').fill(date);
   await page.getByRole('button', { name: 'Delete history', exact: true }).click();
 
@@ -102,7 +113,7 @@ test('history purge sends an explicit cutoff and confirms the result', async ({ 
   await expect(dialog).toBeVisible();
   await dialog.getByRole('button', { name: 'Delete history', exact: true }).click();
   await expect(page.getByText(`History before ${date} was deleted.`)).toBeVisible();
-  expect(payload).toEqual({ before: `${date}T00:00:00.000Z` });
+  expect(payload).toEqual({ before: localMidnightISO(date) });
 });
 
 test('position history purge sends an explicit cutoff and confirms the result', { tag: '@responsive' }, async ({ page }) => {
@@ -116,7 +127,7 @@ test('position history purge sends an explicit cutoff and confirms the result', 
     });
   });
   await signIn(page, '/settings?section=storage');
-  const date = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const date = localDateDaysAgo(1);
   await page.getByLabel('Delete position history before').fill(date);
   await page.getByRole('button', { name: 'Delete position history', exact: true }).click();
 
@@ -125,7 +136,7 @@ test('position history purge sends an explicit cutoff and confirms the result', 
   await expect(dialog).toContainText('crossing that boundary is removed with it');
   await dialog.getByRole('button', { name: 'Delete position history', exact: true }).click();
   await expect(page.getByText(`Position history before ${date} was deleted.`)).toBeVisible();
-  expect(payload).toEqual({ before: `${date}T00:00:00.000Z` });
+  expect(payload).toEqual({ before: localMidnightISO(date) });
   expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
 });
 
@@ -134,7 +145,7 @@ test('position history purge failure reports an inline alert', async ({ page }) 
     route.fulfill({ status: 503, contentType: 'text/plain', body: 'Spatial history is unavailable' })
   );
   await signIn(page, '/settings?section=storage');
-  const date = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  const date = localDateDaysAgo(1);
   await page.getByLabel('Delete position history before').fill(date);
   await page.getByRole('button', { name: 'Delete position history', exact: true }).click();
   const dialog = page.getByRole('dialog', { name: /Delete position history before/ });

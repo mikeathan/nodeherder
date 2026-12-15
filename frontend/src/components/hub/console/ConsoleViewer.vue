@@ -37,6 +37,20 @@
   const messageContainer = ref<HTMLDivElement | null>(null);
   /** Set synchronously while a filter change re-runs the derived list. */
   let resettingFilter = false;
+  /** Stable per-message DOM keys, independent of the sliding window index. */
+  const messageKeyIds = new WeakMap<LogMessageType, number>();
+  let nextMessageKey = 1;
+  let lastScrollTop = 0;
+
+  function messageKey(message: LogMessageType): number {
+    let key = messageKeyIds.get(message);
+    if (key === undefined) {
+      key = nextMessageKey;
+      nextMessageKey += 1;
+      messageKeyIds.set(message, key);
+    }
+    return key;
+  }
 
   onMounted(() => consoleCleanupService.startTimer(store));
 
@@ -61,7 +75,9 @@
   }
 
   function scrollToBottom() {
-    if (messageContainer.value) messageContainer.value.scrollTop = messageContainer.value.scrollHeight;
+    if (!messageContainer.value) return;
+    messageContainer.value.scrollTop = messageContainer.value.scrollHeight;
+    lastScrollTop = messageContainer.value.scrollTop;
   }
 
   /** Follow the live tail again and clear any queued "new messages" indicator. */
@@ -110,7 +126,11 @@
     }
     if (added > 0) {
       if (following.value) {
-        void nextTick(scrollToBottom);
+        // Re-check after Vue patches rows: pausing before the tick must win
+        // over a scroll queued while the stream was still following.
+        void nextTick(() => {
+          if (following.value) scrollToBottom();
+        });
         return;
       }
       unseen.value += added;
@@ -123,13 +143,20 @@
   function onScroll() {
     const element = messageContainer.value;
     if (!element) return;
-    const atBottom = element.scrollHeight - element.scrollTop - element.clientHeight < 40;
-    if (atBottom) {
-      following.value = true;
-      unseen.value = 0;
+    const scrollTop = element.scrollTop;
+    const distance = element.scrollHeight - scrollTop - element.clientHeight;
+    if (distance < 40) {
+      // While following, tolerate small content shifts; while paused, only a
+      // downward user scroll that actually reaches the bottom resumes following.
+      // Evicting the top row at the cap clamps scrollTop downward without intent.
+      if (following.value || (scrollTop > lastScrollTop && distance < 2)) {
+        following.value = true;
+        unseen.value = 0;
+      }
     } else if (following.value) {
       following.value = false;
     }
+    lastScrollTop = scrollTop;
   }
 
   function toggleFollow() {
@@ -197,8 +224,8 @@
 
       <div ref="messageContainer" class="message-container" @scroll.passive="onScroll">
         <div
-          v-for="(message, index) in visible"
-          :key="`${message.timestamp}-${message.level}-${index}`"
+          v-for="message in visible"
+          :key="messageKey(message)"
           class="log-entry"
           :class="message.level.toLowerCase()">
           <div class="log-meta">

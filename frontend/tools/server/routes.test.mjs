@@ -138,6 +138,7 @@ test('mock history load and clear replies satisfy the numeric snapshot contract'
     payload.automationId === automationId && Array.isArray(payload.records) && payload.records.length === 1
   );
   assert.equal(typeof loaded.payload.generation, 'number');
+  assert.equal(loaded.payload.records[0].generation, loaded.payload.generation);
   assert.equal(loaded.payload.clearedThrough, 0);
 
   frames = [];
@@ -148,4 +149,9 @@ test('mock history load and clear replies satisfy the numeric snapshot contract'
   assert.equal(cleared.payload.generation, loaded.payload.generation + 1);
   assert.equal(typeof cleared.payload.clearedThrough, 'number');
   assert.ok(cleared.payload.clearedThrough >= 0);
+
+  const afterClear = appendAutomationRun({ automationId, triggerName: 'presence', origin: 'manual', outcome: 'success' });
+  assert.equal(afterClear.generation, cleared.payload.generation);
+  const row = getAutomations().find((item) => item.id === automationId);
+  assert.equal(row.run.generation, cleared.payload.generation);
 });

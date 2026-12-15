@@ -231,6 +231,13 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
     /** Merge a snapshot with any live records already received, deduped by run id. */
     setHistory(state: AutomationModuleState, snapshot: AutomationHistorySnapshot) {
       if (!snapshot || typeof snapshot.automationId !== 'string' || !Array.isArray(snapshot.records)) return;
+      if (snapshot.generation !== undefined && (
+        typeof snapshot.generation !== 'number' ||
+        !Number.isFinite(snapshot.generation) ||
+        snapshot.generation < 0
+      )) {
+        return;
+      }
       if (snapshot.cleared && (
         typeof snapshot.clearedThrough !== 'number' ||
         !Number.isFinite(snapshot.clearedThrough) ||

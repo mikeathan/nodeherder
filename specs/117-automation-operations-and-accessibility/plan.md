@@ -49,7 +49,8 @@ Design:
    inventory snapshot cannot discard live summaries or resurrect cleared/higher-ID history.
    Reconnect reset clears summaries/rings/last-id fences for a new hub history epoch and
    resets inventory initialization so the loader re-requests automations/summaries;
-   malformed or watermark-less clear-all frames are ignored rather than wiping local state.
+   malformed or watermark-less clear-all frames and malformed snapshot generations are ignored
+   rather than wiping local state or poisoning fencing.
    `automationHistoryCleared` WS event commits the clear-all mutation.
 4. `AutomationList.vue`: compact failure/run indicator button with accessible label opens
    `AutomationHistoryDialog`; responsive styles reuse chips/tokens.

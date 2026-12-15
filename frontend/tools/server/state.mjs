@@ -882,6 +882,7 @@ export function getAutomations() {
       return;
     }
     const last = records[records.length - 1];
+    const generation = getAutomationHistoryGeneration(v.id);
     items.push({
       ...v,
       run: {
@@ -889,6 +890,7 @@ export function getAutomations() {
         failures: records.filter((run) => run.outcome === 'failure').length,
         lastAt: last.at,
         lastOutcome: last.outcome,
+        ...(generation ? { generation } : {}),
         recent: records.map((run) => ({ id: run.id, outcome: run.outcome, at: run.at })),
       },
     });
@@ -911,6 +913,7 @@ export function appendAutomationRun({ automationId, triggerName, origin, outcome
     at: new Date().toISOString(),
     origin,
     outcome,
+    generation: getAutomationHistoryGeneration(automationId),
     ...(error ? { error } : {}),
   };
   const records = automationHistoryMap.get(automationId) ?? [];
