@@ -270,7 +270,7 @@ func TestAssistantRepoCompactPreservesConversations(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := repoIface.(*repository.AssistantRepo)
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 	conv := &assistant.Conversation{ID: "conv-compact", Title: "Keep", CreatedAt: time.Now()}
 	if err := repo.SaveConversation(conv); err != nil {
 		t.Fatal(err)

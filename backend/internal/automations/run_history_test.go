@@ -323,7 +323,9 @@ func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) 
 	}
 	// Removing an automation deletes its persisted entry; clearing another persists its generation.
 	reopened.Remove("b")
-	reopened.Clear("a")
+	if err := reopened.Clear("a"); err != nil {
+		t.Fatal(err)
+	}
 	if err := reopened.Close(); err != nil {
 		t.Fatal(err)
 	}

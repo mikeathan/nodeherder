@@ -345,7 +345,7 @@ func TestFileDeviceRepoCompactFlushesAndPreservesDevices(t *testing.T) {
 		t.Fatal(err)
 	}
 	reopened := openFileRepo(t, filename)
-	defer reopened.Close()
+	defer func() { _ = reopened.Close() }()
 	if _, err := reopened.FindDevice("0x1"); err != nil {
 		t.Fatalf("device after compact = %v", err)
 	}

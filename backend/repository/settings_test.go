@@ -244,7 +244,7 @@ func TestFileSettingsRepoCompactPreservesSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	repo := repoIface.(*repository.FileSettingsRepo)
-	defer repo.Close()
+	defer func() { _ = repo.Close() }()
 	cfg := createMockAppConfig()
 	if err := repo.SaveAppConfig(cfg); err != nil {
 		t.Fatal(err)

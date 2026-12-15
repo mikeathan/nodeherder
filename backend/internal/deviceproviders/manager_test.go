@@ -164,7 +164,7 @@ func TestManagerCompactDelegatesToEnrollmentStore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer manager.Close(context.Background())
+	defer func() { _ = manager.Close(context.Background()) }()
 	result, err := manager.Compact()
 	if err != nil {
 		t.Fatalf("manager Compact: %v", err)
@@ -188,7 +188,7 @@ func TestManagerListIncludesSkippedUnknownFrames(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer manager.Close(context.Background())
+	defer func() { _ = manager.Close(context.Background()) }()
 	item, err := manager.Add(Enrollment{Provider: "fake", Address: "192.168.1.3", Port: 6053})
 	if err != nil {
 		t.Fatal(err)
