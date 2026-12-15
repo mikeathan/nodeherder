@@ -113,42 +113,51 @@
     <UiEmpty v-else-if="!rows.length" icon="search" title="No automations match" />
     <ul v-else class="nh-auto-list">
       <li v-for="r in rows" :key="r.automation.id" class="nh-auto" :data-automation="r.automation.id">
-        <RouterLink :to="{ name: RouteName.Editor, params: { id: r.automation.id } }" class="nh-auto-main">
-          <span class="nh-auto-ic"><UiIcon :path="r.icon" /></span>
-          <span class="nh-auto-t">
-            <b class="nh-auto-name">{{ r.automation.friendlyname }}</b>
-            <small>{{ r.automation.description || r.deviceName }}</small>
-            <small v-if="r.unready && r.issue" class="nh-auto-issue">{{ r.issue }}</small>
-            <span class="nh-auto-sum">{{ r.summary }}<em v-if="r.more"> +{{ r.more }} more trigger{{ r.more === 1 ? '' : 's' }}</em></span>
-          </span>
-        </RouterLink>
+        <div class="nh-auto-body">
+          <RouterLink :to="{ name: RouteName.Editor, params: { id: r.automation.id } }" class="nh-auto-main">
+            <span class="nh-auto-ic"><UiIcon :path="r.icon" /></span>
+            <span class="nh-auto-t">
+              <b class="nh-auto-name">{{ r.automation.friendlyname }}</b>
+              <small>{{ r.automation.description || r.deviceName }}</small>
+              <small v-if="r.unready && r.issue" class="nh-auto-issue">{{ r.issue }}</small>
+              <span class="nh-auto-sum">{{ r.summary }}<em v-if="r.more"> +{{ r.more }} more trigger{{ r.more === 1 ? '' : 's' }}</em></span>
+            </span>
+          </RouterLink>
+          <div v-if="r.unready || r.scheduled || r.runSummary" class="nh-auto-meta">
+            <UiChip v-if="r.unready" :tone="r.statusTone" icon="warn">{{ r.statusLabel }}</UiChip>
+            <UiChip v-if="r.scheduled" icon="schedule" tone="info">Scheduled</UiChip>
+            <button
+              v-if="r.runSummary"
+              type="button"
+              class="nh-chip nh-run-chip"
+              :class="r.runSummary.failures > 0 ? 'is-danger' : 'is-muted'"
+              :aria-label="r.runAria"
+              title="View run history"
+              @click="historyFor = r.automation">
+              <UiIcon :name="r.runSummary.failures > 0 ? 'error' : 'history'" />
+              <span>{{ r.runLabel }}</span>
+            </button>
+          </div>
+        </div>
         <div class="nh-auto-side">
-          <button
-            v-if="r.runSummary"
-            type="button"
-            class="nh-chip nh-run-chip"
-            :class="r.runSummary.failures > 0 ? 'is-danger' : 'is-muted'"
-            :aria-label="r.runAria"
-            title="View run history"
-            @click="historyFor = r.automation">
-            <UiIcon :name="r.runSummary.failures > 0 ? 'error' : 'history'" />
-            <span>{{ r.runLabel }}</span>
-          </button>
-          <UiChip v-if="r.unready" :tone="r.statusTone" icon="warn">{{ r.statusLabel }}</UiChip>
-          <UiChip v-if="r.scheduled" icon="schedule" tone="info">Scheduled</UiChip>
-          <UiButton v-if="r.runnable" size="sm" icon="run" @click="run(r.automation, r.runnable.name)">Run</UiButton>
-          <UiToggle v-if="!r.unready" :model-value="r.automation.enabled" :label="`${r.automation.friendlyname} on`" @update:model-value="setEnabled(r.automation, $event)" />
-          <details class="nh-auto-more">
-            <summary class="nh-btn is-sm is-icon" :aria-label="`More actions for ${r.automation.friendlyname}`" title="More actions">
-              <UiIcon name="more" />
-            </summary>
-            <div class="nh-auto-more-menu">
-              <UiButton size="sm" variant="ghost" icon="history" :label="`History for ${r.automation.friendlyname}`" @click="closeActions($event); historyFor = r.automation" />
-              <UiButton size="sm" variant="ghost" icon="export" :label="`Export ${r.automation.friendlyname}`" @click="closeActions($event); exportOne(r.automation)" />
-              <UiButton size="sm" variant="ghost" icon="copy" :label="`Copy ${r.automation.friendlyname} ID`" @click="closeActions($event); copyId(r.automation)" />
-              <UiButton size="sm" variant="ghost" icon="delete" class="is-danger" :label="`Delete ${r.automation.friendlyname}`" @click="closeActions($event); onDelete(r.automation)" />
-            </div>
-          </details>
+          <div v-if="!r.unready" class="nh-auto-enable">
+            <span class="nh-auto-state" :class="{ 'is-on': r.automation.enabled }" aria-hidden="true">{{ r.automation.enabled ? 'On' : 'Off' }}</span>
+            <UiToggle :model-value="r.automation.enabled" :label="`${r.automation.friendlyname} on`" @update:model-value="setEnabled(r.automation, $event)" />
+          </div>
+          <div class="nh-auto-actions">
+            <UiButton v-if="r.runnable" size="sm" icon="run" @click="run(r.automation, r.runnable.name)">Run</UiButton>
+            <details class="nh-auto-more">
+              <summary class="nh-btn is-sm is-icon" :aria-label="`More actions for ${r.automation.friendlyname}`" title="More actions">
+                <UiIcon name="more" />
+              </summary>
+              <div class="nh-auto-more-menu">
+                <UiButton size="sm" variant="ghost" icon="history" :label="`History for ${r.automation.friendlyname}`" @click="closeActions($event); historyFor = r.automation" />
+                <UiButton size="sm" variant="ghost" icon="export" :label="`Export ${r.automation.friendlyname}`" @click="closeActions($event); exportOne(r.automation)" />
+                <UiButton size="sm" variant="ghost" icon="copy" :label="`Copy ${r.automation.friendlyname} ID`" @click="closeActions($event); copyId(r.automation)" />
+                <UiButton size="sm" variant="ghost" icon="delete" class="is-danger" :label="`Delete ${r.automation.friendlyname}`" @click="closeActions($event); onDelete(r.automation)" />
+              </div>
+            </details>
+          </div>
         </div>
       </li>
     </ul>
@@ -162,18 +171,26 @@
   .nh-auto-search > .nh-ic { position: absolute; left: 0.65rem; color: var(--nh-text-muted); }
   .nh-auto-search .nh-input { width: 100%; padding-left: 2.2rem; }
   .nh-auto-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--nh-gap); }
-  .nh-auto { display: flex; flex-wrap: wrap; align-items: center; gap: 0.75rem; padding: 0.8rem var(--nh-space); background: var(--nh-surface); border: var(--nh-border-w) solid transparent; border-radius: var(--nh-radius-l); box-shadow: var(--nh-shadow-1); }
+  .nh-auto { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 0.75rem 1rem; padding: 0.85rem var(--nh-space); background: var(--nh-surface); border: var(--nh-border-w) solid transparent; border-radius: var(--nh-radius-l); box-shadow: var(--nh-shadow-1); }
   [data-mode='dark'] .nh-auto { border-color: var(--nh-border); }
   .nh-auto:hover { border-color: var(--nh-border-strong); }
-  .nh-auto-main { flex: 1 1 22rem; display: flex; gap: 0.8rem; align-items: flex-start; text-decoration: none; min-width: 0; }
+  .nh-auto-body { display: flex; flex-direction: column; gap: 0.55rem; min-width: 0; }
+  .nh-auto-main { display: flex; gap: 0.8rem; align-items: flex-start; text-decoration: none; min-width: 0; }
   .nh-auto-main:hover .nh-auto-name { color: var(--nh-accent); }
   .nh-auto-ic { display: grid; place-items: center; width: 2.3rem; height: 2.3rem; border-radius: var(--nh-radius-m); background: var(--nh-accent-soft); color: var(--nh-accent); flex: none; }
   .nh-auto-t { display: flex; flex-direction: column; min-width: 0; }
-  .nh-auto-t small { color: var(--nh-text-muted); }
+  .nh-auto-name { font-size: 0.98rem; line-height: 1.3; }
+  .nh-auto-t small { color: var(--nh-text-muted); font-size: 0.8rem; line-height: 1.35; }
+  .nh-auto-t small:first-of-type { margin-top: 0.1rem; }
   .nh-auto-issue { overflow-wrap: anywhere; }
-  .nh-auto-sum { margin-top: 0.3rem; font-size: 0.82rem; color: var(--nh-text-muted); }
+  .nh-auto-sum { margin-top: 0.35rem; font-size: 0.85rem; line-height: 1.45; color: var(--nh-text-muted); }
   .nh-auto-sum em { color: var(--nh-accent-strong); font-style: normal; }
-  .nh-auto-side { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; margin-left: auto; }
+  .nh-auto-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem 0.5rem; }
+  .nh-auto-side { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 0.65rem; }
+  .nh-auto-enable { display: inline-flex; align-items: center; gap: 0.5rem; }
+  .nh-auto-state { min-width: 1.8rem; text-align: right; font-size: 0.8rem; font-weight: 600; color: var(--nh-text-muted); }
+  .nh-auto-state.is-on { color: var(--nh-accent-strong); }
+  .nh-auto-actions { display: flex; align-items: center; gap: 0.4rem; }
   .nh-run-chip { border: 0; font-family: inherit; cursor: pointer; }
   .nh-run-chip:hover { filter: brightness(0.96); }
   .nh-run-chip:focus-visible { outline: 2px solid var(--nh-focus); outline-offset: 2px; }
@@ -197,13 +214,13 @@
   }
   .nh-skel-card { display: flex; flex-direction: column; gap: 0.6rem; padding: 1rem; }
   @media (pointer: coarse) {
-    .nh-auto-side :deep(.nh-btn.is-sm) { min-width: 2.5rem; min-height: 2.5rem; }
-    .nh-run-chip { min-height: 2.5rem; }
-    .nh-auto :deep(.nh-toggle) { height: 2.5rem; }
-    .nh-auto :deep(.nh-toggle-knob) { top: 50%; transform: translateY(-50%); }
-    .nh-auto :deep(.nh-toggle[aria-checked='true'] .nh-toggle-knob) { transform: translate(1.3rem, -50%); }
+    .nh-auto-side :deep(.nh-btn.is-sm) { min-width: var(--nh-touch-h); min-height: var(--nh-touch-h); }
+    .nh-run-chip { min-height: var(--nh-touch-h); }
+    .nh-auto-enable { min-height: var(--nh-touch-h); }
   }
   @media (max-width: 640px) {
-    .nh-auto-side { flex-basis: 100%; justify-content: flex-end; padding-top: 0.5rem; border-top: var(--nh-border-w) solid var(--nh-border); }
+    .nh-auto { grid-template-columns: minmax(0, 1fr); align-items: stretch; gap: 0.65rem; }
+    .nh-auto-side { justify-content: flex-start; padding-top: 0.65rem; border-top: var(--nh-border-w) solid var(--nh-border); }
+    .nh-auto-actions { margin-left: auto; }
   }
 </style>

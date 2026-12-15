@@ -102,6 +102,48 @@ test.describe('automations', () => {
     await expect(ui.automations.row(page, MOCK.presenceAutomation.name)).toBeVisible();
   });
 
+  test('automation cards keep compact, separated controls at phone and desktop widths', { tag: '@responsive' }, async ({ page, ws }) => {
+    await signIn(page, ui.automations.path);
+    await ws.waitForReceived('automations');
+    const row = ui.automations.row(page, MOCK.presenceAutomation.name);
+    await expect(row).toBeVisible();
+    await expect(row.locator('.nh-auto-meta')).toContainText('Scheduled');
+    await expect(row.locator('.nh-auto-enable')).toContainText(/On|Off/);
+    const toggle = row.getByRole('switch');
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const overflow = await page.evaluate(() => {
+        const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
+        return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((d) => d > 1);
+      });
+      expect(overflow, `horizontal overflow at ${width}px`).toEqual([]);
+      const card = (await row.boundingBox())!;
+      const body = (await row.locator('.nh-auto-body').boundingBox())!;
+      const side = (await row.locator('.nh-auto-side').boundingBox())!;
+      const toggleBox = (await toggle.boundingBox())!;
+      // The switch stays a compact pill rather than stretching nearly square on touch screens.
+      expect(toggleBox.width / toggleBox.height).toBeGreaterThan(1.5);
+      expect(toggleBox.height).toBeLessThan(32);
+      for (const box of [body, side, toggleBox]) {
+        expect(box.x, `content inside card at ${width}px`).toBeGreaterThanOrEqual(card.x - 1);
+        expect(box.y, `content inside card at ${width}px`).toBeGreaterThanOrEqual(card.y - 1);
+        expect(box.x + box.width, `content inside card at ${width}px`).toBeLessThanOrEqual(card.x + card.width + 1);
+        expect(box.y + box.height, `content inside card at ${width}px`).toBeLessThanOrEqual(card.y + card.height + 1);
+      }
+      const overlaps = body.x < side.x + side.width - 1 && body.x + body.width > side.x + 1
+        && body.y < side.y + side.height - 1 && body.y + body.height > side.y + 1;
+      expect(overlaps, `body and actions overlap at ${width}px`).toBe(false);
+      const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+      if (coarse) {
+        for (const selector of ['.nh-auto-actions .nh-btn', '.nh-auto-more > summary']) {
+          const box = (await row.locator(selector).first().boundingBox())!;
+          expect(box.width, `${selector} width at ${width}px`).toBeGreaterThanOrEqual(44);
+          expect(box.height, `${selector} height at ${width}px`).toBeGreaterThanOrEqual(44);
+        }
+      }
+    }
+  });
+
   // Spec 104 + 105: WHEN gains a sun choice and THEN a notify action; the
   // recipe must round-trip through the real Go engine serializer/publish.
   test('a sun trigger with a notify action saves, summarises and persists', { tag: '@responsive' }, async ({ page, ws }) => {

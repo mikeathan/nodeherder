@@ -31,16 +31,19 @@
     cursor: pointer;
     padding: 0;
     flex: none;
+    touch-action: manipulation;
     transition: background var(--nh-motion);
   }
   .nh-toggle-knob {
     position: absolute;
+    top: 50%;
     left: 0.15rem;
     width: 1.2rem;
     height: 1.2rem;
     border-radius: 50%;
     background: #fff;
     box-shadow: 0 1px 3px rgb(0 0 0 / 0.3);
+    transform: translateY(-50%);
     transition: transform var(--nh-motion);
   }
   .nh-toggle[aria-checked='true'] {
@@ -48,12 +51,20 @@
     border-color: var(--nh-accent);
   }
   .nh-toggle[aria-checked='true'] .nh-toggle-knob {
-    transform: translateX(1.3rem);
+    transform: translate(1.3rem, -50%);
   }
   .nh-toggle:disabled {
     cursor: not-allowed;
   }
   .nh-toggle:disabled:not([aria-busy='true']) {
     opacity: 0.45;
+  }
+  @media (pointer: coarse) {
+    /* Keep the visual pill compact while expanding the hit area toward 44px. */
+    .nh-toggle::after {
+      content: '';
+      position: absolute;
+      inset: -0.6rem -0.35rem;
+    }
   }
 </style>
