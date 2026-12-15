@@ -129,6 +129,19 @@ test('observation control publishes the new state and versions increase', async 
   await post('/api/__test/observation', { enabled: true });
 });
 
+test('many-automation layout fixture seeds and clears synthetic automations', async () => {
+  const before = getAutomations().length;
+  frames = [];
+  await post('/api/__test/automations-many', { count: 12 });
+  assert.equal(getAutomations().length, before + 12);
+  const seeded = await waitFor('automations', (payload) => payload.length === before + 12);
+  assert.ok(seeded.payload.some((automation) => automation.friendlyname === 'Test automation 12'));
+  await post('/api/__test/automations-many/clear');
+  assert.equal(getAutomations().length, before);
+  const cleared = await waitFor('automations', (payload) => payload.length === before);
+  assert.ok(cleared.payload.every((automation) => !automation.id.startsWith('0x000000000000e2')));
+});
+
 test('mock history load and clear replies satisfy the numeric snapshot contract', async () => {
   const automationId = '0x0000000000000013';
   appendAutomationRun({ automationId, triggerName: 'presence', origin: 'device', outcome: 'success' });
