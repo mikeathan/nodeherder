@@ -128,6 +128,7 @@ Generated from 118 spec directories on 2026-12-15.
 | 118 | [Online compaction for encrypted integration and provider databases](118-encrypted-database-online-compaction/spec.md) | Implemented (local checks; maintainer review pending) |
 | 119 | [ESPHome transport hardening and ignored-frame diagnostics](119-esphome-transport-hardening/spec.md) | Implemented (local checks; maintainer review pending) |
 | 120 | [Verification, CI contract gate and rollout readiness](120-verification-and-rollout-readiness/spec.md) | Implemented (local checks; external rollout/review gates pending) |
+| 121 | [Automation list responsive card layout](121-automation-list-layout/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 
