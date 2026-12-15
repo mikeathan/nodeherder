@@ -13,9 +13,9 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `frontend/tools/server/routes.test.mjs` clear-all case PASS.
 - [x] T004 — Run local OpenAPI lint, full frontend Jest/lint/type-check/build/mock/nginx
   and full Playwright desktop+mobile projects; fix failures; IDs: FR-03/AC-04.
-  Evidence: desktop 279 passed/9 skipped; mobile 109 passed; mock/deployment tests 106 passed,
+  Evidence: desktop 279 passed/9 skipped; mobile 109 passed; mock/deployment tests 107 passed,
   1 skipped (including `scripts/manage-stack.compose.test.cjs`). After review fixes, affected
-  Playwright specs passed desktop 21 / mobile 10.
+  Playwright specs passed desktop 25 / mobile 12.
 - [x] T005 — Run final backend explicit tests, affected race suites, nested ESPHome module
   race/vet/fuzz, Go vet/build, deployment tooling tests; IDs: FR-03/AC-05.
   Evidence: plan.md command list; all PASS.
@@ -25,5 +25,5 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 - [x] T007 — Address independent review findings across specs 114–120 with focused regression
   tests and rerun affected checks; IDs: FR-02/FR-03/SC-01.
   Evidence: plan.md "Independent review remediation" list (multiple review rounds); backend
-  explicit + race, nested module, Jest 187/1300, lint/type-check/build, mock/deployment 106
-  passed/1 skipped, affected desktop/mobile Playwright, OpenAPI lint valid (124 warnings, exit 0).
+  explicit + race, nested module, Jest 187/1300, lint/type-check/build, mock/deployment 107
+  passed/1 skipped, affected desktop/mobile Playwright (25/12 including layout axe), OpenAPI lint valid (124 warnings, exit 0).

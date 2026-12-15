@@ -50,7 +50,7 @@ test('clear sends the request and waits for the empty snapshot', () => {
   expect(history.records.value).toHaveLength(1);
 
   // The hub's empty snapshot is the confirmation.
-  store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true });
+  store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true, clearedThrough: 1 });
   expect(history.records.value).toEqual([]);
 });
 

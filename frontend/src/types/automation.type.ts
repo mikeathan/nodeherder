@@ -92,16 +92,18 @@ export type AutomationRun = {
   generation?: number;
 };
 
-export type AutomationHistorySnapshot = {
+type AutomationHistorySnapshotBase = {
   automationId: string;
   records: AutomationRun[];
   /** Monotonic generation for ordering against live run frames. */
   generation?: number;
-  /** True for the empty snapshot returned by a clear request. */
-  cleared?: boolean;
-  /** Highest run id removed by the clear; newer runs raced ahead and survive. */
-  clearedThrough?: number;
 };
+
+/** A cleared snapshot always carries the numeric run-id watermark. */
+export type AutomationHistorySnapshot = AutomationHistorySnapshotBase & (
+  | { cleared?: false; clearedThrough?: number }
+  | { cleared: true; clearedThrough: number }
+);
 
 /** One compact retained-run identity inside an inventory summary. */
 export type AutomationRunSummaryEntry = {

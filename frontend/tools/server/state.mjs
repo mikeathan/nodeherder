@@ -898,6 +898,7 @@ export function getAutomations() {
 
 // In-memory run history for the development server. Tests use the Go fixture.
 export const automationHistoryMap = new Map();
+export const automationHistoryGeneration = new Map();
 let historyRunID = 0;
 
 /** Record one mock run and return the frame the hub would broadcast. */
@@ -922,8 +923,15 @@ export function getAutomationHistory(automationId) {
   return automationHistoryMap.get(automationId) ?? [];
 }
 
+export function getAutomationHistoryGeneration(automationId) {
+  return automationHistoryGeneration.get(automationId) ?? 0;
+}
+
 export function clearAutomationHistory(automationId) {
+  const generation = getAutomationHistoryGeneration(automationId) + 1;
+  automationHistoryGeneration.set(automationId, generation);
   automationHistoryMap.delete(automationId);
+  return { generation, clearedThrough: historyRunID };
 }
 
 /** Count every retained mock automation history record. */
@@ -947,8 +955,20 @@ export function clearAllAutomationHistory() {
     runs += records.length;
     automations += 1;
   }
+  const ids = new Set([...automationHistoryGeneration.keys(), ...automationHistoryMap.keys()]);
   automationHistoryMap.clear();
-  return { runs, automations, clearedThrough: historyRunID };
+  const generations = {};
+  for (const id of ids) {
+    const generation = getAutomationHistoryGeneration(id) + 1;
+    automationHistoryGeneration.set(id, generation);
+    generations[id] = generation;
+  }
+  return {
+    runs,
+    automations,
+    ...(ids.size ? { generations } : {}),
+    clearedThrough: historyRunID,
+  };
 }
 
 // Bridge permit join mock impl

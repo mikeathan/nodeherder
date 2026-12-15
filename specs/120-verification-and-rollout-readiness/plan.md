@@ -76,10 +76,10 @@ Design:
 Commands/results actually run:
 
 - OpenAPI: Docker Node 24 `npx --yes @redocly/cli@2.92.0 lint docs/api/openapi.yaml` — valid (124 warnings, exit 0); fixed 3 OpenAPI 3.1 `nullable` schema errors; YAML parse `.github/workflows/ci.yml`/OpenAPI OK.
-- Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.compose.test.cjs scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 106 passed, 1 skipped (`real Compose configuration` requires `NODEHERDER_COMPOSE_TESTS=1`); includes compose nginx/Caddy `/metrics` routing assertions, mock summary/clear-all test and nginx `/metrics` proxy test.
+- Mock/deployment tests (Node 24 Docker): `node --test scripts/manage-stack.compose.test.cjs scripts/manage-stack.test.cjs frontend/config/nginx.test.cjs frontend/tools/server/history.test.mjs frontend/tools/server/routes.test.mjs frontend/tools/server/proxy.test.mjs` — 107 passed, 1 skipped (`real Compose configuration` requires `NODEHERDER_COMPOSE_TESTS=1`); includes compose nginx/Caddy `/metrics` routing assertions, mock summary/clear-all/history-snapshot contract tests and nginx `/metrics` proxy test.
 - Frontend (`frontend/`, Node 24 Docker): Jest 187 suites / 1300 tests PASS (final run); `npm run lint` 0 errors / 116 pre-existing warnings; `npm run type-check:e2e`, `npm run build`, `npm run build:e2e` PASS.
 - Full Playwright local matrix (pre-remediation baseline): desktop — 279 passed, 9 skipped (5.5 m); mobile — 109 passed (2.5 m); sequential containers, no failures.
-- Post-review affected Playwright rerun (`e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 21 passed; mobile — 10 passed; `e2e/StorageSettings.spec.ts` desktop 17 / mobile 5 passed. The full desktop/mobile matrix was not rerun after remediation; its pre-remediation baseline remains recorded above.
+- Post-review affected Playwright rerun (`e2e/layout.spec.ts e2e/ConsoleViewer.spec.ts e2e/automations.spec.ts e2e/Settings.spec.ts`): desktop — 25 passed (axe scan now covers all 10 settings sections; overflow sweep covers all 10); mobile — 12 passed; `e2e/StorageSettings.spec.ts` desktop 17 / mobile 5 passed. The full desktop/mobile matrix was not rerun after remediation; its pre-remediation baseline remains recorded above.
 - Backend (`backend/`): explicit package tests `go test ./internal/... ./store/... ./repository/... ./models/... ./utils/... ./testing/... ./mocks/... -count=1` and `go test . -count=1` PASS; `-race` on automations/controllers/ws/api/deviceproviders/integrations-runtime/systemhealth/compaction/store/repository PASS; `go vet` and targeted `go build` PASS.
 - Nested ESPHome module: `go test -race -count=1 ./...`, `go vet ./...` PASS (rerun after review fixes); both 3 s fuzz runs PASS (spec 119 run).
 - `git diff --check` clean.
@@ -132,6 +132,11 @@ Independent review remediation (commit after `554366b4`):
   refresh works; clear-all guard requires numeric `clearedThrough` (omission ignored);
   evidence counts/wording narrowed to actual runs. Added reconnect/omission regressions and
   reran the affected check matrix.
+- Seventh independent review remediation: cleared `automationHistory` snapshots also require
+  a numeric watermark and malformed snapshots are ignored; mock WS load/clear replies include
+  generation and clearedThrough with per-automation generations; axe/overflow sweeps cover all
+  10 settings sections plus explicit cleanup no-overflow assertion; purge date max uses local
+  calendar components. Added mock contract/omission regressions and reran affected checks.
 
 UNRUN external gates (not claimed):
 

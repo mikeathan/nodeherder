@@ -86,7 +86,8 @@
   const purgeSpatialBusy = ref(false);
   const purgeSpatialError = ref('');
   const purgeSpatialMessage = ref('');
-  const today = new Date().toISOString().slice(0, 10);
+  const now = new Date();
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
 
   const compactBusy = ref(false);
   const compactError = ref('');

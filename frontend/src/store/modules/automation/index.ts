@@ -77,29 +77,12 @@ function syncSummaryFromRecords(state: AutomationModuleState, id: string, record
 }
 
 /**
- * Apply a clear to one automation's local summary/history. When a clearedThrough
- * watermark is present, newer records that raced ahead of the clear broadcast are
- * preserved and the summary is recomputed from them.
+ * Apply a clear to one automation's local summary/history. Records newer than the
+ * numeric clearedThrough watermark raced ahead of the clear broadcast and survive
+ * with a recomputed summary.
  */
-function applyCleared(state: AutomationModuleState, id: string, clearedThrough: number | undefined): void {
+function applyCleared(state: AutomationModuleState, id: string, clearedThrough: number): void {
   const open = Boolean(state.historyOpen[id]);
-  if (clearedThrough === undefined) {
-    if (open) {
-      state.history[id] = [];
-      state.historyLoaded[id] = true;
-      delete state.historyPending[id];
-      delete state.historyError[id];
-    } else {
-      delete state.history[id];
-      delete state.historyLoaded[id];
-      delete state.historyPending[id];
-      delete state.historyError[id];
-    }
-    delete state.runSummaryRecent[id];
-    delete state.runSummaries[id];
-    delete state.runSummaryLastId[id];
-    return;
-  }
   if (open) {
     const combined = [...(state.history[id] ?? []), ...(state.historyPending[id] ?? [])]
       .filter((record) => record.id > clearedThrough)
@@ -248,13 +231,20 @@ export const AutomationModule: Module<AutomationModuleState, RootState> = {
     /** Merge a snapshot with any live records already received, deduped by run id. */
     setHistory(state: AutomationModuleState, snapshot: AutomationHistorySnapshot) {
       if (!snapshot || typeof snapshot.automationId !== 'string' || !Array.isArray(snapshot.records)) return;
+      if (snapshot.cleared && (
+        typeof snapshot.clearedThrough !== 'number' ||
+        !Number.isFinite(snapshot.clearedThrough) ||
+        snapshot.clearedThrough < 0
+      )) {
+        return;
+      }
       const id = snapshot.automationId;
       const current = state.historyGeneration[id] ?? 0;
       if (snapshot.generation !== undefined && snapshot.generation < current) return;
       if (snapshot.generation !== undefined) state.historyGeneration[id] = snapshot.generation;
       if (snapshot.cleared) {
         // Cleared snapshots advance fencing and summaries even for closed views.
-        applyCleared(state, id, typeof snapshot.clearedThrough === 'number' ? snapshot.clearedThrough : undefined);
+        applyCleared(state, id, snapshot.clearedThrough);
         return;
       }
       if (!state.historyOpen[id]) return;

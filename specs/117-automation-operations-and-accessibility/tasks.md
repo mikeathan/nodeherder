@@ -21,7 +21,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
   Evidence: `CleanupSection.vue` uses authoritative `GET /api/automations/history/summary`, refreshes on live runs/before confirm, invalidates requests on unmount; Node mock route/state; `routes.test.mjs` hidden-recipe totals/watermark PASS; Playwright cleanup flow desktop+mobile PASS.
 - [x] T006 — Add axe dependency and desktop main-route axe check; triage/fix findings;
   IDs: FR-04/AC-07.
-  Evidence: `@axe-core/playwright` 4.14.1; `layout.spec.ts` scan clean for serious/critical after contrast-token and accessible-name fixes.
+  Evidence: `@axe-core/playwright` 4.14.1; `layout.spec.ts` scan clean for serious/critical across all 10 settings sections after contrast-token and accessible-name fixes.
 
 ## Documentation and verification
 
@@ -35,4 +35,4 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete
 
 - Backend tests, affected race suites, vet and build: PASS.
 - Frontend Node 24: Jest 187/1300 PASS; lint 0 errors; type-check:e2e/build/build:e2e PASS.
-- Post-review affected desktop 21 / mobile 10 Playwright and axe scan PASS; full matrix and OpenAPI lint recorded in spec 120.
+- Post-review affected desktop 25 / mobile 12 Playwright and all-section axe scan PASS; full matrix and OpenAPI lint recorded in spec 120.

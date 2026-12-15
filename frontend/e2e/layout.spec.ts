@@ -5,8 +5,11 @@ import { MOCK } from './support/mock';
 // Spec 007 NFR-01, NFR-06: no screen scrolls sideways at desktop or phone width.
 const PATHS = ['/overview', '/groupdashboard', '/devicedashboard', '/devicelist', `/devicepage/${MOCK.atticSocket.id}`, '/viewer', `/editor/${MOCK.presenceAutomation.id}`, '/creator', '/assistant', '/settings', '/consoleviewer', '/panel'];
 
-// Spec 059 AC-16: every settings section fits without a horizontal scroll.
-const SETTINGS_SECTIONS = ['appearance', 'device-defaults', 'storage', 'logger', 'mcp', 'assistant'];
+// Spec 059 AC-16 / spec 117: every registered settings section fits without a horizontal scroll.
+const SETTINGS_SECTIONS = [
+  'appearance', 'cleanup', 'general', 'device-defaults', 'system',
+  'storage', 'logger', 'mcp', 'assistant', 'notifications',
+];
 
 test.describe('responsive layout', () => {
   test('no horizontal overflow on any main screen', { tag: '@responsive' }, async ({ page }) => {
@@ -105,7 +108,7 @@ test('main routes have no serious or critical automated accessibility violations
   await signIn(page);
   const routes = [
     ...PATHS,
-    ...['appearance', 'cleanup', 'storage', 'system', 'logger'].map((id) => `/settings?section=${id}`),
+    ...SETTINGS_SECTIONS.map((id) => `/settings?section=${id}`),
   ];
   const findings: Record<string, Array<{ id: string; impact?: string | null; targets: unknown[] }>> = {};
   for (const path of routes) {

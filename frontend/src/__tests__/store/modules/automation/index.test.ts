@@ -14,6 +14,7 @@ import { default as automation2 } from '../../../../../../backend/testing/hubhar
 
 import {
   Automation,
+  AutomationHistorySnapshot,
   AutomationRun,
   Automations,
 } from '../../../../types/automation.type';
@@ -274,7 +275,7 @@ describe('test automation module', () => {
     store.commit('automations/setHistory', { automationId: 'a', records: [run] });
     expect(store.getters['automations/history']('a').map((r: AutomationRun) => r.id)).toEqual([1, 9]);
 
-    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true });
+    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true, clearedThrough: 1000 });
     expect(store.getters['automations/history']('a')).toEqual([]);
   });
 
@@ -294,7 +295,7 @@ describe('test automation module', () => {
     store.commit('automations/appendRun', { ...run, id: 3, generation: 2 });
     expect(store.getters['automations/history']('a')).toHaveLength(2);
 
-    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true, generation: 3 });
+    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true, generation: 3, clearedThrough: 1000 });
     expect(store.getters['automations/history']('a')).toHaveLength(0);
     store.commit('automations/appendRun', { ...run, id: 4, generation: 2 });
     expect(store.getters['automations/history']('a')).toHaveLength(0);
@@ -369,6 +370,13 @@ describe('test automation module', () => {
     ]) {
       store.commit('automations/clearAllHistory', malformed);
     }
+    for (const malformed of [
+      { automationId: 'a', records: [], cleared: true },
+      { automationId: 'a', records: [], cleared: true, clearedThrough: -1 },
+      { automationId: 'a', records: [], cleared: true, clearedThrough: '1' },
+    ]) {
+      store.commit('automations/setHistory', malformed as unknown as AutomationHistorySnapshot);
+    }
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1 });
     expect(store.getters['automations/history']('a')).toHaveLength(1);
   });
@@ -405,7 +413,7 @@ describe('test automation module', () => {
     store.commit('automations/appendRun', { ...run, id: 200, outcome: 'failure', error: 'failed' });
     expect(store.getters['automations/history']('a')).toHaveLength(1);
     expect(store.getters['automations/runSummary']('a')).toMatchObject({ total: 1, failures: 1, lastOutcome: 'failure' });
-    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true });
+    store.commit('automations/setHistory', { automationId: 'a', records: [], cleared: true, clearedThrough: 200 });
     expect(store.getters['automations/runSummary']('a')).toBeUndefined();
   });
 

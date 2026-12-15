@@ -268,6 +268,10 @@ test.describe('automations', () => {
     await page.goto('/settings?section=cleanup');
     await expect(page.getByRole('heading', { level: 2, name: 'Data & cleanup', exact: true })).toBeVisible();
     await expect(page.getByRole('heading', { level: 3, name: 'Hub maintenance', exact: true })).toBeVisible();
+    expect(await page.evaluate(() => {
+      const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
+      return scrollers.every((el) => el.scrollWidth - el.clientWidth <= 1);
+    })).toBe(true);
     const maintenance = page.locator('.nh-card').filter({ has: page.getByRole('heading', { name: 'Hub maintenance', exact: true }) });
     await expect(page.getByText(/5 saved runs across 2 automations/)).toBeVisible();
     await expect(maintenance.getByRole('link', { name: 'Storage & retention', exact: true })).toBeVisible();

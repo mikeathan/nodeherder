@@ -128,3 +128,24 @@ test('observation control publishes the new state and versions increase', async 
   assert.ok(second.version > off.version);
   await post('/api/__test/observation', { enabled: true });
 });
+
+test('mock history load and clear replies satisfy the numeric snapshot contract', async () => {
+  const automationId = '0x0000000000000013';
+  appendAutomationRun({ automationId, triggerName: 'presence', origin: 'device', outcome: 'success' });
+  frames = [];
+  socket.send(JSON.stringify({ type: 'loadAutomationHistory', payload: { automationId }, id: 'load-history-contract' }));
+  const loaded = await waitFor('automationHistory', (payload) =>
+    payload.automationId === automationId && Array.isArray(payload.records) && payload.records.length === 1
+  );
+  assert.equal(typeof loaded.payload.generation, 'number');
+  assert.equal(loaded.payload.clearedThrough, 0);
+
+  frames = [];
+  socket.send(JSON.stringify({ type: 'clearAutomationHistory', payload: { automationId }, id: 'clear-history-contract' }));
+  const cleared = await waitFor('automationHistory', (payload) =>
+    payload.automationId === automationId && payload.cleared === true
+  );
+  assert.equal(cleared.payload.generation, loaded.payload.generation + 1);
+  assert.equal(typeof cleared.payload.clearedThrough, 'number');
+  assert.ok(cleared.payload.clearedThrough >= 0);
+});
