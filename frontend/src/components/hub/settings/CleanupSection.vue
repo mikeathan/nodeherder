@@ -32,6 +32,25 @@
   let historyRefreshTimer: ReturnType<typeof setTimeout> | null = null;
   let disposed = false;
 
+  async function readHistoryCounts(response: Response, message: string): Promise<{ runs: number; automations: number }> {
+    let body: unknown;
+    try {
+      body = await response.json();
+    } catch {
+      throw new Error(message);
+    }
+    if (!body || typeof body !== 'object' || Array.isArray(body)) throw new Error(message);
+    const counts = body as { runs?: unknown; automations?: unknown };
+    if (
+      typeof counts.runs !== 'number' || typeof counts.automations !== 'number' ||
+      !Number.isInteger(counts.runs) || !Number.isInteger(counts.automations) ||
+      counts.runs < 0 || counts.automations < 0
+    ) {
+      throw new Error(message);
+    }
+    return { runs: counts.runs, automations: counts.automations };
+  }
+
   /** Load the hub's authoritative totals, including recipes omitted from the inventory. */
   async function loadHistorySummary() {
     if (disposed || offline.value) return;
@@ -51,16 +70,9 @@
         if (code === 'history_unavailable') throw new Error('Automation history is unavailable on this hub.');
         throw new Error('The hub could not load saved run history.');
       }
-      const body = (await response.json()) as { runs?: unknown; automations?: unknown };
-      if (
-        typeof body.runs !== 'number' || typeof body.automations !== 'number' ||
-        !Number.isFinite(body.runs) || !Number.isFinite(body.automations) ||
-        body.runs < 0 || body.automations < 0
-      ) {
-        throw new Error('The hub returned an invalid run history summary.');
-      }
+      const counts = await readHistoryCounts(response, 'The hub returned an invalid run history summary.');
       if (disposed || request !== historySummaryRequest) return;
-      historyTotals.value = { runs: body.runs, automations: body.automations };
+      historyTotals.value = counts;
     } catch (cause) {
       if (disposed || request !== historySummaryRequest) return;
       historyTotals.value = null;
@@ -197,9 +209,10 @@
         if (code === 'too_many_requests') throw new Error('Too many clear requests. Wait a moment and try again.');
         throw new Error('The hub could not clear automation history.');
       }
-      const body = (await response.json()) as { runs?: unknown; automations?: unknown };
-      const clearedRuns = typeof body.runs === 'number' ? body.runs : 0;
-      const clearedAutomations = typeof body.automations === 'number' ? body.automations : 0;
+      const { runs: clearedRuns, automations: clearedAutomations } = await readHistoryCounts(
+        response,
+        'The hub could not clear automation history.'
+      );
       historySummaryRequest += 1;
       historySummaryLoading.value = false;
       historySummaryError.value = '';

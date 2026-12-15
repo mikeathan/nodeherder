@@ -289,3 +289,18 @@ test.describe('automations', () => {
     await expect(page.locator(`[data-automation="${dial}"]`).getByRole('button', { name: /Failed/ })).toHaveCount(0);
   });
 });
+
+test('cleanup maps malformed history summary responses to a bounded error', async ({ page }) => {
+  let body = 'null';
+  await page.route('**/api/automations/history/summary', (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body })
+  );
+  await signIn(page, '/settings?section=cleanup');
+  const message = 'The hub returned an invalid run history summary. You can still clear all saved run history.';
+  await expect(page.getByText(message)).toBeVisible();
+  for (const nextBody of ['not-json', JSON.stringify({ runs: 1.5, automations: 0 })]) {
+    body = nextBody;
+    await page.reload();
+    await expect(page.getByText(message)).toBeVisible();
+  }
+});

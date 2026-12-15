@@ -151,6 +151,10 @@ Independent review remediation (commit after `554366b4`):
 - Tenth independent review remediation: history snapshot/clear-all/summary guards now require
   integer counts/generations/watermarks (rejecting fractional malformed frames), with
   regressions and a final affected/full frontend verification run.
+- Eleventh independent review remediation: CleanupSection HTTP summary/clear parsing now
+  requires non-null objects with non-negative integer counts and maps parse/shape errors to
+  bounded messages; ESPHome optional counters require integer values; added malformed-response
+  E2E/contract regressions and reran full frontend/affected Playwright checks.
 
 UNRUN external gates (not claimed):
 

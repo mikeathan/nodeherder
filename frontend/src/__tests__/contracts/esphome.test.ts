@@ -28,14 +28,18 @@ describe('ESPHome enrollment wire contract', () => {
   });
 
   test('ignored unknown-frame counts are parsed defensively', () => {
-    const [withSkipped, invalid] = parseESPHomeEnrollments({
+    const [withSkipped, invalid, fractional] = parseESPHomeEnrollments({
       data: [
-        { id: 'a', address: '192.168.1.2', port: 6053, skippedMessages: 3 },
+        { id: 'a', address: '192.168.1.2', port: 6053, skippedMessages: 3, reconnections: 2 },
         { id: 'b', address: '192.168.1.3', port: 6053, skippedMessages: -2 },
+        { id: 'c', address: '192.168.1.4', port: 6053, skippedMessages: 1.5, reconnections: 1.5 },
       ],
       error: null,
     });
     expect(withSkipped.skippedMessages).toBe(3);
+    expect(withSkipped.reconnections).toBe(2);
     expect(invalid.skippedMessages).toBeUndefined();
+    expect(fractional.skippedMessages).toBeUndefined();
+    expect(fractional.reconnections).toBeUndefined();
   });
 });

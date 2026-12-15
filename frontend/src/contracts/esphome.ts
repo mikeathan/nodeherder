@@ -140,7 +140,7 @@ function optionalStatus(value: unknown): ESPHomeStatus | undefined {
 
 /** Narrows a reconnect counter; a negative or non-finite number is not evidence of anything. */
 function optionalCount(value: unknown): number | undefined {
-  return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? value : undefined;
+  return typeof value === 'number' && Number.isFinite(value) && Number.isInteger(value) && value >= 0 ? value : undefined;
 }
 
 function parseEnrollment(value: unknown): ESPHomeEnrollment {
