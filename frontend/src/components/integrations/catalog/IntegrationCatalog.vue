@@ -215,11 +215,10 @@
     align-items: center;
     flex-wrap: wrap;
     gap: 0.75rem;
-    padding: 0.85rem 0;
-    border-top: var(--nh-border-w) solid var(--nh-border);
-  }
-  .catalog-provider-list .catalog-provider-row:first-child {
-    border-top: 0;
+    padding: 0.8rem;
+    border: var(--nh-border-w) solid var(--nh-border);
+    border-radius: var(--nh-radius-m);
+    background: var(--nh-surface);
   }
   .catalog-provider-copy {
     flex: 1;
@@ -231,8 +230,8 @@
     flex: none;
     width: 2.2rem;
     height: 2.2rem;
-    border-radius: 50%;
-    background: var(--nh-surface-2);
+    border-radius: var(--nh-radius-m);
+    background: var(--nh-accent-soft);
     color: var(--nh-accent);
   }
   .catalog-provider-icon :deep(.nh-ic) {

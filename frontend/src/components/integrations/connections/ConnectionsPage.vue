@@ -250,7 +250,7 @@
           :aria-pressed="!typeFilter"
           @click="typeFilter = ''"
         >
-          <UiIcon name="connections" />
+          <span class="rail-icon"><UiIcon name="connections" /></span>
           <span class="rail-label">All integrations</span>
           <span class="count">{{ visibleInstances.length }}</span>
         </button>
@@ -263,7 +263,7 @@
           :aria-pressed="typeFilter === option.id"
           @click="typeFilter = option.id"
         >
-          <UiIcon :name="option.icon" />
+          <span class="rail-icon"><UiIcon :name="option.icon" /></span>
           <span class="rail-label">{{ option.title }}</span>
           <span v-if="option.attention" class="rail-alert" aria-hidden="true">
             <UiIcon name="warn" />
@@ -281,7 +281,7 @@
             :aria-label="`Hidden integrations (${hiddenInstances.length})`"
             @click="hiddenOpen = !hiddenOpen"
           >
-            <UiIcon name="hide" />
+            <span class="rail-icon"><UiIcon name="hide" /></span>
             <span class="rail-label">Hidden</span>
             <span class="count">{{ hiddenInstances.length }}</span>
           </button>
@@ -297,7 +297,7 @@
               <input
                 v-model="search"
                 type="search"
-                placeholder="Search name, provider or postcode"
+                placeholder="Search name, provider, postcode or result"
                 autocomplete="off" />
             </label>
             <div class="status-chips" role="group" aria-label="Filter by status">
@@ -350,7 +350,7 @@
             <input
               v-model="search"
               type="search"
-              placeholder="Search name, provider or postcode"
+              placeholder="Search name, provider, postcode or result"
               autocomplete="off" />
           </label>
           <div class="c-mobile-filters">
@@ -570,12 +570,24 @@
     background: var(--nh-accent-soft);
     color: var(--nh-text);
   }
-  .rail-item[aria-pressed='true'] .nh-ic {
-    color: var(--nh-accent);
+  .rail-icon {
+    display: grid;
+    place-items: center;
+    flex: none;
+    width: 1.55rem;
+    height: 1.55rem;
+    border-radius: var(--nh-radius-s);
+    background: var(--nh-surface-2);
   }
-  .rail-item .nh-ic {
-    width: 1rem;
-    height: 1rem;
+  .rail-item[aria-pressed='true'] .rail-icon {
+    background: color-mix(in srgb, var(--nh-accent) 14%, transparent);
+  }
+  .rail-item .rail-icon .nh-ic {
+    width: 0.95rem;
+    height: 0.95rem;
+  }
+  .rail-item[aria-pressed='true'] .rail-icon .nh-ic {
+    color: var(--nh-accent);
   }
   .rail-label {
     min-width: 0;

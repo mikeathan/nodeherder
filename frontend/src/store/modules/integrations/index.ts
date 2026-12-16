@@ -118,6 +118,17 @@ export const IntegrationsModule: Module<ConnectionsState, RootState> = {
     },
   },
   actions: {
+    /**
+     * Read public discovery metadata without loading private instances.
+     *
+     * Used by provider Help so a direct bookmark can show provider context through the same
+     * catalog boundary without assembling catalog state in the component.
+     */
+    async loadCatalog({ state, commit }, signal?: AbortSignal) {
+      const generation = state.generation;
+      const catalog = await connectionsApi.catalog(signal);
+      if (generation === state.generation && !signal?.aborted) commit('catalog', catalog);
+    },
     async loadBoard({ state, commit }, signal?: AbortSignal) {
       const generation = state.generation;
       commit('beginInstanceRead');

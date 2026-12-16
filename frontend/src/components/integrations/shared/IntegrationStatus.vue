@@ -25,6 +25,6 @@
     color: var(--nh-danger);
   }
   .integration-status-message.is-warning {
-    color: var(--nh-warning, var(--nh-text-muted));
+    color: var(--nh-warn-strong);
   }
 </style>

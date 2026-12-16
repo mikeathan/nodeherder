@@ -31,6 +31,8 @@ export const ICONS = {
   devices: mdiDevices,
   presence: mdiMotionSensor,
   list: mdiFormatListBulleted,
+  help: mdiHelpCircleOutline,
+  leaf: mdiLeaf,
   automation: mdiRobotOutline,
   assistant: mdiCreationOutline,
   send: mdiSend,
@@ -39,6 +41,7 @@ export const ICONS = {
   settings: mdiCogOutline,
   join: mdiAccessPointNetwork,
   connections: mdiLinkVariant,
+  link: mdiLinkVariant,
   panel: mdiTabletDashboard,
   // actions
   pin: mdiPin,
@@ -186,20 +189,3 @@ export const protocolIcon = (connectionType: string): string =>
       : connectionType === DERIVED_CONNECTION_TYPE
         ? mdiRadar
         : mdiHelpCircleOutline;
-
-/** Decorative symbols for normalized weather conditions; absent or unknown data stays explicit. */
-export function weatherIcon(condition: string | undefined): string {
-  return WEATHER_ICONS[condition ?? ''] ?? '—';
-}
-
-const WEATHER_ICONS: Readonly<Record<string, string>> = {
-  clear: '☀️',
-  partly_cloudy: '⛅',
-  cloudy: '☁️',
-  fog: '🌫️',
-  drizzle: '🌦️',
-  rain: '🌧️',
-  snow: '🌨️',
-  showers: '🌦️',
-  thunderstorm: '⛈️',
-};

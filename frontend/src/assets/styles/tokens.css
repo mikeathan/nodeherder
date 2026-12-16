@@ -32,6 +32,13 @@
   --nh-danger: #d93a3a;
   --nh-info: #2f7fd6;
 
+  /* Weather illustration roles; components consume these instead of raw palette colours. */
+  --nh-weather-sun: #e5a52c;
+  --nh-weather-cloud: #d5e4ef;
+  --nh-weather-cloud-stroke: #7c95a8;
+  --nh-weather-water: #3e94d6;
+  --nh-weather-bolt: #dca124;
+
   /* Spatial zone types share the semantic palette and remain theme-overridable. */
   --nh-spatial-detection: var(--nh-info);
   --nh-spatial-exclusion: var(--nh-danger);
@@ -98,6 +105,11 @@
 [data-mode='dark'] {
   --nh-shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
   --nh-shadow-2: 0 12px 36px rgb(0 0 0 / 0.5);
+  --nh-weather-sun: #f7bd4d;
+  --nh-weather-cloud: #e4eef6;
+  --nh-weather-cloud-stroke: #8da4b6;
+  --nh-weather-water: #59a8e6;
+  --nh-weather-bolt: #f4c24f;
   color-scheme: dark;
 }
 [data-mode='light'] {

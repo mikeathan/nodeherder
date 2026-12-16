@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { ref } from 'vue';
+  import { computed, ref } from 'vue';
   import IntegrationPageHeader from '../shared/IntegrationPageHeader.vue';
   import { resourcePresenter } from '@/integrations/registry';
   import ConnectionSettings from './ConnectionSettings.vue';
@@ -9,6 +9,7 @@
   import { useConnectionDetail } from '@/composables/integrations/useConnectionDetail';
   import { formatLocalDateTime } from '@/utils/date.utils';
   import { useHubTimezone } from '@/composables/useHubTimezone';
+  import { integrationTypeIcon } from '@/domain/integrations/catalog';
   import '../connections.css';
   const { timezone } = useHubTimezone();
   const {
@@ -35,6 +36,15 @@
     continuous,
     providerName,
   } = useConnectionDetail();
+  const headerIcon = computed(() =>
+    integrationTypeIcon(item.value?.provider_key.split('/')[0] ?? '')
+  );
+  const headerSubtitle = computed(() => {
+    if (!item.value) return undefined;
+    return [providerName.value, item.value.postcode.trim()]
+      .filter((part): part is string => Boolean(part))
+      .join(' · ');
+  });
   const settings = ref<{ clearSavedCredentials(slots: string[]): void } | null>(null);
   async function saveInstanceCredentials(items: { slot: string; value: string }[]) {
     const saved = await saveCredentials(items);
@@ -43,7 +53,10 @@
 </script>
 <template>
   <div class="connections connection-stack connection-detail" :aria-busy="busy">
-    <IntegrationPageHeader :title="item?.name ?? 'Integration'" :subtitle="item?.postcode">
+    <IntegrationPageHeader
+      :title="item?.name ?? 'Integration'"
+      :subtitle="headerSubtitle"
+      :icon="headerIcon">
       <template #actions>
         <!-- Continuous integrations have nothing to fetch, so a Refresh button would do nothing. -->
         <UiButton v-if="!continuous" :disabled="busy || !item?.enabled" icon="refresh" @click="refresh"

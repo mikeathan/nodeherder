@@ -1,0 +1,2645 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NodeHerder — Integrations pages redesign concepts</title>
+<style>
+  /* Theme tokens copied from frontend/src/assets/styles/themes.css (Fleece palette). */
+  :root, [data-mode='dark'] {
+    --bg: #0e2230;
+    --surface: #14303f;
+    --surface-2: #1b3d50;
+    --border: #23495e;
+    --border-strong: #33657f;
+    --text: #eef4f2;
+    --muted: #a4c3d1;
+    --accent: #5cc4ec;
+    --accent-ink: #072030;
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+    --ok: #2e9e5b;
+    --warn: #d98a00;
+    --danger: #d93a3a;
+    --info: #2f7fd6;
+    --ok-soft: color-mix(in srgb, var(--ok) 16%, transparent);
+    --warn-soft: color-mix(in srgb, var(--warn) 18%, transparent);
+    --danger-soft: color-mix(in srgb, var(--danger) 16%, transparent);
+    --info-soft: color-mix(in srgb, var(--info) 16%, transparent);
+    --ok-strong: color-mix(in srgb, var(--ok) 65%, var(--text));
+    --warn-strong: color-mix(in srgb, var(--warn) 65%, var(--text));
+    --danger-strong: color-mix(in srgb, var(--danger) 60%, var(--text));
+    --info-strong: color-mix(in srgb, var(--info) 65%, var(--text));
+    --focus: var(--accent);
+    --radius-s: 7px;
+    --radius-m: 14px;
+    --radius-l: 20px;
+    --font: 'Figtree', 'Segoe UI', Roboto, system-ui, -apple-system, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+    --shadow-1: 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-2: 0 24px 70px rgb(0 0 0 / 0.45);
+    --gallery-bg: color-mix(in srgb, var(--bg) 80%, #000 20%);
+  }
+  [data-mode='light'] {
+    --bg: #eef6fa;
+    --surface: #ffffff;
+    --surface-2: #e2f0f7;
+    --border: #cfe4ee;
+    --border-strong: #9cc6da;
+    --text: #0f2a38;
+    --muted: #4b6878;
+    --accent: #1b7fb0;
+    --accent-ink: #ffffff;
+    --ok: #2e9e5b;
+    --warn: #b57300;
+    --danger: #c72f2f;
+    --info: #266fc2;
+    --shadow-1: 0 1px 2px rgb(30 30 30 / 0.08);
+    --shadow-2: 0 24px 70px rgb(30 50 60 / 0.22);
+    --gallery-bg: #dfeaf0;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body {
+    margin: 0;
+    background: var(--gallery-bg);
+    color: var(--text);
+    font: 14px/1.45 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  h1, h2, h3, h4, p { margin: 0; }
+  a { color: inherit; }
+  button, input, select { font: inherit; }
+  button { color: inherit; }
+  .i { width: 18px; height: 18px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+  .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
+  :focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+
+  /* ---------- Gallery chrome ---------- */
+  .gallery-bar {
+    position: sticky; top: 0; z-index: 60;
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px 14px;
+    padding: 10px 22px;
+    background: color-mix(in srgb, var(--surface) 93%, transparent);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+  }
+  .gallery-brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
+  .gallery-brand .mark {
+    width: 30px; height: 30px; border-radius: 10px; display: grid; place-items: center;
+    background: linear-gradient(140deg, var(--accent), color-mix(in srgb, var(--accent) 50%, #2952cc));
+    color: var(--accent-ink); font-weight: 800; font-size: 12px;
+  }
+  .gallery-brand strong { display: block; font-size: 13px; font-weight: 700; }
+  .gallery-brand span { display: block; color: var(--muted); font-size: 11px; }
+  .screen-nav {
+    display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 3px;
+    flex: 1 1 520px; min-width: 0; max-width: 100%;
+    padding: 3px; border: 1px solid var(--border); background: var(--bg); border-radius: 16px;
+  }
+  .screen-nav button {
+    display: inline-flex; align-items: center; gap: 5px; flex: none;
+    border: 0; background: transparent; color: var(--muted);
+    padding: 6px 10px; min-height: 32px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .screen-nav button:hover { color: var(--text); }
+  .screen-nav button[aria-pressed='true'] {
+    background: var(--accent-soft); color: var(--text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+  }
+  .screen-nav .i { width: 14px; height: 14px; }
+  .gallery-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+  .seg { display: inline-flex; gap: 2px; padding: 3px; border: 1px solid var(--border); background: var(--bg); border-radius: 999px; }
+  .seg button {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 6px 11px; min-height: 32px; border-radius: 999px;
+    font-size: 11.5px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .seg button:hover { color: var(--text); }
+  .seg button[aria-pressed='true'] {
+    background: var(--accent-soft); color: var(--text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+  }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 34px; padding: 0 12px; border: 1px solid var(--border); border-radius: 10px;
+    background: var(--surface); color: var(--text); font-size: 12px; font-weight: 600;
+    cursor: pointer; white-space: nowrap; text-decoration: none;
+  }
+  .btn:hover { border-color: var(--border-strong); }
+  .btn .i { width: 15px; height: 15px; }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 750; }
+  .btn.primary:hover { filter: brightness(1.06); }
+  .btn.ghost { background: transparent; border-color: transparent; color: var(--muted); }
+  .btn.ghost:hover { color: var(--text); background: var(--surface); border-color: var(--border); }
+  .btn.sm { min-height: 30px; padding: 0 10px; font-size: 11px; border-radius: 9px; }
+  .btn.danger { color: var(--danger-strong); border-color: color-mix(in srgb, var(--danger) 38%, transparent); background: var(--danger-soft); }
+  .btn[disabled] { opacity: 0.5; cursor: not-allowed; }
+  .link-btn { border: 0; background: transparent; color: var(--accent); font-weight: 600; font-size: 11.5px; cursor: pointer; padding: 4px 2px; }
+  .link-btn:hover { text-decoration: underline; }
+
+  .gallery-main { max-width: 1320px; margin: 0 auto; padding: 24px 24px 90px; }
+  .intro {
+    display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 24px;
+    align-items: start; margin-bottom: 16px;
+  }
+  .kicker { font: 700 10.5px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+  .intro h1 { font-size: clamp(22px, 2.4vw, 30px); letter-spacing: -0.025em; margin: 7px 0 7px; font-weight: 770; }
+  .intro p { color: var(--muted); max-width: 78ch; font-size: 13px; }
+  .intro-side { border: 1px solid var(--border); background: var(--surface); border-radius: 14px; padding: 13px 15px; }
+  .intro-side h2 { font-size: 12px; font-weight: 700; margin-bottom: 6px; }
+  .intro-side ul { margin: 0; padding-left: 17px; color: var(--muted); font-size: 12px; display: grid; gap: 4px; }
+  .status-line { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 11px; }
+  .pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 3px 8px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted); font-size: 10.5px; font-weight: 650; white-space: nowrap;
+  }
+  .pill.rec { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 45%, transparent); background: var(--accent-soft); }
+  .pill.ok { color: var(--ok-strong); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: var(--ok-soft); }
+  .pill.warn { color: var(--warn-strong); border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-soft); }
+  .pill.danger { color: var(--danger-strong); border-color: color-mix(in srgb, var(--danger) 35%, transparent); background: var(--danger-soft); }
+  .pill.info { color: var(--info-strong); border-color: color-mix(in srgb, var(--info) 35%, transparent); background: var(--info-soft); }
+
+  /* ---------- Variant bar & preview frame ---------- */
+  .screen-overview {
+    display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 8px;
+    margin: 0 0 8px;
+  }
+  .overview-card {
+    display: flex; align-items: center; gap: 9px; min-width: 0; padding: 10px 11px;
+    border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+    color: var(--text); text-align: left; cursor: pointer;
+  }
+  .overview-card:hover { border-color: var(--border-strong); }
+  .overview-card.active { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }
+  .overview-card .overview-icon {
+    width: 30px; height: 30px; border-radius: 9px; display: grid; place-items: center; flex: none;
+    background: var(--surface-2); color: var(--accent);
+  }
+  .overview-card .overview-icon .i { width: 15px; height: 15px; }
+  .overview-card strong { display: block; font-size: 11.5px; font-weight: 700; }
+  .overview-card small { display: block; color: var(--muted); font-size: 10px; line-height: 1.35; margin-top: 1px; }
+  .preview-toolbar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+    margin: 16px 0 10px;
+  }
+  .preview-toolbar .title { font-size: 13px; font-weight: 700; margin-right: auto; }
+  .preview-toolbar .title span { color: var(--muted); font-weight: 500; font-size: 11.5px; margin-left: 6px; }
+  .control-group { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 11px; font-weight: 600; }
+  .control-group select {
+    min-height: 32px; border: 1px solid var(--border); border-radius: 9px; background: var(--surface);
+    color: var(--text); padding: 0 24px 0 9px; font-size: 11.5px; font-weight: 600;
+  }
+  .preview-outer { display: flex; justify-content: center; margin: 0 0 16px; }
+  .preview-wrap { width: 100%; max-width: 1280px; transition: max-width 180ms ease; }
+  .preview-wrap.mobile { max-width: 412px; }
+  .preview-frame {
+    position: relative;
+    container-type: inline-size; container-name: preview;
+    border: 1px solid var(--border-strong); border-radius: 18px; overflow: hidden;
+    background: var(--bg); box-shadow: var(--shadow-2); color: var(--text);
+  }
+  .app-shell { display: grid; grid-template-columns: 206px minmax(0, 1fr); min-height: 700px; background: var(--bg); font-size: 13px; }
+  .app-sidebar {
+    display: flex; flex-direction: column; gap: 3px; min-width: 0;
+    padding: 15px 10px 12px; background: color-mix(in srgb, var(--surface) 68%, var(--bg));
+    border-right: 1px solid var(--border);
+  }
+  .app-brand { display: flex; align-items: center; gap: 9px; padding: 2px 10px 15px; font-weight: 750; font-size: 13.5px; }
+  .app-brand .mark {
+    width: 25px; height: 25px; border-radius: 8px; display: grid; place-items: center;
+    background: color-mix(in srgb, var(--accent) 75%, #2851c9); color: var(--accent-ink); font-size: 10.5px; font-weight: 800;
+  }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px; padding: 8px 10px; min-height: 36px;
+    border-radius: 9px; color: var(--muted); text-decoration: none; font-size: 12.5px; font-weight: 500;
+  }
+  .nav-item .i { width: 16px; height: 16px; }
+  .nav-item:hover { background: var(--surface); color: var(--text); }
+  .nav-item.active { background: var(--accent-soft); color: var(--text); font-weight: 650; }
+  .nav-item.active .i { color: var(--accent); }
+  .sidebar-spacer { flex: 1; }
+  .sidebar-foot {
+    border-top: 1px solid var(--border); margin-top: 10px; padding: 10px 9px 0;
+    display: flex; align-items: center; gap: 7px; color: var(--muted); font-size: 11px;
+  }
+  .sidebar-foot .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); flex: none; }
+  .sidebar-foot .ver { margin-left: auto; font-family: var(--mono); font-size: 10px; }
+  .app-main { min-width: 0; display: flex; flex-direction: column; }
+  .app-topbar {
+    height: 52px; flex: none; display: flex; align-items: center; gap: 10px; padding: 0 22px;
+    border-bottom: 1px solid var(--border); background: color-mix(in srgb, var(--bg) 94%, var(--surface));
+  }
+  .topbar-title { font-weight: 650; font-size: 13px; }
+  .topbar-right { margin-left: auto; display: flex; align-items: center; gap: 7px; }
+  .conn-pill {
+    display: inline-flex; align-items: center; gap: 6px; padding: 4px 9px; min-height: 30px;
+    border: 1px solid var(--border); border-radius: 999px; color: var(--muted); font-size: 11px; white-space: nowrap;
+  }
+  .conn-pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ok); }
+  .icon-btn {
+    display: inline-grid; place-items: center; width: 34px; height: 34px; padding: 0;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+    color: var(--muted); cursor: pointer; position: relative;
+  }
+  .icon-btn:hover { color: var(--text); border-color: var(--border-strong); }
+  .icon-btn .i { width: 16px; height: 16px; }
+  .app-topbar .mobile-menu-btn { display: none; }
+  .app-content { padding: 22px 26px 36px; min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+
+  /* ---------- Shared page primitives ---------- */
+  .page-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 14px; margin-bottom: 14px; }
+  .page-head h1 { font-size: 23px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 760; }
+  .page-sub { margin-top: 5px; color: var(--muted); font-size: 12px; }
+  .page-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .attention-banner {
+    display: flex; align-items: flex-start; gap: 10px; padding: 11px 13px; margin-bottom: 13px;
+    border: 1px solid color-mix(in srgb, var(--warn) 36%, transparent);
+    border-radius: 12px; background: color-mix(in srgb, var(--warn) 9%, var(--surface));
+  }
+  .attention-banner .banner-icon { color: var(--warn-strong); padding-top: 1px; }
+  .attention-banner .banner-copy { flex: 1; min-width: 0; font-size: 11.5px; color: var(--muted); }
+  .attention-banner .banner-copy strong { display: block; color: var(--text); font-size: 12px; font-weight: 650; margin-bottom: 1px; }
+  .attention-banner .btn { flex: none; }
+
+  .toolbar { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; gap: 8px; margin-bottom: 12px; }
+  .toolbar-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .search-box {
+    flex: 1 1 240px; display: flex; align-items: center; gap: 8px; min-height: 38px;
+    padding: 0 11px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface); color: var(--muted);
+  }
+  .search-box:focus-within { outline: 2px solid var(--focus); outline-offset: 1px; }
+  .search-box .i { width: 15px; height: 15px; }
+  .search-box input {
+    flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text);
+    font: inherit; font-size: 12px; padding: 8px 0;
+  }
+  .search-box input::placeholder { color: var(--muted); opacity: 0.85; }
+  .status-chips { display: flex; flex-wrap: wrap; gap: 6px; min-width: 0; }
+  .chip {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 36px; padding: 0 11px;
+    border: 1px solid var(--border); border-radius: 999px; background: var(--surface);
+    color: var(--muted); font-size: 11px; font-weight: 600; cursor: pointer; white-space: nowrap;
+  }
+  .chip:hover { color: var(--text); border-color: var(--border-strong); }
+  .chip[aria-pressed='true'] { color: var(--text); border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }
+  .chip .count {
+    display: grid; place-items: center; min-width: 18px; height: 18px; padding: 0 5px;
+    border-radius: 999px; background: var(--surface-2); color: var(--muted); font-size: 9.5px; font-weight: 700;
+  }
+  .chip.attention-chip[aria-pressed='true'] { border-color: color-mix(in srgb, var(--warn) 45%, transparent); background: var(--warn-soft); }
+  .toolbar-meta { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; color: var(--muted); font-size: 11px; }
+
+  .c-mobile-toolbar { display: none; }
+  .c-mobile-filters { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 44px; gap: 8px; align-items: center; }
+  .c-mobile-select { min-width: 0; display: block; }
+  .c-mobile-select select {
+    width: 100%; min-height: 44px; padding: 0 26px 0 10px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface);
+    color: var(--text); font-size: 12px; font-weight: 600;
+  }
+  .c-mobile-hidden { width: 44px !important; height: 44px !important; }
+
+  .status-pill {
+    display: inline-flex; align-items: center; gap: 5px; padding: 4px 8px; border-radius: 999px;
+    border: 1px solid var(--border); font-size: 10px; font-weight: 700; line-height: 1; white-space: nowrap;
+  }
+  .status-pill .i { width: 11px; height: 11px; stroke-width: 2.1; }
+  .status-pill.ok { color: var(--ok-strong); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 32%, transparent); }
+  .status-pill.warn { color: var(--warn-strong); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 34%, transparent); }
+  .status-pill.danger { color: var(--danger-strong); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 34%, transparent); }
+  .status-pill.muted { color: var(--muted); background: var(--surface-2); border-color: var(--border); }
+  .status-pill.pending { color: var(--info-strong); background: var(--info-soft); border-color: color-mix(in srgb, var(--info) 34%, transparent); }
+
+  /* ---------- Base board concepts ---------- */
+  .split-layout { display: grid; grid-template-columns: 202px minmax(0, 1fr); gap: 18px; align-items: start; }
+  .type-rail {
+    position: sticky; top: 10px; display: flex; flex-direction: column; gap: 3px;
+    border: 1px solid var(--border); border-radius: 13px; background: var(--surface); padding: 8px;
+  }
+  .rail-item {
+    display: flex; align-items: center; gap: 8px; width: 100%; min-height: 37px; padding: 6px 8px;
+    border: 0; border-radius: 9px; background: transparent; color: var(--muted);
+    font-size: 11.5px; font-weight: 600; text-align: left; cursor: pointer;
+  }
+  .rail-item:hover { background: var(--surface-2); color: var(--text); }
+  .rail-item[aria-pressed='true'] { background: var(--accent-soft); color: var(--text); }
+  .rail-item[aria-pressed='true'] .rail-icon { color: var(--accent); }
+  .rail-icon { width: 24px; height: 24px; display: grid; place-items: center; border-radius: 7px; background: var(--surface-2); flex: none; }
+  .rail-item[aria-pressed='true'] .rail-icon { background: color-mix(in srgb, var(--accent) 14%, transparent); }
+  .rail-item .i { width: 13px; height: 13px; }
+  .rail-item .rail-label { min-width: 0; flex: 1; }
+  .rail-item .count { font-size: 10px; font-weight: 700; color: var(--muted); background: var(--surface-2); border-radius: 999px; padding: 2px 6px; }
+  .rail-item .rail-alert { display: inline-flex; align-items: center; gap: 2px; color: var(--warn-strong); font-size: 9.5px; font-weight: 700; white-space: nowrap; }
+  .rail-item .rail-alert .i { width: 10px; height: 10px; }
+  .rail-divider { height: 1px; background: var(--border); margin: 5px 2px; }
+  .inventory-pane { min-width: 0; }
+  .inv-table { border: 1px solid var(--border); border-radius: 13px; overflow: hidden; background: var(--surface); }
+  .inv-head, .inv-row {
+    display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1.4fr) minmax(122px, 0.8fr) auto;
+    gap: 12px; align-items: center;
+  }
+  .inv-head {
+    padding: 8px 13px; background: var(--surface-2); border-bottom: 1px solid var(--border);
+    color: var(--muted); font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  }
+  .inv-group-row {
+    display: flex; align-items: center; gap: 7px; padding: 7px 13px;
+    background: color-mix(in srgb, var(--surface-2) 60%, var(--surface));
+    border-top: 1px solid var(--border); border-bottom: 1px solid var(--border);
+    color: var(--muted); font-size: 9.5px; font-weight: 750; text-transform: uppercase; letter-spacing: 0.075em;
+  }
+  .inv-group-row:first-child { border-top: 0; }
+  .inv-group-row .i { width: 12px; height: 12px; color: var(--accent); }
+  .inv-group-row .group-count { margin-left: auto; background: var(--surface-2); border-radius: 999px; padding: 2px 6px; }
+  .inv-row { position: relative; padding: 10px 13px; border-top: 1px solid var(--border); }
+  .inv-row:first-of-type { border-top: 0; }
+  .inv-row:hover { background: color-mix(in srgb, var(--surface-2) 34%, transparent); }
+  .row-link { text-decoration: none; }
+  .row-link:hover { text-decoration: underline; }
+  .inv-row.tone-stale { box-shadow: inset 3px 0 0 var(--warn); }
+  .inv-row.tone-error { box-shadow: inset 3px 0 0 var(--danger); }
+  .inv-row.tone-disabled { background: color-mix(in srgb, var(--surface) 76%, var(--bg)); }
+  .inv-name { display: flex; align-items: center; gap: 9px; min-width: 0; }
+  .inv-icon {
+    width: 32px; height: 32px; border-radius: 9px; background: var(--surface-2);
+    color: var(--accent); display: grid; place-items: center; flex: none;
+  }
+  .inv-icon .i { width: 16px; height: 16px; }
+  .inv-name-copy { min-width: 0; }
+  .inv-name h3 { margin: 0; font-size: 12px; font-weight: 650; line-height: 1.3; }
+  .inv-name .provider { display: block; margin-top: 1px; color: var(--muted); font-size: 10px; }
+  .inv-result { min-width: 0; }
+  .inv-result .result-main { font-size: 11.5px; line-height: 1.38; color: var(--text); overflow-wrap: anywhere; }
+  .inv-result .result-meta { margin-top: 2px; color: var(--muted); font-size: 10px; }
+  .inv-status { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 0; }
+  .inv-status .checked { color: var(--muted); font-size: 10px; }
+  .inv-status .reason-danger { color: var(--danger-strong); font-size: 10px; font-weight: 600; }
+  .inv-actions { position: relative; z-index: 1; display: flex; align-items: center; justify-content: flex-end; gap: 5px; }
+  .inv-actions .icon-btn { width: 30px; height: 30px; border-radius: 9px; }
+  .inv-actions .icon-btn .i { width: 14px; height: 14px; }
+  .health-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; margin-bottom: 12px; }
+  .health-tile {
+    display: flex; align-items: center; gap: 9px; min-height: 54px; padding: 9px 11px;
+    border: 1px solid var(--border); border-radius: 12px; background: var(--surface); text-align: left; cursor: pointer;
+  }
+  .health-tile .health-icon { width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center; background: var(--surface-2); color: var(--muted); flex: none; }
+  .health-tile .health-icon .i { width: 14px; height: 14px; }
+  .health-tile b { display: block; color: var(--text); font-size: 15px; line-height: 1.1; font-weight: 760; }
+  .health-tile span { display: block; color: var(--muted); font-size: 10px; margin-top: 2px; }
+  .health-tile[aria-pressed='true'] { border-color: color-mix(in srgb, var(--accent) 55%, transparent); background: var(--accent-soft); }
+  .health-tile.ready .health-icon { color: var(--ok-strong); background: var(--ok-soft); }
+  .health-tile.attention .health-icon { color: var(--warn-strong); background: var(--warn-soft); }
+  .health-tile.disabled .health-icon { color: var(--muted); }
+
+  /* ---------- Detail shell ---------- */
+  .detail-page { display: grid; gap: 12px; }
+  .back-link { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); text-decoration: none; font-size: 11.5px; width: fit-content; }
+  .back-link:hover { color: var(--accent); }
+  .back-link .i { width: 14px; height: 14px; }
+  .detail-head { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .detail-title-wrap { display: flex; align-items: center; gap: 11px; min-width: 0; }
+  .detail-icon {
+    width: 42px; height: 42px; border-radius: 12px; display: grid; place-items: center; flex: none;
+    background: var(--accent-soft); color: var(--accent);
+    border: 1px solid color-mix(in srgb, var(--accent) 24%, transparent);
+  }
+  .detail-icon .i { width: 21px; height: 21px; }
+  .detail-icon .wx { width: 25px; height: 25px; }
+  .detail-icon.type-warm { background: var(--warn-soft); color: var(--warn-strong); border-color: color-mix(in srgb, var(--warn) 28%, transparent); }
+  .detail-icon.type-green { background: var(--ok-soft); color: var(--ok-strong); border-color: color-mix(in srgb, var(--ok) 28%, transparent); }
+  .detail-icon.type-blue { background: var(--info-soft); color: var(--info-strong); border-color: color-mix(in srgb, var(--info) 28%, transparent); }
+  .detail-title-wrap h1 { margin: 0; font-size: 21px; line-height: 1.15; letter-spacing: -0.02em; font-weight: 760; overflow-wrap: anywhere; }
+  .detail-sub { margin-top: 3px; color: var(--muted); font-size: 11.5px; overflow-wrap: anywhere; }
+  .detail-actions { display: flex; flex-wrap: wrap; gap: 7px; align-items: center; }
+  .tabs {
+    display: flex; gap: 2px; width: fit-content; max-width: 100%; overflow-x: auto;
+    padding: 3px; border: 1px solid var(--border); border-radius: 11px; background: var(--surface);
+  }
+  .tab {
+    display: inline-flex; align-items: center; gap: 6px; min-height: 32px; padding: 0 11px;
+    border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 11.5px; font-weight: 600; white-space: nowrap;
+  }
+  .tab:hover { color: var(--text); }
+  .tab.active { background: var(--accent-soft); color: var(--text); }
+  .tab.active .i { color: var(--accent); }
+  .tab .i { width: 14px; height: 14px; }
+  .tab-content { display: grid; gap: 13px; min-width: 0; }
+
+  .results-grid { display: grid; gap: 13px; min-width: 0; }
+  .results-grid.layout-split { grid-template-columns: minmax(248px, 305px) minmax(0, 1fr); align-items: start; }
+  .split-side { position: sticky; top: 8px; display: grid; gap: 13px; min-width: 0; }
+  .split-main { display: grid; gap: 13px; min-width: 0; }
+  .stack-main { display: grid; gap: 13px; min-width: 0; }
+  .panel {
+    min-width: 0; background: var(--surface); border: 1px solid var(--border);
+    border-radius: 16px; padding: 15px;
+  }
+  .panel-head { display: flex; align-items: center; gap: 9px; margin-bottom: 11px; flex-wrap: wrap; }
+  .panel-icon {
+    width: 28px; height: 28px; border-radius: 8px; background: var(--surface-2);
+    color: var(--accent); display: grid; place-items: center; flex: none;
+  }
+  .panel-icon .i { width: 15px; height: 15px; }
+  .panel-head h2 { margin: 0; font-size: 13.5px; font-weight: 720; letter-spacing: -0.005em; }
+  .panel-meta { margin-left: auto; color: var(--muted); font-size: 10.5px; }
+  .muted { color: var(--muted); }
+  .small { font-size: 11px; }
+  .meta-row { display: flex; flex-wrap: wrap; gap: 4px 10px; color: var(--muted); font-size: 10.5px; }
+  .meta-row .dot-sep::before { content: '·'; margin-right: 6px; color: var(--muted); }
+
+  /* ---------- Weather ---------- */
+  .icon-style-a { --wx-sun: #f7bd4d; --wx-cloud: #e4eef6; --wx-cloud-stroke: #8da4b6; --wx-water: #59a8e6; --wx-bolt: #f4c24f; }
+  .icon-style-b { --wx-sun: #ffb23e; --wx-cloud: #bfd5e4; --wx-cloud-stroke: #bfd5e4; --wx-water: #3c9de1; --wx-bolt: #ffc83d; }
+  .icon-style-b .wx { filter: drop-shadow(0 2px 3px rgb(0 0 0 / 0.16)); }
+  .icon-style-c { --wx-sun: currentColor; --wx-cloud: transparent; --wx-cloud-stroke: currentColor; --wx-water: currentColor; --wx-bolt: currentColor; color: var(--text); }
+  .icon-style-c .wx { opacity: 0.82; }
+  [data-mode='light'] .icon-style-a { --wx-cloud: #d5e5f0; --wx-cloud-stroke: #7892a8; }
+  [data-mode='light'] .icon-style-b { --wx-cloud: #aac6d9; --wx-cloud-stroke: #aac6d9; }
+  .wx { width: 40px; height: 40px; display: inline-block; flex: none; overflow: visible; }
+  .wx.xs { width: 18px; height: 18px; }
+  .wx.sm { width: 26px; height: 26px; }
+  .wx.md { width: 38px; height: 38px; }
+  .wx.lg { width: 58px; height: 58px; }
+  .wx.xl { width: 86px; height: 86px; }
+
+  .wx-now-main { display: flex; align-items: center; gap: 14px; }
+  .wx-temp { font-size: 44px; line-height: 1; font-weight: 760; letter-spacing: -0.04em; }
+  .wx-condition { font-size: 15px; font-weight: 700; margin-top: 2px; }
+  .wx-location { color: var(--muted); font-size: 11.5px; margin-top: 2px; }
+  .wx-highlow { color: var(--muted); font-size: 11.5px; margin-top: 5px; }
+  .wx-stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .stat-tile {
+    display: flex; flex-direction: column; gap: 4px; min-width: 0;
+    padding: 9px 10px; border-radius: 11px; background: var(--surface-2);
+  }
+  .stat-label { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10px; }
+  .stat-label .i { width: 13px; height: 13px; }
+  .stat-tile strong { font-size: 12.5px; font-weight: 650; overflow-wrap: anywhere; }
+  .wx-hero {
+    background:
+      radial-gradient(120% 130% at 100% 0%, color-mix(in srgb, var(--info) 20%, transparent), transparent 55%),
+      var(--surface);
+  }
+  .wx-hero-body { display: grid; grid-template-columns: minmax(220px, 0.85fr) minmax(0, 1.15fr); gap: 16px; align-items: center; }
+  .wx-split-now { display: grid; gap: 12px; }
+  .wx-split-now .wx-now-main { flex-direction: column; align-items: flex-start; gap: 8px; }
+  .wx-split-now .wx-temp { font-size: 42px; }
+  .wx-split-now .wx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .sky-hero {
+    position: relative; overflow: hidden; border-radius: 18px; border: 1px solid color-mix(in srgb, var(--info) 34%, var(--border));
+    padding: 20px; color: #f6fbff;
+    background: linear-gradient(130deg, color-mix(in srgb, #1c5b9e 68%, #0b2237), color-mix(in srgb, #57b2dc 46%, #123247) 64%, color-mix(in srgb, #f2b46b 30%, #1a3a4e));
+  }
+  [data-mode='light'] .sky-hero { background: linear-gradient(130deg, #2f80bd, #68b7de 60%, #f6c88d); color: #fff; }
+  .sky-hero::after {
+    content: ''; position: absolute; width: 260px; height: 260px; right: -70px; top: -110px; border-radius: 50%;
+    background: radial-gradient(circle, rgb(255 255 255 / 0.2), transparent 65%);
+  }
+  .sky-main { position: relative; z-index: 1; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 18px; }
+  .sky-current { display: flex; align-items: center; gap: 16px; min-width: 0; }
+  .sky-current .wx-location, .sky-current .wx-highlow { color: rgb(255 255 255 / 0.78); }
+  .sky-current .wx-temp { font-size: 56px; }
+  .sky-current .wx-condition { font-size: 18px; }
+  .sky-hero .wx { --wx-cloud: rgb(255 255 255 / 0.9); --wx-cloud-stroke: rgb(255 255 255 / 0.55); --wx-sun: #ffd36a; --wx-water: #bfe8ff; --wx-bolt: #ffe07e; }
+  .sky-stats { display: grid; grid-template-columns: repeat(3, minmax(96px, 1fr)); gap: 8px; min-width: 260px; flex: 1; }
+  .sky-stats .stat-tile { background: rgb(255 255 255 / 0.12); border: 1px solid rgb(255 255 255 / 0.16); backdrop-filter: blur(6px); }
+  .sky-stats .stat-label { color: rgb(255 255 255 / 0.72); }
+  .sky-stats strong { color: #fff; }
+  .sky-meta { position: relative; z-index: 1; display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 13px; color: rgb(255 255 255 / 0.72); font-size: 10.5px; }
+  .hour-strip { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 5px; scroll-snap-type: x mandatory; }
+  .hour-card {
+    flex: 1 0 76px; min-width: 0; display: grid; gap: 5px; justify-items: center; text-align: center;
+    padding: 10px 8px; border: 1px solid transparent; border-radius: 12px; background: var(--surface-2);
+    cursor: pointer; scroll-snap-align: start;
+  }
+  .hour-card:hover { border-color: var(--border-strong); }
+  .hour-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .hour-time { color: var(--muted); font-size: 10.5px; }
+  .hour-temp { font-size: 12.5px; font-weight: 700; }
+  .hour-rain { color: var(--muted); font-size: 9.5px; }
+  .hour-detail {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px; margin-top: 10px; padding: 11px 12px;
+    border: 1px solid color-mix(in srgb, var(--accent) 30%, var(--border)); border-radius: 12px; background: var(--accent-soft);
+  }
+  .hour-detail-main { display: flex; align-items: center; gap: 9px; min-width: 150px; }
+  .hour-detail h3 { margin: 0; font-size: 12px; font-weight: 700; }
+  .hour-detail .mini-stats { display: flex; flex-wrap: wrap; gap: 6px 12px; color: var(--muted); font-size: 10.5px; flex: 1; }
+  .hour-detail .mini-stats span { display: inline-flex; align-items: center; gap: 4px; }
+  .hour-detail .mini-stats .i { width: 12px; height: 12px; }
+  .day-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 118px), 1fr)); gap: 8px; }
+  .day-card {
+    display: flex; flex-direction: column; gap: 5px; align-items: flex-start; min-width: 0;
+    padding: 10px 11px; border: 1px solid transparent; border-radius: 12px; background: var(--surface-2);
+    text-align: left; cursor: pointer;
+  }
+  .day-card:hover { border-color: var(--border-strong); }
+  .day-card.selected { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+  .day-head { display: flex; align-items: center; justify-content: space-between; width: 100%; gap: 5px; }
+  .day-head strong { font-size: 11.5px; }
+  .day-highlow { font-size: 13px; font-weight: 720; }
+  .day-condition { color: var(--muted); font-size: 10.5px; }
+  .day-metrics { display: flex; flex-wrap: wrap; gap: 4px 7px; color: var(--muted); font-size: 9.5px; }
+  .day-metrics span { display: inline-flex; align-items: center; gap: 3px; }
+  .day-metrics .i { width: 11px; height: 11px; }
+  .day-summary {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 10px 12px; margin-bottom: 10px;
+    border-radius: 12px; background: var(--surface-2);
+  }
+  .day-summary .wx-title { font-size: 13px; font-weight: 700; }
+  .day-summary .wx-sub { color: var(--muted); font-size: 10.5px; }
+  .day-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; margin-left: auto; }
+  .day-nav .btn { min-height: 30px; padding: 0 8px; font-size: 10px; }
+  .day-nav .icon-btn { width: 30px; height: 30px; }
+  .day-nav .btn .i, .day-nav .icon-btn .i { width: 13px; height: 13px; }
+  .hourly-panel { scroll-margin-top: 128px; }
+  .btn[disabled], .icon-btn[disabled] { opacity: 0.45; cursor: not-allowed; }
+  .day-card.selected { background: var(--accent-soft); }
+
+  /* ---------- External panel visuals ---------- */
+  .hero-panel {
+    display: grid; gap: 11px;
+    background:
+      radial-gradient(130% 130% at 100% 0%, color-mix(in srgb, var(--hero-tone, var(--accent)) 14%, transparent), transparent 58%),
+      var(--surface);
+  }
+  .hero-top { display: flex; align-items: center; gap: 11px; }
+  .hero-badge {
+    width: 44px; height: 44px; border-radius: 13px; display: grid; place-items: center; flex: none;
+    background: var(--hero-soft, var(--accent-soft)); color: var(--hero-colour, var(--accent));
+    border: 1px solid color-mix(in srgb, var(--hero-colour, var(--accent)) 26%, transparent);
+  }
+  .hero-badge .i { width: 22px; height: 22px; }
+  .hero-badge .wx { width: 28px; height: 28px; }
+  .hero-tone-ok { --hero-colour: var(--ok-strong); --hero-soft: var(--ok-soft); --hero-tone: var(--ok); }
+  .hero-tone-warn { --hero-colour: var(--warn-strong); --hero-soft: var(--warn-soft); --hero-tone: var(--warn); }
+  .hero-tone-danger { --hero-colour: var(--danger-strong); --hero-soft: var(--danger-soft); --hero-tone: var(--danger); }
+  .hero-tone-info { --hero-colour: var(--info-strong); --hero-soft: var(--info-soft); --hero-tone: var(--info); }
+  .hero-tone-good { --hero-colour: var(--ok-strong); --hero-soft: var(--ok-soft); --hero-tone: var(--ok); }
+  .hero-eyebrow { color: var(--muted); font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+  .hero-value { font-size: 30px; line-height: 1.05; font-weight: 770; letter-spacing: -0.03em; }
+  .hero-label { color: var(--muted); font-size: 11.5px; }
+  .scale-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 3px; }
+  .scale-bar span { height: 5px; border-radius: 999px; background: var(--surface-2); position: relative; }
+  .scale-bar span.good { background: color-mix(in srgb, var(--ok) 68%, transparent); }
+  .scale-bar span.fair { background: color-mix(in srgb, #9ccf4a 70%, transparent); }
+  .scale-bar span.moderate { background: color-mix(in srgb, var(--warn) 72%, transparent); }
+  .scale-bar span.poor { background: color-mix(in srgb, var(--danger) 68%, transparent); }
+  .scale-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 9px; margin-top: 2px; }
+  .metric-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+  .metric-grid.two { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .metric-tile {
+    min-width: 0; display: grid; gap: 5px; padding: 9px 10px; border-radius: 11px; background: var(--surface-2);
+  }
+  .metric-tile .metric-label { display: flex; align-items: center; gap: 5px; color: var(--muted); font-size: 10px; }
+  .metric-tile .metric-label .i { width: 13px; height: 13px; }
+  .metric-tile strong { font-size: 12.5px; font-weight: 650; overflow-wrap: anywhere; }
+  .metric-tile small { color: var(--muted); font-size: 9.5px; }
+  .chip-row { display: flex; flex-wrap: wrap; gap: 5px; }
+  .tag {
+    display: inline-flex; align-items: center; gap: 4px; padding: 3px 7px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--surface-2); color: var(--muted); font-size: 10px; font-weight: 650;
+  }
+  .tag .i { width: 11px; height: 11px; }
+  .tag.good { color: var(--ok-strong); background: var(--ok-soft); border-color: color-mix(in srgb, var(--ok) 30%, transparent); }
+  .tag.warn { color: var(--warn-strong); background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 32%, transparent); }
+  .tag.danger { color: var(--danger-strong); background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 32%, transparent); }
+  .tag.info { color: var(--info-strong); background: var(--info-soft); border-color: color-mix(in srgb, var(--info) 32%, transparent); }
+  .disclosure {
+    border: 1px solid var(--border); border-radius: 13px; background: var(--surface); padding: 0;
+  }
+  .disclosure > summary {
+    display: flex; align-items: center; gap: 8px; padding: 11px 13px; cursor: pointer; list-style: none;
+    font-size: 11.5px; font-weight: 650;
+  }
+  .disclosure > summary::-webkit-details-marker { display: none; }
+  .disclosure > summary .chev { margin-left: auto; color: var(--muted); transition: transform 140ms ease; }
+  .disclosure[open] > summary .chev { transform: rotate(180deg); }
+  .disclosure-body { padding: 0 13px 13px; display: grid; gap: 9px; color: var(--muted); font-size: 11px; }
+  .dl { display: grid; gap: 7px; margin: 0; }
+  .dl > div { display: grid; grid-template-columns: minmax(110px, 0.8fr) 1.6fr; gap: 8px; }
+  .dl dt { color: var(--muted); font-weight: 600; }
+  .dl dd { margin: 0; overflow-wrap: anywhere; }
+
+  /* ---------- Alerts ---------- */
+  .alert-hero { display: grid; gap: 8px; }
+  .alert-hero .hero-top { align-items: flex-start; }
+  .alert-hero .hero-value { font-size: 25px; }
+  .alert-card {
+    display: grid; gap: 10px; padding: 15px; border-radius: 16px; background: var(--surface);
+    border: 1px solid var(--border); border-left: 4px solid var(--border);
+  }
+  .alert-card.sev-moderate { border-left-color: var(--warn); }
+  .alert-card.sev-severe { border-left-color: var(--danger); }
+  .alert-card.sev-minor { border-left-color: var(--info); }
+  .alert-card-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .alert-card h2 { margin: 0; font-size: 15px; line-height: 1.35; font-weight: 720; }
+  .alert-window { display: flex; flex-wrap: wrap; gap: 7px 16px; color: var(--muted); font-size: 11px; }
+  .alert-window span { display: inline-flex; align-items: center; gap: 5px; }
+  .alert-window .i { width: 13px; height: 13px; }
+  .alert-window strong { color: var(--text); font-weight: 650; }
+  .alert-body { margin: 0; color: var(--muted); line-height: 1.55; font-size: 11.5px; }
+  .alert-instruction { padding: 10px 12px; border-radius: 11px; background: var(--surface-2); }
+  .alert-instruction h3 { margin: 0 0 4px; font-size: 10px; text-transform: uppercase; letter-spacing: 0.07em; color: var(--muted); }
+  .alert-instruction p { margin: 0; font-size: 11.5px; line-height: 1.5; }
+  .empty-calm { display: grid; place-items: center; text-align: center; gap: 8px; padding: 26px 16px; }
+  .empty-calm .hero-badge { width: 50px; height: 50px; border-radius: 16px; }
+  .empty-calm h2 { margin: 0; font-size: 15px; }
+  .empty-calm p { color: var(--muted); font-size: 11.5px; max-width: 46ch; }
+
+  /* ---------- Air quality ---------- */
+  .aq-hero .hero-value { font-size: 38px; }
+  .pollen-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(100px, 1fr)); gap: 8px; }
+  .pollen-tile { display: grid; gap: 4px; padding: 10px; border-radius: 11px; background: var(--surface-2); }
+  .pollen-tile span { color: var(--muted); font-size: 10px; }
+  .pollen-tile strong { font-size: 12px; }
+  .pollen-tile small { font-size: 10px; }
+
+  /* ---------- Fuel ---------- */
+  .fuel-stations { display: grid; gap: 9px; }
+  .station-card { display: grid; gap: 10px; padding: 13px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+  .station-card.nearest { border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+  .station-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+  .station-head h3 { margin: 0; font-size: 13px; font-weight: 700; }
+  .station-head p { margin: 2px 0 0; color: var(--muted); font-size: 10.5px; overflow-wrap: anywhere; }
+  .station-tags { display: flex; align-items: center; gap: 5px; flex: none; flex-wrap: wrap; justify-content: flex-end; }
+  .price-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 7px; }
+  .price-tile {
+    display: grid; gap: 2px; padding: 9px 10px; border-radius: 11px; background: var(--surface-2);
+    border: 1px solid transparent;
+  }
+  .price-tile.cheapest { border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: color-mix(in srgb, var(--ok) 7%, var(--surface-2)); }
+  .price-tile .price-grade { display: flex; align-items: center; justify-content: space-between; gap: 4px; color: var(--muted); font-size: 9.5px; }
+  .price-tile strong { font-size: 15px; font-weight: 760; letter-spacing: -0.02em; }
+  .price-tile small { color: var(--muted); font-size: 9px; }
+  .pager { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--muted); font-size: 10.5px; }
+  .pager .pager-status { flex: 1; text-align: center; }
+  .pager .pager-actions { display: flex; gap: 5px; }
+
+  /* ---------- Waste ---------- */
+  .collection-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 190px), 1fr)); gap: 10px; }
+  .bin-card {
+    position: relative; overflow: hidden; display: grid; gap: 8px; padding: 13px;
+    border: 1px solid var(--border); border-radius: 15px; background: var(--surface);
+  }
+  .bin-card::before { content: ''; position: absolute; inset: 0 0 auto; height: 4px; background: var(--bin-colour, var(--border-strong)); }
+  .bin-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 2px; }
+  .bin-head h3 { margin: 0; font-size: 13px; font-weight: 720; }
+  .bin-head .bin-sub { color: var(--muted); font-size: 10px; margin-top: 1px; }
+  .bin-date-label { color: var(--muted); font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.07em; }
+  .bin-date { font-size: 18px; line-height: 1.15; font-weight: 750; letter-spacing: -0.02em; }
+  .bin-later { display: grid; gap: 3px; margin: 0; padding: 0; list-style: none; color: var(--muted); font-size: 10.5px; }
+  .bin-later li { display: flex; align-items: center; gap: 5px; }
+  .bin-later .i { width: 12px; height: 12px; }
+  .bin-note { color: var(--muted); font-size: 10.5px; line-height: 1.45; }
+  .bin-icon-slot { width: 34px; height: 42px; display: grid; place-items: center; flex: none; }
+  .bin-icon-slot svg { width: 30px; height: 38px; display: block; }
+  .status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); display: inline-block; flex: none; }
+  .status-dot.ok { background: var(--ok); }
+  .status-dot.warn { background: var(--warn); }
+
+  /* ---------- Observation ---------- */
+  .radar-hero {
+    position: relative; overflow: hidden; display: grid; gap: 10px; text-align: left;
+    background:
+      radial-gradient(circle at 88% 12%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 48%),
+      var(--surface);
+  }
+  .radar-hero .hero-badge { width: 48px; height: 48px; border-radius: 15px; }
+  .radar-rings { position: absolute; right: -38px; top: -40px; width: 170px; height: 170px; opacity: 0.45; pointer-events: none; }
+  .radar-rings span { position: absolute; inset: 0; border-radius: 50%; border: 1px solid color-mix(in srgb, var(--accent) 42%, transparent); }
+  .radar-rings span:nth-child(2) { inset: 22px; }
+  .radar-rings span:nth-child(3) { inset: 44px; }
+  .radar-hero h2 { margin: 0; font-size: 20px; font-weight: 760; letter-spacing: -0.02em; }
+  .radar-hero p { color: var(--muted); font-size: 11.5px; line-height: 1.5; max-width: 50ch; }
+  .source-list { display: grid; gap: 8px; }
+  .source-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 11px;
+    border-radius: 12px; background: var(--surface-2); border: 1px solid transparent;
+  }
+  .source-row-main { min-width: 0; }
+  .source-row-main strong { display: block; font-size: 11.5px; }
+  .source-row-main span { color: var(--muted); font-size: 10px; }
+  .source-counts { text-align: right; color: var(--muted); font-size: 10px; white-space: nowrap; }
+  .source-counts strong { display: block; color: var(--text); font-size: 12px; }
+
+  /* ---------- Settings shell ---------- */
+  .settings-grid { display: grid; grid-template-columns: minmax(0, 1fr) 230px; gap: 13px; align-items: start; }
+  .settings-form { display: grid; gap: 12px; min-width: 0; }
+  .setting-row { display: grid; gap: 5px; padding: 12px 0; border-top: 1px solid var(--border); }
+  .setting-row:first-of-type { border-top: 0; padding-top: 0; }
+  .setting-row:last-of-type { padding-bottom: 0; }
+  .setting-row > label, .setting-row > .setting-label { font-size: 11.5px; font-weight: 650; }
+  .setting-help { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.45; }
+  .setting-inline { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .setting-inline input:not([type='checkbox']) { flex: 1; min-width: 130px; }
+  .field {
+    min-height: 36px; width: 100%; border: 1px solid var(--border); border-radius: 9px;
+    background: var(--surface-2); color: var(--text); padding: 0 10px; font-size: 11.5px;
+  }
+  select.field { padding-right: 24px; }
+  .toggle {
+    position: relative; width: 38px; height: 22px; border-radius: 999px; background: var(--border-strong);
+    border: 0; padding: 0; flex: none; cursor: pointer;
+  }
+  .toggle::after { content: ''; position: absolute; top: 3px; left: 3px; width: 16px; height: 16px; border-radius: 50%; background: #fff; }
+  .toggle.on { background: var(--accent); }
+  .toggle.on::after { left: 19px; }
+  .provider-strip { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+  .provider-strip strong { font-size: 12.5px; }
+  .provider-strip .provider-host { color: var(--muted); font-size: 10.5px; }
+  .provider-strip a { margin-left: auto; font-size: 11px; color: var(--accent); text-decoration: none; }
+  .danger-panel { border-color: color-mix(in srgb, var(--danger) 32%, var(--border)); }
+  .danger-panel .panel-head h2 { color: var(--danger-strong); }
+
+  /* ---------- Help ---------- */
+  .help-search-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .help-search-row .search-box { flex: 1 1 260px; }
+  .help-layout { display: grid; grid-template-columns: 220px minmax(0, 1fr); gap: 14px; align-items: start; }
+  .help-side { position: sticky; top: 8px; display: grid; gap: 10px; min-width: 0; }
+  .help-provider-card { display: grid; gap: 7px; }
+  .help-provider-card .hero-badge { width: 38px; height: 38px; border-radius: 11px; }
+  .help-provider-card h2 { margin: 0; font-size: 13px; font-weight: 720; }
+  .help-provider-card p { margin: 0; color: var(--muted); font-size: 10.5px; line-height: 1.45; }
+  .help-toc { display: grid; gap: 2px; padding: 8px; border: 1px solid var(--border); border-radius: 13px; background: var(--surface); }
+  .help-toc .toc-title { padding: 3px 7px 5px; color: var(--muted); font-size: 9.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; }
+  .help-toc a {
+    display: flex; align-items: center; gap: 7px; min-height: 31px; padding: 0 7px;
+    border-radius: 8px; color: var(--muted); text-decoration: none; font-size: 10.5px; font-weight: 600;
+  }
+  .help-toc a:hover { color: var(--text); background: var(--surface-2); }
+  .help-toc a .i { width: 13px; height: 13px; color: var(--accent); }
+  .help-content { display: grid; gap: 13px; min-width: 0; }
+  .help-section { display: grid; gap: 9px; }
+  .help-section-head { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+  .help-section-head h2 { margin: 0; font-size: 13px; font-weight: 750; letter-spacing: -0.005em; }
+  .help-section-head span { color: var(--muted); font-size: 10.5px; }
+  .help-topic { scroll-margin-top: 16px; }
+  .help-topic.provider-topic { border-color: color-mix(in srgb, var(--accent) 30%, var(--border)); }
+  .help-topic h3 { display: flex; align-items: center; gap: 8px; margin: 0 0 7px; font-size: 12.5px; font-weight: 720; }
+  .help-topic h3 .topic-icon { width: 25px; height: 25px; border-radius: 8px; background: var(--surface-2); color: var(--accent); display: grid; place-items: center; flex: none; }
+  .help-topic h3 .topic-icon .i { width: 13px; height: 13px; }
+  .help-topic p { margin: 0 0 7px; color: var(--muted); font-size: 11.5px; line-height: 1.55; }
+  .help-topic p:last-child { margin-bottom: 0; }
+  .help-topic .topic-tag { margin-left: auto; }
+  .help-simple { max-width: 760px; }
+
+  /* ---------- Add dialog ---------- */
+  .add-preview { display: grid; place-items: start center; padding: 12px 0 4px; }
+  .add-dialog {
+    width: min(660px, 100%); border: 1px solid var(--border-strong); border-radius: 16px;
+    background: var(--surface); box-shadow: var(--shadow-2); overflow: hidden;
+  }
+  .add-dialog-head { display: flex; align-items: center; gap: 9px; padding: 13px 15px; border-bottom: 1px solid var(--border); }
+  .add-dialog-head h2 { flex: 1; margin: 0; font-size: 14px; font-weight: 720; }
+  .add-dialog-body { display: grid; gap: 11px; padding: 15px; }
+  .add-dialog-body .catalog-step { color: var(--muted); font-size: 11px; }
+  .catalog-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 195px), 1fr)); gap: 8px; }
+  .type-card {
+    display: flex; flex-direction: column; gap: 7px; min-height: 106px; padding: 11px;
+    border: 1px solid var(--border); border-radius: 12px; background: var(--bg); color: var(--text);
+    text-align: left; cursor: pointer;
+  }
+  .type-card:hover { border-color: var(--accent); }
+  .type-card-top { display: flex; align-items: center; gap: 8px; }
+  .type-card-icon { width: 30px; height: 30px; border-radius: 9px; background: var(--surface-2); color: var(--accent); display: grid; place-items: center; }
+  .type-card-icon .i { width: 15px; height: 15px; }
+  .type-card strong { font-size: 12px; font-weight: 680; }
+  .type-card .desc { color: var(--muted); font-size: 10.5px; line-height: 1.4; flex: 1; }
+  .type-card .meta { color: var(--muted); font-size: 9.5px; }
+  .provider-list { display: grid; gap: 7px; }
+  .provider-row {
+    display: flex; align-items: center; flex-wrap: wrap; gap: 10px; padding: 10px 11px;
+    border: 1px solid var(--border); border-radius: 12px; background: var(--bg);
+  }
+  .provider-row.unavailable { border-style: dashed; }
+  .provider-copy { flex: 1; min-width: 170px; }
+  .provider-copy h3 { margin: 0; font-size: 12px; font-weight: 700; }
+  .provider-copy p { margin: 2px 0 0; color: var(--muted); font-size: 10.5px; }
+  .provider-actions { display: flex; gap: 5px; }
+  .add-dialog-foot { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 11px 15px; border-top: 1px solid var(--border); }
+
+  /* ---------- Notes, choices, icon lab ---------- */
+  .screen-notes {
+    display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px;
+    border: 1px solid var(--border); border-radius: 14px; background: var(--surface); padding: 13px;
+    margin-bottom: 24px;
+  }
+  .screen-notes .note-col h3 { font-size: 9.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--muted); margin-bottom: 5px; }
+  .screen-notes .note-col ul { margin: 0; padding-left: 15px; color: var(--muted); font-size: 11px; display: grid; gap: 3px; line-height: 1.45; }
+  .screen-notes .note-col ul.good { color: var(--text); }
+  .section { margin-top: 30px; scroll-margin-top: 70px; }
+  .section > h2 { font-size: 19px; font-weight: 750; letter-spacing: -0.015em; margin-bottom: 4px; }
+  .section > p { color: var(--muted); font-size: 12.5px; margin-bottom: 13px; max-width: 86ch; }
+  .icon-lab-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; }
+  .icon-lab-col { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); padding: 13px; }
+  .icon-lab-col h3 { font-size: 12px; font-weight: 720; margin-bottom: 2px; }
+  .icon-lab-col > p { color: var(--muted); font-size: 10.5px; margin-bottom: 10px; min-height: 32px; }
+  .icon-lab-row { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 7px; }
+  .icon-lab-cell { display: grid; justify-items: center; gap: 4px; padding: 9px 5px; border-radius: 10px; background: var(--surface-2); text-align: center; }
+  .icon-lab-cell span { color: var(--muted); font-size: 9.5px; }
+  .choice-cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 11px; margin-bottom: 12px; }
+  .choice-card {
+    display: flex; flex-direction: column; gap: 7px; padding: 13px;
+    border: 1px solid var(--border); border-radius: 14px; background: var(--surface);
+  }
+  .choice-card.rec { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 28%, transparent); }
+  .choice-top { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; }
+  .choice-tag { font: 700 9.5px/1 var(--mono); letter-spacing: 0.08em; color: var(--accent); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); background: var(--accent-soft); border-radius: 7px; padding: 4px 6px; }
+  .choice-card h3 { font-size: 13px; font-weight: 730; }
+  .choice-card p { color: var(--muted); font-size: 11px; line-height: 1.45; }
+  .choice-card ul { margin: 0; padding-left: 15px; color: var(--muted); font-size: 11px; display: grid; gap: 3px; }
+  .scene-footer { margin-top: 24px; color: var(--muted); font-size: 11px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; }
+  .scene-footer code { font: 10.5px var(--mono); }
+  .toast {
+    position: fixed; left: 50%; bottom: 22px; transform: translateX(-50%) translateY(10px);
+    z-index: 200; padding: 8px 13px; border-radius: 999px; background: var(--text); color: var(--bg);
+    font-size: 11.5px; font-weight: 650; box-shadow: var(--shadow-2); opacity: 0; pointer-events: none;
+    transition: opacity 140ms ease, transform 140ms ease; max-width: calc(100vw - 32px); text-align: center;
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+  [hidden] { display: none !important; }
+
+  @media (max-width: 1040px) {
+    .intro { grid-template-columns: 1fr; }
+    .screen-notes, .choice-cards { grid-template-columns: 1fr; }
+    .icon-lab-grid { grid-template-columns: 1fr; }
+  }
+  @media (max-width: 720px) {
+    .gallery-bar { padding: 9px 12px; }
+    .gallery-main { padding: 16px 12px 70px; }
+    .preview-frame { border-radius: 14px; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    html { scroll-behavior: auto; }
+    *, *::before, *::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+  }
+
+  /* ---------- Narrow preview behaves like the real mobile layout ---------- */
+  @container preview (max-width: 760px) {
+    .app-shell { display: block; min-height: 720px; }
+    .app-sidebar { display: none; }
+    .app-topbar { padding: 0 14px; height: 50px; }
+    .app-topbar .mobile-menu-btn { display: inline-grid; }
+    .app-content { padding: 15px 13px 28px; }
+    .page-head h1 { font-size: 20px; }
+    .page-actions { width: 100%; }
+    .page-actions .btn { flex: 1 1 auto; min-height: 44px; }
+    .btn { min-height: 44px; }
+    .btn.sm { min-height: 38px; }
+    .icon-btn, .rail-item, .tab, .hour-card, .day-card { min-height: 44px; }
+    .attention-banner { flex-wrap: wrap; padding: 10px 12px; }
+    .attention-banner .btn { margin-left: 27px; }
+    .attention-banner .banner-details { display: none; }
+    .search-box { flex-basis: 100%; min-height: 44px; }
+    .status-chips { flex-wrap: nowrap; overflow-x: auto; padding-bottom: 3px; max-width: 100%; }
+    .chip { flex: none; min-height: 44px; }
+    .split-layout { display: block; }
+    .type-rail { display: none; }
+    .c-desktop-toolbar { display: none; }
+    .c-mobile-toolbar { display: grid; gap: 8px; margin-bottom: 12px; }
+    .inv-head, .inv-group-row { display: none; }
+    .inv-table { display: grid; gap: 9px; border: 0; border-radius: 0; background: transparent; overflow: visible; }
+    .inv-row {
+      grid-template-columns: minmax(0, 1fr) auto;
+      grid-template-areas: 'name name' 'result result' 'status actions';
+      gap: 8px 10px; align-items: start; padding: 11px 12px;
+      border: 1px solid var(--border); border-radius: 12px; background: var(--surface);
+    }
+    .inv-row:first-of-type { border-top: 1px solid var(--border); }
+    .inv-row.tone-stale { border-color: color-mix(in srgb, var(--warn) 30%, var(--border)); }
+    .inv-row.tone-error { border-color: color-mix(in srgb, var(--danger) 34%, var(--border)); }
+    .inv-name { grid-area: name; }
+    .inv-result { grid-area: result; }
+    .inv-status { grid-area: status; flex-direction: row; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+    .inv-actions { grid-area: actions; align-self: end; }
+    .health-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .detail-title-wrap h1 { font-size: 19px; }
+    .detail-icon { width: 38px; height: 38px; border-radius: 11px; }
+    .detail-actions { width: 100%; }
+    .detail-actions .btn { flex: 1 1 auto; }
+    .tabs { width: 100%; }
+    .tab { flex: 1; justify-content: center; }
+    .results-grid.layout-split, .settings-grid, .help-layout { grid-template-columns: minmax(0, 1fr); }
+    .split-side, .help-side { position: static; }
+    .panel { padding: 13px; border-radius: 14px; }
+    .wx-hero-body { grid-template-columns: minmax(0, 1fr); }
+    .wx-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sky-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); min-width: 0; width: 100%; }
+    .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .wx-temp { font-size: 40px; }
+    .sky-current .wx-temp { font-size: 46px; }
+    .day-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .help-toc { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .help-toc .toc-title { grid-column: 1 / -1; }
+    .pager .pager-actions { flex-wrap: wrap; }
+    .add-dialog-body { padding: 13px; }
+    .catalog-grid { grid-template-columns: 1fr; }
+    .provider-actions { width: 100%; }
+    .provider-actions .btn { flex: 1 1 auto; }
+    .setting-inline .btn { flex: 1 1 auto; }
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <!-- navigation / ui -->
+  <symbol id="i-overview" viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/></symbol>
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 10v9.5h13V10"/><path d="M9.5 19.5v-5h5v5"/></symbol>
+  <symbol id="i-devices" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></symbol>
+  <symbol id="i-link" viewBox="0 0 24 24"><path d="M9.5 14.5 14.5 9.5"/><path d="M7.5 16.5 6 18a3.5 3.5 0 0 1-5-5l2.5-2.5a3.5 3.5 0 0 1 5 0"/><path d="M16.5 7.5 18 6a3.5 3.5 0 0 1 5 5l-2.5 2.5a3.5 3.5 0 0 1-5 0"/></symbol>
+  <symbol id="i-bolt" viewBox="0 0 24 24"><path d="M13 2 4.5 13.5H11L10 22l8.5-11.5H12L13 2Z"/></symbol>
+  <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="7" width="16" height="12" rx="3"/><path d="M12 3v4"/><path d="M8.5 12h.01M15.5 12h.01"/><path d="M8 19v2M16 19v2"/></symbol>
+  <symbol id="i-settings" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.9 1.7 1.7 0 0 0-1.6-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.6 1Z"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/></symbol>
+  <symbol id="i-menu" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></symbol>
+  <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+  <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4l10.5-10.5a2.1 2.1 0 0 0-3-3L5 17v3Z"/><path d="m13.5 7.5 3 3"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14.7-3L4 10"/><path d="M4 5v5h5"/><path d="M4 13a8 8 0 0 0 14.7 3L20 14"/><path d="M20 19v-5h-5"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19L12 3Z"/><path d="M12 9v5M12 17.5h.01"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M20 4c-9 0-15 4-15 11a5 5 0 0 0 5 5c7 0 10-6 10-16Z"/><path d="M4 21c2-6 6-9 11-11"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></symbol>
+  <symbol id="i-air" viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7a2.5 2.5 0 1 1-2.5 2.5"/></symbol>
+  <symbol id="i-fuel" viewBox="0 0 24 24"><path d="M4 21V5a2 2 0 0 1 2-2h6a2 2 0 0 1 2 2v16"/><path d="M3 21h12"/><path d="M7 7h4v4H7z"/><path d="M14 9h3l2 2v6a1.5 1.5 0 0 1-3 0v-4h-2"/></symbol>
+  <symbol id="i-signal" viewBox="0 0 24 24"><path d="M5 12.5a10 10 0 0 1 14 0"/><path d="M8 16a5.5 5.5 0 0 1 8 0"/><circle cx="12" cy="19" r="1"/><path d="M2 9a14 14 0 0 1 20 0"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 4.5 4.5L19 7.5"/></symbol>
+  <symbol id="i-disabled" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m6 6 12 12"/></symbol>
+  <symbol id="i-x" viewBox="0 0 24 24"><path d="M5 5l14 14M19 5 5 19"/></symbol>
+  <symbol id="i-arrow-left" viewBox="0 0 24 24"><path d="M19 12H5M11 6l-6 6 6 6"/></symbol>
+  <symbol id="i-chevron-left" viewBox="0 0 24 24"><path d="m14 6-6 6 6 6"/></symbol>
+  <symbol id="i-chevron-right" viewBox="0 0 24 24"><path d="m10 6 6 6-6 6"/></symbol>
+  <symbol id="i-eye-off" viewBox="0 0 24 24"><path d="M3 3l18 18"/><path d="M10.6 5.2A9.9 9.9 0 0 1 12 5c5 0 8.5 4.3 9.5 7a14.7 14.7 0 0 1-3 4.2"/><path d="M6.2 6.9A14.3 14.3 0 0 0 2.5 12c1 2.7 4.5 7 9.5 7 1.4 0 2.7-.3 3.9-.8"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></symbol>
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></symbol>
+  <symbol id="i-map-pin" viewBox="0 0 24 24"><path d="M12 21s7-5.5 7-12a7 7 0 1 0-14 0c0 6.5 7 12 7 12Z"/><circle cx="12" cy="9" r="2.5"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v5c0 4.5 3 8 7 10 4-2 7-5.5 7-10V6l-7-3Z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5a2 2 0 0 1 2-2h14v17H6a2 2 0 0 0-2 2V5Z"/><path d="M4 19a2 2 0 0 1 2-2h14"/></symbol>
+  <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.6 2.6 0 1 1 4.3 2c-.9.7-1.8 1.2-1.8 2.4"/><path d="M12 17h.01"/></symbol>
+  <symbol id="i-arrows" viewBox="0 0 24 24"><path d="M8 4 4 8l4 4M4 8h12"/><path d="M16 12l4 4-4 4M20 16H8"/></symbol>
+  <symbol id="i-wind" viewBox="0 0 24 24"><path d="M3 8h11a3 3 0 1 0-3-3"/><path d="M3 12h16a3 3 0 1 1-3 3"/><path d="M3 16h7a2.5 2.5 0 1 1-2.5 2.5"/></symbol>
+  <symbol id="i-thermo" viewBox="0 0 24 24"><path d="M14 14.8V5a2 2 0 1 0-4 0v9.8a4 4 0 1 0 4 0Z"/></symbol>
+  <symbol id="i-drop" viewBox="0 0 24 24"><path d="M12 3s6 6.5 6 11a6 6 0 0 1-12 0c0-4.5 6-11 6-11Z"/></symbol>
+  <symbol id="i-umbrella" viewBox="0 0 24 24"><path d="M3 12a9 9 0 0 1 18 0H3Z"/><path d="M12 12v6a2 2 0 0 0 4 0"/></symbol>
+  <symbol id="i-sunrise" viewBox="0 0 24 24"><path d="M3 18h18M8 18a4 4 0 0 1 8 0M12 4v5M6.3 8.3l2 2M17.7 8.3l-2 2"/></symbol>
+  <symbol id="i-sunset" viewBox="0 0 24 24"><path d="M3 18h18M8 18a4 4 0 0 1 8 0M12 4v5M6.3 8.3l2 2M17.7 8.3l-2 2"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4 17a9 9 0 1 1 16 0"/><path d="m12 13 4-4"/><circle cx="12" cy="14" r="1.5"/></symbol>
+  <symbol id="i-eye" viewBox="0 0 24 24"><path d="M2.5 12S6 6 12 6s9.5 6 9.5 6S18 18 12 18 2.5 12 2.5 12Z"/><circle cx="12" cy="12" r="3"/></symbol>
+  <symbol id="i-arrow-up" viewBox="0 0 24 24"><path d="M12 19V5M6 11l6-6 6 6"/></symbol>
+  <symbol id="i-arrow-down" viewBox="0 0 24 24"><path d="M12 5v14M6 13l6 6 6-6"/></symbol>
+
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4 19V5M4 19h16"/><path d="M8 15v-4M12 15V8M16 15v-6"/></symbol>
+  <symbol id="i-list" viewBox="0 0 24 24"><path d="M8 6h12M8 12h12M8 18h12"/><circle cx="4" cy="6" r="1"/><circle cx="4" cy="12" r="1"/><circle cx="4" cy="18" r="1"/></symbol>
+  <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 8h.01"/></symbol>
+  <symbol id="i-delete" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/></symbol>
+  <!-- weather illustration symbols (64px viewBox, use CSS custom properties for colour styles) -->
+  <symbol id="wx-clear" viewBox="0 0 64 64">
+    <g fill="none" stroke="var(--wx-sun)" stroke-width="3.4" stroke-linecap="round">
+      <path d="M32 7v7M32 50v7M7 32h7M50 32h7M14 14l5 5M45 45l5 5M50 14l-5 5M19 45l-5 5"/>
+    </g>
+    <circle cx="32" cy="32" r="11" fill="var(--wx-sun)"/>
+  </symbol>
+  <symbol id="wx-partly_cloudy" viewBox="0 0 64 64">
+    <g fill="none" stroke="var(--wx-sun)" stroke-width="3" stroke-linecap="round">
+      <path d="M23 8v5M9 23h5M13 12l4 4M34 12l-4 4M13 34l4-4"/>
+    </g>
+    <circle cx="23" cy="23" r="8" fill="var(--wx-sun)"/>
+    <path d="M25 50a8 8 0 0 1-.6-16 12 12 0 0 1 22.6-2.5A9 9 0 0 1 46 50H25Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="wx-cloudy" viewBox="0 0 64 64">
+    <path d="M20 48a10.5 10.5 0 0 1-.7-21A15.5 15.5 0 0 1 49 28a10 10 0 0 1 1.5 20H20Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+  </symbol>
+  <symbol id="wx-fog" viewBox="0 0 64 64">
+    <path d="M20 42a10.5 10.5 0 0 1-.7-21A15.5 15.5 0 0 1 49 22a10 10 0 0 1 1.5 20H20Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+    <g fill="none" stroke="var(--wx-cloud-stroke)" stroke-width="2.6" stroke-linecap="round">
+      <path d="M14 50h36M20 56h26M27 62h16"/>
+    </g>
+  </symbol>
+  <symbol id="wx-drizzle" viewBox="0 0 64 64">
+    <path d="M20 43a10.5 10.5 0 0 1-.7-21A15.5 15.5 0 0 1 49 23a10 10 0 0 1 1.5 20H20Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+    <g fill="none" stroke="var(--wx-water)" stroke-width="2.7" stroke-linecap="round">
+      <path d="M24 50l-1 4M33 50l-1 4M42 50l-1 4"/>
+    </g>
+  </symbol>
+  <symbol id="wx-rain" viewBox="0 0 64 64">
+    <path d="M20 42a10.5 10.5 0 0 1-.7-21A15.5 15.5 0 0 1 49 22a10 10 0 0 1 1.5 20H20Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+    <g fill="none" stroke="var(--wx-water)" stroke-width="2.7" stroke-linecap="round">
+      <path d="M24 49l-2 7M33 49l-2 7M42 49l-2 7"/>
+    </g>
+  </symbol>
+  <symbol id="wx-showers" viewBox="0 0 64 64">
+    <g fill="none" stroke="var(--wx-sun)" stroke-width="2.8" stroke-linecap="round">
+      <path d="M27 9v4M12 25h4M15 14l3 3M39 14l-3 3"/>
+    </g>
+    <circle cx="26" cy="24" r="6.5" fill="var(--wx-sun)"/>
+    <path d="M24 45a9 9 0 0 1-.7-18 13 13 0 0 1 24-2.5A8.5 8.5 0 0 1 46 45H24Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+    <g fill="none" stroke="var(--wx-water)" stroke-width="2.6" stroke-linecap="round">
+      <path d="M26 51l-1 5M35 51l-1 5M44 51l-1 5"/>
+    </g>
+  </symbol>
+  <symbol id="wx-snow" viewBox="0 0 64 64">
+    <path d="M20 43a10.5 10.5 0 0 1-.7-21A15.5 15.5 0 0 1 49 23a10 10 0 0 1 1.5 20H20Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+    <g fill="none" stroke="var(--wx-water)" stroke-width="2.4" stroke-linecap="round">
+      <path d="M25 49v9M21 53h8M22.2 50.2l5.6 5.6M27.8 50.2l-5.6 5.6"/>
+      <path d="M40 49v9M36 53h8M37.2 50.2l5.6 5.6M42.8 50.2l-5.6 5.6"/>
+    </g>
+  </symbol>
+  <symbol id="wx-thunderstorm" viewBox="0 0 64 64">
+    <path d="M20 40a10.5 10.5 0 0 1-.7-21A15.5 15.5 0 0 1 49 20a10 10 0 0 1 1.5 20H20Z" fill="var(--wx-cloud)" stroke="var(--wx-cloud-stroke)" stroke-width="2.4" stroke-linejoin="round"/>
+    <path d="M33 42 25 53h6l-2 8 10-13h-6l4-6Z" fill="var(--wx-bolt)"/>
+    <path d="M20 49l-2 6M47 48l-2 6" fill="none" stroke="var(--wx-water)" stroke-width="2.4" stroke-linecap="round"/>
+  </symbol>
+</svg>
+
+<header class="gallery-bar">
+  <div class="gallery-brand">
+    <span class="mark" aria-hidden="true">NH</span>
+    <div><strong>Integrations pages redesign</strong><span>Design exploration · synthetic data · no production code changed</span></div>
+  </div>
+  <nav class="screen-nav" id="screenNav" aria-label="Mock screen"></nav>
+  <div class="gallery-controls">
+    <div class="seg" role="group" aria-label="Preview viewport">
+      <button type="button" id="viewportDesktop" data-viewport="desktop" aria-pressed="true">Desktop</button>
+      <button type="button" id="viewportMobile" data-viewport="mobile" aria-pressed="false">Mobile 390</button>
+    </div>
+    <button type="button" class="btn" id="themeToggle" aria-pressed="false">Light mode</button>
+  </div>
+</header>
+
+<main class="gallery-main">
+  <section class="intro">
+    <div>
+      <div class="kicker">Integrations · visual exploration</div>
+      <h1>Refined pages, clearer data, friendlier weather</h1>
+      <p>
+        Pick a screen from the bar above, then switch variants to compare options. Every integration page uses the
+        same refined detail shell: type icon, location/provider subtitle, pill tabs and one shared panel language.
+        Weather has three layout options plus three custom SVG icon styles to replace the platform emoji.
+      </p>
+      <div class="status-line">
+        <span class="pill ok">Shared status + icon language</span>
+        <span class="pill warn">Attention surfaced first</span>
+        <span class="pill">Custom SVG weather icons</span>
+        <span class="pill">Split &amp; stacked layouts</span>
+        <span class="pill rec">Mobile preview built in</span>
+      </div>
+    </div>
+    <aside class="intro-side" aria-label="How to review">
+      <h2>How to review</h2>
+      <ul>
+        <li>Use the <strong>screen nav</strong> to inspect base layout, each integration, help and add flows.</li>
+        <li>Switch <strong>variants</strong> above the preview (and weather <strong>layout / icon style</strong>).</li>
+        <li>Try <strong>Mobile 390</strong> and <strong>Light mode</strong> to check responsive and theme behaviour.</li>
+        <li>On Weather, click an <strong>hour</strong> or a <strong>day card</strong> to inspect selected states.</li>
+        <li>On Help, pick a provider in the variant control and search topics.</li>
+      </ul>
+    </aside>
+  </section>
+
+  <section class="screen-overview" id="screenOverview" aria-label="Mock screens"></section>
+
+  <div class="preview-toolbar" id="previewToolbar"></div>
+  <div class="preview-outer">
+    <div class="preview-wrap" id="previewWrap">
+      <div class="preview-frame" id="previewFrame">
+        <div class="app-shell">
+          <aside class="app-sidebar" aria-label="NodeHerder">
+            <div class="app-brand"><span class="mark" aria-hidden="true">NH</span> NodeHerder</div>
+            <nav aria-label="Main">
+              <a class="nav-item" href="#" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-overview"/></svg>Overview</a>
+              <a class="nav-item" href="#" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-home"/></svg>Home</a>
+              <a class="nav-item" href="#" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-devices"/></svg>Devices</a>
+              <a class="nav-item active" href="#" aria-current="page" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-link"/></svg>Integrations</a>
+              <a class="nav-item" href="#" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-bolt"/></svg>Automations</a>
+              <a class="nav-item" href="#" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-bot"/></svg>Assistant</a>
+              <a class="nav-item" href="#" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-settings"/></svg>Settings</a>
+            </nav>
+            <div class="sidebar-spacer"></div>
+            <div class="sidebar-foot"><span class="dot" aria-hidden="true"></span> Hub connected <span class="ver">v1.4.0</span></div>
+          </aside>
+          <div class="app-main">
+            <header class="app-topbar">
+              <button type="button" class="icon-btn mobile-menu-btn" aria-label="Open navigation" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-menu"/></svg></button>
+              <span class="topbar-title" id="topbarTitle">Integrations</span>
+              <div class="topbar-right">
+                <span class="conn-pill"><span class="dot" aria-hidden="true"></span>Connected</span>
+                <button type="button" class="icon-btn" aria-label="Notifications, 2 unread" data-action="mock-link"><svg class="i" aria-hidden="true"><use href="#i-bell"/></svg></button>
+              </div>
+            </header>
+            <div class="app-content" id="screenRoot"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="screen-notes" id="screenNotes"></div>
+
+  <section class="section" id="icon-lab">
+    <h2>Weather icons — three SVG styles</h2>
+    <p>
+      The current emoji glyphs vary by OS and read as decorative stickers next to the rest of the UI. These are
+      consistent 64px SVG symbols reused at every size (18–86px). Style A keeps warm sun, cool cloud and blue rain;
+      Style B is fuller and more illustrative; Style C is monochrome to match the existing line icon registry.
+    </p>
+    <div class="icon-lab-grid" id="iconLabGrid"></div>
+  </section>
+
+  <section class="section" id="compare">
+    <h2>Recommended combination</h2>
+    <p>If you only want to pick a headline direction, this is the combination that reads best across desktop and mobile in the mock.</p>
+    <div class="choice-cards">
+      <article class="choice-card rec">
+        <div class="choice-top"><span class="choice-tag">BASE</span><h3>B1 · Refined inventory + shared detail shell</h3><span class="pill rec">Recommended</span></div>
+        <p>Keep the inventory board that was just adopted, then apply the same polish to every detail page.</p>
+        <ul>
+          <li>Type-tinted icon tile, provider/location meta, pill tabs</li>
+          <li>Consistent panel headers with icon + meta</li>
+          <li>Compact status/health hierarchy on every page</li>
+        </ul>
+      </article>
+      <article class="choice-card rec">
+        <div class="choice-top"><span class="choice-tag">WEATHER</span><h3>W2 · Split weather + Icon style A</h3><span class="pill rec">Recommended</span></div>
+        <p>Sticky current-conditions card on the left, hourly and daily panels on the right. Shorter page, faster scanning.</p>
+        <ul>
+          <li>Large readable temperature and condition</li>
+          <li>Custom duotone SVG sets for all conditions</li>
+          <li>Selected day/hour detail stays inline</li>
+        </ul>
+      </article>
+      <article class="choice-card rec">
+        <div class="choice-top"><span class="choice-tag">HELP</span><h3>H2 · Guided docs with provider card</h3><span class="pill rec">Recommended</span></div>
+        <p>Sticky provider summary and contents rail, with provider notes highlighted above shared guidance.</p>
+        <ul>
+          <li>Each provider route gets its own context card</li>
+          <li>Search filters both provider and common topics</li>
+          <li>Readable topic cards instead of one long list</li>
+        </ul>
+      </article>
+    </div>
+  </section>
+
+  <div class="scene-footer">
+    <span>Static mock: synthetic data, no backend calls, no real household data, no production code changed yet.</span>
+    <span><code>docs/design/mocks/integrations-pages.html</code></span>
+  </div>
+</main>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  const SCREENS = [
+    { id: 'board', label: 'Base layout', icon: 'overview', desc: 'Integrations board + shared detail shell' },
+    { id: 'weather', label: 'Weather', icon: 'sun', desc: 'Layouts, day/hour details, SVG icons' },
+    { id: 'alerts', label: 'Alerts', icon: 'alert', desc: 'Active warning and all-clear states' },
+    { id: 'air', label: 'Air quality', icon: 'air', desc: 'Index hero, pollutants, pollen, hourly' },
+    { id: 'fuel', label: 'Fuel prices', icon: 'fuel', desc: 'Area summary + forecourt price cards' },
+    { id: 'waste', label: 'Bin collections', icon: 'leaf', desc: 'Bin colour cards + schedule status' },
+    { id: 'settings', label: 'Settings shell', icon: 'settings', desc: 'Shared integration settings layout' },
+    { id: 'help', label: 'Help pages', icon: 'help', desc: 'Provider notes + shared guidance' },
+    { id: 'add', label: 'Add integration', icon: 'plus', desc: 'Two-step type → provider dialog' }
+  ];
+
+  const BOARD_ITEMS = [
+    { id: 'garden', type: 'waste_collection', name: 'Garden waste', provider: 'WhenIsBins', place: 'S11 8', summary: 'Next collection Tue 22 Dec · Brown bin', schedule: 'Auto every 6 h · next 18:00', checked: '6 h ago', status: 'stale', tone: 'stale' },
+    { id: 'recycling', type: 'waste_collection', name: 'Recycling', provider: 'WhenIsBins', place: 'S11 8', summary: 'Next collection Tue 29 Dec · Blue bin', schedule: 'Auto every 6 h · next 18:00', checked: '12 min ago', status: 'ready' },
+    { id: 'food', type: 'waste_collection', name: 'Food waste', provider: 'WhenIsBins', place: 'S11 8', summary: 'No upcoming date supplied', schedule: 'Auto every 6 h · paused', checked: 'Yesterday', status: 'disabled' },
+    { id: 'weather', type: 'weather', name: 'Nether Edge weather', provider: 'Open-Meteo', place: 'Nether Edge', summary: '14 °C · Partly cloudy · high 16° / low 8°', schedule: 'Auto every 30 min · next 12:30', checked: '4 min ago', status: 'ready' },
+    { id: 'alerts', type: 'alerts', name: 'South Yorkshire alerts', provider: 'Met Office', place: 'Yorkshire', summary: '1 active warning · Amber rain', schedule: 'Auto every 30 min · next 12:30', checked: '20 min ago', status: 'error', reason: 'Provider timeout', tone: 'error' },
+    { id: 'air', type: 'air_quality', name: 'Air quality', provider: 'Open-Meteo Air Quality', place: 'Nether Edge', summary: 'Moderate · European AQI 42 · PM2.5 12 µg/m³', schedule: 'Auto every 30 min · next 12:10', checked: '11:40', status: 'ready' },
+    { id: 'fuel', type: 'fuel_prices', name: 'Fuel prices', provider: 'UK Fuel Finder', place: 'Sheffield', summary: 'Tesco Extra · 1.2 km · Petrol E10 141.9p/l', schedule: 'Auto every 1 h · next 13:00', checked: '2 h ago', status: 'ready' },
+    { id: 'obs', type: 'wireless_observation', name: 'Enrolled sensors', provider: 'Enrolled sensors', place: 'Home', summary: '8 devices in range', schedule: 'Continuous', checked: 'Just now', status: 'ready', continuous: true }
+  ];
+
+  const TYPES = {
+    weather: { name: 'Weather', icon: 'sun' },
+    air_quality: { name: 'Air quality', icon: 'air' },
+    alerts: { name: 'Severe weather alerts', icon: 'alert' },
+    fuel_prices: { name: 'Fuel prices', icon: 'fuel' },
+    waste_collection: { name: 'Bin collections', icon: 'leaf' },
+    wireless_observation: { name: 'Wireless observation', icon: 'signal' }
+  };
+  const TYPE_ORDER = ['weather', 'air_quality', 'alerts', 'fuel_prices', 'waste_collection', 'wireless_observation'];
+  const STATUS_META = {
+    ready: { label: 'Ready', tone: 'ok', icon: 'check' },
+    stale: { label: 'Needs refreshing', tone: 'warn', icon: 'refresh' },
+    error: { label: 'Error', tone: 'danger', icon: 'alert' },
+    disabled: { label: 'Disabled', tone: 'muted', icon: 'disabled' }
+  };
+
+  const WX_LABELS = {
+    clear: 'Clear', partly_cloudy: 'Partly cloudy', cloudy: 'Cloudy', fog: 'Fog', drizzle: 'Drizzle',
+    rain: 'Rain', snow: 'Snow', showers: 'Showers', thunderstorm: 'Thunderstorm'
+  };
+  const WX_ORDER = ['clear', 'partly_cloudy', 'cloudy', 'fog', 'drizzle', 'rain', 'showers', 'snow', 'thunderstorm'];
+
+  const WEATHER = (function () {
+    const days = [
+      { date: '2026-12-16', title: 'Today', condition: 'partly_cloudy', high: 16, low: 8, rain: 20, wind: 18, uv: 4, sunrise: '07:04', sunset: '16:31', humidity: 72, pressure: 1012, visibility: '18 km' },
+      { date: '2026-12-17', title: 'Thu 17', condition: 'rain', high: 13, low: 7, rain: 80, wind: 24, uv: 2, sunrise: '07:05', sunset: '16:31', humidity: 86, pressure: 1004, visibility: '9 km' },
+      { date: '2026-12-18', title: 'Fri 18', condition: 'showers', high: 11, low: 6, rain: 55, wind: 21, uv: 2, sunrise: '07:06', sunset: '16:32', humidity: 81, pressure: 1008, visibility: '12 km' },
+      { date: '2026-12-19', title: 'Sat 19', condition: 'cloudy', high: 10, low: 5, rain: 25, wind: 14, uv: 1, sunrise: '07:07', sunset: '16:33', humidity: 78, pressure: 1016, visibility: '14 km' },
+      { date: '2026-12-20', title: 'Sun 20', condition: 'clear', high: 9, low: 2, rain: 5, wind: 10, uv: 2, sunrise: '07:08', sunset: '16:34', humidity: 68, pressure: 1024, visibility: '22 km' },
+      { date: '2026-12-21', title: 'Mon 21', condition: 'drizzle', high: 10, low: 4, rain: 60, wind: 17, uv: 1, sunrise: '07:09', sunset: '16:35', humidity: 83, pressure: 1011, visibility: '8 km' },
+      { date: '2026-12-22', title: 'Tue 22', condition: 'fog', high: 8, low: 3, rain: 15, wind: 7, uv: 1, sunrise: '07:10', sunset: '16:36', humidity: 90, pressure: 1020, visibility: '2 km' }
+    ];
+    const baseHours = [
+      ['12:00', 'partly_cloudy', 14, 20], ['13:00', 'partly_cloudy', 15, 15], ['14:00', 'cloudy', 15, 25],
+      ['15:00', 'cloudy', 14, 35], ['16:00', 'cloudy', 13, 45], ['17:00', 'rain', 12, 65],
+      ['18:00', 'rain', 11, 70], ['19:00', 'showers', 11, 55], ['20:00', 'showers', 10, 45],
+      ['21:00', 'cloudy', 10, 30], ['22:00', 'cloudy', 9, 25], ['23:00', 'partly_cloudy', 9, 15],
+      ['00:00', 'clear', 8, 10], ['01:00', 'clear', 8, 10], ['02:00', 'clear', 7, 10],
+      ['03:00', 'partly_cloudy', 7, 15], ['04:00', 'partly_cloudy', 7, 15], ['05:00', 'cloudy', 8, 20],
+      ['06:00', 'cloudy', 8, 25], ['07:00', 'drizzle', 9, 40], ['08:00', 'drizzle', 9, 45],
+      ['09:00', 'cloudy', 10, 30], ['10:00', 'partly_cloudy', 11, 20], ['11:00', 'partly_cloudy', 12, 15]
+    ];
+    return {
+      location: 'Nether Edge, Sheffield', provider: 'Open-Meteo', timezone: 'Europe/London',
+      current: { condition: 'partly_cloudy', temp: 14, feels: 12, humidity: 72, wind: 18, gust: 25, direction: 210, rain: 20, precipitation: 0, uv: 3 },
+      captured: 'Captured 12:00', checked: 'Checked 12:04', freshness: 'fresh',
+      hourly: baseHours.map((h, i) => ({ id: h[0], time: h[0], condition: h[1], temp: h[2], rain: h[3], wind: 15 + (i % 5) * 2, feels: h[2] - 2, humidity: 68 + (i % 7) * 2, uv: i < 5 ? 3 : i < 10 ? 1 : 0 })),
+      daily: days
+    };
+  })();
+
+  /** Synthetic per-day hourly series for the mock, derived from that day's high/low/condition. */
+  function weatherHoursForDay(day, dayIndex) {
+    const hours = [];
+    for (let hour = 0; hour < 24; hour++) {
+      const time = String(hour).padStart(2, '0') + ':00';
+      let condition = day.condition;
+      if (day.condition === 'partly_cloudy' && (hour < 7 || hour > 20)) condition = 'clear';
+      if (day.condition === 'showers' && (hour < 8 || hour > 19)) condition = 'cloudy';
+      if (day.condition === 'drizzle' && (hour < 6 || hour > 20)) condition = 'cloudy';
+      if (day.condition === 'rain' && (hour < 6 || hour > 21)) condition = 'cloudy';
+      if (day.condition === 'fog' && hour > 21) condition = 'cloudy';
+      const curve = Math.max(0, Math.sin(((hour - 5) / 14) * Math.PI));
+      const temp = Math.round(day.low + (day.high - day.low) * curve);
+      const rainFactor = day.rain === 0 ? 0 : Math.max(0.35, 0.55 + 0.45 * Math.sin((hour + dayIndex) * 0.55));
+      const rain = Math.min(100, Math.round(day.rain * rainFactor));
+      const wind = Math.max(2, Math.round(day.wind * (0.75 + 0.25 * Math.sin((hour + 3) * 0.4))));
+      const uv = hour >= 9 && hour <= 15 ? Math.max(1, Math.round(day.uv * Math.sin(((hour - 8) / 8) * Math.PI))) : 0;
+      const humidity = Math.min(98, Math.max(35, day.humidity + Math.round(6 * Math.cos(((hour - 4) / 24) * Math.PI * 2))));
+      hours.push({ id: time, time, condition, temp, rain, wind, feels: temp - 2, humidity, uv });
+    }
+    return hours;
+  }
+
+  const AIR = {
+    location: 'Nether Edge, Sheffield', provider: 'Open-Meteo Air Quality', timezone: 'Europe/London',
+    category: 'Moderate', index: 42, family: 'European AQI', tone: 'moderate',
+    pollutants: [
+      { label: 'PM2.5', value: '12 µg/m³', icon: 'drop' }, { label: 'PM10', value: '18 µg/m³', icon: 'drop' },
+      { label: 'Ozone', value: '64 µg/m³', icon: 'air' }, { label: 'NO₂', value: '21 µg/m³', icon: 'air' },
+      { label: 'SO₂', value: '4 µg/m³', icon: 'air' }, { label: 'CO', value: '220 µg/m³', icon: 'air' }
+    ],
+    pollen: [
+      { label: 'Grass', value: 3, level: 'Moderate', tone: 'warn' },
+      { label: 'Birch', value: 1, level: 'Low', tone: 'good' },
+      { label: 'Alder', value: 0, level: 'None', tone: '' }
+    ],
+    hourly: [
+      ['12:00', 12, 18], ['13:00', 12, 17], ['14:00', 11, 16], ['15:00', 11, 16],
+      ['16:00', 10, 15], ['17:00', 10, 15], ['18:00', 9, 14], ['19:00', 9, 14],
+      ['20:00', 8, 13], ['21:00', 8, 13], ['22:00', 8, 12], ['23:00', 7, 12]
+    ].map((row) => ({ time: row[0], pm25: row[1], pm10: row[2] })),
+    captured: 'Captured 11:00', checked: 'Last checked 11:40'
+  };
+
+  const ALERTS = {
+    provider: 'Met Office', area: 'South Yorkshire', captured: 'Captured 12:00', checked: 'Last checked 12:20',
+    warning: {
+      severity: 'Moderate', tone: 'moderate', level: 'Amber', type: 'Rain',
+      headline: 'Amber warning of rain for South Yorkshire',
+      from: 'Tue 16 Dec, 18:00', until: 'Wed 17 Dec, 09:00',
+      areas: ['Sheffield', 'Rotherham', 'Barnsley', 'Doncaster'],
+      description: 'Persistent rain is expected to bring some flooding and disruption. Spray and flooding on roads will make journey times longer, and some communities may see power cuts and loss of other services.',
+      instruction: 'Plan ahead, allow extra travel time and avoid driving through flood water. Check local flood warnings and follow advice from emergency services.'
+    }
+  };
+
+  const FUEL = {
+    provider: 'UK Fuel Finder', area: 'S11 8', radius: '5 km', captured: 'Captured 10:15', checked: 'Last checked 10:20',
+    stations: [
+      { id: 'tesco', name: 'Tesco Extra', address: 'Abbeydale Road, Sheffield', postcode: 'S7 1FS', distance: '1.2 km', nearest: true,
+        prices: [{ grade: 'Petrol E10', value: '141.9p/l', updated: 'Updated 2 h ago' }, { grade: 'Diesel B7', value: '146.9p/l', updated: 'Updated 2 h ago' }, { grade: 'Super E5', value: '154.9p/l', updated: 'Updated 2 h ago' }] },
+      { id: 'sainsburys', name: "Sainsbury's", address: 'Archer Road, Sheffield', postcode: 'S8 0TD', distance: '1.8 km',
+        prices: [{ grade: 'Petrol E10', value: '143.9p/l', updated: 'Updated 3 h ago' }, { grade: 'Diesel B7', value: '148.9p/l', updated: 'Updated 3 h ago' }] },
+      { id: 'esso', name: 'Esso', address: 'Chesterfield Road, Sheffield', postcode: 'S8 0GA', distance: '2.4 km',
+        prices: [{ grade: 'Petrol E10', value: '145.9p/l', updated: 'Updated 5 h ago' }, { grade: 'Diesel B7', value: '150.9p/l', updated: 'Updated 5 h ago' }, { grade: 'Super E5', value: '159.9p/l', updated: 'Updated 5 h ago' }] }
+    ]
+  };
+
+  const WASTE = {
+    provider: 'WhenIsBins', postcode: 'S11 8', status: 'Saved schedule', checked: 'Checked 12 min ago', lastChecked: 'Tue 16 Dec, 12:10', source: 'Tue 16 Dec, 12:05',
+    services: [
+      { id: 'black', title: 'Black bin', colour: 'black', css: '#343e48', subtitle: 'General waste', date: 'Tue 22 Dec', label: 'Next collection', later: ['Tue 5 Jan', 'Tue 19 Jan'] },
+      { id: 'blue', title: 'Blue bin', colour: 'blue', css: '#307fbd', subtitle: 'Recycling', date: 'Tue 29 Dec', label: 'Next collection', later: ['Tue 12 Jan', 'Tue 26 Jan'] },
+      { id: 'brown', title: 'Brown bin', colour: 'brown', css: '#95633e', subtitle: 'Garden waste', date: 'No upcoming date supplied', label: 'Next collection', later: [], note: 'This service requires a subscription. Check that your address is subscribed.' }
+    ]
+  };
+
+  const OBSERVATION = {
+    headline: '8 devices in range', hidden: 0, statusNote: null,
+    sources: [
+      { id: 'hallway', name: 'Hallway sensor', status: 'Reporting', advertisements: '1,240', decoded: '820', dropped: '0' },
+      { id: 'landing', name: 'Landing sensor', status: 'Reporting', advertisements: '860', decoded: '605', dropped: '0' }
+    ],
+    observed: 'Observed just now'
+  };
+
+  const COMMON_HELP = [
+    { id: 'start', title: 'Set up an integration', icon: 'plus', paragraphs: [
+      'Open Integrations, choose Add integration, select an integration type and provider, then complete its setup. Give the saved integration a name you will recognise later.',
+      'A provider may take a moment to accept or finish a lookup. Check status continues the same operation; Refresh retrieves newer data and never changes the saved setup.'
+    ] },
+    { id: 'files', title: 'Where changes are saved', icon: 'book', paragraphs: [
+      'Configure operations edits the provider, not a saved integration. Form and YAML edit the same host configuration file. Saving validates the file and applies it to every integration using that provider.',
+      'Setup choices, provider references, credentials and results are stored privately in the data volume. They are not added to the provider configuration file.'
+    ] },
+    { id: 'values', title: 'Choose where request values come from', icon: 'settings', paragraphs: [
+      'Provider field is the parameter name the external API expects. Use this value chooses the information to send: for example a search term entered in Setup or an option selected in Setup.',
+      'A saved provider reference is collected from an earlier response and reused automatically. A fixed value is a constant included in the shareable file; do not put a token or personal location there.'
+    ] },
+    { id: 'steps', title: 'How the requests connect', icon: 'signal', paragraphs: [
+      'Requests have names you choose. Setup selects which named request performs the initial lookup, which one retrieves the selected result, and which one checks its status. Refresh selects the request that reads updated data.',
+      'The initial lookup cannot use a value saved by a later request. Validation explains missing or unavailable values before any configuration is saved.'
+    ] },
+    { id: 'fields', title: 'Map the response fields', icon: 'link', paragraphs: [
+      'A field location points to a value in the provider response. /items means a list, /name means a value inside each item, and /result selects a nested section.',
+      'These locations use JSON Pointer: a slash separates each level. If the provider moves a field into another object, update its location, for example /details/name.'
+    ] },
+    { id: 'repair', title: 'Repair a changed URL or response', icon: 'refresh', paragraphs: [
+      'For a changed provider address, edit Provider URL. For a changed endpoint, open its request and edit the URL path or parameters. For a renamed response field, update its field location or saved values.',
+      'Validate checks the configuration without sending a request. Save changes applies it. Then open an existing integration and choose Refresh to check the provider. A failed refresh keeps the last successful result.'
+    ] },
+    { id: 'errors', title: 'Understand status and errors', icon: 'alert', paragraphs: [
+      'Pending means the provider has accepted the lookup but has not finished it. Check status continues it. A request limit includes the next time you can try; repeated clicks do not bypass it.',
+      'An old schedule stays visible after a failed refresh. Last checked is when NodeHerder checked the provider; provider verification is the source’s own timestamp.'
+    ] }
+  ];
+
+  const HELP_PROVIDERS = [
+    { id: 'weather-open-meteo', label: 'Weather · Open-Meteo', type: 'Weather', provider: 'Open-Meteo', icon: 'sun', tone: 'info',
+      summary: 'Free hosted weather data with location search and no API key. Choose the exact location to match your area.',
+      facts: ['No credential', 'Worldwide', 'Scheduled refresh'],
+      topics: [{ id: 'weather-setup', title: 'Weather setup', icon: 'sun', paragraphs: [
+        'Location search and forecast coverage depend on the selected provider. Choose the result that matches your exact area.',
+        'Weather results show current conditions and the forecast returned by that provider.',
+        'Refresh updates the forecast. Provider update frequency and forecast range vary, so use the checked time and freshness shown with the result rather than assuming live data.'
+      ] }] },
+    { id: 'weather-met-office', label: 'Weather · Met Office', type: 'Weather', provider: 'Met Office', icon: 'sun', tone: 'info',
+      summary: 'UK conditions and forecasts from the Met Office DataHub. Save the API key before searching.',
+      facts: ['API key required', 'UK only', 'Daily limits'],
+      topics: [{ id: 'weather-setup', title: 'Met Office weather setup', icon: 'sun', paragraphs: [
+        'Met Office weather covers the United Kingdom. Use a UK town or postcode and choose the matching location.',
+        'Save the DataHub API key in Setup before searching. Weather results show current conditions and the forecast returned by the provider.',
+        'Refresh updates the forecast. Use the checked time and freshness shown with the result rather than assuming live data.'
+      ] }] },
+    { id: 'alerts-met-office', label: 'Alerts · Met Office', type: 'Severe weather alerts', provider: 'Met Office', icon: 'alert', tone: 'warn',
+      summary: 'UK weather warnings from the Met Office. Warnings are active warnings at the time of the check.',
+      facts: ['API key required', 'UK only', 'Active warnings'],
+      topics: [{ id: 'weather-alerts-setup', title: 'Weather alert setup', icon: 'alert', paragraphs: [
+        'Met Office Warnings covers the United Kingdom. Enter a UK town or postcode and choose the matching location.',
+        'Warnings are the provider’s active warnings at the time of the check. “No active warnings” is a valid result, not a failure.',
+        'Refresh checks the same saved location for newer warnings. Warning text is shown as supplied by the provider; follow official local guidance during an emergency.'
+      ] }] },
+    { id: 'alerts-nws', label: 'Alerts · National Weather Service', type: 'Severe weather alerts', provider: 'National Weather Service', icon: 'alert', tone: 'warn',
+      summary: 'US severe-weather warnings from the National Weather Service. UK postcodes do not return results.',
+      facts: ['No credential', 'US only', 'Active warnings'],
+      topics: [{ id: 'weather-alerts-setup', title: 'Weather alert setup', icon: 'alert', paragraphs: [
+        'National Weather Service covers the United States. Enter a US town or ZIP code; UK postcodes do not return results.',
+        'Warnings are the provider’s active warnings at the time of the check. “No active warnings” is a valid result, not a failure.',
+        'Refresh checks the same saved location for newer warnings. Follow official local guidance during an emergency.'
+      ] }] },
+    { id: 'air-quality', label: 'Air quality · Open-Meteo', type: 'Air quality', provider: 'Open-Meteo Air Quality', icon: 'air', tone: 'good',
+      summary: 'CAMS-based pollution and pollen readings. Data can lag the current hour.',
+      facts: ['No credential', 'Worldwide', 'Pollutants + pollen'],
+      topics: [{ id: 'air-quality-setup', title: 'Air quality setup', icon: 'air', paragraphs: [
+        'Search for a town or postcode and choose the exact location. Results show the pollutants returned by the provider and, when available, pollen levels.',
+        'Air-quality readings are provider estimates and can lag the current hour. Refresh updates the snapshot; use the checked time and freshness shown with the readings.'
+      ] }] },
+    { id: 'fuel', label: 'Fuel prices · UK Fuel Finder', type: 'Fuel prices', provider: 'UK Fuel Finder', icon: 'fuel', tone: 'info',
+      summary: 'Nationwide forecourt prices from the GOV.UK Fuel Finder service.',
+      facts: ['OAuth client', 'UK only', 'Multi-minute first sync'],
+      topics: [{ id: 'fuel-prices-setup', title: 'Fuel prices setup', icon: 'fuel', paragraphs: [
+        'Enter a UK town or postcode and choose the exact search area. Results list the nearest forecourts within the provider radius, with the grades and prices each station returns.',
+        'The provider publishes nationwide data in pages, so the first collection can take a few minutes. Later refreshes use the saved schedule; each price also shows when that grade was last updated.',
+        'Fuel Finder requires OAuth client credentials. Save them in Setup before searching; they are stored privately and sent only to the provider’s token endpoint.'
+      ] }] },
+    { id: 'waste', label: 'Bin collections · WhenIsBins', type: 'Bin collections', provider: 'WhenIsBins', icon: 'leaf', tone: 'good',
+      summary: 'UK council collection lookup by postcode and address.',
+      facts: ['No credential', 'UK only', 'Calendar dates'],
+      topics: [{ id: 'waste-collection-setup', title: 'Bin collection setup', icon: 'leaf', paragraphs: [
+        'Choose the provider for your area, enter the postcode, and select the exact address. The provider returns the collection schedule for that address.',
+        'Collection dates are calendar dates. A missing date or an empty list does not prove a collection was cancelled. Refresh asks the provider for newer dates, and the saved schedule can also refresh automatically.'
+      ] }] },
+  ];
+
+  const SCREEN_META = {
+    board: {
+      title: 'Base layout', sub: 'Integrations board & shared shell',
+      notes: {
+        strengths: [
+          'Shared detail shell: type icon tile, provider/location subtitle, pill tabs with icons',
+          'Consistent panel language (icon + title + meta) used by every integration page',
+          'B1 keeps the adopted inventory; B2 adds glanceable health tiles as filter shortcuts',
+          'Board rows keep result, schedule, status and actions aligned with clearer type icons'
+        ],
+        tradeoffs: [
+          'B2 health tiles add a little vertical height on desktop and two rows on mobile',
+          'Board polish is intentionally restrained so the list stays the primary surface'
+        ],
+        changes: [
+          'Add shared IntegrationShell/panel primitives in frontend components',
+          'Refine ConnectionsPage header/type rail/row styling without changing filters or layout editing',
+          'Extend IntegrationSections with icon tabs and active pill treatment'
+        ]
+      }
+    },
+    weather: {
+      title: 'Weather', sub: 'Three layouts + three SVG icon styles',
+      notes: {
+        strengths: [
+          'Custom SVG icons replace OS-dependent emoji at every size',
+          'W1 focus hero: one big card + stats, then hourly and daily panels',
+          'W2 split dashboard: sticky current card left, hourly + daily right; shortest scroll',
+          'W3 sky hero: atmospheric gradient card with current conditions and stats',
+          'Clicking a day shows that day’s summary, stats and its own hourly strip; clicking an hour expands inline detail',
+          'Day navigation offers Today, previous/next day and a Next 24 hours reset; the day cards remain available below'
+        ],
+        tradeoffs: [
+          'W2 uses less vertical space but needs a wider desktop content column',
+          'W3 is the most expressive; the gradient needs contrast checks in every theme',
+          'Duotone style A is warmer; monochrome style C matches the existing icon registry'
+        ],
+        changes: [
+          'Add WeatherIcon SVG component with condition mapping and size prop',
+          'Refactor WeatherResults into current/hourly/daily panels following chosen layout',
+          'Keep selected-day state mapped to the current forecast; reset on refresh/unknown date',
+          'Replace emoji weatherIcon() usage in Home/widgets with the shared SVG component'
+        ]
+      }
+    },
+    alerts: {
+      title: 'Weather alerts', sub: 'Status hero + severity cards',
+      notes: {
+        strengths: [
+          'Status hero answers “is anything in force?” before reading details',
+          'Active warning cards lead with severity, level and type chips',
+          'Time window, affected areas and “What to do” instruction are clearly grouped',
+          'All-clear state uses a calm green check instead of an empty blank panel'
+        ],
+        tradeoffs: [
+          'Stacked and split variants share the same card; split helps with several warnings',
+          'Warning text remains provider-supplied and is not reinterpreted'
+        ],
+        changes: [
+          'Restyle AlertsResults with status hero and severity-bordered warning cards',
+          'Keep all provider fields and timestamps; add icon + text severity tags'
+        ]
+      }
+    },
+    air: {
+      title: 'Air quality', sub: 'Index hero, pollutant tiles, pollen and hourly strip',
+      notes: {
+        strengths: [
+          'Category tone, index and index family are promoted into a readable hero',
+          'Pollutants become scannable icon tiles with consistent units',
+          'Pollen gets its own compact panel with plain-language levels',
+          'Hourly strip shows PM2.5 and PM10 values without heavy charting'
+        ],
+        tradeoffs: [
+          'Scale bar is illustrative; it must use provider category thresholds, not invented cutoffs',
+          'Split variant keeps hero + pollen sticky while long pollutant lists scroll'
+        ],
+        changes: [
+          'Restyle AirQualityResults to match shared panel and hero tokens',
+          'Add category-coloured hero badge and icon-labelled pollutant tiles'
+        ]
+      }
+    },
+    fuel: {
+      title: 'Fuel prices', sub: 'Area summary + station price cards',
+      notes: {
+        strengths: [
+          'Search area, radius and station count are visible at a glance',
+          'Each station card leads with name/address/distance and keeps prices separate',
+          'Cheapest grade gets a subtle accent without hiding other grades',
+          'Split variant keeps the search summary visible while stations scroll'
+        ],
+        tradeoffs: [
+          'Price tiles still wrap on narrow cards; test long grade labels',
+          'Pagination stays explicit above and below the list'
+        ],
+        changes: [
+          'Refine FuelResults cards and summary panel; keep pager and price formatting',
+          'Tag the nearest station and highlight the lowest supplied price'
+        ]
+      }
+    },
+    waste: {
+      title: 'Bin collections', sub: 'Colour-led collection cards + status panel',
+      notes: {
+        strengths: [
+          'Bin colour is used as a clear accent without relying on colour alone',
+          'Next collection date is the largest text on each card, with later dates below',
+          'Status/details disclosure stays available but secondary',
+          'Split variant puts schedule evidence beside the collection cards'
+        ],
+        tradeoffs: [
+          'Black/brown bins need sufficient accent contrast in dark mode',
+          'Cards keep boxed grid layout so wrapped service names stay aligned'
+        ],
+        changes: [
+          'Restyle WasteScheduleResults cards and status panel',
+          'Reuse existing WasteBinIcon and provider freshness semantics unchanged'
+        ]
+      }
+    },
+    observation: {
+      title: 'Wireless observation', sub: 'Radar hero + source counts',
+      notes: {
+        strengths: [
+          'Live count is the headline with an obvious Open radar action',
+          'Source rows show reporting status and heard/decoded counts clearly',
+          'Packet totals remain in a disclosure for diagnosis, not as headline results',
+          'Empty/silent state copy stays owned by the existing domain summary'
+        ],
+        tradeoffs: [
+          'Decorative radar rings must remain aria-hidden and low contrast',
+          'No refresh action: page stays continuous and links to the radar'
+        ],
+        changes: [
+          'Add radar hero presentation around existing census summary/notes',
+          'Move source and packet details into scannable rows/disclosure'
+        ]
+      }
+    },
+    settings: {
+      title: 'Integration settings', sub: 'Shared settings shell',
+      notes: {
+        strengths: [
+          'Observing toggle remains the first primary control with plain-language help',
+          'Provider, address, refresh schedule and credentials use consistent panel sections',
+          'Destructive remove action is separated in a danger panel',
+          'Same shell works for continuous local providers without empty address/schedule rows'
+        ],
+        tradeoffs: [
+          'Grouped panels add slightly more padding than a single card',
+          'Existing validation and dirty-state behaviour remain unchanged'
+        ],
+        changes: [
+          'Restyle ConnectionSettings into shared panels with consistent spacing',
+          'Keep all existing controls, labels and save semantics'
+        ]
+      }
+    },
+    help: {
+      title: 'Help pages', sub: 'Per-provider guidance + shared topics',
+      notes: {
+        strengths: [
+          'Provider context card identifies the exact page (type + provider + facts)',
+          'H1 simple article for mobile-first reading; H2 guided docs with sticky sidebar',
+          'Provider-specific topics are highlighted before shared guidance',
+          'Search filters provider and common topics together; anchors jump to topics'
+        ],
+        tradeoffs: [
+          'H2 sidebar adds width; it collapses cleanly at 760px container width',
+          'Provider facts must come from presentation metadata, not hardcoded view copy'
+        ],
+        changes: [
+          'Add provider context card and grouped topic sections to IntegrationsHelp',
+          'Expose search results count and sticky contents rail; keep existing help topic contracts'
+        ]
+      }
+    },
+    add: {
+      title: 'Add integration', sub: 'Two-step type → provider dialog',
+      notes: {
+        strengths: [
+          'Type cards get distinct icon tiles, clearer descriptions and configured/provider meta',
+          'Provider rows keep region, credential, refresh and origin visible before setup',
+          'Step labels and Back/Reload providers remain explicit',
+          'Unavailable providers stay visible with disabled Set up action'
+        ],
+        tradeoffs: [
+          'Type cards are slightly taller; still fit two columns in the dialog',
+          'No change to catalog availability or setup flow semantics'
+        ],
+        changes: [
+          'Restyle IntegrationCatalog type cards and provider rows to match shell primitives',
+          'Keep existing two-step flow, focus trap and action semantics'
+        ]
+      }
+    }
+  };
+
+  const state = {
+    screen: 'board',
+    theme: 'dark',
+    viewport: 'desktop',
+    boardVariant: 'a',
+    weatherLayout: 'w2',
+    weatherIcons: 'a',
+    weatherDay: null,
+    weatherHour: null,
+    alertsVariant: 'a',
+    alertsState: 'active',
+    airVariant: 'a',
+    fuelVariant: 'a',
+    wasteVariant: 'a',
+    observationVariant: 'a',
+    helpVariant: 'h2',
+    helpProvider: 'weather-open-meteo',
+    helpQuery: '',
+    addStep: '1'
+  };
+
+  function esc(value) {
+    return String(value == null ? '' : value)
+      .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+  }
+  function icon(name, cls) {
+    return '<svg class="i' + (cls ? ' ' + cls : '') + '" aria-hidden="true"><use href="#i-' + name + '"></use></svg>';
+  }
+  function wx(condition, cls) {
+    const id = WX_LABELS[condition] ? 'wx-' + condition : 'wx-cloudy';
+    return '<svg class="wx' + (cls ? ' ' + cls : '') + '" viewBox="0 0 64 64" aria-hidden="true"><use href="#' + id + '"></use></svg>';
+  }
+  function typeOf(id) { return TYPES[id] || { name: 'Integration', icon: 'link' }; }
+  function toast(message) {
+    const el = document.getElementById('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(toast._timer);
+    toast._timer = setTimeout(() => el.classList.remove('show'), 1800);
+  }
+
+  // ---------- Shared shell helpers ----------
+  function detailShell(o) {
+    const tabs = [
+      { label: 'Results', icon: 'chart' },
+      { label: 'Settings', icon: 'settings' },
+      { label: 'Help', icon: 'help' }
+    ];
+    return (
+      '<div class="detail-page">' +
+        '<a class="back-link" href="#" data-action="mock-link">' + icon('arrow-left') + 'Integrations</a>' +
+        '<header class="detail-head">' +
+          '<div class="detail-title-wrap">' +
+            '<span class="detail-icon ' + (o.tone ? 'type-' + o.tone : '') + '">' + (o.wxIcon ? wx(o.wxIcon.condition, '') : icon(o.icon || 'link')) + '</span>' +
+            '<div><h1>' + esc(o.title) + '</h1><p class="detail-sub">' + esc(o.subtitle) + '</p></div>' +
+          '</div>' +
+          '<div class="detail-actions">' + (o.actions || '') + '</div>' +
+        '</header>' +
+        '<nav class="tabs" aria-label="Integration sections">' +
+          tabs.map((tab) =>
+            '<a href="#" class="tab' + (o.activeTab === tab.label ? ' active' : '') + '" data-action="mock-link" aria-current="' + (o.activeTab === tab.label ? 'page' : 'false') + '">' +
+              icon(tab.icon) + tab.label +
+            '</a>'
+          ).join('') +
+        '</nav>' +
+        '<div class="tab-content">' + o.content + '</div>' +
+      '</div>'
+    );
+  }
+  function panel(o) {
+    return (
+      '<section class="panel' + (o.className ? ' ' + o.className : '') + '">' +
+        (o.title ? '<div class="panel-head">' + (o.icon ? '<span class="panel-icon">' + icon(o.icon) + '</span>' : '') + '<h2>' + esc(o.title) + '</h2>' + (o.meta ? '<span class="panel-meta">' + o.meta + '</span>' : '') + '</div>' : '') +
+        o.body +
+      '</section>'
+    );
+  }
+  function stat(label, value, iconName) {
+    return '<div class="stat-tile"><span class="stat-label">' + (iconName ? icon(iconName) : '') + esc(label) + '</span><strong>' + esc(value) + '</strong></div>';
+  }
+  function metric(label, value, iconName, sub) {
+    return '<div class="metric-tile"><span class="metric-label">' + (iconName ? icon(iconName) : '') + esc(label) + '</span><strong>' + esc(value) + '</strong>' + (sub ? '<small>' + esc(sub) + '</small>' : '') + '</div>';
+  }
+  function statusPill(item) {
+    const meta = STATUS_META[item.status] || STATUS_META.ready;
+    return '<span class="status-pill ' + meta.tone + '">' + icon(meta.icon) + esc(meta.label) + '</span>';
+  }
+
+  // ---------- Board ----------
+  function renderBoard() {
+    const items = BOARD_ITEMS;
+    const counts = { all: items.length, ready: 0, attention: 0, disabled: 0 };
+    for (const item of items) {
+      if (item.status === 'stale' || item.status === 'error') counts.attention++;
+      else if (item.status === 'disabled') counts.disabled++;
+      else counts.ready++;
+    }
+    const groups = TYPE_ORDER.map((typeId) => ({ id: typeId, ...typeOf(typeId), items: items.filter((item) => item.type === typeId) })).filter((group) => group.items.length);
+    const typeCounts = groups.map((group) => ({ ...group, attention: group.items.filter((i) => i.status === 'stale' || i.status === 'error').length }));
+    const variant = state.boardVariant;
+
+    const header =
+      '<header class="page-head">' +
+        '<div>' +
+          '<h1>Integrations</h1>' +
+          '<p class="page-sub">' + counts.all + ' integrations · ' + counts.ready + ' ready · ' + counts.attention + ' need attention · ' + counts.disabled + ' disabled</p>' +
+        '</div>' +
+        '<div class="page-actions">' +
+          '<button type="button" class="btn" data-action="mock-link">' + icon('edit') + 'Edit layout</button>' +
+          '<button type="button" class="btn primary" data-action="mock-link">' + icon('plus') + 'Add integration</button>' +
+        '</div>' +
+      '</header>';
+
+    const healthTiles = variant === 'b'
+      ? '<div class="health-tiles" role="group" aria-label="Integration health">' +
+          '<button type="button" class="health-tile" aria-pressed="true"><span class="health-icon">' + icon('link') + '</span><span><b>' + counts.all + '</b><span>All integrations</span></span></button>' +
+          '<button type="button" class="health-tile attention" aria-pressed="false"><span class="health-icon">' + icon('alert') + '</span><span><b>' + counts.attention + '</b><span>Needs attention</span></span></button>' +
+          '<button type="button" class="health-tile ready" aria-pressed="false"><span class="health-icon">' + icon('check') + '</span><span><b>' + counts.ready + '</b><span>Ready</span></span></button>' +
+          '<button type="button" class="health-tile disabled" aria-pressed="false"><span class="health-icon">' + icon('disabled') + '</span><span><b>' + counts.disabled + '</b><span>Disabled</span></span></button>' +
+        '</div>'
+      : '';
+
+    const banner =
+      '<section class="attention-banner" aria-label="Integrations needing attention">' +
+        '<span class="banner-icon">' + icon('alert') + '</span>' +
+        '<div class="banner-copy"><strong>' + counts.attention + ' integrations need attention</strong>' +
+          '<span class="banner-details">South Yorkshire alerts failed to refresh (Provider timeout) · Garden waste has not refreshed for 6 h</span></div>' +
+        '<button type="button" class="btn sm" data-action="mock-link">Review</button>' +
+      '</section>';
+
+    const rail =
+      '<nav class="type-rail" aria-label="Integration types">' +
+        '<button type="button" class="rail-item" aria-pressed="true"><span class="rail-icon">' + icon('link') + '</span><span class="rail-label">All integrations</span><span class="count">' + counts.all + '</span></button>' +
+        typeCounts.map((group) =>
+          '<button type="button" class="rail-item" aria-pressed="false"><span class="rail-icon">' + icon(group.icon) + '</span><span class="rail-label">' + esc(group.name) + '</span>' +
+            (group.attention ? '<span class="rail-alert">' + icon('alert') + group.attention + '</span>' : '') +
+            '<span class="count">' + group.items.length + '</span></button>'
+        ).join('') +
+        '<div class="rail-divider" aria-hidden="true"></div>' +
+        '<button type="button" class="rail-item" aria-pressed="false"><span class="rail-icon">' + icon('eye-off') + '</span><span class="rail-label">Hidden</span><span class="count">1</span></button>' +
+      '</nav>';
+
+    const desktopToolbar =
+      '<div class="toolbar c-desktop-toolbar">' +
+        '<div class="toolbar-row">' +
+          '<label class="search-box"><span class="sr-only">Search integrations</span>' + icon('search') + '<input type="search" placeholder="Search name, provider or postcode" autocomplete="off" /></label>' +
+          '<div class="status-chips" role="group" aria-label="Filter by status">' +
+            '<button type="button" class="chip" aria-pressed="true">All <span class="count">' + counts.all + '</span></button>' +
+            '<button type="button" class="chip attention-chip" aria-pressed="false">Needs attention <span class="count">' + counts.attention + '</span></button>' +
+            '<button type="button" class="chip" aria-pressed="false">Ready <span class="count">' + counts.ready + '</span></button>' +
+            '<button type="button" class="chip" aria-pressed="false">Disabled <span class="count">' + counts.disabled + '</span></button>' +
+          '</div>' +
+        '</div>' +
+        '<div class="toolbar-meta"><span>' + counts.all + ' configured integrations</span><span>Updated just now</span></div>' +
+      '</div>';
+
+    const mobileToolbar =
+      '<div class="c-mobile-toolbar">' +
+        '<label class="search-box"><span class="sr-only">Search integrations</span>' + icon('search') + '<input type="search" placeholder="Search name, provider or postcode" autocomplete="off" /></label>' +
+        '<div class="c-mobile-filters">' +
+          '<label class="c-mobile-select"><span class="sr-only">Filter by type</span><select><option>All types (' + counts.all + ')</option>' + typeCounts.map((g) => '<option>' + esc(g.name) + ' (' + g.items.length + ')</option>').join('') + '</select></label>' +
+          '<label class="c-mobile-select"><span class="sr-only">Filter by status</span><select><option>All statuses (' + counts.all + ')</option><option>Needs attention (' + counts.attention + ')</option><option>Ready (' + counts.ready + ')</option><option>Disabled (' + counts.disabled + ')</option></select></label>' +
+          '<button type="button" class="icon-btn c-mobile-hidden" aria-label="Hidden integrations (1)">' + icon('eye-off') + '</button>' +
+        '</div>' +
+        '<div class="toolbar-meta"><span>' + counts.all + ' configured integrations</span><span>Updated just now</span></div>' +
+      '</div>';
+
+    const rows = groups.map((group) =>
+      '<section class="inv-group" aria-label="' + esc(group.name) + '">' +
+        '<h2 class="inv-group-row">' + icon(group.icon) + '<span>' + esc(group.name) + '</span><span class="group-count">' + group.items.length + '</span></h2>' +
+        group.items.map((item) =>
+          '<article class="inv-row tone-' + item.status + '">' +
+            '<div class="inv-name"><span class="inv-icon">' + icon(typeOf(item.type).icon) + '</span>' +
+              '<div class="inv-name-copy"><h3><a href="#" class="row-link" data-action="mock-link">' + esc(item.name) + '</a></h3>' +
+              '<span class="provider">' + esc(item.provider) + (item.place ? ' · ' + esc(item.place) : '') + '</span></div></div>' +
+            '<div class="inv-result"><p class="result-main">' + esc(item.summary) + '</p><p class="result-meta">' + esc(item.schedule) + '</p></div>' +
+            '<div class="inv-status">' + statusPill(item) + (item.reason ? '<span class="reason-danger">' + esc(item.reason) + '</span>' : '') + '<span class="checked">Checked ' + esc(item.checked) + '</span></div>' +
+            '<div class="inv-actions">' +
+              (!item.continuous && item.status !== 'disabled' ? '<button type="button" class="btn sm" data-action="mock-link">' + icon(item.status === 'error' ? 'refresh' : 'refresh') + (item.status === 'error' ? 'Retry' : 'Refresh') + '</button>' : '') +
+              '<button type="button" class="icon-btn" aria-label="Open ' + esc(item.name) + ' settings" title="Settings" data-action="mock-link">' + icon('settings') + '</button>' +
+            '</div>' +
+          '</article>'
+        ).join('') +
+      '</section>'
+    ).join('');
+
+    const table = '<div class="inv-table"><div class="inv-head" aria-hidden="true"><span>Integration</span><span>Current result</span><span>Status</span><span>Actions</span></div>' + rows + '</div>';
+
+    return (
+      header + healthTiles + banner +
+      '<div class="split-layout">' + rail +
+        '<div class="inventory-pane">' + desktopToolbar + mobileToolbar + table + '</div>' +
+      '</div>'
+    );
+  }
+
+  // ---------- Weather ----------
+  function weatherStatsCurrent() {
+    const c = WEATHER.current;
+    return [
+      ['Feels like', c.feels + ' °C', 'thermo'],
+      ['Rain chance', c.rain + '%', 'umbrella'],
+      ['Humidity', c.humidity + '%', 'drop'],
+      ['Wind', c.wind + ' km/h', 'wind'],
+      ['Gusts', c.gust + ' km/h', 'wind'],
+      ['UV index', String(c.uv), 'sun']
+    ];
+  }
+  function weatherStatTile(label, value, iconName) {
+    return '<div class="stat-tile"><span class="stat-label">' + icon(iconName) + esc(label) + '</span><strong>' + esc(value) + '</strong></div>';
+  }
+  function weatherCurrentMarkup(sky) {
+    const c = WEATHER.current;
+    const today = WEATHER.daily[0];
+    return (
+      '<div class="wx-now-main">' +
+        wx(c.condition, sky ? 'xl' : state.weatherLayout === 'w2' ? 'xl' : 'lg') +
+        '<div>' +
+          '<div class="wx-temp">' + c.temp + '°</div>' +
+          '<div class="wx-condition">' + WX_LABELS[c.condition] + '</div>' +
+          '<div class="wx-location">' + esc(WEATHER.location) + '</div>' +
+          '<div class="wx-highlow">High ' + today.high + '° · Low ' + today.low + '°</div>' +
+        '</div>' +
+      '</div>'
+    );
+  }
+  function weatherHourlyPanel() {
+    const dayIndex = state.weatherDay;
+    const selectedDay = dayIndex !== null ? WEATHER.daily[dayIndex] : null;
+    const hours = selectedDay ? weatherHoursForDay(selectedDay, dayIndex) : WEATHER.hourly;
+    const selectedHour = state.weatherHour !== null ? hours.find((h) => h.id === state.weatherHour) : null;
+    const daySummary = selectedDay
+      ? '<div class="day-summary">' + wx(selectedDay.condition, 'md') +
+          '<div><div class="wx-title">' + esc(selectedDay.title) + ' · ' + WX_LABELS[selectedDay.condition] + '</div>' +
+          '<div class="wx-sub">High ' + selectedDay.high + '° · Low ' + selectedDay.low + '° · Rain ' + selectedDay.rain + '%</div></div>' +
+          '<div class="day-nav" role="group" aria-label="Day navigation">' +
+            '<button type="button" class="btn ghost sm" data-action="wx-day-today"' + (dayIndex === 0 ? ' disabled' : '') + '>Today</button>' +
+            '<button type="button" class="icon-btn" aria-label="Previous day" title="Previous day" data-action="wx-day-nav" data-dir="-1"' + (dayIndex <= 0 ? ' disabled' : '') + '>' + icon('chevron-left') + '</button>' +
+            '<button type="button" class="icon-btn" aria-label="Next day" title="Next day" data-action="wx-day-nav" data-dir="1"' + (dayIndex >= WEATHER.daily.length - 1 ? ' disabled' : '') + '>' + icon('chevron-right') + '</button>' +
+            '<button type="button" class="btn ghost sm" data-action="wx-day-reset">' + icon('clock') + 'Next 24 hours</button>' +
+          '</div>' +
+        '</div>'
+      : '';
+    const statsHtml = selectedDay
+      ? '<div class="metric-grid" style="margin-bottom:11px">' +
+          metric('Rain chance', selectedDay.rain + '%', 'umbrella') +
+          metric('Wind', selectedDay.wind + ' km/h', 'wind') +
+          metric('Max UV', String(selectedDay.uv), 'sun') +
+          metric('Humidity', selectedDay.humidity + '%', 'drop') +
+          metric('Pressure', selectedDay.pressure + ' hPa', 'gauge') +
+          metric('Visibility', selectedDay.visibility, 'eye') +
+          metric('Sunrise', selectedDay.sunrise, 'sunrise') +
+          metric('Sunset', selectedDay.sunset, 'sunset') +
+        '</div>'
+      : '';
+    const hourCards = hours.map((h) =>
+      '<button type="button" class="hour-card' + (state.weatherHour === h.id ? ' selected' : '') + '" data-action="wx-hour" data-id="' + esc(h.id) + '" aria-pressed="' + (state.weatherHour === h.id) + '" aria-label="' + esc(h.time + ' ' + WX_LABELS[h.condition] + ', ' + h.temp + ' degrees, ' + h.rain + '% chance of rain. Show details') + '">' +
+        '<span class="hour-time">' + esc(h.time) + '</span>' +
+        wx(h.condition, 'sm') +
+        '<span class="hour-temp">' + h.temp + '°</span>' +
+        '<span class="hour-rain">' + h.rain + '% rain</span>' +
+      '</button>'
+    ).join('');
+    const hourDetail = selectedHour
+      ? '<div class="hour-detail">' +
+          '<div class="hour-detail-main">' + wx(selectedHour.condition, 'md') +
+            '<div><h3>' + (selectedDay ? esc(selectedDay.title) + ' · ' : '') + esc(selectedHour.time) + ' · ' + WX_LABELS[selectedHour.condition] + '</h3>' +
+            '<div class="meta-row"><span>' + selectedHour.temp + '°C</span><span class="dot-sep">Feels like ' + selectedHour.feels + '°C</span></div></div>' +
+          '</div>' +
+          '<div class="mini-stats">' +
+            '<span>' + icon('umbrella') + 'Rain ' + selectedHour.rain + '%</span>' +
+            '<span>' + icon('wind') + 'Wind ' + selectedHour.wind + ' km/h</span>' +
+            '<span>' + icon('drop') + 'Humidity ' + selectedHour.humidity + '%</span>' +
+            '<span>' + icon('sun') + 'UV ' + selectedHour.uv + '</span>' +
+          '</div>' +
+          '<button type="button" class="btn ghost sm" data-action="wx-hour-hide">Hide</button>' +
+        '</div>'
+      : '';
+    const title = selectedDay ? 'Selected day · ' + selectedDay.title : 'Next 24 hours';
+    const meta = selectedDay ? 'Tap an hour for details' : 'Tap a day below for a full day';
+    return panel({
+      className: 'hourly-panel', icon: 'clock', title, meta,
+      body: daySummary + statsHtml +
+        '<div class="hour-strip" role="region" aria-label="' + (selectedDay ? 'Hourly forecast for ' + esc(selectedDay.title) : 'Hourly forecast for the next 24 hours') + '" tabindex="0">' + hourCards + '</div>' +
+        hourDetail
+    });
+  }
+  function weatherDailyPanel() {
+    const cards = WEATHER.daily.map((day, i) =>
+      '<button type="button" class="day-card' + (state.weatherDay === i ? ' selected' : '') + '" data-action="wx-day" data-index="' + i + '" aria-pressed="' + (state.weatherDay === i) + '" aria-label="' + esc(day.title + ', ' + WX_LABELS[day.condition] + ', high ' + day.high + ' degrees, low ' + day.low + ' degrees. ' + (state.weatherDay === i ? 'Showing details' : 'Show details')) + '">' +
+        '<span class="day-head"><strong>' + esc(day.title) + '</strong>' + wx(day.condition, 'sm') + '</span>' +
+        '<span class="day-highlow">' + day.high + '° / ' + day.low + '°</span>' +
+        '<span class="day-condition">' + WX_LABELS[day.condition] + (state.weatherDay === i ? ' · Viewing' : '') + '</span>' +
+        '<span class="day-metrics">' +
+          '<span>' + icon('umbrella') + day.rain + '%</span>' +
+          '<span>' + icon('wind') + day.wind + '</span>' +
+          '<span>' + icon('sun') + 'UV ' + day.uv + '</span>' +
+        '</span>' +
+      '</button>'
+    ).join('');
+    return panel({
+      icon: 'calendar', title: WEATHER.daily.length + '-day forecast',
+      meta: state.weatherDay !== null ? 'Selected: ' + esc(WEATHER.daily[state.weatherDay].title) : 'Select a day for details',
+      body: '<div class="day-grid" role="region" aria-label="Daily forecast">' + cards + '</div>'
+    });
+  }
+  function scrollWeatherHourly() {
+    requestAnimationFrame(() => {
+      document.querySelector('.hourly-panel')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    });
+  }
+  function scrollWeatherHourDetail() {
+    requestAnimationFrame(() => {
+      document.querySelector('.hour-detail')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    });
+  }
+  function renderWeather() {
+    const layout = state.weatherLayout;
+    const stats = weatherStatsCurrent();
+    const meta = '<div class="meta-row"><span>' + esc(WEATHER.captured) + '</span><span class="dot-sep">' + esc(WEATHER.checked) + '</span><span class="dot-sep">' + esc(WEATHER.provider) + '</span></div>';
+    let content = '';
+
+    if (layout === 'w1') {
+      const hero = panel({
+        className: 'wx-hero',
+        body: '<div class="wx-hero-body">' +
+            weatherCurrentMarkup(false) +
+            '<div class="wx-stats">' + stats.map((s) => weatherStatTile(s[0], s[1], s[2])).join('') + '</div>' +
+          '</div>' +
+          '<div style="margin-top:13px">' + meta + '</div>'
+      });
+      content = '<div class="results-grid layout-stack">' + hero + weatherHourlyPanel() + weatherDailyPanel() + '</div>';
+    } else if (layout === 'w2') {
+      const side = panel({
+        className: 'wx-hero wx-split-now',
+        body: weatherCurrentMarkup(false) +
+          '<div class="wx-stats">' + stats.map((s) => weatherStatTile(s[0], s[1], s[2])).join('') + '</div>' +
+          meta
+      });
+      content = '<div class="results-grid layout-split"><div class="split-side">' + side + '</div><div class="split-main">' + weatherHourlyPanel() + weatherDailyPanel() + '</div></div>';
+    } else {
+      const sky = '<section class="sky-hero" aria-label="Weather summary">' +
+        '<div class="sky-main"><div class="sky-current">' + wx(WEATHER.current.condition, 'xl') +
+          '<div><div class="wx-temp">' + WEATHER.current.temp + '°</div><div class="wx-condition">' + WX_LABELS[WEATHER.current.condition] + '</div>' +
+          '<div class="wx-location">' + esc(WEATHER.location) + ' · ' + esc(WEATHER.timezone) + '</div>' +
+          '<div class="wx-highlow">High ' + WEATHER.daily[0].high + '° · Low ' + WEATHER.daily[0].low + '°</div></div></div>' +
+          '<div class="sky-stats">' + stats.map((s) => weatherStatTile(s[0], s[1], s[2])).join('') + '</div></div>' +
+        '<div class="sky-meta"><span>' + esc(WEATHER.captured) + '</span><span>' + esc(WEATHER.checked) + '</span><span>' + esc(WEATHER.provider) + ' · ' + esc(WEATHER.timezone) + '</span></div>' +
+      '</section>';
+      content = '<div class="results-grid layout-stack">' + sky + weatherHourlyPanel() + weatherDailyPanel() + '</div>';
+    }
+
+    return (
+      '<div class="weather-screen icon-style-' + state.weatherIcons + '">' +
+        detailShell({
+          title: 'Nether Edge weather',
+          subtitle: 'Open-Meteo · Nether Edge, Sheffield · Europe/London',
+          wxIcon: { condition: WEATHER.current.condition },
+          tone: 'blue',
+          activeTab: 'Results',
+          actions: '<span class="tag good">' + icon('check') + 'Fresh</span><button type="button" class="btn" data-action="mock-link">' + icon('refresh') + 'Refresh</button>',
+          content
+        }) +
+      '</div>'
+    );
+  }
+
+  // ---------- Alerts ----------
+  function renderAlerts() {
+    const active = state.alertsState === 'active';
+    const hero = active
+      ? '<section class="panel hero-panel hero-tone-warn alert-hero">' +
+          '<div class="hero-top"><span class="hero-badge">' + icon('alert') + '</span>' +
+            '<div><div class="hero-eyebrow">Active warnings</div><div class="hero-value">1 active warning</div><div class="hero-label">Moderate · Amber rain warning</div></div></div>' +
+          '<div class="chip-row"><span class="tag warn">' + icon('alert') + 'Moderate severity</span><span class="tag warn">Amber level</span><span class="tag">Rain</span></div>' +
+          '<div class="meta-row"><span>' + esc(ALERTS.provider) + ' · ' + esc(ALERTS.area) + '</span><span class="dot-sep">' + esc(ALERTS.captured) + '</span><span class="dot-sep">' + esc(ALERTS.checked) + '</span></div>' +
+        '</section>'
+      : '<section class="panel hero-panel hero-tone-good alert-hero">' +
+          '<div class="hero-top"><span class="hero-badge">' + icon('shield') + '</span>' +
+            '<div><div class="hero-eyebrow">Weather alerts</div><div class="hero-value">No active warnings</div><div class="hero-label">Provider confirms clear at last check</div></div></div>' +
+          '<div class="chip-row"><span class="tag good">' + icon('check') + 'Confirmed clear</span><span class="tag">' + esc(ALERTS.provider) + '</span></div>' +
+          '<div class="meta-row"><span>' + esc(ALERTS.area) + '</span><span class="dot-sep">' + esc(ALERTS.captured) + '</span><span class="dot-sep">' + esc(ALERTS.checked) + '</span></div>' +
+        '</section>';
+
+    let main;
+    if (!active) {
+      main = panel({
+        body: '<div class="empty-calm"><span class="hero-badge hero-tone-good" style="--hero-colour:var(--ok-strong);--hero-soft:var(--ok-soft)">' + icon('shield') + '</span>' +
+          '<h2>Nothing in force for ' + esc(ALERTS.area) + '</h2>' +
+          '<p>No active warnings were returned at ' + esc(ALERTS.checked.replace('Last checked ', '')) + '. Refresh checks the same saved location for newer warnings.</p></div>'
+      });
+    } else {
+      const w = ALERTS.warning;
+      main =
+        '<article class="alert-card sev-' + w.tone + '">' +
+          '<div class="alert-card-head">' +
+            '<span class="tag warn">' + icon('alert') + esc(w.severity) + ' severity</span>' +
+            '<span class="tag warn">' + esc(w.level) + ' level</span>' +
+            '<span class="tag">' + esc(w.type) + '</span>' +
+          '</div>' +
+          '<h2>' + esc(w.headline) + '</h2>' +
+          '<div class="alert-window"><span>' + icon('clock') + '<strong>From</strong> ' + esc(w.from) + '</span><span>' + icon('clock') + '<strong>Until</strong> ' + esc(w.until) + '</span></div>' +
+          '<div class="chip-row" aria-label="Affected areas">' + w.areas.map((area) => '<span class="tag">' + icon('map-pin') + esc(area) + '</span>').join('') + '</div>' +
+          '<p class="alert-body">' + esc(w.description) + '</p>' +
+          '<section class="alert-instruction"><h3>What to do</h3><p>' + esc(w.instruction) + '</p></section>' +
+        '</article>';
+    }
+
+    const content = state.alertsVariant === 'a'
+      ? '<div class="results-grid layout-stack">' + hero + main + '</div>'
+      : '<div class="results-grid layout-split"><div class="split-side">' + hero + '</div><div class="split-main">' + main + '</div></div>';
+
+    return detailShell({
+      title: 'South Yorkshire alerts',
+      subtitle: 'Met Office · UK only · South Yorkshire',
+      icon: 'alert',
+      tone: 'warm',
+      activeTab: 'Results',
+      actions: (active ? '<span class="tag warn">' + icon('alert') + '1 active</span>' : '<span class="tag good">' + icon('check') + 'Clear</span>') +
+        '<button type="button" class="btn" data-action="mock-link">' + icon('refresh') + 'Refresh</button>',
+      content
+    });
+  }
+
+  // ---------- Air quality ----------
+  function renderAir() {
+    const hero = '<section class="panel hero-panel hero-tone-warn aq-hero">' +
+      '<div class="hero-top"><span class="hero-badge">' + icon('air') + '</span>' +
+        '<div><div class="hero-eyebrow">Air quality</div><div class="hero-value">' + AIR.index + '</div><div class="hero-label">' + AIR.family + ' · ' + AIR.category + '</div></div>' +
+        '<span class="tag warn" style="margin-left:auto">' + icon('alert') + AIR.category + '</span></div>' +
+      '<div><div class="scale-bar" aria-hidden="true"><span class="good"></span><span class="fair"></span><span class="moderate"></span><span class="poor"></span></div>' +
+        '<div class="scale-labels"><span>Good</span><span>Fair</span><span>Moderate</span><span>Poor</span></div></div>' +
+      '<div class="meta-row"><span>' + esc(AIR.location) + '</span><span class="dot-sep">' + esc(AIR.captured) + '</span><span class="dot-sep">' + esc(AIR.checked) + '</span></div>' +
+    '</section>';
+
+    const pollutantsBody = AIR.pollutants.length
+      ? '<div class="metric-grid">' + AIR.pollutants.map((p) => metric(p.label, p.value, p.icon)).join('') + '</div>'
+      : '<p class="muted small">No pollutant values were returned.</p>';
+    const pollutants = panel({ icon: 'air', title: 'Pollutants', meta: 'Current snapshot', body: pollutantsBody });
+
+    const pollenBody = '<div class="pollen-grid">' + AIR.pollen.map((p) =>
+      '<div class="pollen-tile"><span>' + esc(p.label) + '</span><strong>' + p.value + ' / 5</strong><small>' + (p.tone ? '<span class="tag ' + p.tone + '">' + esc(p.level) + '</span>' : '<span class="tag">' + esc(p.level) + '</span>') + '</small></div>'
+    ).join('') + '</div>';
+    const pollen = panel({ icon: 'leaf', title: 'Pollen', meta: 'Grass highest', body: pollenBody });
+
+    const hourlyBody = '<div class="hour-strip" role="region" aria-label="Hourly air quality" tabindex="0">' + AIR.hourly.map((h) =>
+      '<div class="hour-card" style="cursor:default">' +
+        '<span class="hour-time">' + esc(h.time) + '</span>' + icon('air', '') +
+        '<span class="hour-rain">PM2.5 ' + h.pm25 + '</span>' +
+        '<span class="hour-temp" style="font-size:10.5px;font-weight:600">PM10 ' + h.pm10 + '</span>' +
+      '</div>'
+    ).join('') + '</div>';
+    const hourly = panel({ icon: 'clock', title: 'Next 24 hours', meta: 'PM2.5 and PM10', body: hourlyBody });
+
+    const content = state.airVariant === 'a'
+      ? '<div class="results-grid layout-stack">' + hero + pollutants + pollen + hourly + '</div>'
+      : '<div class="results-grid layout-split"><div class="split-side">' + hero + pollen + '</div><div class="split-main">' + pollutants + hourly + '</div></div>';
+
+    return detailShell({
+      title: 'Nether Edge air quality',
+      subtitle: 'Open-Meteo Air Quality · Nether Edge, Sheffield',
+      icon: 'air',
+      tone: 'green',
+      activeTab: 'Results',
+      actions: '<span class="tag warn">' + icon('alert') + 'Moderate</span><button type="button" class="btn" data-action="mock-link">' + icon('refresh') + 'Refresh</button>',
+      content
+    });
+  }
+
+  // ---------- Fuel ----------
+  function renderFuel() {
+    const summary = '<section class="panel hero-panel hero-tone-info">' +
+      '<div class="hero-top"><span class="hero-badge">' + icon('fuel') + '</span>' +
+        '<div><div class="hero-eyebrow">Fuel prices</div><div class="hero-value">' + FUEL.stations.length + ' stations</div><div class="hero-label">Near ' + esc(FUEL.area) + ' · within ' + esc(FUEL.radius) + '</div></div></div>' +
+      '<div class="metric-grid two">' +
+        metric('Search area', FUEL.area, 'map-pin') +
+        metric('Radius', FUEL.radius, 'map-pin') +
+      '</div>' +
+      '<div class="meta-row"><span>' + esc(FUEL.provider) + '</span><span class="dot-sep">' + esc(FUEL.captured) + '</span><span class="dot-sep">' + esc(FUEL.checked) + '</span></div>' +
+    '</section>';
+
+    const stationCards = FUEL.stations.map((station) => {
+      const prices = station.prices.map((price, index) => {
+        const numeric = parseFloat(price.value);
+        const cheapest = station.prices.every((other) => parseFloat(other.value) >= numeric) && index === station.prices.findIndex((p) => parseFloat(p.value) === numeric);
+        return '<div class="price-tile' + (cheapest ? ' cheapest' : '') + '">' +
+          '<span class="price-grade"><span>' + esc(price.grade) + '</span>' + (cheapest ? '<span class="tag good">Lowest</span>' : '') + '</span>' +
+          '<strong>' + esc(price.value) + '</strong><small>' + esc(price.updated) + '</small></div>';
+      }).join('');
+      return '<article class="station-card' + (station.nearest ? ' nearest' : '') + '">' +
+        '<header class="station-head"><div><h3>' + esc(station.name) + '</h3><p>' + esc(station.address) + ' · ' + esc(station.postcode) + '</p></div>' +
+          '<div class="station-tags">' + (station.nearest ? '<span class="tag info">' + icon('map-pin') + 'Nearest</span>' : '') + '<span class="tag">' + esc(station.distance) + '</span></div></header>' +
+        '<div class="price-grid">' + prices + '</div>' +
+      '</article>';
+    }).join('');
+
+    const pager = '<div class="pager"><div class="pager-actions"><button type="button" class="btn sm ghost" disabled>First</button><button type="button" class="btn sm ghost" disabled>Previous</button></div>' +
+      '<span class="pager-status">Page 1 of 2 · 12 stations</span>' +
+      '<div class="pager-actions"><button type="button" class="btn sm" data-action="mock-link">Next</button><button type="button" class="btn sm" data-action="mock-link">Last</button></div></div>';
+
+    const main = '<div class="fuel-stations">' + stationCards + '</div>' + pager;
+    const content = state.fuelVariant === 'a'
+      ? '<div class="results-grid layout-stack">' + summary + panel({ icon: 'list', title: 'Nearby stations', meta: 'Sorted by distance', body: main }) + '</div>'
+      : '<div class="results-grid layout-split"><div class="split-side">' + summary + '</div><div class="split-main">' + panel({ icon: 'list', title: 'Nearby stations', meta: 'Sorted by distance', body: main }) + '</div></div>';
+
+    return detailShell({
+      title: 'Sheffield fuel prices',
+      subtitle: 'UK Fuel Finder · S11 8 · within 5 km',
+      icon: 'fuel',
+      tone: 'blue',
+      activeTab: 'Results',
+      actions: '<button type="button" class="btn" data-action="mock-link">' + icon('refresh') + 'Refresh</button>',
+      content
+    });
+  }
+
+  // ---------- Waste ----------
+  function binIcon(colour) {
+    const colours = { black: '#343e48', blue: '#307fbd', brown: '#95633e' };
+    const body = colours[colour] || '#7d8995';
+    const lid = colour === 'blue' ? '#205d90' : colour === 'brown' ? '#70472b' : '#242d35';
+    return '<svg viewBox="0 0 40 52" aria-hidden="true" focusable="false">' +
+      '<path d="M14 8V5h12v3" fill="none" stroke="' + lid + '" stroke-width="2.5" stroke-linejoin="round"/>' +
+      '<path d="M8 13h24l-3 31a2 2 0 0 1-2 2H13a2 2 0 0 1-2-2Z" fill="' + body + '"/>' +
+      '<path d="m27 16-2 25" fill="none" stroke="' + lid + '" stroke-width="2" stroke-linecap="round"/>' +
+      '<rect x="5" y="9" width="30" height="5" rx="2" fill="' + lid + '"/>' +
+      '<circle cx="13" cy="47" r="3" fill="#71808b"/><circle cx="27" cy="47" r="3" fill="#71808b"/>' +
+    '</svg>';
+  }
+  function renderWaste() {
+    const status = '<section class="panel hero-panel hero-tone-good">' +
+      '<div class="hero-top"><span class="hero-badge">' + icon('leaf') + '</span>' +
+        '<div><div class="hero-eyebrow">Bin collections</div><div class="hero-value" style="font-size:21px">' + esc(WASTE.status) + '</div><div class="hero-label">' + esc(WASTE.checked) + '</div></div></div>' +
+      '<div class="chip-row"><span class="tag good"><span class="status-dot ok"></span>Fresh</span><span class="tag">' + esc(WASTE.provider) + '</span><span class="tag">' + esc(WASTE.postcode) + '</span></div>' +
+      '<dl class="dl"><div><dt>Last checked</dt><dd>' + esc(WASTE.lastChecked) + '</dd></div><div><dt>Provider verification</dt><dd>' + esc(WASTE.source) + '</dd></div></dl>' +
+      '<p class="muted small" style="line-height:1.5">Dates use the UK calendar. Limited coverage does not mean later collections are cancelled.</p>' +
+    '</section>';
+
+    const cards = '<div class="collection-grid">' + WASTE.services.map((service) =>
+      '<article class="bin-card" style="--bin-colour:' + service.css + '">' +
+        '<div class="bin-head"><div><h3>' + esc(service.title) + '</h3><div class="bin-sub">' + esc(service.subtitle) + '</div></div>' +
+          '<span class="bin-icon-slot">' + binIcon(service.colour) + '</span></div>' +
+        '<span class="bin-date-label">' + esc(service.label) + '</span>' +
+        '<div class="bin-date">' + esc(service.date) + '</div>' +
+        (service.later.length ? '<ul class="bin-later">' + service.later.map((date) => '<li>' + icon('calendar') + esc(date) + '</li>').join('') + '</ul>' : '') +
+        (service.note ? '<p class="bin-note">' + esc(service.note) + '</p>' : '') +
+      '</article>'
+    ).join('') + '</div>';
+
+    const details = '<details class="disclosure"><summary>' + icon('info') + 'Schedule details<span class="chev">' + icon('chevron') + '</span></summary>' +
+      '<div class="disclosure-body"><dl class="dl"><div><dt>Last checked</dt><dd>' + esc(WASTE.lastChecked) + '</dd></div><div><dt>Provider verification</dt><dd>' + esc(WASTE.source) + '</dd></div></dl>' +
+      '<p>Refresh is manual or runs on the saved schedule. Collection dates are calendar dates for the provider area.</p></div></details>';
+
+    const content = state.wasteVariant === 'a'
+      ? '<div class="results-grid layout-stack">' + status + panel({ icon: 'calendar', title: 'Upcoming collections', meta: '3 services', body: cards + '<div style="margin-top:10px">' + details + '</div>' }) + '</div>'
+      : '<div class="results-grid layout-split"><div class="split-side">' + status + '</div><div class="split-main">' + panel({ icon: 'calendar', title: 'Upcoming collections', meta: '3 services', body: cards }) + details + '</div></div>';
+
+    return detailShell({
+      title: 'Nether Edge bin collections',
+      subtitle: 'WhenIsBins · S11 8',
+      icon: 'leaf',
+      tone: 'green',
+      activeTab: 'Results',
+      actions: '<span class="tag good"><span class="status-dot ok"></span>Saved schedule</span><button type="button" class="btn" data-action="mock-link">' + icon('refresh') + 'Refresh</button>',
+      content
+    });
+  }
+
+  // ---------- Observation ----------
+  function renderObservation() {
+    const hero = '<section class="panel radar-hero hero-tone-info">' +
+      '<div class="radar-rings" aria-hidden="true"><span></span><span></span><span></span></div>' +
+      '<div class="hero-top"><span class="hero-badge">' + icon('signal') + '</span>' +
+        '<div><div class="hero-eyebrow">Wireless observation</div></div></div>' +
+      '<h2>' + esc(OBSERVATION.headline) + '</h2>' +
+      (OBSERVATION.hidden > 0 ? '<p>' + OBSERVATION.hidden + ' devices are hidden by the class filter.</p>' : '') +
+      (OBSERVATION.statusNote ? '<p role="status">' + esc(OBSERVATION.statusNote) + '</p>' : '') +
+      '<p>' + esc(OBSERVATION.observed) + ' · Live from the hub sensor. Nothing needs refreshing.</p>' +
+      '<div class="chip-row"><button type="button" class="btn primary" data-action="mock-link">' + icon('signal') + 'Open the radar</button></div>' +
+    '</section>';
+
+    const sources = '<div class="source-list">' + OBSERVATION.sources.map((source) =>
+      '<div class="source-row"><div class="source-row-main"><strong>' + esc(source.name) + '</strong><span>' + esc(source.status) + ' · Bluetooth proxy</span></div>' +
+      '<div class="source-counts"><strong>' + esc(source.advertisements) + ' heard</strong>' + esc(source.decoded) + ' decoded · ' + esc(source.dropped) + ' dropped</div></div>'
+    ).join('') + '</div>';
+    const packets = '<details class="disclosure"><summary>' + icon('chart') + 'Packet totals<span class="chev">' + icon('chevron') + '</span></summary>' +
+      '<div class="disclosure-body"><dl class="dl">' + OBSERVATION.sources.map((s) => '<div><dt>' + esc(s.name) + '</dt><dd>' + esc(s.advertisements) + ' advertisements heard · ' + esc(s.decoded) + ' decoded</dd></div>').join('') + '</dl>' +
+      '<p>Totals since the hub started, so they reset when it restarts. They say whether the radio is delivering, not how many devices are nearby.</p></div></details>';
+
+    const detailsPanel = panel({ icon: 'signal', title: 'Sources', meta: OBSERVATION.sources.length + ' reporting', body: sources + '<div style="margin-top:10px">' + packets + '</div>' });
+    const content = state.observationVariant === 'a'
+      ? '<div class="results-grid layout-stack">' + hero + detailsPanel + '</div>'
+      : '<div class="results-grid layout-split"><div class="split-side">' + hero + '</div><div class="split-main">' + detailsPanel + '</div></div>';
+
+    return detailShell({
+      title: 'Enrolled sensors',
+      subtitle: 'Local provider · Continuous observation · Hub',
+      icon: 'signal',
+      tone: 'blue',
+      activeTab: 'Results',
+      actions: '<button type="button" class="btn primary" data-action="mock-link">' + icon('signal') + 'Open radar</button>',
+      content
+    });
+  }
+
+  // ---------- Settings shell ----------
+  function renderSettings() {
+    const content =
+      '<div class="settings-grid">' +
+        '<div class="settings-form">' +
+          panel({
+            body: '<div class="provider-strip"><span class="detail-icon type-blue" style="width:34px;height:34px;border-radius:10px">' + icon('sun') + '</span>' +
+              '<div><strong>Open-Meteo</strong><div class="provider-host">api.open-meteo.com</div></div>' +
+              '<a href="#" data-action="mock-link">Open provider site ↗</a></div>'
+          }) +
+          panel({
+            icon: 'settings', title: 'Integration',
+            body:
+              '<div class="setting-row"><span class="setting-label">Observing</span>' +
+                '<div class="setting-inline"><p class="setting-help" style="flex:1">On. The provider is read on the schedule below, or when you refresh.</p><button type="button" class="toggle on" aria-label="Observing on" aria-pressed="true" data-action="mock-link"></button></div></div>' +
+              '<div class="setting-row"><label for="set-name">Integration name</label>' +
+                '<div class="setting-inline"><input class="field" id="set-name" value="Nether Edge weather" /><button type="button" class="btn" data-action="mock-link">Save name</button></div></div>' +
+              '<div class="setting-row"><span class="setting-label">Address</span>' +
+                '<p class="setting-help">Changing the address uses a separate setup. Saved results remain available until the new address is verified.</p>' +
+                '<div class="setting-inline"><span class="tag">' + icon('map-pin') + 'Nether Edge, Sheffield</span><button type="button" class="btn" data-action="mock-link">Change address</button></div></div>' +
+              '<div class="setting-row"><span class="setting-label">Automatic refresh</span>' +
+                '<div class="setting-inline"><button type="button" class="toggle on" aria-label="Automatic refresh on" aria-pressed="true" data-action="mock-link"></button><p class="setting-help" style="flex:1">Refresh this integration automatically.</p></div>' +
+                '<div class="setting-inline"><input class="field" type="number" value="30" aria-label="Refresh every" /><select class="field" aria-label="Refresh unit" style="max-width:120px"><option>minutes</option><option>hours</option></select><button type="button" class="btn" data-action="mock-link">Save schedule</button></div>' +
+                '<div class="meta-row"><span>Refreshes every 30 minutes.</span><span class="dot-sep">Next 12:30</span><span class="dot-sep">Last success 12:04</span></div></div>' +
+              '<div class="setting-row"><span class="setting-label">Provider credentials</span>' +
+                '<p class="setting-help">This provider does not require a credential.</p></div>'
+          }) +
+          panel({ className: 'danger-panel', icon: 'alert', title: 'Remove integration', body: '<p class="setting-help">Removing this integration deletes its saved settings and private results. It does not change the provider configuration.</p><div class="setting-inline" style="margin-top:10px"><button type="button" class="btn danger" data-action="mock-link">' + icon('delete') + 'Remove integration</button></div>' }) +
+        '</div>' +
+        '<div class="split-side">' + panel({ icon: 'info', title: 'About this integration', body: '<dl class="dl"><div><dt>Type</dt><dd>Weather</dd></div><div><dt>Provider</dt><dd>Open-Meteo</dd></div><div><dt>Schedule</dt><dd>Every 30 minutes</dd></div><div><dt>Checked</dt><dd>12:04</dd></div></dl>' }) +
+          panel({ icon: 'help', title: 'Need help?', body: '<p class="muted small" style="line-height:1.5;margin-bottom:8px">Provider setup notes and shared guidance explain refresh, credentials and response mapping.</p><button type="button" class="btn sm" data-action="mock-link">Open help</button>' }) + '</div>' +
+      '</div>';
+    return '<div class="icon-style-a">' + detailShell({
+      title: 'Nether Edge weather',
+      subtitle: 'Open-Meteo · Nether Edge, Sheffield · Europe/London',
+      wxIcon: { condition: WEATHER.current.condition },
+      tone: 'blue',
+      activeTab: 'Settings',
+      actions: '<span class="tag good">' + icon('check') + 'Fresh</span><button type="button" class="btn" data-action="mock-link">' + icon('refresh') + 'Refresh</button>',
+      content
+    }) + '</div>';
+  }
+
+  // ---------- Help ----------
+  function renderHelp() {
+    const provider = HELP_PROVIDERS.find((p) => p.id === state.helpProvider) || HELP_PROVIDERS[0];
+    const query = state.helpQuery.trim().toLowerCase();
+    function matches(topic) {
+      if (!query) return true;
+      return (topic.title + ' ' + topic.paragraphs.join(' ')).toLowerCase().includes(query);
+    }
+    const providerTopics = provider.topics.filter(matches);
+    const commonTopics = COMMON_HELP.filter(matches);
+    const total = providerTopics.length + commonTopics.length;
+
+    const providerCard =
+      '<section class="panel help-provider-card">' +
+        '<div class="hero-top"><span class="hero-badge hero-tone-' + provider.tone + '">' + icon(provider.icon) + '</span>' +
+          '<div><div class="hero-eyebrow">' + esc(provider.type) + '</div><h2>' + esc(provider.provider) + '</h2></div></div>' +
+        '<p>' + esc(provider.summary) + '</p>' +
+        '<div class="chip-row">' + provider.facts.map((fact) => '<span class="tag">' + esc(fact) + '</span>').join('') + '</div>' +
+      '</section>';
+
+    const toc =
+      '<nav class="help-toc" aria-label="Help topics">' +
+        '<span class="toc-title">On this page</span>' +
+        providerTopics.map((t) => '<a href="#topic-' + esc(t.id) + '">' + icon(t.icon) + esc(t.title) + '</a>').join('') +
+        commonTopics.map((t) => '<a href="#topic-' + esc(t.id) + '">' + icon(t.icon) + esc(t.title) + '</a>').join('') +
+      '</nav>';
+
+    function topicCard(topic, isProvider) {
+      return '<article class="panel help-topic' + (isProvider ? ' provider-topic' : '') + '" id="topic-' + esc(topic.id) + '">' +
+        '<h3><span class="topic-icon">' + icon(topic.icon) + '</span>' + esc(topic.title) +
+          (isProvider ? '<span class="tag info topic-tag">For your provider</span>' : '') + '</h3>' +
+        topic.paragraphs.map((p) => '<p>' + esc(p) + '</p>').join('') +
+      '</article>';
+    }
+
+    const search =
+      '<label class="search-box" style="flex:1"><span class="sr-only">Find help</span>' + icon('search') +
+        '<input type="search" id="helpSearch" placeholder="For example: change URL or field mapping" autocomplete="off" value="' + esc(state.helpQuery) + '" />' +
+      '</label>' +
+      '<span class="muted small" aria-live="polite">' + (query ? total + ' matching ' + (total === 1 ? 'topic' : 'topics') : (providerTopics.length + commonTopics.length) + ' topics') + '</span>';
+
+    const providerSection = providerTopics.length
+      ? '<section class="help-section"><div class="help-section-head"><h2>' + esc(provider.provider) + ' notes</h2><span>Provider-specific guidance</span></div>' +
+          providerTopics.map((t) => topicCard(t, true)).join('') + '</section>'
+      : '';
+    const commonSection = commonTopics.length
+      ? '<section class="help-section"><div class="help-section-head"><h2>Shared guidance</h2><span>Applies to every integration</span></div>' +
+          commonTopics.map((t) => topicCard(t, false)).join('') + '</section>'
+      : '';
+    const noResults = total === 0
+      ? '<div class="empty-calm" style="border:1px dashed var(--border-strong);border-radius:14px"><h2>No matching topics</h2><p>Try a shorter or different search term. Shared guidance covers setup, saved files, request values and errors.</p></div>'
+      : '';
+
+    let content;
+    if (state.helpVariant === 'h1') {
+      content =
+        '<div class="help-content help-simple">' +
+          '<div class="help-search-row">' + search + '</div>' +
+          providerCard +
+          providerSection + commonSection + noResults +
+        '</div>';
+    } else {
+      content =
+        '<div class="help-layout">' +
+          '<aside class="help-side">' + providerCard + toc + '</aside>' +
+          '<div class="help-content">' +
+            '<div class="help-search-row">' + search + '</div>' +
+            providerSection + commonSection + noResults +
+          '</div>' +
+        '</div>';
+    }
+
+    return detailShell({
+      title: 'Integrations help',
+      subtitle: provider.type + ' · ' + provider.provider + ' · shared guidance',
+      icon: 'help',
+      tone: 'blue',
+      activeTab: 'Help',
+      actions: '',
+      content
+    });
+  }
+
+  // ---------- Add integration ----------
+  const CATALOG_TYPES = [
+    { id: 'weather', name: 'Weather', desc: 'Local conditions, hourly and daily forecast', providers: 3, configured: 1 },
+    { id: 'air_quality', name: 'Air quality', desc: 'AQI, pollutants and pollen levels', providers: 1, configured: 1 },
+    { id: 'alerts', name: 'Severe weather alerts', desc: 'Regional warnings in force for an area', providers: 2, configured: 1 },
+    { id: 'fuel_prices', name: 'Fuel prices', desc: 'Nearby forecourt prices by grade', providers: 1, configured: 1 },
+    { id: 'waste_collection', name: 'Bin collections', desc: 'Collection schedule for an address', providers: 1, configured: 3 },
+    { id: 'wireless_observation', name: 'Wireless observation', desc: 'Enrolled sensor Bluetooth radar census', providers: 1, configured: 1 }
+  ];
+  const CATALOG_PROVIDERS = [
+    { name: 'Open-Meteo', tags: ['No credential', 'Worldwide'], detail: 'No credential · Default 30 min · api.open-meteo.com', available: true },
+    { name: 'Met Office', tags: ['API key', 'UK only'], detail: 'Credential required · Default 30 min · datahub.metoffice.gov.uk', available: true },
+    { name: 'WeatherAPI.com', tags: ['API key', 'Unavailable'], detail: 'Provider definition is installed but unavailable.', available: false }
+  ];
+  function renderAdd() {
+    const step = state.addStep;
+    let body;
+    if (step === '1') {
+      body =
+        '<p class="catalog-step">Step 1 of 2 · choose an integration type. Providers are chosen next.</p>' +
+        '<label class="search-box"><span class="sr-only">Search integration types and providers</span>' + icon('search') + '<input type="search" placeholder="Search types or providers" autocomplete="off" /></label>' +
+        '<div class="catalog-grid">' + CATALOG_TYPES.map((type) =>
+          '<button type="button" class="type-card" data-action="add-type">' +
+            '<span class="type-card-top"><span class="type-card-icon">' + icon(typeOf(type.id).icon) + '</span><strong>' + esc(type.name) + '</strong></span>' +
+            '<span class="desc">' + esc(type.desc) + '</span>' +
+            '<span class="meta">' + type.configured + ' configured · ' + type.providers + ' ' + (type.providers === 1 ? 'provider' : 'providers') + '</span>' +
+          '</button>'
+        ).join('') + '</div>';
+    } else {
+      body =
+        '<p class="catalog-step">Step 2 of 2 · provider details stay visible before setup starts.</p>' +
+        '<label class="search-box"><span class="sr-only">Search providers</span>' + icon('search') + '<input type="search" placeholder="Search providers" autocomplete="off" /></label>' +
+        '<p class="muted small">Choose the provider for your region or data source. Coverage is shown where it is limited.</p>' +
+        '<div class="provider-list">' + CATALOG_PROVIDERS.map((p) =>
+          '<div class="provider-row' + (p.available ? '' : ' unavailable') + '">' +
+            '<span class="type-card-icon">' + icon('sun') + '</span>' +
+            '<div class="provider-copy"><h3>' + esc(p.name) + '</h3><p>' + esc(p.detail) + '</p><div class="chip-row" style="margin-top:5px">' + p.tags.map((tag) => '<span class="tag' + (tag === 'Unavailable' ? ' danger' : '') + '">' + esc(tag) + '</span>').join('') + '</div></div>' +
+            '<div class="provider-actions"><button type="button" class="btn primary sm" ' + (p.available ? '' : 'disabled') + ' data-action="mock-link">' + (p.available ? 'Set up' : 'Unavailable') + '</button>' +
+            '<button type="button" class="btn sm" data-action="mock-link">Configure operations</button></div>' +
+          '</div>'
+        ).join('') + '</div>';
+    }
+    return detailShell({
+      title: 'Integrations',
+      subtitle: 'Add integration · dialog preview',
+      icon: 'link',
+      tone: '',
+      activeTab: 'Results',
+      actions: '<button type="button" class="btn" data-action="mock-link">' + icon('plus') + 'Add integration</button>',
+      content:
+        '<div class="add-preview"><div class="add-dialog" role="dialog" aria-modal="true" aria-label="Add integration">' +
+          '<div class="add-dialog-head">' + (step === '2' ? '<button type="button" class="icon-btn" aria-label="Back to integration types" data-action="add-back">' + icon('arrow-left') + '</button>' : '') +
+            '<h2>' + (step === '2' ? 'Weather · choose a provider' : 'Add integration') + '</h2>' +
+            '<button type="button" class="icon-btn" aria-label="Close" data-action="mock-link">' + icon('x') + '</button></div>' +
+          '<div class="add-dialog-body">' + body + '</div>' +
+          '<div class="add-dialog-foot"><span class="muted small">' + (step === '2' ? 'Provider selected from catalog' : '6 integration types installed') + '</span><button type="button" class="btn sm" data-action="mock-link">' + icon('refresh') + 'Reload providers</button></div>' +
+        '</div></div>'
+    });
+  }
+
+  function renderScreen() {
+    if (state.screen === 'board') return { html: renderBoard(), title: 'Integrations' };
+    if (state.screen === 'weather') return { html: renderWeather(), title: 'Integrations' };
+    if (state.screen === 'alerts') return { html: renderAlerts(), title: 'Integrations' };
+    if (state.screen === 'air') return { html: renderAir(), title: 'Integrations' };
+    if (state.screen === 'fuel') return { html: renderFuel(), title: 'Integrations' };
+    if (state.screen === 'waste') return { html: renderWaste(), title: 'Integrations' };
+    if (state.screen === 'observation') return { html: renderObservation(), title: 'Integrations' };
+    if (state.screen === 'settings') return { html: renderSettings(), title: 'Integrations' };
+    if (state.screen === 'help') return { html: renderHelp(), title: 'Integrations help' };
+    return { html: renderAdd(), title: 'Integrations' };
+  }
+
+  // ---------- Render controls ----------
+  function renderScreenNav() {
+    document.getElementById('screenNav').innerHTML = SCREENS.map((screen) =>
+      '<button type="button" data-screen="' + screen.id + '" aria-pressed="' + (state.screen === screen.id) + '">' +
+        icon(screen.icon) + esc(screen.label) +
+      '</button>'
+    ).join('');
+  }
+
+  function seg(label, field, options) {
+    return '<div class="control-group"><span>' + esc(label) + '</span><div class="seg" role="group" aria-label="' + esc(label) + '">' +
+      options.map((o) => '<button type="button" data-set="' + field + '" data-value="' + esc(o.id) + '" aria-pressed="' + (state[field] === o.id) + '">' + esc(o.label) + '</button>').join('') +
+    '</div></div>';
+  }
+  function selectControl(label, field, options) {
+    return '<label class="control-group"><span>' + esc(label) + '</span><select data-set="' + field + '">' +
+      options.map((o) => '<option value="' + esc(o.id) + '"' + (state[field] === o.id ? ' selected' : '') + '>' + esc(o.label) + '</option>').join('') +
+    '</select></label>';
+  }
+  function renderToolbar() {
+    const meta = SCREEN_META[state.screen];
+    let html = '<div class="title">' + esc(meta.title) + '<span>' + esc(meta.sub) + '</span></div>';
+    if (state.screen === 'board') {
+      html += seg('Board layout', 'boardVariant', [{ id: 'a', label: 'B1 · Refined inventory' }, { id: 'b', label: 'B2 · Health tiles' }]);
+    } else if (state.screen === 'weather') {
+      html += seg('Layout', 'weatherLayout', [{ id: 'w1', label: 'W1 · Focus hero' }, { id: 'w2', label: 'W2 · Split dashboard' }, { id: 'w3', label: 'W3 · Sky hero' }]);
+      html += seg('Icon style', 'weatherIcons', [{ id: 'a', label: 'A · Duotone' }, { id: 'b', label: 'B · Filled' }, { id: 'c', label: 'C · Mono' }]);
+    } else if (state.screen === 'alerts') {
+      html += seg('Layout', 'alertsVariant', [{ id: 'a', label: 'A1 · Stacked hero' }, { id: 'b', label: 'A2 · Split status' }]);
+      html += seg('State', 'alertsState', [{ id: 'active', label: '1 active warning' }, { id: 'clear', label: 'All clear' }]);
+    } else if (state.screen === 'air') {
+      html += seg('Layout', 'airVariant', [{ id: 'a', label: 'Q1 · Stacked hero' }, { id: 'b', label: 'Q2 · Split overview' }]);
+    } else if (state.screen === 'fuel') {
+      html += seg('Layout', 'fuelVariant', [{ id: 'a', label: 'F1 · Stacked' }, { id: 'b', label: 'F2 · Split summary' }]);
+    } else if (state.screen === 'waste') {
+      html += seg('Layout', 'wasteVariant', [{ id: 'a', label: 'B1 · Stacked' }, { id: 'b', label: 'B2 · Split status' }]);
+    } else if (state.screen === 'observation') {
+      html += seg('Layout', 'observationVariant', [{ id: 'a', label: 'O1 · Stacked' }, { id: 'b', label: 'O2 · Split radar' }]);
+    } else if (state.screen === 'help') {
+      html += seg('Layout', 'helpVariant', [{ id: 'h1', label: 'H1 · Simple article' }, { id: 'h2', label: 'H2 · Guided docs' }]);
+      html += selectControl('Provider page', 'helpProvider', HELP_PROVIDERS.map((p) => ({ id: p.id, label: p.label })));
+    } else if (state.screen === 'add') {
+      html += seg('Step', 'addStep', [{ id: '1', label: '1 · Type' }, { id: '2', label: '2 · Provider' }]);
+    }
+    document.getElementById('previewToolbar').innerHTML = html;
+  }
+
+  function renderNotes() {
+    const notes = SCREEN_META[state.screen].notes;
+    document.getElementById('screenNotes').innerHTML =
+      '<div class="note-col"><h3>Strengths</h3><ul class="good">' + notes.strengths.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' +
+      '<div class="note-col"><h3>Trade-offs</h3><ul>' + notes.tradeoffs.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>' +
+      '<div class="note-col"><h3>Implementation shape</h3><ul>' + notes.changes.map((x) => '<li>' + esc(x) + '</li>').join('') + '</ul></div>';
+  }
+
+  function renderIconLab() {
+    const styles = [
+      { id: 'a', title: 'Style A · Duotone colour', note: 'Warm sun, pale cloud, blue water. Recommended: expressive but still crisp and consistent at small sizes.' },
+      { id: 'b', title: 'Style B · Filled illustration', note: 'Fuller shapes with soft shadow. More illustrative; best for a large hero, noisier in dense lists.' },
+      { id: 'c', title: 'Style C · Monochrome line', note: 'Uses currentColor to match the existing icon registry. Calm and theme-safe, less expressive.' }
+    ];
+    document.getElementById('iconLabGrid').innerHTML = styles.map((style) =>
+      '<article class="icon-lab-col icon-style-' + style.id + '"><h3>' + esc(style.title) + '</h3><p>' + esc(style.note) + '</p>' +
+        '<div class="icon-lab-row">' + WX_ORDER.map((condition) =>
+          '<div class="icon-lab-cell">' + wx(condition, 'md') + '<span>' + WX_LABELS[condition] + '</span></div>'
+        ).join('') + '</div></article>'
+    ).join('');
+  }
+
+  function renderScreenOverview() {
+    const el = document.getElementById('screenOverview');
+    if (!el) return;
+    el.innerHTML = SCREENS.map((screen) =>
+      '<button type="button" class="overview-card' + (state.screen === screen.id ? ' active' : '') + '" data-screen="' + screen.id + '" aria-pressed="' + (state.screen === screen.id) + '">' +
+        '<span class="overview-icon">' + icon(screen.icon) + '</span>' +
+        '<span><strong>' + esc(screen.label) + '</strong><small>' + esc(screen.desc || '') + '</small></span>' +
+      '</button>'
+    ).join('');
+  }
+
+  function renderPreview() {
+    const screen = renderScreen();
+    const root = document.getElementById('screenRoot');
+    const rootClass = state.screen === 'weather' ? 'weather-screen icon-style-' + state.weatherIcons : '';
+    root.className = 'app-content' + (rootClass ? ' ' + rootClass : '');
+    root.innerHTML = screen.html;
+    document.getElementById('topbarTitle').textContent = screen.title;
+  }
+
+  function renderAll() {
+    document.documentElement.dataset.mode = state.theme;
+    document.getElementById('previewWrap').classList.toggle('mobile', state.viewport === 'mobile');
+    document.getElementById('themeToggle').textContent = state.theme === 'dark' ? 'Light mode' : 'Dark mode';
+    document.getElementById('themeToggle').setAttribute('aria-pressed', String(state.theme === 'light'));
+    document.getElementById('viewportDesktop').setAttribute('aria-pressed', String(state.viewport === 'desktop'));
+    document.getElementById('viewportMobile').setAttribute('aria-pressed', String(state.viewport === 'mobile'));
+    renderScreenNav();
+    renderScreenOverview();
+    renderToolbar();
+    renderPreview();
+    renderNotes();
+    renderIconLab();
+  }
+
+  document.addEventListener('click', (event) => {
+    const screenBtn = event.target.closest('[data-screen]');
+    if (screenBtn) {
+      state.screen = screenBtn.dataset.screen;
+      renderAll();
+      if (screenBtn.classList.contains('overview-card')) {
+        document.getElementById('previewToolbar')?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+      return;
+    }
+    const setBtn = event.target.closest('[data-set]');
+    if (setBtn && setBtn.tagName === 'BUTTON') {
+      state[setBtn.dataset.set] = setBtn.dataset.value;
+      if (setBtn.dataset.set === 'weatherLayout') { state.weatherDay = null; state.weatherHour = null; }
+      if (setBtn.dataset.set === 'weatherIcons') { /* keep selection */ }
+      renderAll();
+      return;
+    }
+    const themeBtn = event.target.closest('#themeToggle');
+    if (themeBtn) { state.theme = state.theme === 'dark' ? 'light' : 'dark'; renderAll(); return; }
+    const viewportBtn = event.target.closest('[data-viewport]');
+    if (viewportBtn) { state.viewport = viewportBtn.dataset.viewport; renderAll(); return; }
+
+    const actionEl = event.target.closest('[data-action]');
+    if (!actionEl) return;
+    const action = actionEl.dataset.action;
+    if (action === 'mock-link') { event.preventDefault(); return; }
+    if (action === 'wx-hour') {
+      state.weatherHour = state.weatherHour === actionEl.dataset.id ? null : actionEl.dataset.id;
+      renderPreview();
+      if (state.weatherHour !== null) scrollWeatherHourDetail();
+      return;
+    }
+    if (action === 'wx-hour-hide') { state.weatherHour = null; renderPreview(); return; }
+    if (action === 'wx-day') {
+      const index = Number(actionEl.dataset.index);
+      state.weatherDay = state.weatherDay === index ? null : index;
+      state.weatherHour = null;
+      renderPreview();
+      if (state.weatherDay !== null) scrollWeatherHourly();
+      return;
+    }
+    if (action === 'wx-day-today') {
+      state.weatherDay = 0;
+      state.weatherHour = null;
+      renderPreview();
+      scrollWeatherHourly();
+      return;
+    }
+    if (action === 'wx-day-reset') {
+      state.weatherDay = null;
+      state.weatherHour = null;
+      renderPreview();
+      scrollWeatherHourly();
+      return;
+    }
+    if (action === 'wx-day-nav') {
+      if (state.weatherDay === null) return;
+      const next = state.weatherDay + Number(actionEl.dataset.dir);
+      if (next >= 0 && next < WEATHER.daily.length) state.weatherDay = next;
+      state.weatherHour = null;
+      renderPreview();
+      scrollWeatherHourly();
+      return;
+    }
+    if (action === 'add-type') { state.addStep = '2'; state.screen = 'add'; renderAll(); return; }
+    if (action === 'add-back') { state.addStep = '1'; renderAll(); return; }
+  });
+
+  document.addEventListener('change', (event) => {
+    const select = event.target.closest('select[data-set]');
+    if (!select) return;
+    state[select.dataset.set] = select.value;
+    renderAll();
+  });
+
+  document.addEventListener('input', (event) => {
+    const target = event.target;
+    if (target.id === 'helpSearch') {
+      state.helpQuery = target.value;
+      // Preserve search focus and caret while re-rendering the help content only.
+      renderPreview();
+      const nextInput = document.getElementById('helpSearch');
+      if (nextInput) {
+        nextInput.focus();
+        nextInput.setSelectionRange(state.helpQuery.length, state.helpQuery.length);
+      }
+    }
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>
