@@ -67,6 +67,9 @@
       .filter(({ index }) => index !== eventMatch.value?.index)
   );
   const conditionCount = computed(() => conditionEntries.value.length);
+  const onlyIfHint = computed(() =>
+    !isSun.value && !eventMatch.value && !conditionCount.value ? 'Needed for automatic runs' : 'Optional extra checks'
+  );
 
   const sunEventOptions = [
     { value: 'sunrise', label: 'Sunrise' },
@@ -176,7 +179,7 @@
 
     <div v-show="open" :id="bodyId" class="nh-flow">
       <section class="nh-block is-when" aria-label="When this trigger starts">
-        <div class="nh-block-head">
+        <div class="nh-step-head">
           <span class="nh-step-tag">When</span>
           <span class="nh-step-hint">Start this trigger</span>
         </div>
@@ -217,7 +220,7 @@
             </div>
             <p v-if="eventMatch" class="nh-help">The hub checks this value before running the actions. Add more checks under Only if.</p>
             <p v-else-if="trigger.conditions.length" class="nh-help">Runs when this property changes. The conditions under Only if must also be true.</p>
-            <p v-else class="nh-help">Runs when this property changes. Add a condition under Only if so the hub can run it automatically.</p>
+            <p v-else class="nh-help">The hub only runs device triggers that have a condition. Add one under Only if; until then, run it by hand.</p>
             <IssueText :issues="errors" :path="`${path}.name`" />
             <IssueText v-if="eventMatch" :issues="errors" :path="`${path}.conditions.${eventMatch.index}.name`" />
             <IssueText v-if="eventMatch" :issues="errors" :path="`${path}.conditions.${eventMatch.index}.value`" />
@@ -257,9 +260,9 @@
       </section>
 
       <section class="nh-block is-if" aria-label="Only if these conditions are true">
-        <div class="nh-block-head">
+        <div class="nh-step-head">
           <span class="nh-step-tag">Only if</span>
-          <span class="nh-step-hint">Optional extra checks</span>
+          <span class="nh-step-hint">{{ onlyIfHint }}</span>
         </div>
         <div class="nh-block-body">
           <p v-if="!conditionCount && eventMatch" class="nh-muted nh-block-note">
@@ -291,7 +294,7 @@
       </section>
 
       <section class="nh-block is-then" aria-label="Then run these actions">
-        <div class="nh-block-head">
+        <div class="nh-step-head">
           <span class="nh-step-tag">Then</span>
           <span class="nh-step-hint">Actions run in order</span>
         </div>

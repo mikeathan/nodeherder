@@ -229,7 +229,7 @@
             </template>
             <p v-else class="nh-muted nh-health-empty">Save this automation to start recording runs on the hub.</p>
           </div>
-          <p class="nh-help">Use <b>Run now</b> on a trigger to run its actions immediately. Run now executes the real actions.</p>
+          <p class="nh-help">Triggers that can be run by hand show <b>Run now</b>; it executes the real actions immediately.</p>
         </UiCard>
 
         <details class="nh-card nh-advanced">
@@ -589,7 +589,7 @@
     padding-top: 0.9rem;
     border-top: var(--nh-border-w) solid var(--nh-border);
   }
-  .nh-block-head {
+  .nh-step-head {
     display: flex;
     align-items: center;
     gap: 0.55rem;
@@ -683,10 +683,6 @@
   .nh-trig-kind {
     align-self: flex-start;
     max-width: 100%;
-  }
-  .nh-help {
-    font-size: 0.8rem;
-    line-height: 1.45;
   }
   .nh-act {
     display: flex;

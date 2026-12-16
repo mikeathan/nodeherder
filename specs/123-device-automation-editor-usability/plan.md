@@ -17,7 +17,7 @@ Observed paths:
   `StepAction.vue`, `PresetAction.vue` own their fields.
 - `domain/automation.ts` owns description, validation and trigger/condition/action
   helpers; `ScheduleCard.vue` owns enabled toggle and daily enable/disable times.
-- `AutoHistoryDialog.vue` is the existing run-history dialog; `AutomationList.vue`
+- `AutomationHistoryDialog.vue` is the existing run-history dialog; `AutomationList.vue`
   opens it via `historyFor`. Store getter `automations/runSummary(id)` returns the
   bounded inventory run summary; `formatAutomationRunTime` formats timestamps.
 - `frontend/e2e/automations.spec.ts` and `e2e/support/ui.ts` cover editor creation,
@@ -48,9 +48,9 @@ Smallest suitable design (concept A, frontend-only):
    - Right rail: new `RuleSettingsCard.vue` (replaces `ScheduleCard.vue`) with on/off row
      (`Automation on` toggle + explanation), daily schedule rows/add buttons + timezone/
      reset-on-change explanation, and Description textarea; Health `UiCard` (validation
-     status, error list when save attempted, last-run summary/History button, hint that
-     Run now executes actions); `Advanced & payload` details (payload JSON, Delete
-     automation with existing confirmation).
+     status, error list when save attempted, last-run summary, hint that Run now where
+     eligible executes actions); `Advanced & payload` details (payload JSON, Delete
+     automation with existing confirmation). Header History action opens the dialog.
    - Sticky save bar: state text (`New automation · not saved yet` / `Unsaved changes` /
      `All changes saved`), Discard, Save. Delete moves to Advanced.
    - History dialog state mirrors `AutomationList.vue` (`historyFor` ref +
@@ -101,7 +101,7 @@ were deferred because they add risk without UX payoff for this phase.
 | NH-02 | Presentation/UI only; no device/event/command semantics changes; Run now wording truthful | PASS (plan) | PASS (no engine/command changes; editor uses existing APIs) |
 | NH-03 | No payload/network/secret changes; existing synthetic fixtures only | N/A | N/A |
 | NH-04 | Existing Vue/shared components/tokens; pure domain helpers; no dependency/contract changes | PASS | PASS (only frontend components/domain/tests/docs changed) |
-| NH-05 | Companion domain Jest tests; updated Playwright desktop/mobile flows; lint/build/type-check | PASS (plan) | PASS (full Jest 1311; lint 0 errors/116 pre-existing warnings; build/type-check pass; Playwright desktop 16 + mobile 8 pass) |
+| NH-05 | Companion domain Jest tests; updated Playwright desktop/mobile flows; lint/build/type-check | PASS (plan) | PASS (full Jest 1314; lint 0 errors/116 pre-existing warnings; build/type-check pass; Playwright desktop 16 + mobile 8 pass) |
 | NH-06 | No persistence changes; Delete keeps confirmation/navigation; history reads existing store | PASS | PASS (confirm dialog verified; no storage changes) |
 | FE-01 | Presentation in components; pure logic in domain; existing Vuex getters/composables | PASS | PASS (pure helpers in domain; runSummary via useAutomations; no direct new state) |
 | FE-02 | No API/WS handler/schema changes; ingress unchanged | N/A | N/A (no contract/type changes) |
@@ -122,11 +122,11 @@ changed labels. Rollback is the frontend component/domain/test/doc diff only.
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
 | FR-01/AC-05..07 | `AutomationEditor.vue`, `RuleSettingsCard.vue`, `AutomationHistoryDialog.vue` | Playwright editor settings/health/history/delete flows; manual wording review | PASS — editor groups settings/health/advanced; History dialog opens; Delete confirmation shown; wording reviewed in screenshots |
-| FR-02/AC-01..04 | `domain/automation.ts`, `TriggerCard.vue`, `ConditionRow.vue` | Jest `automation.test.ts`; Playwright event-first/round-trip/sun/notify/orphan flows | PASS — 35 domain tests (incl. new event helpers/folding); automation Playwright desktop+mobile flows pass; unchanged payload deep-equal passes |
+| FR-02/AC-01..04 | `domain/automation.ts`, `TriggerCard.vue`, `ConditionRow.vue` | Jest `automation.test.ts`; Playwright event-first/round-trip/sun/notify/orphan flows | PASS — 38 domain tests (incl. event helpers, duplicate-property rename and folding); automation Playwright desktop+mobile flows pass; unchanged payload deep-equal passes |
 | FR-03/AC-03,AC-08 | `ActionCard.vue`, `actions/*.vue`, `options.ts` | Playwright action editing/disclosure flows; review | PASS — actions keep fields/typed reset; wait/send details disclosure verified; plain labels |
 | FR-04/AC-05..07 | `AutomationEditor.vue`, `RuleSettingsCard.vue` | Playwright editor flows; History dialog open/close; Delete confirmation | PASS — settings/schedule/description, health/run summary, payload+confirmed delete exercised in browser |
 | FR-05/FR-06/AC-09,AC-10 | editor components/styles, `e2e/support/ui.ts`, `e2e/automations.spec.ts` | Playwright 320/390/768/1280 geometry + axe/layout run; keyboard/manual check | PASS — editor width loop no overflow; layout.spec route overflow + axe scan pass; labels/roles inspected |
-| NFR-01/NFR-02/SC-01 | affected frontend paths | `npm test -- --runInBand`, `npm run lint`, `npm run build`, `npm run type-check:e2e`, targeted Playwright desktop + mobile `automations.spec.ts` | PASS — Jest 187 suites/1311 tests; lint 0 errors/116 pre-existing warnings; build + type-check:e2e pass; Playwright desktop automations+layout 16 passed, mobile automations 8 passed; backend untouched |
+| NFR-01/NFR-02/SC-01 | affected frontend paths | `npm test -- --runInBand`, `npm run lint`, `npm run build`, `npm run type-check:e2e`, targeted Playwright desktop + mobile `automations.spec.ts` | PASS — Jest 187 suites/1314 tests; lint 0 errors/116 pre-existing warnings; build + type-check:e2e pass; Playwright desktop automations+layout 16 passed, mobile automations 8 passed; backend untouched |
 
 ## Debt, risks, exceptions
 

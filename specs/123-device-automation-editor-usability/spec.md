@@ -25,10 +25,11 @@ In scope (frontend-only, existing wire payload):
   unchanged.
 - Move Description, on/off and daily schedule into Rule settings; add plain-language
   explanations for on/off and scheduling, keep the accessible `Automation on` switch.
-- Replace the Check card with an inline Health card: readiness/error/warning summary,
-  last-run summary from the existing store getter, and a History button opening the
-  existing run-history dialog. Keep truthful per-trigger `Run now` (it executes actions;
-  no dry-run).
+- Replace the Check card with an inline Health card: readiness/error/warning summary and
+  last-run summary from the existing store getter. Keep the page-header History button
+  (for stored automations) opening the existing run-history dialog, and keep truthful
+  per-trigger `Run now` where existing manual-run eligibility allows it (sun triggers or
+  triggers without expose conditions; no dry-run).
 - Move Delete into Advanced & payload (existing confirmation retained) and keep the save
   bar to state, Discard and Save.
 - Collapse uncommon set-values options (wait, send mode) behind a disclosure with a
@@ -78,9 +79,10 @@ Independent verification: Playwright `automations.spec.ts` and manual wording re
   disable fields sit together in Rule settings with explanatory copy; the save bar shows
   New automation / Unsaved changes / All changes saved with Discard and Save.
 - AC-06: Given the editor, then the Health card reports validation readiness/inline
-  errors, last-run summary when the store has one (or a truthful no-runs/not-saved
-  message), and a History button (for stored automations) that opens the existing
-  run-history dialog; `Run now` stays on an individual trigger and is not labelled as a
+  errors and the last-run summary when the store has one (or a truthful no-runs/not-saved
+  message); the page-header History button (for stored automations) opens the existing
+  run-history dialog; `Run now` remains on triggers eligible under existing manual-run
+  rules (sun triggers or triggers without expose conditions) and is not labelled as a
   dry-run/test.
 - AC-07: Given Advanced & payload, then it shows the payload sent to the hub and a
   Delete automation action with the existing confirmation; deleting still navigates to
@@ -115,9 +117,9 @@ Independent verification: Playwright responsive geometry/axe checks and keyboard
   wait/send options MUST be collapsed by default with a descriptive summary; action type
   and help labels MUST be plain language; acceptance: AC-03, AC-04, AC-08.
 - FR-04: Rule settings MUST contain Description, on/off explanation and daily schedule
-  explanation; Health MUST use existing validation/run-summary/history state and open
-  `AutomationHistoryDialog`; Advanced MUST include raw payload and confirmed Delete;
-  acceptance: AC-05..07.
+  explanation; Health MUST use existing validation/run-summary state; the header History
+  action (stored automations) MUST open `AutomationHistoryDialog`; Advanced MUST include
+  raw payload and confirmed Delete; acceptance: AC-05..07.
 - FR-05: Wording and layout MUST be self-explanatory: no unlabelled jargon for action
   types, no false dry-run claims, and helper text for scheduling/trigger conditions;
   acceptance: AC-05..08.

@@ -48,7 +48,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: Complete (local ch
   `npm run build`, `npm run type-check:e2e`) and targeted Playwright automation specs on
   desktop + mobile; gate: NH-05; depends: T007; done:
   - Toolchain: `.nvmrc` Node 24 via `npx -y node@24`; system Node 18 not used for final checks.
-  - `npm test -- --runInBand --silent`: 187 suites, 1311 tests PASS.
+  - `npm test -- --runInBand --silent`: 187 suites, 1314 tests PASS.
   - `npm run lint`: 0 errors, 116 pre-existing warnings; no warnings in changed files.
   - `npm run build`: PASS.
   - `npm run type-check:e2e`: PASS.
@@ -62,8 +62,11 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: Complete (local ch
     the existing isolated browser fixture.
 - [x] T010 — Review final diff for FE-04/FE-01/02/03/05, payload round-trip, responsive
   overflow, stale CSS/comments, JSDoc on changed public functions and rule compliance;
-  gate: NH-01/02/04/05/06; depends: T009; done: reviewed domain helpers (JSDoc present),
-  condition reorder mapping, disclosure summary for active wait/send values, delete
-  confirmation/cancel flow and mobile no-overflow assertions; no unresolved findings.
-  Version bumped to MINOR `4.0.0` in `frontend/package.json` and lockfile root for the
-  user-visible editor capability.
+  gate: NH-01/02/04/05/06; depends: T009; done: independent review findings resolved —
+  duplicate-property rename now reuses the existing condition/no empty rename, global
+  `.nh-help` and `.nh-block-head` CSS leaks removed, Run now eligibility/History copy and
+  spec aligned with existing manual-run rules, false wording corrected, `describeTriggerParts`
+  folds matching conditions consistently, and `useAutomations` public methods have JSDoc.
+  Version bumped to MINOR `3.9.0` in `frontend/package.json` and lockfile root for the
+  user-visible editor capability; checks rerun after fixes (Jest 1314, lint/build/type-check,
+  Playwright desktop 16 + mobile 8 pass); no unresolved findings.

@@ -104,6 +104,18 @@ describe('describeTriggerParts', () => {
     });
   });
 
+  it('folds a matching event condition while keeping extra compact conditions', () => {
+    const t = trigger({
+      conditions: [
+        { type: 'expose', name: 'occupancy', value: true, equality: '=' },
+        { type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } },
+      ],
+    });
+    expect(describeTriggerParts(automation([t]), t, lookup).when).toBe(
+      'occupancy = Detected if the time is between 22:00 and 06:00 (overnight)'
+    );
+  });
+
   it('handles missing triggers, missing conditions and missing actions', () => {
     const a = automation([]);
     expect(describeTriggerParts(a, undefined, lookup)).toEqual({ when: 'No triggers yet', then: '' });
@@ -205,6 +217,34 @@ describe('event-first device trigger helpers', () => {
     setDeviceTriggerProperty(t, '');
     expect(t.name).toBe('');
     expect(t.conditions).toHaveLength(1);
+  });
+
+  it('reuses an existing condition on the new property instead of creating a duplicate', () => {
+    const t = trigger({
+      name: 'occupancy',
+      conditions: [
+        { type: 'expose', name: 'lux', value: 10, equality: '<' },
+        { type: 'expose', name: 'occupancy', value: true, equality: '=' },
+      ],
+    });
+    setDeviceTriggerProperty(t, 'lux');
+    expect(t.name).toBe('lux');
+    expect(t.conditions).toEqual([
+      { type: 'expose', name: 'lux', value: 10, equality: '<' },
+      { type: 'expose', name: 'occupancy', value: true, equality: '=' },
+    ]);
+    expect(matchingEventCondition(t)).toMatchObject({ index: 0, condition: { name: 'lux', equality: '<', value: 10 } });
+  });
+
+  it('does not rename or remove conditions when the property is cleared', () => {
+    const t = trigger({
+      name: 'occupancy',
+      conditions: [{ type: 'expose', name: 'occupancy', value: true, equality: '=' }],
+    });
+    setDeviceTriggerProperty(t, '');
+    expect(t.name).toBe('');
+    expect(t.conditions).toEqual([{ type: 'expose', name: 'occupancy', value: true, equality: '=' }]);
+    expect(matchingEventCondition(t)).toBeUndefined();
   });
 });
 

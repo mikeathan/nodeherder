@@ -206,8 +206,9 @@ function describeActionCompact(automation: Automation, a: AutomationAction, look
 /**
  * Compact WHEN/THEN summary for list cards. Uses the same condition and value
  * formatting as the editor sentence but drops repeated trigger property names and
- * the leading "set target" wording; a matching single expose condition becomes the
- * whole WHEN clause. The full sentence remains available through `describeTrigger`.
+ * the leading "set target" wording; a matching expose condition becomes the leading
+ * WHEN clause with any remaining conditions after it. The full sentence remains
+ * available through `describeTrigger`.
  */
 export function describeTriggerParts(
   automation: Automation,
@@ -215,20 +216,20 @@ export function describeTriggerParts(
   lookup: DeviceLookup
 ): AutomationTriggerParts {
   if (!t) return { when: 'No triggers yet', then: '' };
-  const base = isSunTrigger(t)
-    ? `${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`
-    : `${lower(t.name)} changes`;
-  const conditions = t.conditions.map((c) => describeCondition(automation, c, lookup));
-  const matchesSingleCondition =
-    !isSunTrigger(t) &&
-    t.conditions.length === 1 &&
-    isExposeCondition(t.conditions[0]) &&
-    t.conditions[0].name === t.name;
-  const when = !conditions.length
-    ? base
-    : matchesSingleCondition
-      ? conditions[0]
-      : `${base}${isSunTrigger(t) ? ', if ' : ' if '}${conditions.join(' and ')}`;
+  if (isSunTrigger(t)) {
+    const base = `${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`;
+    const conditions = t.conditions.map((c) => describeCondition(automation, c, lookup));
+    const when = conditions.length ? `${base}, if ${conditions.join(' and ')}` : base;
+    const then = t.actions.length ? t.actions.map((a) => describeActionCompact(automation, a, lookup)).join(', then ') : '…';
+    return { when, then };
+  }
+  const event = matchingEventCondition(t);
+  const otherConditions = event
+    ? t.conditions.filter((_, index) => index !== event.index)
+    : t.conditions;
+  const conditions = otherConditions.map((c) => describeCondition(automation, c, lookup));
+  const base = event ? describeCondition(automation, event.condition, lookup) : `${lower(t.name)} changes`;
+  const when = !conditions.length ? base : `${base} if ${conditions.join(' and ')}`;
   const then = t.actions.length ? t.actions.map((a) => describeActionCompact(automation, a, lookup)).join(', then ') : '…';
   return { when, then };
 }
@@ -253,26 +254,33 @@ export function matchingEventCondition(trigger: AutomationTrigger): { condition:
 
 /**
  * Aligns a device trigger's primary property with its event-value condition after
- * an explicit user edit. An existing matching condition is renamed/reset in place
- * (preserving condition order and unrelated conditions). With no matching
- * condition, a new expose condition is appended only when the trigger has no
- * conditions at all; legacy triggers with other conditions keep them and keep
- * "changes" semantics. An empty property never creates a condition.
+ * an explicit user edit. If a condition already exists for the new property, it
+ * becomes the event condition without creating a duplicate; the previous matching
+ * condition (if any) stays as an unrelated condition. Otherwise an existing
+ * matching condition is renamed/reset in place (preserving condition order). With
+ * no matching or target condition, a new expose condition is appended only when
+ * the trigger has no conditions at all; legacy triggers with other conditions keep
+ * them and keep "changes" semantics. Clearing the property never renames or
+ * removes conditions.
  *
  * @param trigger Device trigger being edited (mutated in place).
  * @param property Newly selected expose name, or empty when cleared.
  * @returns The trigger that was mutated, for convenient chaining in tests.
  */
 export function setDeviceTriggerProperty(trigger: AutomationTrigger, property: string): AutomationTrigger {
-  const match = matchingEventCondition(trigger);
+  if (trigger.name === property) return trigger;
+  const previous = matchingEventCondition(trigger);
   trigger.name = property;
-  if (match) {
-    match.condition.name = property;
-    match.condition.equality = '=';
-    match.condition.value = null;
+  if (!property) return trigger;
+  const targetExists = trigger.conditions.some((condition) => isExposeCondition(condition) && condition.name === property);
+  if (targetExists) return trigger;
+  if (previous) {
+    previous.condition.name = property;
+    previous.condition.equality = '=';
+    previous.condition.value = null;
     return trigger;
   }
-  if (property && !trigger.conditions.length) {
+  if (!trigger.conditions.length) {
     trigger.conditions.push({ type: 'expose', name: property, value: null, equality: '=' } as ExposeCondition);
   }
   return trigger;

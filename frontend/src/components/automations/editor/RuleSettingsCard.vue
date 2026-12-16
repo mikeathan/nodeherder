@@ -17,8 +17,8 @@
   const hasType = (type: TimeScheduleType) => schedules.value.some((s) => s.type === type);
 
   const stateExplanation = computed(() => {
-    if (scheduled.value) return 'Daily times below can turn it on or off.';
-    if (automation.value.enabled) return 'Runs whenever its trigger conditions are met.';
+    if (scheduled.value) return 'Daily times below control when it runs.';
+    if (automation.value.enabled) return 'Runs when a trigger fires and its conditions are met.';
     return 'It will not run until you turn it on.';
   });
 
@@ -45,7 +45,7 @@
     <div class="nh-rule-setting">
       <div class="nh-rule-heading">
         <span class="nh-label">Daily schedule</span>
-        <span class="nh-muted nh-rule-note">{{ scheduled ? 'Times switch this rule on and off' : 'No daily times set' }}</span>
+        <span class="nh-muted nh-rule-note">{{ scheduled ? 'Daily times set' : 'No daily times set' }}</span>
       </div>
       <div v-for="(s, i) in schedules" :key="s.type" class="nh-sched-row">
         <span class="nh-sched-t" :class="`is-${s.type}`">{{ s.type === 'enable' ? 'Turn on at' : 'Turn off at' }}</span>
