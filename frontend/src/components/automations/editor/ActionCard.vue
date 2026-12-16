@@ -29,7 +29,7 @@
     { label: string; component: unknown; targets: ExposeFilter; hideTarget?: boolean }
   > = {
     [AutomationActionTypes.Trigger]: { label: 'Set values', component: SetValuesAction, targets: writable },
-    [AutomationActionTypes.Step]: { label: 'Change a number by steps', component: StepAction, targets: numericWritable },
+    [AutomationActionTypes.Step]: { label: 'Change a number', component: StepAction, targets: numericWritable },
     [AutomationActionTypes.PresetCycling]: { label: 'Cycle through presets', component: PresetAction, targets: hasPresets },
     // Notifications have no target device (spec 105): the device row is hidden.
     [AutomationActionTypes.Notify]: { label: 'Send notification', component: NotifyAction, targets: writable, hideTarget: true },
@@ -56,6 +56,7 @@
   <div class="nh-act">
     <div class="nh-act-head">
       <span class="nh-act-n" aria-hidden="true">{{ index + 1 }}</span>
+      <span class="nh-act-title">Action {{ index + 1 }}</span>
       <UiSelect :model-value="action.type" :options="typeOptions" :label="`Action ${index + 1} type`" @update:model-value="setType" />
       <span class="nh-reorder">
         <UiButton size="sm" variant="ghost" icon="moveUp" label="Move action up" :disabled="index === 0" @click="$emit('move', index - 1)" />
@@ -63,7 +64,8 @@
         <UiButton size="sm" variant="ghost" icon="delete" label="Remove action" @click="$emit('remove')" />
       </span>
     </div>
-    <div v-if="!strategy.hideTarget" class="nh-set-row">
+    <div v-if="!strategy.hideTarget" class="nh-act-target">
+      <span class="nh-act-field-label">Device</span>
       <UiSelect :model-value="action.id" :options="targets" :label="`Action ${index + 1} device`" placeholder="Choose a device to control" :invalid="issues.some((i) => i.path === `${path}.id`)" @update:model-value="setTarget" />
     </div>
     <IssueText v-if="!strategy.hideTarget" :issues="issues" :path="`${path}.id`" />

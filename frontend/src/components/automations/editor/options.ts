@@ -48,8 +48,8 @@ export function sourceDeviceOptions(
 /** Binary and enum values only compare for equality (as in the previous editor). */
 export function comparisonOptions(expose: Expose | undefined): SelectOption[] {
   const ops = !expose || expose.type === ExposeTypes.Numeric ? EqualityOperators : ['='];
-  const words: Record<string, string> = { '=': 'is', '<': 'below', '<=': 'at most', '>': 'above', '>=': 'at least' };
-  return ops.map((op) => ({ value: op, label: `${op}  ${words[op] ?? ''}`.trim() }));
+  const words: Record<string, string> = { '=': 'is', '<': 'is below', '<=': 'is at most', '>': 'is above', '>=': 'is at least' };
+  return ops.map((op) => ({ value: op, label: words[op] ?? op }));
 }
 
 export const STEP_OPERATORS: SelectOption[] = NumericOperators.map((op) => ({ value: op, label: op === '+' ? '+ add' : op === '-' ? '− subtract' : '× multiply' }));

@@ -68,7 +68,7 @@
       </label>
     </div>
     <IssueText :issues="issues" :path="`${path}.data`" />
-    <p v-if="action.property" class="nh-help">New {{ action.property }} = {{ stepFormula(action) }}</p>
+    <p v-if="action.property" class="nh-help">Each run sets {{ action.property }} to {{ stepFormula(action) }}.</p>
   </div>
 </template>
 

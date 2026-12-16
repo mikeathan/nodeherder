@@ -24,6 +24,6 @@
       <UiSelect v-model="action.property" :options="exposeOptions(target, hasPresets, action.property)" label="Property with presets" placeholder="Choose a property" :invalid="issues.some((i) => i.path === `${path}.property`)" />
     </div>
     <IssueText :issues="issues" :path="`${path}.property`" />
-    <p v-if="presets.length" class="nh-help">Each run moves to the next of: {{ presets.join(', ') }}.</p>
+    <p v-if="presets.length" class="nh-help">Each run moves to the next preset: {{ presets.join(', ') }}.</p>
   </div>
 </template>
