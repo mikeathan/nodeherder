@@ -412,18 +412,18 @@ test('three collection headers and dates align with colour-matched bin illustrat
   });
 });
 
-test('board shows saved results and direct card navigation', async ({ page }, testInfo) => {
+test('board shows saved results and direct row navigation', async ({ page }, testInfo) => {
   await signInConnections(page);
   await addConnection(page, false);
-  const widget = page.locator('.integration-entry');
+  const widget = page.locator('.inv-row');
   await expect(widget).toHaveCount(1);
   await expect(widget.getByText('Blue bin', { exact: true })).toBeVisible();
-  await expect(widget.locator('.integration-entry-icon svg')).toBeVisible();
+  await expect(widget.locator('.inv-icon svg')).toBeVisible();
   await expect(page.getByRole('link', { name: 'Details', exact: true })).toHaveCount(0);
   await expect(widget.getByRole('combobox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reload providers', exact: true })).toHaveCount(0);
   const bounds = await widget.boundingBox();
-  expect(bounds!.width).toBeLessThan(500);
+  expect(bounds!.width).toBeGreaterThan(500);
   await page.screenshot({ path: testInfo.outputPath('board.png'), fullPage: true });
   await widget.getByRole('button', { name: 'Refresh Bin collections', exact: true }).click();
   await expect(page).toHaveURL(/\/integrations$/);
@@ -439,24 +439,136 @@ test('board shows saved results and direct card navigation', async ({ page }, te
   await expect(page.getByRole('textbox', { name: 'Integration name', exact: true })).toBeVisible();
 });
 
+test('page summary, attention review, filters and compact mobile attention reflect configured entries', async ({ page }) => {
+  await signInConnections(page);
+  await addConnection(page, false);
+  await page.route('**/api/integrations/instances', async (route) => {
+    const response = await route.fetch({ url: route.request().url().replace(HUB_API, AUTOMATION_HUB_API) });
+    const payload = (await response.json()) as { data: ConnectionInstance[]; error: null };
+    payload.data[0].last_error = { code: 'offline', message: 'Provider timeout' };
+    await route.fulfill({ response, json: payload });
+  });
+  await page.reload();
+  await expect(page.getByText('1 integration · 0 ready · 1 needs attention · 0 disabled')).toBeVisible();
+  const banner = page.getByRole('region', { name: 'Integrations needing attention' });
+  await expect(banner).toContainText('1 integration needs attention');
+  await expect(banner).toContainText('Bin collections: Provider timeout');
+  await expect(page.locator('.inv-row')).toHaveClass(/tone-error/);
+  await expect(page.locator('.inv-row .status-pill')).toContainText('Error');
+  await expect(page.locator('.inv-row .inv-reason')).toContainText('Provider timeout');
+  await banner.getByRole('button', { name: 'Review', exact: true }).click();
+  await expect(page.locator('.chip.attention-chip')).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.inv-row')).toHaveCount(1);
+  await page.locator('.chip', { hasText: 'Ready' }).click();
+  await expect(page.locator('.inv-row')).toHaveCount(0);
+  const empty = page.locator('.empty-state');
+  await expect(empty).toContainText('No integrations match these filters');
+  await expect(empty.getByRole('button', { name: 'Clear filters', exact: true })).toHaveCount(1);
+  await empty.getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.locator('.inv-row')).toHaveCount(1);
+  await page.getByRole('button', { name: /^Bin collections \(1\)/ }).click();
+  await expect(page.locator('.inv-row')).toHaveCount(1);
+  await page.getByRole('button', { name: /^All integrations \(1\)/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(banner.locator('.banner-details')).toBeHidden();
+  await expect(page.getByRole('combobox', { name: 'Filter by type' })).toBeVisible();
+});
+
+test('mobile inventory uses selects and compact cards without overflow', { tag: '@responsive' }, async ({ page }) => {
+  await signInConnections(page);
+  await addConnection(page, false);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(page.locator('.type-rail')).toBeHidden();
+  await expect(page.locator('.c-desktop-toolbar')).toBeHidden();
+  await expect(page.locator('.inv-head')).toBeHidden();
+  await expect(page.locator('.inv-group-row')).toBeHidden();
+  const typeSelect = page.getByRole('combobox', { name: 'Filter by type' });
+  const statusSelect = page.getByRole('combobox', { name: 'Filter by status' });
+  await expect(typeSelect).toBeVisible();
+  await expect(statusSelect).toBeVisible();
+  await expect(page.locator('.inv-type-label')).toBeVisible();
+  await typeSelect.selectOption({ label: 'Bin collections (1)' });
+  await expect(page.locator('.inv-row')).toHaveCount(1);
+  await statusSelect.selectOption('disabled');
+  await expect(page.locator('.empty-state')).toBeVisible();
+  await page.locator('.empty-state').getByRole('button', { name: 'Clear filters', exact: true }).click();
+  await expect(page.locator('.inv-row')).toHaveCount(1);
+  for (const width of [390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(
+      await page.locator('.inv-row').evaluate((element) => element.scrollWidth <= element.clientWidth)
+    ).toBe(true);
+    const smallTargets = await page
+      .locator('.connections-board-page button, .connections-board-page select')
+      .evaluateAll((elements) =>
+        elements
+          .filter((element) => (element as HTMLElement).offsetParent !== null)
+          .map((element) => ({
+            label: element.getAttribute('aria-label') || element.textContent?.trim() || '',
+            height: element.getBoundingClientRect().height,
+          }))
+          .filter((entry) => entry.height < 43.5)
+      );
+    expect(smallTargets).toEqual([]);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Bin collections from page', exact: true }).click();
+  await page.getByRole('button', { name: 'Save layout', exact: true }).click();
+  await expect(page.locator('.inv-row')).toHaveCount(0);
+  await page.getByRole('button', { name: 'Show hidden (1)', exact: true }).click();
+  await expect(page.getByRole('region', { name: 'Hidden integrations' })).toBeVisible();
+  await page.getByRole('button', { name: 'Show Bin collections on page', exact: true }).click();
+  await expect(page.locator('.inv-row')).toHaveCount(1);
+});
+
+test('add integration uses type then provider steps', async ({ page }) => {
+  await signInConnections(page);
+  await page.getByRole('button', { name: 'Add integration', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
+  await expect(page.getByText('Step 1 of 2')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Back to integration types', exact: true })).toHaveCount(0);
+  await ui.integrations.selectType(page, 'Weather');
+  const dialog = page.getByRole('dialog', { name: 'Weather · choose a provider' });
+  await expect(dialog).toBeVisible();
+  await expect(page.getByText('Step 2 of 2')).toBeVisible();
+  await dialog.getByRole('searchbox', { name: 'Search providers' }).fill('Met Office');
+  await expect(dialog.locator('.catalog-provider-row')).toHaveCount(1);
+  await expect(dialog.getByRole('button', { name: 'Set up', exact: true })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Back to integration types', exact: true }).click();
+  await expect(page.getByRole('dialog', { name: 'Add integration' })).toBeVisible();
+  await expect(page.locator('.catalog-provider-row')).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+});
+
 test('hide/save survives reload and restore keeps the existing configured address', async ({ page }) => {
   await signInConnections(page);
   await addConnection(page, false);
   await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
   await expect(page.getByRole('link', { name: 'Open Bin collections integration', exact: true })).toHaveCount(0);
-  await page.getByRole('button', { name: 'Remove Bin collections from page', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Bin collections from page', exact: true }).click();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.locator('.integration-entry')).toHaveCount(1);
+  await expect(page.locator('.inv-row')).toHaveCount(1);
   await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
-  await page.getByRole('button', { name: 'Remove Bin collections from page', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Bin collections from page', exact: true }).click();
   await page.getByRole('button', { name: 'Save layout', exact: true }).click();
-  await expect(page.locator('.integration-entry')).toHaveCount(0);
+  await expect(page.locator('.inv-row')).toHaveCount(0);
   await page.reload();
-  await expect(page.locator('.integration-entry')).toHaveCount(0);
+  await expect(page.locator('.inv-row')).toHaveCount(0);
   await page.getByRole('button', { name: 'Add integration', exact: true }).click();
-  await page.getByRole('button', { name: 'Show on page', exact: true }).click();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
-  await expect(page.locator('.integration-entry').getByText('Blue bin', { exact: true })).toBeVisible();
+  await expect(page.getByRole('dialog')).not.toContainText('Hidden integrations');
+  await expect(page.getByRole('dialog').getByRole('button', { name: /Show .* on page/ })).toHaveCount(0);
+  await page.getByRole('dialog').getByRole('button', { name: 'Close', exact: true }).click();
+  const revealHidden = async () => {
+    await page.getByRole('button', { name: 'Show hidden (1)', exact: true }).click();
+    await expect(page.getByRole('region', { name: 'Hidden integrations' })).toBeVisible();
+    await page.getByRole('button', { name: 'Show Bin collections on page', exact: true }).click();
+  };
+  await revealHidden();
+  await expect(page.locator('.inv-row').getByText('Blue bin', { exact: true })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Hidden integrations' })).toHaveCount(0);
   const persisted = await page.evaluate(() => JSON.stringify(localStorage));
   expect(persisted).not.toContain('XX1');
   expect(persisted).not.toContain('p:synthetic');
@@ -477,17 +589,17 @@ test('board layout conflict preserves the draft and narrow layouts fit', { tag: 
     });
   });
   await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
-  await page.getByRole('button', { name: 'Remove Bin collections from page', exact: true }).click();
+  await page.getByRole('button', { name: 'Hide Bin collections from page', exact: true }).click();
   await page.getByRole('button', { name: 'Save layout', exact: true }).click();
   await expect(page.getByRole('alert')).toContainText('changed in another session');
   await expect(page.getByRole('button', { name: 'Save layout', exact: true })).toBeVisible();
-  await expect(page.locator('.integration-entry')).toHaveCount(0);
+  await expect(page.locator('.inv-row')).toHaveCount(0);
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await expect(page.locator('.integration-entry')).toHaveCount(1);
+  await expect(page.locator('.inv-row')).toHaveCount(1);
   for (const width of [736, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });
     expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    const widget = page.locator('.integration-entry');
+    const widget = page.locator('.inv-row');
     expect(await widget.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
   }
 });
@@ -524,12 +636,12 @@ test('layout arrows save the displayed order without exposing navigation', async
   await page.reload();
   await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
   await page.getByRole('button', { name: 'Move Bins A later', exact: true }).click();
-  await expect(page.locator('.integration-entry').first()).toHaveAttribute('data-instance-id', 'board-b');
+  await expect(page.locator('.inv-row').first()).toHaveAttribute('data-instance-id', 'board-b');
   await expect(page.getByRole('link', { name: /Open Bins/ })).toHaveCount(0);
   await page.getByRole('button', { name: 'Save layout', exact: true }).click();
   await expect(page.getByRole('button', { name: 'Edit layout', exact: true })).toBeVisible();
   const displayed = await page
-    .locator('.integration-entry')
+    .locator('.inv-row')
     .evaluateAll((items) => items.map((item) => (item as HTMLElement).dataset.instanceId));
   expect(entries.map((entry) => entry.instance_id)).toEqual(displayed);
   expect(displayed[0]).toBe('board-b');
@@ -547,9 +659,9 @@ test('removing an integration requires confirmation and it can be configured aga
   await page.getByRole('button', { name: 'Remove integration', exact: true }).click();
   await confirm.getByRole('button', { name: 'Remove integration', exact: true }).click();
   await expect(page).toHaveURL(/\/integrations$/);
-  await expect(page.locator('.integration-entry')).toHaveCount(0);
+  await expect(page.locator('.inv-row')).toHaveCount(0);
   await addConnection(page, false);
-  await expect(page.locator('.integration-entry')).toHaveCount(1);
+  await expect(page.locator('.inv-row')).toHaveCount(1);
 });
 
 test('compact integration entries fit long names in both themes and restore board position', { tag: '@responsive' }, async ({
@@ -574,7 +686,7 @@ test('compact integration entries fit long names in both themes and restore boar
     await route.fulfill({ response, json: payload });
   });
   await page.reload();
-  const widget = page.locator('.integration-entry');
+  const widget = page.locator('.inv-row');
   await expect(widget.getByText('Collection dates for the property with a longer integration name')).toBeVisible();
   await expect(widget.getByText('Black bin', { exact: true })).toBeVisible();
   for (const width of [1280, 390, 320]) {
@@ -597,11 +709,11 @@ test('compact integration entries fit long names in both themes and restore boar
   });
   const previous = await page.locator('.nh-app-main').evaluate((element) => element.scrollTop);
   expect(previous).toBeGreaterThan(0);
-  await widget.getByRole('link').click();
+  await widget.locator('.inv-link').click();
   await expect(page.locator('.connection-detail')).toBeVisible();
   expect(await page.locator('.nh-app-main').evaluate((element) => element.scrollTop)).toBe(0);
   await page.getByRole('link', { name: 'Integrations', exact: true }).last().click();
-  await expect(widget.getByRole('link')).toBeFocused();
+  await expect(widget.locator('.inv-link')).toBeFocused();
   await expect
     .poll(async () =>
       Math.abs((await page.locator('.nh-app-main').evaluate((element) => element.scrollTop)) - previous)
@@ -666,11 +778,11 @@ test('cached navigation keeps the header and content stable while reads are pend
     });
     await page.getByRole('link', { name: 'Integrations', exact: true }).last().click();
     await expect(page.locator('.connections-board-page')).toHaveAttribute('aria-busy', 'true');
-    const pendingCard = await page.locator('.integration-entry').boundingBox();
+    const pendingCard = await page.locator('.inv-row').boundingBox();
     const pendingHeader = await page.locator('.connections-board-page .nh-page-head').boundingBox();
     releaseBoard();
     await expect(page.locator('.connections-board-page')).toHaveAttribute('aria-busy', 'false');
-    expect(await page.locator('.integration-entry').boundingBox()).toEqual(pendingCard);
+    expect(await page.locator('.inv-row').boundingBox()).toEqual(pendingCard);
     expect(await page.locator('.connections-board-page .nh-page-head').boundingBox()).toEqual(pendingHeader);
   } finally {
     releaseInstance();
@@ -752,10 +864,10 @@ test('widget and full results show bins in upcoming collection-date order', asyn
     await route.fulfill({ response, json: payload });
   });
   await page.reload();
-  const widget = page.locator('.integration-entry');
-  await expect(widget.locator('.integration-entry-summary')).toContainText('Black bin');
-  await expect(widget.locator('.integration-entry-summary')).toContainText('27 Oct');
-  await widget.getByRole('link').click();
+  const widget = page.locator('.inv-row');
+  await expect(widget.locator('.inv-result')).toContainText('Black bin');
+  await expect(widget.locator('.inv-result')).toContainText('27 Oct');
+  await widget.locator('.inv-link').click();
   await expect(page.locator('.waste-collection-card .nh-card-title')).toHaveText([
     'Black bin',
     'Brown bin',

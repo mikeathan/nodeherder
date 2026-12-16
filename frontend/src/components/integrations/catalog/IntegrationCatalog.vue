@@ -1,7 +1,7 @@
 <script setup lang="ts">
   import { computed, ref, watch } from 'vue';
   import type { RouteLocationRaw } from 'vue-router';
-  import type { ConnectionCatalog, ConnectionCatalogProvider, ConnectionInstance } from '@/types/integrations';
+  import type { ConnectionCatalog } from '@/types/integrations';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import IntegrationTypeCard from './IntegrationTypeCard.vue';
@@ -18,12 +18,11 @@
 
   const props = defineProps<{
     catalog: ConnectionCatalog | null;
-    hidden: ConnectionInstance[];
+    selectedType: string;
     busy: boolean;
     providerRoute: (key: string) => RouteLocationRaw;
   }>();
-  defineEmits<{ add: [key: string]; restore: [id: string] }>();
-  const selectedType = ref('');
+  const emit = defineEmits<{ add: [key: string]; select: [typeId: string]; back: [] }>();
   const query = ref('');
   const types = computed(() => {
     const catalog = props.catalog;
@@ -36,95 +35,114 @@
       )
     );
   });
-  const providers = computed(() =>
-    selectedType.value ? integrationTypeProviders(props.catalog, selectedType.value) : []
-  );
-  /** Copy for the primary action: "Add" creates an instance directly, "Set up" starts a wizard. */
-  function providerActionLabel(provider: ConnectionCatalogProvider): string {
-    return providerIsLocal(provider) ? 'Add' : 'Set up';
-  }
   const activeTypeName = computed(() =>
-    selectedType.value ? integrationTypeTitle(selectedType.value, props.catalog) : ''
+    props.selectedType ? integrationTypeTitle(props.selectedType, props.catalog) : ''
   );
-  watch(types, (current) => {
-    if (selectedType.value && !current.some((type) => type.id === selectedType.value)) selectedType.value = '';
+  const providers = computed(() => {
+    if (!props.selectedType) return [];
+    return integrationTypeProviders(props.catalog, props.selectedType).filter((provider) =>
+      matchesCatalogQuery(
+        query.value,
+        provider.name,
+        providerRegionLabel(provider),
+        providerCredentialLabel(provider),
+        providerRefreshLabel(provider),
+        provider.origin ?? ''
+      )
+    );
   });
+  watch(
+    () => props.selectedType,
+    () => {
+      query.value = '';
+    }
+  );
+  watch(
+    () => props.catalog,
+    (catalog) => {
+      if (props.selectedType && !catalog?.types.some((type) => type.id === props.selectedType)) emit('back');
+    }
+  );
   function providerCount(typeId: string): number {
     return integrationTypeProviders(props.catalog, typeId).length;
+  }
+  function clearQuery() {
+    query.value = '';
   }
 </script>
 
 <template>
   <div class="integration-catalog">
-    <label class="catalog-search">
-      <span>Search integrations</span>
-      <input v-model="query" type="search" placeholder="Type or provider" autocomplete="off" />
-    </label>
+    <template v-if="!selectedType">
+      <p class="catalog-step">Step 1 of 2 · choose an integration type. Providers are chosen next.</p>
+      <label class="catalog-search">
+        <span>Search integration types and providers</span>
+        <input v-model="query" type="search" placeholder="Search types or providers" autocomplete="off" />
+      </label>
 
-    <section v-if="hidden.length" aria-label="Hidden integrations">
-      <h2>Hidden integrations</h2>
-      <div v-for="item in hidden" :key="item.id" class="catalog-hidden-row">
-        <div>
-          <h3>{{ item.name }}</h3>
-          <p>Configured and hidden from this page</p>
-        </div>
-        <UiButton :disabled="busy" @click="$emit('restore', item.id)">Show on page</UiButton>
-      </div>
-    </section>
+      <section class="catalog-types" aria-label="Integration types">
+        <IntegrationTypeCard
+          v-for="type in types"
+          :key="type.id"
+          :type="type"
+          :provider-count="providerCount(type.id)"
+          @select="emit('select', type.id)" />
+      </section>
 
-    <section class="catalog-types" aria-label="Integration types">
-      <IntegrationTypeCard
-        v-for="type in types"
-        :key="type.id"
-        :type="type"
-        :provider-count="providerCount(type.id)"
-        :selected="selectedType === type.id"
-        @select="selectedType = type.id" />
-    </section>
+      <p v-if="catalog?.available && !types.length" class="catalog-muted">
+        {{ query ? 'No integrations match this search.' : 'No integration types are installed.' }}
+        <UiButton v-if="query" variant="ghost" size="sm" @click="clearQuery">Clear search</UiButton>
+      </p>
+      <p v-if="catalog?.available && !catalog.providers.length" class="catalog-muted">
+        No provider definitions are installed. Add provider files, then reload.
+      </p>
+    </template>
 
-    <p v-if="catalog?.available && !types.length" class="catalog-muted">
-      {{ query ? 'No integrations match this search.' : 'No integration types are installed.' }}
-    </p>
-    <p v-if="catalog?.available && !catalog.providers.length" class="catalog-muted">
-      No provider definitions are installed. Add provider files, then reload.
-    </p>
+    <section v-else class="catalog-providers" :aria-label="activeTypeName">
+      <p class="catalog-step">Step 2 of 2 · provider details stay visible before setup starts.</p>
+      <label class="catalog-search">
+        <span>Search providers</span>
+        <input v-model="query" type="search" placeholder="Search providers" autocomplete="off" />
+      </label>
 
-    <section v-if="selectedType" class="catalog-providers" :aria-label="activeTypeName">
-      <header>
-        <h2>{{ activeTypeName }}</h2>
-        <UiButton variant="ghost" :disabled="busy" @click="selectedType = ''">Close</UiButton>
-      </header>
-      <p v-if="!providers.length" class="catalog-muted">
+      <p v-if="!providers.length && query.trim()" class="catalog-muted">
+        No providers match this search.
+        <UiButton variant="ghost" size="sm" @click="clearQuery">Clear search</UiButton>
+      </p>
+      <p v-else-if="!providers.length" class="catalog-muted">
         No provider is configured for this integration type. Add a provider definition before setting it up.
       </p>
       <p v-else-if="providers.length > 1" class="catalog-muted">
         Choose the provider for your region or data source. Coverage is shown where it is limited.
       </p>
-      <div v-for="provider in providers" :key="provider.key" class="catalog-provider-row">
-        <span class="catalog-provider-icon"><UiIcon :name="integrationTypeIcon(selectedType)" /></span>
-        <div class="catalog-provider-copy">
-          <div class="catalog-provider-heading">
-            <h3>{{ provider.name }}</h3>
-            <span v-if="providerRegionLabel(provider)" class="catalog-provider-region">
-              {{ providerRegionLabel(provider) }}
-            </span>
+
+      <div class="catalog-provider-list">
+        <div v-for="provider in providers" :key="provider.key" class="catalog-provider-row">
+          <span class="catalog-provider-icon"><UiIcon :name="integrationTypeIcon(selectedType)" /></span>
+          <div class="catalog-provider-copy">
+            <div class="catalog-provider-heading">
+              <h3>{{ provider.name }}</h3>
+              <span v-if="providerRegionLabel(provider)" class="catalog-provider-region">
+                {{ providerRegionLabel(provider) }}
+              </span>
+            </div>
+            <p v-if="provider.disk_error" role="status">{{ provider.disk_error }}</p>
+            <p>
+              {{ providerCredentialLabel(provider) }} · {{ providerRefreshLabel(provider)
+              }}<span v-if="provider.origin && !providerIsLocal(provider)"> · {{ provider.origin }}</span>
+            </p>
           </div>
-          <p v-if="provider.disk_error" role="status">{{ provider.disk_error }}</p>
-          <p>
-            {{ providerCredentialLabel(provider) }} · {{ providerRefreshLabel(provider)
-            }}<span v-if="provider.origin && !providerIsLocal(provider)"> · {{ provider.origin }}</span>
-          </p>
-        </div>
-        <div class="catalog-provider-actions">
-          <UiButton
-            variant="primary"
-            :disabled="busy || !provider.available"
-            @click="$emit('add', provider.key)"
-            >{{ providerActionLabel(provider) }}</UiButton
-          >
-          <UiButton v-if="!providerIsLocal(provider)" :to="providerRoute(provider.key)" :disabled="busy"
-            >Configure operations</UiButton
-          >
+          <div class="catalog-provider-actions">
+            <UiButton
+              variant="primary"
+              :disabled="busy || !provider.available"
+              @click="emit('add', provider.key)"
+              >{{ provider.available ? 'Set up' : 'Unavailable' }}</UiButton
+            >
+            <UiButton v-if="!providerIsLocal(provider)" :to="providerRoute(provider.key)" :disabled="busy"
+              >Configure operations</UiButton
+            >
+          </div>
         </div>
       </div>
     </section>
@@ -134,8 +152,13 @@
 <style scoped>
   .integration-catalog {
     display: grid;
-    gap: 1.5rem;
+    gap: 1rem;
     min-width: 0;
+  }
+  .catalog-step {
+    color: var(--nh-text-muted);
+    font-size: 0.8rem;
+    margin: 0;
   }
   .catalog-search {
     display: grid;
@@ -155,12 +178,8 @@
   }
   .catalog-types {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 18rem), 1fr));
     gap: 0.75rem;
-  }
-  .integration-catalog h2 {
-    margin: 0 0 0.75rem;
-    font-size: 1rem;
   }
   .integration-catalog h3 {
     margin: 0;
@@ -187,7 +206,10 @@
     font-size: 0.82rem;
     overflow-wrap: anywhere;
   }
-  .catalog-hidden-row,
+  .catalog-provider-list {
+    display: grid;
+    gap: 0.5rem;
+  }
   .catalog-provider-row {
     display: flex;
     align-items: center;
@@ -196,7 +218,9 @@
     padding: 0.85rem 0;
     border-top: var(--nh-border-w) solid var(--nh-border);
   }
-  .catalog-hidden-row > div,
+  .catalog-provider-list .catalog-provider-row:first-child {
+    border-top: 0;
+  }
   .catalog-provider-copy {
     flex: 1;
     min-width: 7rem;
@@ -211,18 +235,19 @@
     background: var(--nh-surface-2);
     color: var(--nh-accent);
   }
+  .catalog-provider-icon :deep(.nh-ic) {
+    width: 1.15rem;
+    height: 1.15rem;
+  }
   .catalog-provider-actions {
     display: flex;
     flex-wrap: wrap;
     gap: 0.5rem;
   }
-  .catalog-providers header {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 1rem;
-  }
   .catalog-muted {
     color: var(--nh-text-muted);
+  }
+  .catalog-muted .nh-btn {
+    margin-inline-start: 0.4rem;
   }
 </style>

@@ -1,37 +1,61 @@
 <script setup lang="ts">
-  // Discovery is a dialog boundary; catalog grouping/search lives in its own component.
+  // Discovery is a dialog boundary; step navigation lives here and catalog rendering stays presentational.
+  import { computed, ref, watch } from 'vue';
   import type { RouteLocationRaw } from 'vue-router';
-  import type { ConnectionCatalog, ConnectionInstance } from '@/types/integrations';
+  import type { ConnectionCatalog } from '@/types/integrations';
   import UiDialog from '@/components/ui/UiDialog.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import IntegrationCatalog from '../catalog/IntegrationCatalog.vue';
+  import { integrationTypeTitle } from '@/domain/integrations/catalog';
 
-  defineProps<{
+  const props = defineProps<{
     open: boolean;
     catalog: ConnectionCatalog | null;
-    hidden: ConnectionInstance[];
     busy: boolean;
     providerRoute: (key: string) => RouteLocationRaw;
   }>();
-  defineEmits<{
+  const emit = defineEmits<{
     close: [];
     add: [key: string];
-    restore: [id: string];
     reload: [];
   }>();
+  const selectedType = ref('');
+  const title = computed(() =>
+    selectedType.value ? `${integrationTypeTitle(selectedType.value, props.catalog)} · choose a provider` : 'Add integration'
+  );
+  watch(
+    () => props.open,
+    (open) => {
+      if (!open) selectedType.value = '';
+    }
+  );
+  watch(
+    () => props.catalog,
+    (catalog) => {
+      if (selectedType.value && !catalog?.types.some((type) => type.id === selectedType.value)) selectedType.value = '';
+    }
+  );
 </script>
 
 <template>
-  <UiDialog :open="open" title="Add integration" wide :dismissible="!busy" @close="$emit('close')">
+  <UiDialog
+    :open="open"
+    :title="title"
+    wide
+    :dismissible="!busy"
+    :back-label="selectedType ? 'Back to integration types' : undefined"
+    @back="selectedType = ''"
+    @close="emit('close')">
     <IntegrationCatalog
       :catalog="catalog"
-      :hidden="hidden"
+      :selected-type="selectedType"
       :busy="busy"
       :provider-route="providerRoute"
-      @add="$emit('add', $event)"
-      @restore="$emit('restore', $event)" />
+      @select="selectedType = $event"
+      @back="selectedType = ''"
+      @add="emit('add', $event)" />
     <template #footer>
-      <UiButton :disabled="busy || !catalog?.available" icon="refresh" @click="$emit('reload')"
+      <UiButton :disabled="busy || !catalog?.available" icon="refresh" @click="emit('reload')"
         >Reload providers</UiButton
       >
     </template>

@@ -73,6 +73,9 @@ export function connectionWidget(instance: ConnectionInstance) {
 
 export type ConnectionEntryStatus = 'ready' | 'attention' | 'disabled';
 
+/** Fine-grained display lifecycle for one configured integration entry. */
+export type ConnectionEntryState = 'ready' | 'stale' | 'error' | 'disabled' | 'pending';
+
 /**
  * Whether a resource reports its freshness.
  *
@@ -84,15 +87,45 @@ function hasFreshness(resource: IntegrationResource): resource is IntegrationRes
   return 'freshness' in resource;
 }
 
-/** Coarse status used only by board filters; detailed status remains in the capability widget. */
-export function connectionEntryStatus(instance: ConnectionInstance): ConnectionEntryStatus {
+/**
+ * Resolve the display state used by the board rows and status pills.
+ *
+ * Precedence follows the capability presenters: disabled entries never look live, an explicit
+ * failure wins over an admitted operation, and stale data is distinct from both. This is
+ * display-only and does not change scheduler, command or automation semantics.
+ */
+export function connectionEntryState(instance: ConnectionInstance): ConnectionEntryState {
   if (!instance.enabled) return 'disabled';
-  if (
-    instance.last_error ||
-    instance.resources.some((resource) => hasFreshness(resource) && resource.freshness === 'stale')
-  )
-    return 'attention';
+  if (instance.last_error) return 'error';
+  if (instance.operation_id) return 'pending';
+  if (instance.resources.some((resource) => hasFreshness(resource) && resource.freshness === 'stale')) return 'stale';
   return 'ready';
+}
+
+/** Coarse status used only by board filters and header counts. */
+export function connectionEntryStatus(instance: ConnectionInstance): ConnectionEntryStatus {
+  const state = connectionEntryState(instance);
+  if (state === 'disabled') return 'disabled';
+  if (state === 'stale' || state === 'error') return 'attention';
+  return 'ready';
+}
+
+/**
+ * Human-readable detail for the page attention section.
+ *
+ * Names at most two affected entries so the strip stays scannable; the rows retain their individual
+ * status and reason. Returns an empty string when nothing needs attention.
+ */
+export function connectionAttentionSummary(items: readonly ConnectionInstance[]): string {
+  const attention = items.filter((item) => connectionEntryStatus(item) === 'attention');
+  if (!attention.length) return '';
+  const details = attention.slice(0, 2).map((item) => {
+    if (item.last_error) return `${item.name}: ${item.last_error.message}`;
+    const checked = connectionWidget(item).checked;
+    return checked ? `${item.name} needs refreshing (checked ${checked})` : `${item.name} needs refreshing`;
+  });
+  if (attention.length > 2) details.push(`${attention.length - 2} more`);
+  return details.join(' · ');
 }
 
 /** Match a saved integration against the board search without decoding provider payloads. */
@@ -102,12 +135,14 @@ export function connectionMatchesQuery(
   catalog: ConnectionCatalog | null
 ): boolean {
   const typeId = instance.provider_key.split('/')[0];
+  const providerName = catalog?.providers.find((provider) => provider.key === instance.provider_key)?.name ?? '';
   const summary = connectionWidget(instance);
   return matchesCatalogQuery(
     query,
     instance.name,
     instance.postcode,
     instance.provider_key,
+    providerName,
     integrationTypeTitle(typeId, catalog),
     ...summary.rows.flatMap((row) => [row.name, row.date])
   );

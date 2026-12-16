@@ -64,3 +64,16 @@ test('save uses the captured revision and restore preserves all other placements
   expect(await layout.restore('a')).toBe(true);
   expect(layout.visible.value.map((e) => e.instance_id)).toEqual(['a', 'b']);
 });
+test('show restores a hidden draft entry without persisting until save', async () => {
+  const { state, saveBoard, layout } = fixture();
+  layout.begin();
+  layout.hide('a');
+  expect(layout.hidden.value.map((entry) => entry.instance_id)).toEqual(['a']);
+  layout.show('a');
+  expect(layout.hidden.value).toEqual([]);
+  expect(state.value.board.entries[0].hidden).toBe(false);
+  expect(saveBoard).not.toHaveBeenCalled();
+  layout.hide('a');
+  layout.cancel();
+  expect(layout.visible.value.map((entry) => entry.instance_id)).toEqual(['a', 'b']);
+});

@@ -7,10 +7,18 @@
   import UiButton from './UiButton.vue';
 
   const props = withDefaults(
-    defineProps<{ open: boolean; title: string; wide?: boolean; dismissible?: boolean; fullscreenMobile?: boolean; dragDismiss?: boolean }>(),
+    defineProps<{
+      open: boolean;
+      title: string;
+      wide?: boolean;
+      dismissible?: boolean;
+      fullscreenMobile?: boolean;
+      dragDismiss?: boolean;
+      backLabel?: string;
+    }>(),
     { dismissible: true }
   );
-  const emit = defineEmits<{ (e: 'close'): void }>();
+  const emit = defineEmits<{ (e: 'close'): void; (e: 'back'): void }>();
 
   const titleId = useId();
   const panel = ref<HTMLElement | null>(null);
@@ -113,6 +121,7 @@
         :aria-labelledby="titleId"
         tabindex="-1">
         <header class="nh-dialog-head" :class="{ 'is-draggable': dragDismiss }" @pointerdown="startDrag" @pointerup="endDrag" @pointercancel="dragStart = null">
+          <UiButton v-if="backLabel" variant="ghost" icon="back" :label="backLabel" @click="emit('back')" />
           <h2 :id="titleId">{{ title }}</h2>
           <UiButton v-if="dismissible !== false" variant="ghost" icon="close" label="Close" @click="close" />
         </header>

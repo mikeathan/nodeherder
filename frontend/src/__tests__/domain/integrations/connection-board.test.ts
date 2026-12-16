@@ -1,13 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
+  connectionAttentionSummary,
+  connectionEntryState,
   connectionEntryStatus,
   connectionMatchesQuery,
   connectionWidget,
   moveBoardEntry,
   reconcileBoard,
 } from '@/domain/integrations/connection-board';
-import type { ConnectionInstance, WasteSchedule } from '@/types/integrations';
+import type { ConnectionCatalog, ConnectionInstance, WasteSchedule } from '@/types/integrations';
 const examples = JSON.parse(
   readFileSync(
     resolve(__dirname, '../../../../../specs/032-external-integrations/contracts/waste_schedule.v1.examples.json'),
@@ -132,11 +134,61 @@ test('widget orders all resources chronologically before limiting to three servi
 
 test('board filters distinguish ready, attention and disabled, and search summary values', () => {
   const item = instance();
+  expect(connectionEntryState(item)).toBe('ready');
   expect(connectionEntryStatus(item)).toBe('ready');
   expect(connectionMatchesQuery(item, 'bins', null)).toBe(true);
   expect(connectionMatchesQuery(item, 'nothing', null)).toBe(false);
   item.resources[0].freshness = 'stale';
+  expect(connectionEntryState(item)).toBe('stale');
+  expect(connectionEntryStatus(item)).toBe('attention');
+  item.last_error = { code: 'offline', message: 'Provider unavailable' };
+  expect(connectionEntryState(item)).toBe('error');
   expect(connectionEntryStatus(item)).toBe('attention');
   item.enabled = false;
+  expect(connectionEntryState(item)).toBe('disabled');
   expect(connectionEntryStatus(item)).toBe('disabled');
+});
+
+test('pending, stale, error and disabled states keep explicit precedence', () => {
+  const item = instance();
+  item.operation_id = 'operation';
+  expect(connectionEntryState(item)).toBe('pending');
+  expect(connectionEntryStatus(item)).toBe('ready');
+  item.operation_id = undefined;
+  item.resources[0].freshness = 'stale';
+  expect(connectionEntryState(item)).toBe('stale');
+  item.last_error = { code: 'offline', message: 'Provider unavailable' };
+  expect(connectionEntryState(item)).toBe('error');
+  item.enabled = false;
+  expect(connectionEntryState(item)).toBe('disabled');
+});
+
+test('search matches catalog provider display names and attention summary stays bounded', () => {
+  const item = instance();
+  const catalog: ConnectionCatalog = {
+    available: true,
+    availability_error: null,
+    types: [],
+    providers: [
+      {
+        key: 'waste_collection/whenisbins',
+        id: 'whenisbins',
+        name: 'Hall Bins',
+        integration_type: 'waste_collection',
+        origin: 'https://example.test',
+        available: true,
+      },
+    ],
+  };
+  expect(connectionMatchesQuery(item, 'WhenIsBins', null)).toBe(true);
+  expect(connectionMatchesQuery(item, 'Hall Bins', catalog)).toBe(true);
+  expect(connectionMatchesQuery(item, 'Hall Bins', null)).toBe(false);
+  expect(connectionMatchesQuery(item, 'XX1 1XX', catalog)).toBe(true);
+
+  const errored = { ...instance(), id: 'two', name: 'Alerts', last_error: { code: 'offline', message: 'Timeout' } };
+  const stale = { ...instance(), id: 'three', name: 'Weather', resources: [{ ...structuredClone(examples.exact), freshness: 'stale' as const }] };
+  expect(connectionAttentionSummary([item, errored, stale])).toContain('Alerts: Timeout');
+  expect(connectionAttentionSummary([item])).toBe('');
+  const extra = { ...errored, id: 'four', name: 'Fuel', last_error: { code: 'offline', message: 'Down' } };
+  expect(connectionAttentionSummary([errored, stale, extra])).toContain('1 more');
 });
