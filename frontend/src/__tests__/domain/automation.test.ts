@@ -7,9 +7,11 @@ import {
   enabledRunnableCount,
   isAutomationUnready,
   issuesUnder,
+  matchingEventCondition,
   newAutomation,
   parseSunOffsetDraft,
   sameAutomation,
+  setDeviceTriggerProperty,
   shouldSyncSunOffsetDraft,
   validateAutomation,
 } from '@/domain/automation';
@@ -45,9 +47,21 @@ describe('describeTrigger', () => {
     expect(validateAutomation(a, lookup).errors).toEqual([]);
   });
 
-  it('summarises a device trigger as a sentence', () => {
+  it('summarises a device trigger as a sentence and folds its matching event condition', () => {
     const a = automation([trigger()]);
-    expect(describeTrigger(a, a.triggers[0], lookup)).toBe('When Hall sensor occupancy changes, if occupancy = Detected, then set Desk lamp state to On.');
+    expect(describeTrigger(a, a.triggers[0], lookup)).toBe('When Hall sensor occupancy is Detected, then set Desk lamp state to On.');
+  });
+
+  it('keeps additional conditions in the IF clause after folding the event condition', () => {
+    const t = trigger({
+      conditions: [
+        { type: 'expose', name: 'occupancy', value: true, equality: '=' },
+        { type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } },
+      ],
+    });
+    expect(describeTrigger(automation([t]), t, lookup)).toBe(
+      'When Hall sensor occupancy is Detected, if the time is between 22:00 and 06:00 (overnight), then set Desk lamp state to On.'
+    );
   });
 
   it('describes time conditions and delays', () => {
@@ -73,9 +87,9 @@ describe('describeTriggerParts', () => {
       when: 'occupancy = Detected',
       then: 'Desk lamp · state to On',
     });
-    // The editor's full sentence remains unchanged for the same trigger.
+    // The editor's full sentence folds the matching condition for the same trigger.
     expect(describeTrigger(a, t, lookup)).toBe(
-      'When Hall sensor occupancy changes, if occupancy = Detected, then set Desk lamp state to On.'
+      'When Hall sensor occupancy is Detected, then set Desk lamp state to On.'
     );
   });
 
@@ -139,6 +153,58 @@ describe('describeTriggerParts', () => {
 
     const notify = trigger({ actions: [{ id: '', type: 'notify', title: 'Lamp on', message: 'The lamp turned on', priority: 4 } as never] });
     expect(describeTriggerParts(automation([notify]), notify, lookup).then).toBe('send a notification “Lamp on”');
+  });
+});
+
+describe('event-first device trigger helpers', () => {
+  it('finds the first expose condition matching the trigger property', () => {
+    const first = { type: 'expose' as const, name: 'occupancy', value: true, equality: '=' };
+    const duplicate = { type: 'expose' as const, name: 'occupancy', value: false, equality: '=' };
+    const t = trigger({ conditions: [{ type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } }, first, duplicate] });
+    const match = matchingEventCondition(t);
+    expect(match).toEqual({ index: 1, condition: first });
+    // Existing recipes with no matching condition (or an empty property) keep their legacy form.
+    expect(matchingEventCondition(trigger({ conditions: [] }))).toBeUndefined();
+    expect(matchingEventCondition(trigger({ name: '', conditions: [first] }))).toBeUndefined();
+    expect(matchingEventCondition(trigger({ conditions: [{ type: 'expose', name: 'lux', value: 10, equality: '=' }] }))).toBeUndefined();
+  });
+
+  it('adds a matching expose condition when a property is chosen on an empty trigger', () => {
+    const t = newAutomation({ id: 'pir', friendly_name: 'Hall sensor' }).triggers[0];
+    setDeviceTriggerProperty(t, 'occupancy');
+    expect(t.name).toBe('occupancy');
+    expect(t.conditions).toEqual([{ type: 'expose', name: 'occupancy', value: null, equality: '=' }]);
+  });
+
+  it('updates an existing matching condition in place without disturbing other conditions', () => {
+    const t = trigger({
+      name: 'occupancy',
+      conditions: [
+        { type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } },
+        { type: 'expose', name: 'occupancy', value: true, equality: '=' },
+        { type: 'expose', name: 'lux', value: 10, equality: '<' },
+      ],
+    });
+    setDeviceTriggerProperty(t, 'contact');
+    expect(t.name).toBe('contact');
+    expect(t.conditions).toEqual([
+      { type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } },
+      { type: 'expose', name: 'contact', value: null, equality: '=' },
+      { type: 'expose', name: 'lux', value: 10, equality: '<' },
+    ]);
+  });
+
+  it('keeps legacy conditions when no condition matches the trigger property', () => {
+    const t = trigger({
+      name: 'occupancy',
+      conditions: [{ type: 'expose', name: 'lux', value: 10, equality: '<' }],
+    });
+    setDeviceTriggerProperty(t, 'contact');
+    expect(t.name).toBe('contact');
+    expect(t.conditions).toEqual([{ type: 'expose', name: 'lux', value: 10, equality: '<' }]);
+    setDeviceTriggerProperty(t, '');
+    expect(t.name).toBe('');
+    expect(t.conditions).toHaveLength(1);
   });
 });
 
@@ -270,7 +336,7 @@ describe('step actions', () => {
     const t = trigger({
       actions: [{ id: 'lamp', type: 'step', property: 'brightness', data: 0.5, steps: [{ id: 'lamp', property: 'brightness', operator: '+' }, { id: 'pir', property: 'action_time', operator: '*' }] } as never],
     });
-    expect(describeTrigger(automation([t]), t, lookup)).toBe('When Hall sensor occupancy changes, if occupancy = Detected, then set Desk lamp brightness to brightness + (action time × 0.5).');
+    expect(describeTrigger(automation([t]), t, lookup)).toBe('When Hall sensor occupancy is Detected, then set Desk lamp brightness to brightness + (action time × 0.5).');
   });
 });
 

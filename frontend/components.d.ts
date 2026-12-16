@@ -168,7 +168,7 @@ declare module 'vue' {
     RequestValues: typeof import('./src/components/integrations/provider/RequestValues.vue')['default']
     RouterLink: typeof import('vue-router')['RouterLink']
     RouterView: typeof import('vue-router')['RouterView']
-    ScheduleCard: typeof import('./src/components/automations/editor/ScheduleCard.vue')['default']
+    RuleSettingsCard: typeof import('./src/components/automations/editor/RuleSettingsCard.vue')['default']
     Select: typeof import('primevue/select')['default']
     Selection: typeof import('./src/components/input/Selection.vue')['default']
     SelectionDialog: typeof import('./src/components/dialogs/SelectionDialog.vue')['default']

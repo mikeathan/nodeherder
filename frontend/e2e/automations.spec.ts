@@ -12,6 +12,9 @@ test.describe('automations', () => {
     expect(unauthorized.status()).toBe(401);
     await signInAutomationHub(page, ui.editor.path('0x0000000000000002'));
     await ui.editor.when(page).selectOption({ label: 'State' });
+    await expect(ui.editor.triggerValue(page).getByRole('option')).toHaveText(['Choose a value', 'On', 'Off']);
+    await ui.editor.triggerValue(page).selectOption({ label: 'Off' });
+    await expect(ui.editor.summary(page)).toContainText('state is Off');
     await ui.editor.addCondition(page).click();
     await ui.editor.conditionProperty(page).selectOption({ label: 'State' });
     await expect(ui.editor.compareWith(page).getByRole('option')).toHaveText(['Choose a value', 'On', 'Off']);
@@ -47,9 +50,7 @@ test.describe('automations', () => {
     await ui.editor.addTrigger(page).click();
     await ui.editor.enabled(page).check();
     await ui.editor.when(page).selectOption({ label: 'Action' });
-    await ui.editor.addCondition(page).click();
-    await ui.editor.conditionProperty(page).selectOption({ label: 'Action' });
-    await ui.editor.compareWith(page).selectOption({ label: 'Button 1 press release' });
+    await ui.editor.triggerValue(page).selectOption({ label: 'Button 1 press release' });
     await ui.editor.addAction(page).click();
     await ui.editor.actionDevice(page).selectOption({ label: 'Test light' });
     await ui.editor.addValue(page).click();
@@ -213,7 +214,7 @@ test.describe('automations', () => {
     await page.reload();
     await ui.editor.addTrigger(page).click();
     await ui.editor.enabled(page).check();
-    await ui.editor.triggerKind(page).selectOption({ label: 'The sun (sunrise, sunset, dawn or dusk)' });
+    await ui.editor.selectTriggerKind(page, 'Sun or twilight');
     await ui.editor.sunEvent(page).selectOption({ label: 'Sunset' });
     await ui.editor.sunOffset(page).fill('-30');
     await expect(ui.editor.summary(page)).toContainText('When the sun sets, 30 minutes earlier');
@@ -246,6 +247,48 @@ test.describe('automations', () => {
     await expect(ui.editor.summary(page)).toContainText('When the sun sets, 30 minutes earlier');
     await expect(ui.editor.summary(page)).toContainText('send a notification “Lamp on”');
     await expect(ui.editor.sunOffset(page)).toHaveValue('-30');
+  });
+
+  test('editor groups settings, health and readable layout on every width', { tag: '@responsive' }, async ({ page }) => {
+    const dial = '0x0000000000000001';
+    await signInAutomationHub(page, ui.editor.path(dial));
+    expect((await page.request.post(`${AUTOMATION_HUB_API}/__test/seed-dial`)).status()).toBe(204);
+    await page.reload();
+
+    await expect(page.locator('.nh-rule-summary')).toContainText('When Test dial action');
+    await expect(page.getByRole('heading', { name: 'Rule settings', exact: true })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Health', exact: true })).toBeVisible();
+    await expect(ui.editor.enabled(page)).toBeChecked();
+    await expect(page.locator('.nh-health-run')).toContainText('No runs recorded yet');
+
+    await ui.editor.description(page).fill('Lights the hall for late-night trips.');
+    await expect(page.locator('.nh-dirty')).toContainText('Unsaved changes');
+
+    await ui.editor.history(page).click();
+    const dialog = page.getByRole('dialog', { name: /Run history/ });
+    await expect(dialog).toBeVisible();
+    await dialog.getByRole('button', { name: 'Close', exact: true }).last().click();
+
+    await page.locator('.nh-advanced > summary').click();
+    await expect(page.locator('.nh-advanced pre')).toContainText('"id": "0x0000000000000001"');
+    await expect(page.locator('.nh-advanced').getByRole('button', { name: 'Delete automation', exact: true })).toBeVisible();
+    await page.locator('.nh-advanced').getByRole('button', { name: 'Delete automation', exact: true }).click();
+    const confirmDelete = page.getByRole('dialog', { name: /^Delete/ });
+    await expect(confirmDelete).toContainText('all its triggers are removed');
+    await confirmDelete.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await page.locator('.nh-action-details > summary').first().click();
+    await expect(page.getByLabel('Wait before acting', { exact: true })).toBeVisible();
+
+    for (const width of [320, 390, 768, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const overflow = await page.evaluate(() => {
+        const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
+        return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((d) => d > 1);
+      });
+      expect(overflow, `horizontal overflow at ${width}px`).toEqual([]);
+      await expect(page.locator('.nh-savebar')).toBeVisible();
+      await expect(page.locator('.nh-rule-summary')).toBeVisible();
+    }
   });
 
   test('saving an unchanged automation round-trips the hub payload', async ({ page, ws }) => {

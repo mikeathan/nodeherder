@@ -1,0 +1,960 @@
+<!doctype html>
+<html lang="en" data-mode="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NodeHerder — Device automation editor concepts</title>
+<style>
+  :root{
+    --bg:#0b0b0d; --bg-2:#0f0f12; --surface:#151519; --surface-2:#1c1c21; --surface-3:#23232a;
+    --border:#27272e; --border-strong:#3a3a44;
+    --text:#ececf2; --muted:#9c9caa; --faint:#747482;
+    --accent:#7c5cff; --accent-soft:rgba(124,92,255,.16);
+    --ok:#3ecf8e; --ok-soft:rgba(62,207,142,.12);
+    --warn:#e8a33d; --warn-soft:rgba(232,163,61,.12);
+    --danger:#e5544b; --danger-soft:rgba(229,84,75,.12);
+    --info:#4aa3ff; --info-soft:rgba(74,163,255,.12);
+    --r:14px;
+    --mono:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;
+    --font:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Inter,system-ui,sans-serif;
+  }
+  [data-mode="light"]{
+    --bg:#f4f4f7; --bg-2:#ffffff; --surface:#ffffff; --surface-2:#f1f1f5; --surface-3:#e8e8ee;
+    --border:#dcdce4; --border-strong:#c4c4d0;
+    --text:#18181d; --muted:#61616f; --faint:#868695;
+    --accent:#6242e8; --accent-soft:rgba(98,66,232,.12);
+    --ok:#1f8a4c; --ok-soft:rgba(31,138,76,.12);
+    --warn:#a76600; --warn-soft:rgba(167,102,0,.12);
+    --danger:#c33028; --danger-soft:rgba(195,48,40,.12);
+    --info:#1d6fc4; --info-soft:rgba(29,111,196,.12);
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 var(--font);-webkit-font-smoothing:antialiased}
+  a{color:inherit}
+  h1,h2,h3,h4,p{margin:0}
+  button,select,input,textarea{font:inherit;color:inherit}
+  svg.i{width:18px;height:18px;flex:none;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+  svg.i.sm{width:14px;height:14px}
+  svg.i.lg{width:22px;height:22px}
+  .muted{color:var(--muted)}
+  .faint{color:var(--faint)}
+  .mono{font-family:var(--mono)}
+
+  /* gallery */
+  .gal{display:grid;grid-template-columns:250px minmax(0,1fr);gap:32px;max-width:1680px;margin:0 auto;padding:28px 28px 120px}
+  .gal-nav{position:sticky;top:24px;align-self:start;border:1px solid var(--border);background:var(--bg-2);border-radius:16px;padding:16px;max-height:calc(100vh - 48px);overflow:auto}
+  .gal-nav .brand{display:flex;align-items:center;gap:10px;font-weight:700;margin-bottom:6px}
+  .brand-dot{width:26px;height:26px;border-radius:9px;background:linear-gradient(140deg,var(--accent),#4b2fd6);display:grid;place-items:center;font-size:12px;font-weight:800;color:#fff}
+  .gal-nav p.note{color:var(--faint);font-size:11.5px;margin:0 0 14px}
+  .gal-nav ol{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:2px}
+  .gal-nav a{display:flex;gap:9px;align-items:center;padding:7px 9px;border-radius:9px;text-decoration:none;color:var(--muted);font-size:13px}
+  .gal-nav a:hover{background:var(--surface);color:var(--text)}
+  .gal-nav .num{width:19px;height:19px;border-radius:6px;background:var(--surface-2);display:grid;place-items:center;font:600 10.5px/1 var(--mono);color:var(--faint)}
+  .gal-nav .mode-btn{margin-top:14px;width:100%}
+  .gal-main{min-width:0}
+  .gal-head{margin-bottom:26px}
+  .gal-head h1{font-size:28px;letter-spacing:-.02em;font-weight:760}
+  .gal-head p{color:var(--muted);max-width:82ch;margin-top:8px}
+  .kicker{font:650 11px/1 var(--mono);letter-spacing:.12em;text-transform:uppercase;color:var(--accent)}
+  .pill{display:inline-flex;align-items:center;gap:5px;padding:2px 8px;border-radius:999px;font-size:11px;font-weight:650;border:1px solid var(--border);color:var(--muted);white-space:nowrap}
+  .pill.ok{color:var(--ok);border-color:color-mix(in srgb,var(--ok) 35%,transparent);background:var(--ok-soft)}
+  .pill.warn{color:var(--warn);border-color:color-mix(in srgb,var(--warn) 35%,transparent);background:var(--warn-soft)}
+  .pill.danger{color:var(--danger);border-color:color-mix(in srgb,var(--danger) 38%,transparent);background:var(--danger-soft)}
+  .pill.info{color:var(--info);border-color:color-mix(in srgb,var(--info) 35%,transparent);background:var(--info-soft)}
+  .pill.rec{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 50%,transparent);background:var(--accent-soft)}
+  .pill .i{width:12px;height:12px}
+
+  .sec{margin:0 0 52px;scroll-margin-top:24px}
+  .sec-head{display:flex;gap:14px;align-items:baseline;flex-wrap:wrap;margin-bottom:6px}
+  .sec-head h2{font-size:21px;letter-spacing:-.01em;font-weight:720}
+  .sec-lede{color:var(--muted);max-width:92ch;margin-bottom:16px}
+  .variant{margin:0}
+  .v-head{display:flex;gap:12px;align-items:flex-start;flex-wrap:wrap;margin-bottom:10px}
+  .v-tag{font:700 11px/1.9 var(--mono);min-width:22px;height:22px;padding:0 6px;border-radius:7px;background:var(--accent-soft);color:var(--accent);text-align:center;letter-spacing:.04em}
+  .v-head h3{font-size:15px;font-weight:680}
+  .v-note{color:var(--muted);font-size:12.5px;max-width:84ch;margin:2px 0 0}
+  .v-best{margin-left:auto;display:flex;gap:6px;flex-wrap:wrap}
+
+  .screen{position:relative;background:var(--bg);border:1px solid var(--border);border-radius:18px;overflow:hidden;box-shadow:0 24px 80px rgba(0,0,0,.25)}
+  .app{display:grid;grid-template-columns:190px minmax(0,1fr);min-height:620px}
+  .side{border-right:1px solid var(--border);background:var(--bg-2);padding:14px 9px;display:flex;flex-direction:column;gap:2px}
+  .side .logo{display:flex;align-items:center;gap:9px;padding:4px 10px 14px;font-weight:700;font-size:13px}
+  .side .logo .brand-dot{width:23px;height:23px;font-size:10px}
+  .nvi{display:flex;align-items:center;gap:9px;padding:7px 10px;border-radius:9px;color:var(--muted);font-size:12.5px;text-decoration:none}
+  .nvi .i{width:15px;height:15px}
+  .nvi.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  .side .spacer{flex:1}
+  .side .foot{border-top:1px solid var(--border);padding-top:8px;margin-top:8px}
+  .main{min-width:0;display:flex;flex-direction:column;position:relative}
+  .top{display:flex;align-items:center;gap:10px;height:50px;padding:0 18px;border-bottom:1px solid var(--border);background:var(--bg-2)}
+  .crumbs{color:var(--faint);font-size:11.5px}
+  .crumbs b{color:var(--muted);font-weight:600}
+  .top .right{margin-left:auto;display:flex;align-items:center;gap:8px}
+  .conn{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);border:1px solid var(--border);border-radius:999px;padding:3px 9px}
+  .dot{width:7px;height:7px;border-radius:50%;background:var(--ok)}
+  .avatar{width:26px;height:26px;border-radius:50%;background:var(--surface-2);display:grid;place-items:center;font-size:10px;font-weight:700;color:var(--muted)}
+  .body{padding:18px 20px 26px;flex:1;min-width:0}
+  .page-h{display:flex;align-items:flex-start;justify-content:space-between;gap:16px;margin-bottom:14px;flex-wrap:wrap}
+  .ph-title{display:flex;align-items:center;gap:11px;min-width:0}
+  .ph-ic{width:38px;height:38px;border-radius:11px;background:var(--accent-soft);color:var(--accent);display:grid;place-items:center;flex:none}
+  .ph-ic .i{width:20px;height:20px}
+  .page-h h1{font-size:20px;font-weight:740;letter-spacing:-.02em;line-height:1.25}
+  .page-h .sub{color:var(--muted);font-size:12px;margin-top:2px;display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .page-h .actions{display:flex;align-items:center;gap:7px;flex-wrap:wrap}
+  .btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:31px;padding:0 11px;border-radius:9px;border:1px solid var(--border);background:var(--surface);color:var(--text);font-size:12px;font-weight:600;white-space:nowrap;cursor:pointer}
+  .btn:hover{border-color:var(--border-strong)}
+  .btn .i{width:14px;height:14px}
+  .btn.primary{background:var(--accent);border-color:var(--accent);color:#fff}
+  .btn.ghost{background:transparent}
+  .btn.sm{height:26px;padding:0 8px;font-size:11px;border-radius:8px}
+  .btn.icon{width:29px;padding:0}
+  .btn.icon.sm{width:25px}
+  .card{background:var(--surface);border:1px solid transparent;border-radius:var(--r);box-shadow:0 1px 2px rgba(0,0,0,.12);padding:13px 14px}
+  [data-mode="dark"] .card{border-color:var(--border)}
+  .card h3{font-size:12px;font-weight:700;letter-spacing:.02em;margin-bottom:9px;display:flex;align-items:center;gap:6px}
+  .card h3 .i{width:14px;height:14px;color:var(--muted)}
+  select,input[type="text"],textarea{background:var(--surface-2);border:1px solid var(--border);border-radius:8px;height:30px;padding:0 9px;font-size:12px;color:var(--text);min-width:0}
+  textarea{height:auto;padding:7px 9px;resize:vertical}
+  select:focus,input:focus,textarea:focus{outline:2px solid var(--accent-soft);border-color:var(--accent)}
+  .toggle{width:34px;height:19px;border-radius:999px;background:var(--accent);position:relative;flex:none;display:inline-block}
+  .toggle::after{content:"";position:absolute;width:15px;height:15px;border-radius:50%;background:#fff;top:2px;right:2px;box-shadow:0 1px 2px rgba(0,0,0,.3)}
+  .toggle.off{background:var(--surface-3)}
+  .toggle.off::after{right:auto;left:2px}
+  .micro{font-size:11px;color:var(--faint);line-height:1.45}
+  .micro a{color:var(--accent);text-decoration:none}
+  .micro a:hover{text-decoration:underline}
+  .summary-card{background:linear-gradient(135deg,var(--accent-soft),transparent 60%);border:1px solid color-mix(in srgb,var(--accent) 25%,var(--border));border-radius:var(--r);padding:11px 13px;margin-bottom:12px}
+  .summary-card p{font-size:13px;line-height:1.55;margin-top:5px;color:var(--muted)}
+  .summary-card p b{color:var(--text);font-weight:650}
+  .block{background:var(--surface);border:1px solid transparent;border-radius:var(--r);box-shadow:0 1px 2px rgba(0,0,0,.12);padding:13px 14px;margin-bottom:10px;min-width:0}
+  [data-mode="dark"] .block{border-color:var(--border)}
+  .block-head{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+  .tag{font:750 10px/1.9 var(--mono);letter-spacing:.09em;text-transform:uppercase;padding:1px 8px;border-radius:999px}
+  .tag.when{background:var(--accent-soft);color:var(--accent)}
+  .tag.if{background:var(--info-soft);color:var(--info)}
+  .tag.then{background:var(--ok-soft);color:var(--ok)}
+  .block-hint{font-size:11px;color:var(--faint);margin-left:auto}
+  .seg{display:inline-flex;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:2px;gap:2px;flex-wrap:wrap}
+  .seg button{border:0;background:transparent;color:var(--muted);font-size:11.5px;font-weight:600;padding:5px 9px;border-radius:8px;cursor:pointer;display:inline-flex;align-items:center;gap:5px}
+  .seg button.active{background:var(--surface);color:var(--text);box-shadow:0 1px 2px rgba(0,0,0,.2)}
+  .seg button .i{width:13px;height:13px}
+  .source-chip{display:inline-flex;align-items:center;gap:6px;height:30px;padding:0 9px;border-radius:8px;background:var(--surface-2);border:1px solid var(--border);font-size:12px;font-weight:600;white-space:nowrap}
+  .source-chip .i{width:14px;height:14px;color:var(--accent)}
+  .source-chip.weather .i{color:var(--warn)}
+  .sentence-row{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:9px}
+  .sentence-row .eq{color:var(--faint);font-size:12px}
+  .sentence-row select{height:30px;font-weight:600}
+  .cond-pill,.action-row{display:flex;flex-wrap:wrap;align-items:center;gap:7px;background:var(--surface-2);border:1px solid var(--border);border-radius:10px;padding:7px 8px;margin-bottom:7px;min-width:0}
+  .cond-pill .i{width:14px;height:14px;color:var(--info)}
+  .cond-pill b{font-weight:650}
+  .cond-pill .spacer,.action-row .spacer{margin-left:auto}
+  .add-row{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{display:inline-flex;align-items:center;gap:5px;height:27px;padding:0 9px;border-radius:999px;border:1px dashed var(--border-strong);background:transparent;color:var(--muted);font-size:11.5px;font-weight:600;cursor:pointer;white-space:nowrap}
+  .chip:hover{color:var(--accent);border-color:var(--accent)}
+  .chip .i{width:12px;height:12px}
+  .mini{font:650 9px/1.6 var(--mono);padding:0 5px;border-radius:999px;background:var(--surface-3);color:var(--faint);text-transform:uppercase;letter-spacing:.04em}
+  .act-n{width:20px;height:20px;border-radius:50%;background:var(--ok);color:#fff;display:grid;place-items:center;font:700 10px/1 var(--mono);flex:none}
+  .action-row select{font-weight:600}
+  .adv-explain{border-left:2px solid var(--border-strong);padding:2px 0 2px 9px;margin:2px 0 8px;color:var(--faint);font-size:11px}
+  .a-grid{display:grid;grid-template-columns:minmax(0,1fr) 250px;gap:14px;align-items:start}
+  .rail{display:flex;flex-direction:column;gap:10px;min-width:0}
+  .set-row{display:flex;align-items:flex-start;gap:9px;padding:8px 0;border-top:1px solid var(--border);font-size:12px}
+  .set-row:first-of-type{border-top:0;padding-top:0}
+  .set-row .txt{min-width:0;flex:1;display:flex;flex-direction:column;gap:1px}
+  .set-row b{font-weight:650;font-size:12px}
+  .set-row small{color:var(--muted);font-size:11px;line-height:1.4}
+  .health-row{display:flex;align-items:center;gap:7px;font-size:11.5px;margin-bottom:10px;flex-wrap:wrap}
+  .health-row small{color:var(--muted)}
+  .btn-row{display:flex;gap:6px;flex-wrap:wrap}
+  .adv-box{background:transparent;border:1px dashed var(--border);border-radius:12px;padding:9px 11px;font-size:11.5px;color:var(--muted)}
+  .adv-box summary{cursor:pointer;font-weight:600;color:var(--muted)}
+  .adv-box pre{margin:8px 0 0;font:10.5px/1.5 var(--mono);color:var(--faint);white-space:pre-wrap;overflow:auto}
+  .savebar{display:flex;align-items:center;gap:7px;justify-content:flex-end;margin-top:14px;padding:9px 11px;background:var(--surface);border:1px solid var(--border);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.15)}
+  .savebar .state{margin-right:auto;font-size:11.5px;color:var(--muted);display:flex;align-items:center;gap:5px}
+  .savebar .state .i{width:13px;height:13px;color:var(--ok)}
+  .dirty-dot{width:6px;height:6px;border-radius:50%;background:var(--warn)}
+
+  /* mobile phone frame */
+  .phone-row{display:flex;gap:20px;align-items:flex-start;margin-top:18px;flex-wrap:wrap}
+  .phone{width:300px;border:8px solid var(--surface-3);border-radius:28px;background:var(--bg);overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.25);flex:none}
+  .phone .p-top{height:34px;display:flex;align-items:center;justify-content:space-between;padding:0 12px;font-size:10px;color:var(--muted);border-bottom:1px solid var(--border);background:var(--bg-2)}
+  .phone .p-body{padding:11px 11px 12px;display:flex;flex-direction:column;gap:9px}
+  .phone h4{font-size:14px;font-weight:700}
+  .phone .p-sum{font-size:11px;color:var(--muted);line-height:1.5;background:var(--accent-soft);border-radius:10px;padding:8px 9px}
+  .phone .p-block{background:var(--surface);border:1px solid var(--border);border-radius:11px;padding:9px 10px}
+  .phone .p-block .p-row{display:flex;flex-wrap:wrap;gap:5px;align-items:center;margin-top:7px}
+  .phone select{height:28px;font-size:11px;padding:0 7px;flex:1 1 100px}
+  .phone .p-save{display:flex;gap:6px;justify-content:flex-end;position:sticky;bottom:0;background:var(--bg);padding-top:6px}
+  .phone .p-save .btn{height:30px;flex:1}
+  .phone-note{max-width:36ch;color:var(--muted);font-size:12.5px;line-height:1.55;padding-top:6px}
+  .phone-note h4{font-size:13px;color:var(--text);margin-bottom:5px}
+  .phone-note ul{margin:6px 0 0;padding-left:17px;display:flex;flex-direction:column;gap:4px}
+
+  /* B layout */
+  .b-grid{display:grid;grid-template-columns:minmax(0,1fr) 270px;gap:14px;align-items:start}
+  .flow{min-width:0}
+  .flow-block{display:grid;grid-template-columns:48px minmax(0,1fr);position:relative;margin-bottom:10px}
+  .flow-label{display:flex;justify-content:center;position:relative;padding-top:9px}
+  .flow-label::after{content:"";position:absolute;top:31px;bottom:-12px;width:2px;background:var(--border-strong)}
+  .flow-block:last-child .flow-label::after{display:none}
+  .flow-label span{position:relative;z-index:1;height:22px;padding:0 7px;border-radius:999px;display:grid;place-items:center;font:750 9.5px/1 var(--mono);letter-spacing:.08em}
+  .flow-label.when span{background:var(--accent-soft);color:var(--accent)}
+  .flow-label.if span{background:var(--info-soft);color:var(--info)}
+  .flow-label.then span{background:var(--ok-soft);color:var(--ok)}
+  .flow-card{background:var(--surface);border:1px solid var(--border);border-radius:12px;padding:10px 11px;display:flex;align-items:center;gap:9px;min-width:0}
+  .flow-card.selected{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent-soft)}
+  .flow-card .fic{width:30px;height:30px;border-radius:9px;background:var(--surface-2);display:grid;place-items:center;flex:none}
+  .flow-card .fic .i{width:16px;height:16px;color:var(--accent)}
+  .flow-card.weather .fic .i{color:var(--warn)}
+  .flow-card .ft{min-width:0;flex:1}
+  .flow-card .ft b{display:block;font-size:12.5px;font-weight:650;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .flow-card .ft small{display:block;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .flow-card .tools{display:flex;gap:2px;flex:none}
+  .palette{background:var(--bg-2);border:1px solid var(--border-strong);border-radius:12px;padding:10px;margin-top:6px;box-shadow:0 14px 36px rgba(0,0,0,.22)}
+  .palette .p-head{display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
+  .palette .search{flex:1;min-width:110px;display:flex;align-items:center;gap:6px;background:var(--surface);border:1px solid var(--border);border-radius:8px;padding:0 8px;height:29px;font-size:11.5px;color:var(--muted)}
+  .palette .search .i{width:13px;height:13px}
+  .palette h5{font:650 9.5px/1 var(--mono);color:var(--faint);letter-spacing:.08em;text-transform:uppercase;margin:8px 2px 5px}
+  .src-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+  .src-tile{display:flex;align-items:center;gap:7px;padding:6px 8px;border-radius:8px;background:var(--surface);border:1px solid transparent;font-size:11.5px;font-weight:600;min-width:0}
+  .src-tile:hover{border-color:var(--border-strong)}
+  .src-tile .i{width:14px;height:14px;color:var(--muted)}
+  .src-tile small{display:block;font-size:9.5px;color:var(--faint);font-weight:500}
+  .src-tile .st{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .inspector{display:flex;flex-direction:column;gap:10px;min-width:0}
+  .field{display:flex;flex-direction:column;gap:4px;margin-bottom:8px}
+  .field label{font-size:10.5px;font-weight:650;color:var(--muted);letter-spacing:.03em;text-transform:uppercase}
+  .field .line{display:flex;gap:6px;align-items:center}
+  .field .line select,.field .line input{flex:1;min-width:0}
+  .unit{font-size:11px;color:var(--muted);flex:none}
+  .inspector .help{font-size:10.5px;color:var(--faint);line-height:1.45}
+  .inspector .btn-row{margin-top:3px}
+
+  /* C layout */
+  .c-grid{display:grid;grid-template-columns:270px minmax(0,1fr);gap:14px;align-items:start;position:relative}
+  .outline{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:10px;min-width:0}
+  .outline h3{font:750 10px/1.9 var(--mono);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);padding:2px 4px 7px;margin:0}
+  .o-group{margin-bottom:9px}
+  .o-row{display:flex;align-items:flex-start;gap:7px;padding:7px 8px;border-radius:9px;background:var(--surface-2);border:1px solid transparent;margin-bottom:4px;font-size:11.5px;line-height:1.4;cursor:pointer}
+  .o-row.active{border-color:var(--accent);background:var(--accent-soft)}
+  .o-row .otag{font:750 8.5px/1.7 var(--mono);letter-spacing:.05em;padding:0 4px;border-radius:4px;flex:none;margin-top:1px}
+  .o-row .otag.when{background:var(--accent-soft);color:var(--accent)}
+  .o-row .otag.if{background:var(--info-soft);color:var(--info)}
+  .o-row .otag.then{background:var(--ok-soft);color:var(--ok)}
+  .o-row .otext{min-width:0;flex:1}
+  .o-row .otext b{font-weight:650}
+  .o-row .otext small{display:block;color:var(--muted);font-size:10.5px;margin-top:1px}
+  .o-add{width:100%;height:27px;border:1px dashed var(--border-strong);border-radius:8px;background:transparent;color:var(--muted);font-size:11px;font-weight:600;cursor:pointer}
+  .focus{background:var(--surface);border:1px solid var(--border);border-radius:var(--r);padding:14px;min-width:0}
+  .focus .f-head{display:flex;align-items:center;gap:8px;margin-bottom:11px}
+  .focus .f-head h3{font-size:13px;font-weight:700}
+  .focus .f-head .pill{margin-left:auto}
+  .focus .sentence-edit{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:10px 0}
+  .focus .sentence-edit select,.focus .sentence-edit input{height:32px}
+  .focus .adv-explain{margin-top:10px}
+  .c-actions{display:flex;gap:6px;justify-content:flex-end;margin-top:12px}
+  .palette-overlay{position:absolute;inset:14px 14px 14px 284px;background:color-mix(in srgb,var(--bg) 45%,transparent);backdrop-filter:blur(2px);border-radius:14px;display:flex;align-items:flex-start;justify-content:center;padding-top:32px;z-index:5}
+  .cmd{width:min(480px,100%);background:var(--bg-2);border:1px solid var(--border-strong);border-radius:14px;box-shadow:0 24px 70px rgba(0,0,0,.45);overflow:hidden}
+  .cmd .c-input{display:flex;align-items:center;gap:8px;padding:11px 13px;border-bottom:1px solid var(--border);font-size:13px;color:var(--muted)}
+  .cmd .c-input .i{width:16px;height:16px}
+  .cmd .c-input span{flex:1;color:var(--text)}
+  .cmd .c-input kbd{font:600 9.5px/1.8 var(--mono);color:var(--faint);background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:0 5px}
+  .cmd .c-list{padding:7px;max-height:290px;overflow:auto}
+  .cmd h5{font:650 9.5px/1 var(--mono);color:var(--faint);letter-spacing:.08em;text-transform:uppercase;padding:7px 7px 5px;margin:0}
+  .cmd-item{display:flex;align-items:center;gap:8px;padding:7px 8px;border-radius:8px;font-size:12px}
+  .cmd-item.hi{background:var(--accent-soft)}
+  .cmd-item .i{width:15px;height:15px;color:var(--muted)}
+  .cmd-item b{font-weight:650}
+  .cmd-item small{color:var(--faint);font-size:10.5px;margin-left:auto}
+  .cmd .c-foot{border-top:1px solid var(--border);padding:7px 12px;display:flex;gap:12px;font-size:10px;color:var(--faint)}
+  kbd{font:600 9.5px/1.8 var(--mono);color:var(--muted);background:var(--surface-2);border:1px solid var(--border);border-radius:5px;padding:0 5px}
+
+  @media (max-width:1100px){
+    .gal{grid-template-columns:1fr;padding:18px}
+    .gal-nav{position:static;max-height:none}
+    .a-grid,.b-grid,.c-grid{grid-template-columns:1fr}
+    .palette-overlay{inset:0}
+    .app{grid-template-columns:1fr}
+    .side{display:none}
+  }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <defs>
+    <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5V21h-6v-6H9v6H3z"/></symbol>
+    <symbol id="i-devices" viewBox="0 0 24 24"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 7h8M8 11h8M8 15h4"/></symbol>
+    <symbol id="i-auto" viewBox="0 0 24 24"><path d="M7 5h10a2 2 0 0 1 2 2v4H5V7a2 2 0 0 1 2-2zM5 15h14v2a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z"/><circle cx="8.5" cy="12" r="1"/><circle cx="15.5" cy="12" r="1"/></symbol>
+    <symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1.2 1.2M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1.2-1.2"/></symbol>
+    <symbol id="i-bot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 4v4M8 13h.01M16 13h.01M9 16h6"/></symbol>
+    <symbol id="i-console" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="m7 9 3 3-3 3M13 15h4"/></symbol>
+    <symbol id="i-cog" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M19 5l-2 2M7 17l-2 2"/></symbol>
+    <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12 4.5 4.5L19 7"/></symbol>
+    <symbol id="i-chev" viewBox="0 0 24 24"><path d="m7 9 5 5 5-5"/></symbol>
+    <symbol id="i-chev-r" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></symbol>
+    <symbol id="i-weather" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3M4.9 4.9l2.1 2.1M17 17l2.1 2.1M19.1 4.9 17 7M7 17l-2.1 2.1"/></symbol>
+    <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.5 20h19zM12 9v5M12 17h.01"/></symbol>
+    <symbol id="i-motion" viewBox="0 0 24 24"><circle cx="12" cy="12" r="2.5"/><path d="M6.5 6.5a8 8 0 0 0 0 11M17.5 6.5a8 8 0 0 1 0 11M3.5 3.5a12 12 0 0 0 0 17M20.5 3.5a12 12 0 0 1 0 17"/></symbol>
+    <symbol id="i-light" viewBox="0 0 24 24"><path d="M9 18h6M10 21h4M8 14a6 6 0 1 1 8 0c-.8.8-1 1.6-1 2H9c0-.4-.2-1.2-1-2z"/></symbol>
+    <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/></symbol>
+    <symbol id="i-fuel" viewBox="0 0 24 24"><path d="M5 21V5a2 2 0 0 1 2-2h5a2 2 0 0 1 2 2v16M3 21h13M14 9h3a2 2 0 0 1 2 2v6a1.5 1.5 0 0 0 3 0V9l-3-4"/><path d="M8 7h3"/></symbol>
+    <symbol id="i-bin" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+    <symbol id="i-history" viewBox="0 0 24 24"><path d="M3 12a9 9 0 1 0 3-6.7L3 8M3 3v5h5M12 7v5l3 2"/></symbol>
+    <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/></symbol>
+    <symbol id="i-drag" viewBox="0 0 24 24"><circle cx="9" cy="6" r="1"/><circle cx="15" cy="6" r="1"/><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><circle cx="9" cy="18" r="1"/><circle cx="15" cy="18" r="1"/></symbol>
+    <symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol>
+    <symbol id="i-x" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+    <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1"/><circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/></symbol>
+    <symbol id="i-leaf" viewBox="0 0 24 24"><path d="M5 19c8 1 14-5 14-14-9 0-15 5-14 14zM5 19c2-5 5-8 9-10"/></symbol>
+    <symbol id="i-sun" viewBox="0 0 24 24"><path d="M4 18h16M7 18a5 5 0 0 1 10 0M12 3v3M5 8l2 2M19 8l-2 2"/></symbol>
+  </defs>
+</svg>
+
+<div class="gal">
+  <nav class="gal-nav" aria-label="Mock sections">
+    <div class="brand"><span class="brand-dot">NH</span> Concept mocks</div>
+    <p class="note">Static, synthetic data. No production code changed.</p>
+    <ol>
+      <li><a href="#a"><span class="num">A</span> Sentence builder</a></li>
+      <li><a href="#b"><span class="num">B</span> Flow blocks + palette</a></li>
+      <li><a href="#c"><span class="num">C</span> Outline + search</a></li>
+      <li><a href="#shared"><span class="num">+</span> Shared details</a></li>
+    </ol>
+    <button type="button" class="btn mode-btn" id="mode-toggle">Toggle light / dark</button>
+  </nav>
+
+  <main class="gal-main">
+    <header class="gal-head">
+      <div class="kicker">Device automation editor</div>
+      <h1>Three directions for a faster, friendlier rule editor</h1>
+      <p>Each direction keeps the existing WHEN → IF → THEN model and makes integration sources a first-class choice. The mock rule is the same throughout: <b>“When Hallway Motion detects occupancy becoming Active, between 22:00 and 06:00, turn on Hallway Light.”</b></p>
+    </header>
+
+    <!-- A -->
+    <section class="sec" id="a">
+      <div class="sec-head">
+        <h2>A · Sentence builder</h2>
+        <span class="pill rec">Recommended default</span>
+        <span class="pill">Fewest visible controls</span>
+      </div>
+      <p class="sec-lede">One calm column where every block reads as a sentence. Event value selection creates the matching condition automatically; actions start with plain-language quick picks; settings, health and advanced options move into one rail. Integration sources sit in the same “source” tabs when enabled.</p>
+      <div class="variant">
+        <div class="v-head">
+          <span class="v-tag">A</span>
+          <div>
+            <h3>Edit “Hallway Motion”</h3>
+            <p class="v-note">Core interactions are inline selects and chips — no raw type dropdowns, no separate Check card. Advanced payload and move/delete are behind one disclosure.</p>
+          </div>
+          <div class="v-best"><span class="pill ok">UI-only first</span><span class="pill info">Mobile friendly</span></div>
+        </div>
+
+        <div class="screen">
+          <div class="app">
+            <aside class="side">
+              <div class="logo"><span class="brand-dot">NH</span> NodeHerder</div>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-home"/></svg>Home</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-devices"/></svg>Devices</a>
+              <a class="nvi active" href="#"><svg class="i"><use href="#i-auto"/></svg>Automations</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-link"/></svg>Integrations</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-bot"/></svg>Assistant</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-console"/></svg>Logs</a>
+              <div class="spacer"></div>
+              <div class="foot"><a class="nvi" href="#"><svg class="i"><use href="#i-cog"/></svg>Settings</a></div>
+            </aside>
+            <div class="main">
+              <div class="top">
+                <div class="crumbs">Automations / <b>Device automation</b></div>
+                <div class="right">
+                  <span class="conn"><span class="dot"></span>Connected</span>
+                  <div class="avatar">M</div>
+                </div>
+              </div>
+              <div class="body">
+                <div class="page-h">
+                  <div class="ph-title">
+                    <span class="ph-ic"><svg class="i"><use href="#i-motion"/></svg></span>
+                    <div>
+                      <h1>Hallway Motion</h1>
+                      <div class="sub"><span>Living room</span>·<span class="pill ok"><svg class="i"><use href="#i-check"/></svg>Ready</span><span>Last run 2 min ago</span></div>
+                    </div>
+                  </div>
+                  <div class="actions">
+                    <button class="btn ghost"><svg class="i"><use href="#i-history"/></svg>History</button>
+                    <button class="btn"><svg class="i"><use href="#i-play"/></svg>Run now</button>
+                    <span class="pill ok">On</span><span class="toggle" aria-label="Automation on"></span>
+                  </div>
+                </div>
+
+                <div class="a-grid">
+                  <div>
+                    <div class="summary-card">
+                      <div class="kicker">Rule summary</div>
+                      <p>When <b>Hallway Motion</b> detects <b>occupancy</b> becomes <b>Active</b>, only if it is <b>22:00–06:00</b>, then <b>turn on Hallway Light</b>.</p>
+                    </div>
+
+                    <div class="block">
+                      <div class="block-head"><span class="tag when">When</span><span class="block-hint">Start this rule</span></div>
+                      <div class="seg">
+                        <button class="active"><svg class="i"><use href="#i-devices"/></svg>This device</button>
+                        <button><svg class="i"><use href="#i-devices"/></svg>Another device</button>
+                        <button><svg class="i"><use href="#i-sun"/></svg>Sun &amp; time</button>
+                        <button><svg class="i"><use href="#i-link"/></svg>Integration</button>
+                      </div>
+                      <div class="sentence-row">
+                        <span class="source-chip"><svg class="i"><use href="#i-motion"/></svg>Hallway Motion<svg class="i sm"><use href="#i-chev"/></svg></span>
+                        <select aria-label="Property"><option>Occupancy</option></select>
+                        <select aria-label="Event"><option>becomes</option><option>changes to</option></select>
+                        <select aria-label="Value"><option>Active</option><option>Clear</option></select>
+                      </div>
+                      <p class="micro" style="margin-top:8px">A matching condition <span class="mono">occupancy is Active</span> is created for you, so the hub can run it. <a href="#">Use any change instead</a> <span class="mini">needs hub change</span></p>
+                    </div>
+
+                    <div class="block">
+                      <div class="block-head"><span class="tag if">Only if</span><span class="block-hint">Optional extra checks</span></div>
+                      <div class="cond-pill">
+                        <svg class="i"><use href="#i-clock"/></svg>
+                        <span>Time</span><b>22:00</b><span class="faint">→</span><b>06:00</b>
+                        <span class="spacer"></span>
+                        <button class="btn icon sm ghost" aria-label="Edit time condition"><svg class="i sm"><use href="#i-edit"/></svg></button>
+                        <button class="btn icon sm ghost" aria-label="Remove time condition"><svg class="i sm"><use href="#i-x"/></svg></button>
+                      </div>
+                      <div class="add-row">
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Time window</button>
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Device value</button>
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Integration value <span class="mini">planned</span></button>
+                      </div>
+                    </div>
+
+                    <div class="block">
+                      <div class="block-head"><span class="tag then">Then</span><span class="block-hint">Actions run in order</span></div>
+                      <div class="action-row">
+                        <span class="act-n">1</span>
+                        <span class="source-chip"><svg class="i"><use href="#i-light"/></svg>Hallway Light<svg class="i sm"><use href="#i-chev"/></svg></span>
+                        <select aria-label="Action"><option>Turn on</option><option>Turn off</option><option>Set brightness…</option></select>
+                        <span class="spacer"></span>
+                        <button class="btn sm ghost">Advanced</button>
+                        <button class="btn icon sm ghost" aria-label="Drag action"><svg class="i sm"><use href="#i-drag"/></svg></button>
+                        <button class="btn icon sm ghost" aria-label="Remove action"><svg class="i sm"><use href="#i-x"/></svg></button>
+                      </div>
+                      <p class="adv-explain">Advanced stays closed for simple actions. It reveals wait, send mode and the exact value sent. Internally this is still <span class="mono">set state = ON</span>.</p>
+                      <div class="add-row">
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Turn on / off</button>
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Set a value</button>
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Change number</button>
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Cycle preset</button>
+                        <button class="chip"><svg class="i"><use href="#i-plus"/></svg>Send notification</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <aside class="rail">
+                    <div class="card">
+                      <h3><svg class="i"><use href="#i-cog"/></svg>Rule settings</h3>
+                      <div class="set-row">
+                        <div class="txt"><b>On / off</b><small>On · runs whenever its trigger fires.</small></div>
+                        <span class="toggle"></span>
+                      </div>
+                      <div class="set-row">
+                        <div class="txt"><b>Schedule</b><small>No daily limit</small></div>
+                        <button class="btn sm">Change</button>
+                      </div>
+                      <div class="set-row">
+                        <div class="txt"><b>Description</b><small>Lights the hall for late-night trips.</small></div>
+                        <button class="btn icon sm ghost" aria-label="Edit description"><svg class="i sm"><use href="#i-edit"/></svg></button>
+                      </div>
+                    </div>
+                    <div class="card">
+                      <h3><svg class="i"><use href="#i-check"/></svg>Health</h3>
+                      <div class="health-row"><span class="pill ok">Completed</span><small>2 min ago · occupancy</small></div>
+                      <div class="btn-row">
+                        <button class="btn"><svg class="i"><use href="#i-play"/></svg>Run now</button>
+                        <button class="btn ghost">History</button>
+                      </div>
+                      <p class="micro" style="margin-top:9px">Run now saves and runs the current rule once through the hub; actions really execute. Failures show inline and in history. A dry-run preview would need a new backend contract and is not part of this phase.</p>
+                    </div>
+                    <details class="adv-box">
+                      <summary>Advanced &amp; payload</summary>
+                      <p class="micro" style="margin-top:6px">Move to another device, delete rule, and the exact JSON sent to the hub.</p>
+                      <pre>{
+  "id": "hallway_motion",
+  "enabled": true,
+  "triggers": [{
+    "type": "deviceTrigger",
+    "name": "occupancy",
+    "conditions": [
+      { "type": "expose", "name": "occupancy", "equality": "=", "value": true },
+      { "type": "time", "timeRange": { "startAt": "22:00", "endAt": "06:00" } }
+    ],
+    "actions": [{ "id": "hallway_light", "type": "trigger", "exposes": [{ "name": "state", "data": "ON" }] }]
+  }]
+}</pre>
+                    </details>
+                  </aside>
+                </div>
+
+                <div class="savebar">
+                  <span class="state"><svg class="i"><use href="#i-check"/></svg>All changes saved</span>
+                  <button class="btn ghost">Discard</button>
+                  <button class="btn primary">Save</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="phone-row">
+          <div class="phone" aria-label="Phone layout for concept A">
+            <div class="p-top"><span>9:41</span><span>Connected · On</span></div>
+            <div class="p-body">
+              <div class="crumbs">Automations / Hallway Motion</div>
+              <h4>Hallway Motion <span class="pill ok">Ready</span></h4>
+              <div class="p-sum">When <b>occupancy</b> becomes <b>Active</b>, between <b>22:00–06:00</b>, turn on <b>Hallway Light</b>.</div>
+              <div class="p-block">
+                <span class="tag when">When</span>
+                <div class="p-row">
+                  <span class="source-chip"><svg class="i"><use href="#i-motion"/></svg>Hallway Motion</span>
+                  <select><option>Occupancy</option></select>
+                  <select><option>becomes</option></select>
+                  <select><option>Active</option></select>
+                </div>
+              </div>
+              <div class="p-block">
+                <span class="tag if">Only if</span>
+                <div class="p-row"><span class="cond-pill" style="margin:0;flex:1"><svg class="i"><use href="#i-clock"/></svg>Time <b>22:00 → 06:00</b></span></div>
+              </div>
+              <div class="p-block">
+                <span class="tag then">Then</span>
+                <div class="p-row">
+                  <span class="source-chip"><svg class="i"><use href="#i-light"/></svg>Hallway Light</span>
+                  <select><option>Turn on</option></select>
+                </div>
+              </div>
+              <div class="p-save"><button class="btn ghost">History</button><button class="btn primary">Save</button></div>
+            </div>
+          </div>
+          <div class="phone-note">
+            <h4>Phone shape</h4>
+            One vertical stack, no side rail: the summary and settings become a top sheet opened from the header, and save stays anchored. Pickers open native selects or bottom sheets; touch targets stay 44 px.
+            <ul>
+              <li>No horizontal scrolling at 320–390 px.</li>
+              <li>“Turn on / off” quick picks keep the common path to two taps.</li>
+              <li>Error text sits directly under the field, not in a separate card.</li>
+            </ul>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- B -->
+    <section class="sec" id="b">
+      <div class="sec-head">
+        <h2>B · Flow blocks + source palette</h2>
+        <span class="pill">Most visual</span>
+        <span class="pill">Scales to many steps</span>
+      </div>
+      <p class="sec-lede">A WHEN → IF → THEN rail with compact block cards and a searchable source palette. Selecting a block opens a focused inspector on the right. Best if multiple triggers, integration sources and large rules become common; closest to the existing trigger-card mental model.</p>
+      <div class="variant">
+        <div class="v-head">
+          <span class="v-tag">B</span>
+          <div>
+            <h3>Edit “Hallway Motion” with an integration block</h3>
+            <p class="v-note">The palette shows how integrations enter the same picker as devices and the sun. Integration blocks are marked as planned because the engine does not have a signal trigger yet.</p>
+          </div>
+          <div class="v-best"><span class="pill warn">Integration needs backend</span><span class="pill info">Power user friendly</span></div>
+        </div>
+
+        <div class="screen">
+          <div class="app">
+            <aside class="side">
+              <div class="logo"><span class="brand-dot">NH</span> NodeHerder</div>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-home"/></svg>Home</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-devices"/></svg>Devices</a>
+              <a class="nvi active" href="#"><svg class="i"><use href="#i-auto"/></svg>Automations</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-link"/></svg>Integrations</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-bot"/></svg>Assistant</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-console"/></svg>Logs</a>
+              <div class="spacer"></div>
+              <div class="foot"><a class="nvi" href="#"><svg class="i"><use href="#i-cog"/></svg>Settings</a></div>
+            </aside>
+            <div class="main">
+              <div class="top">
+                <div class="crumbs">Automations / <b>Device automation</b></div>
+                <div class="right">
+                  <span class="conn"><span class="dot"></span>Connected</span>
+                  <button class="btn sm ghost"><svg class="i sm"><use href="#i-cog"/></svg>Rule settings</button>
+                  <div class="avatar">M</div>
+                </div>
+              </div>
+              <div class="body">
+                <div class="page-h">
+                  <div class="ph-title">
+                    <span class="ph-ic"><svg class="i"><use href="#i-motion"/></svg></span>
+                    <div>
+                      <h1>Hallway Motion</h1>
+                      <div class="sub"><span>Device automation</span>·<span class="pill ok">Ready</span><span class="pill warn">2 triggers · 1 integration</span></div>
+                    </div>
+                  </div>
+                  <div class="actions">
+                    <button class="btn ghost"><svg class="i"><use href="#i-history"/></svg>History</button>
+                    <button class="btn"><svg class="i"><use href="#i-play"/></svg>Run now</button>
+                    <span class="pill ok">On</span><span class="toggle"></span>
+                  </div>
+                </div>
+
+                <div class="b-grid">
+                  <div class="flow">
+                    <div class="flow-block">
+                      <div class="flow-label when"><span>WHEN</span></div>
+                      <div>
+                        <div class="flow-card">
+                          <span class="fic"><svg class="i"><use href="#i-motion"/></svg></span>
+                          <div class="ft"><b>Occupancy becomes Active</b><small>Hallway Motion · device property</small></div>
+                          <div class="tools">
+                            <button class="btn icon sm ghost" aria-label="Edit trigger"><svg class="i sm"><use href="#i-edit"/></svg></button>
+                            <button class="btn icon sm ghost" aria-label="Remove trigger"><svg class="i sm"><use href="#i-x"/></svg></button>
+                          </div>
+                        </div>
+                        <div class="flow-card weather" style="margin-top:6px">
+                          <span class="fic"><svg class="i"><use href="#i-alert"/></svg></span>
+                          <div class="ft"><b>Weather alert becomes active</b><small>Weather alerts · Met Office <span class="pill warn" style="margin-left:4px">Integration · planned</span></small></div>
+                          <div class="tools">
+                            <button class="btn icon sm ghost" aria-label="Edit trigger"><svg class="i sm"><use href="#i-edit"/></svg></button>
+                            <button class="btn icon sm ghost" aria-label="Remove trigger"><svg class="i sm"><use href="#i-x"/></svg></button>
+                          </div>
+                        </div>
+
+                        <div class="palette">
+                          <div class="p-head">
+                            <div class="search"><svg class="i"><use href="#i-search"/></svg>Search sources…</div>
+                            <button class="btn icon sm ghost" aria-label="Close source picker"><svg class="i sm"><use href="#i-x"/></svg></button>
+                          </div>
+                          <div class="seg">
+                            <button class="active">All</button><button>Device</button><button>Sun &amp; time</button><button>Integrations</button>
+                          </div>
+                          <h5>Devices</h5>
+                          <div class="src-grid">
+                            <div class="src-tile"><svg class="i"><use href="#i-motion"/></svg><span class="st">Hallway Motion<small>Occupancy, Illuminance</small></span></div>
+                            <div class="src-tile"><svg class="i"><use href="#i-devices"/></svg><span class="st">Another device…<small>Choose a property</small></span></div>
+                          </div>
+                          <h5>Time</h5>
+                          <div class="src-grid">
+                            <div class="src-tile"><svg class="i"><use href="#i-sun"/></svg><span class="st">Sun <small>Sunrise, sunset, dawn, dusk ± offset</small></span></div>
+                          </div>
+                          <h5>Integrations</h5>
+                          <div class="src-grid">
+                            <div class="src-tile"><svg class="i"><use href="#i-weather"/></svg><span class="st">Weather<small>Temperature, rain chance…</small></span></div>
+                            <div class="src-tile"><svg class="i"><use href="#i-alert"/></svg><span class="st">Weather alerts<small>Active warnings, level</small></span></div>
+                            <div class="src-tile"><svg class="i"><use href="#i-bin"/></svg><span class="st">Bins<small>Collection today / tomorrow</small></span></div>
+                            <div class="src-tile"><svg class="i"><use href="#i-leaf"/></svg><span class="st">Air quality<small>Index, pollen</small></span></div>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div class="flow-block">
+                      <div class="flow-label if"><span>IF</span></div>
+                      <div>
+                        <div class="flow-card">
+                          <span class="fic"><svg class="i"><use href="#i-clock"/></svg></span>
+                          <div class="ft"><b>Time is 22:00–06:00</b><small>Runs overnight</small></div>
+                          <div class="tools"><button class="btn icon sm ghost" aria-label="Remove condition"><svg class="i sm"><use href="#i-x"/></svg></button></div>
+                        </div>
+                        <div class="flow-card selected weather" style="margin-top:6px">
+                          <span class="fic"><svg class="i"><use href="#i-weather"/></svg></span>
+                          <div class="ft"><b>Rain chance above 60%</b><small>Weather · Home <span class="pill warn" style="margin-left:4px">Integration · planned</span></small></div>
+                          <div class="tools">
+                            <button class="btn icon sm ghost" aria-label="Edit condition"><svg class="i sm"><use href="#i-edit"/></svg></button>
+                            <button class="btn icon sm ghost" aria-label="Remove condition"><svg class="i sm"><use href="#i-x"/></svg></button>
+                          </div>
+                        </div>
+                        <button class="o-add" style="margin-top:6px"><svg class="i sm" style="vertical-align:-2px"><use href="#i-plus"/></svg> Add condition</button>
+                      </div>
+                    </div>
+
+                    <div class="flow-block">
+                      <div class="flow-label then"><span>THEN</span></div>
+                      <div>
+                        <div class="flow-card">
+                          <span class="fic"><svg class="i"><use href="#i-light"/></svg></span>
+                          <div class="ft"><b>Hallway Light · Turn on</b><small>Set state = ON</small></div>
+                          <div class="tools">
+                            <button class="btn icon sm ghost" aria-label="Drag action"><svg class="i sm"><use href="#i-drag"/></svg></button>
+                            <button class="btn icon sm ghost" aria-label="Edit action"><svg class="i sm"><use href="#i-edit"/></svg></button>
+                            <button class="btn icon sm ghost" aria-label="Remove action"><svg class="i sm"><use href="#i-x"/></svg></button>
+                          </div>
+                        </div>
+                        <div class="flow-card" style="margin-top:6px">
+                          <span class="fic"><svg class="i"><use href="#i-bell"/></svg></span>
+                          <div class="ft"><b>Send notification</b><small>“Hallway light turned on”</small></div>
+                          <div class="tools">
+                            <button class="btn icon sm ghost" aria-label="Drag action"><svg class="i sm"><use href="#i-drag"/></svg></button>
+                            <button class="btn icon sm ghost" aria-label="Edit action"><svg class="i sm"><use href="#i-edit"/></svg></button>
+                            <button class="btn icon sm ghost" aria-label="Remove action"><svg class="i sm"><use href="#i-x"/></svg></button>
+                          </div>
+                        </div>
+                        <button class="o-add" style="margin-top:6px"><svg class="i sm" style="vertical-align:-2px"><use href="#i-plus"/></svg> Add action</button>
+                      </div>
+                    </div>
+                  </div>
+
+                  <aside class="inspector">
+                    <div class="card">
+                      <h3><svg class="i"><use href="#i-edit"/></svg>Inspector · condition</h3>
+                      <div class="field">
+                        <label>Source</label>
+                        <div class="line"><select><option>Weather · Home</option></select></div>
+                      </div>
+                      <div class="field">
+                        <label>Signal</label>
+                        <div class="line"><select><option>Today · Rain chance</option></select></div>
+                      </div>
+                      <div class="field">
+                        <label>Keep when</label>
+                        <div class="line">
+                          <select style="flex:0 0 92px"><option>above</option><option>below</option><option>equals</option></select>
+                          <input type="text" value="60" />
+                          <span class="unit">%</span>
+                        </div>
+                      </div>
+                      <div class="field">
+                        <label>Freshness guard</label>
+                        <div class="line"><select><option>Use fresh data only (≤ 3 h old)</option></select></div>
+                      </div>
+                      <p class="help">A forecast update re-evaluates this condition. Stale or unavailable data never starts the rule.</p>
+                      <div class="btn-row" style="justify-content:flex-end">
+                        <button class="btn sm ghost">Apply</button>
+                        <button class="btn sm">Done</button>
+                      </div>
+                    </div>
+                    <div class="card">
+                      <h3><svg class="i"><use href="#i-check"/></svg>Run &amp; status</h3>
+                      <div class="health-row"><span class="pill ok">Completed</span><small>2 min ago</small></div>
+                      <div class="btn-row">
+                        <button class="btn"><svg class="i"><use href="#i-play"/></svg>Run now</button>
+                        <button class="btn ghost">History</button>
+                      </div>
+                    </div>
+                    <details class="adv-box">
+                      <summary>Rule settings &amp; payload</summary>
+                      <p class="micro" style="margin-top:6px">On/off, daily enable/disable, description and the raw JSON open in the same sheet used by the header gear button.</p>
+                    </details>
+                  </aside>
+                </div>
+
+                <div class="savebar">
+                  <span class="state"><span class="dirty-dot"></span>Unsaved changes</span>
+                  <button class="btn ghost">Discard</button>
+                  <button class="btn primary">Save</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- C -->
+    <section class="sec" id="c">
+      <div class="sec-head">
+        <h2>C · Outline + searchable focus editor</h2>
+        <span class="pill">Shortest page</span>
+        <span class="pill">Best for complex rules</span>
+      </div>
+      <p class="sec-lede">The rule is an outline on the left; selecting a line edits only that step on the right. A <kbd>⌘K</kbd> / search palette picks devices, properties, sun events or integrations in one place. Most efficient for long rules and power users; mobile becomes a line list that drills into one editor.</p>
+      <div class="variant">
+        <div class="v-head">
+          <span class="v-tag">C</span>
+          <div>
+            <h3>Search anything, edit one thing</h3>
+            <p class="v-note">The palette is open over the outline to show how few steps adding a source or action takes: type “rain”, choose Weather · Rain chance, then set the threshold.</p>
+          </div>
+          <div class="v-best"><span class="pill">More interaction model change</span><span class="pill info">Compact desktop</span></div>
+        </div>
+
+        <div class="screen">
+          <div class="app">
+            <aside class="side">
+              <div class="logo"><span class="brand-dot">NH</span> NodeHerder</div>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-home"/></svg>Home</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-devices"/></svg>Devices</a>
+              <a class="nvi active" href="#"><svg class="i"><use href="#i-auto"/></svg>Automations</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-link"/></svg>Integrations</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-bot"/></svg>Assistant</a>
+              <a class="nvi" href="#"><svg class="i"><use href="#i-console"/></svg>Logs</a>
+              <div class="spacer"></div>
+              <div class="foot"><a class="nvi" href="#"><svg class="i"><use href="#i-cog"/></svg>Settings</a></div>
+            </aside>
+            <div class="main">
+              <div class="top">
+                <div class="crumbs">Automations / <b>Device automation</b></div>
+                <div class="right">
+                  <span class="conn"><span class="dot"></span>Connected</span>
+                  <button class="btn sm ghost"><svg class="i sm"><use href="#i-history"/></svg>History</button>
+                  <button class="btn sm"><svg class="i sm"><use href="#i-play"/></svg>Run now</button>
+                  <div class="avatar">M</div>
+                </div>
+              </div>
+              <div class="body">
+                <div class="page-h">
+                  <div class="ph-title">
+                    <span class="ph-ic"><svg class="i"><use href="#i-motion"/></svg></span>
+                    <div>
+                      <h1>Hallway Motion <span class="pill ok">On</span></h1>
+                      <div class="sub"><span>When occupancy becomes Active, if 22:00–06:00, turn on Hallway Light.</span></div>
+                    </div>
+                  </div>
+                  <div class="actions">
+                    <button class="btn ghost"><svg class="i"><use href="#i-cog"/></svg>Rule settings</button>
+                    <span class="pill ok">Ready</span>
+                  </div>
+                </div>
+
+                <div class="c-grid">
+                  <aside class="outline">
+                    <h3>Rule outline</h3>
+                    <div class="o-group">
+                      <div class="o-row">
+                        <span class="otag when">WHEN</span>
+                        <span class="otext"><b>Occupancy becomes Active</b><small>Hallway Motion</small></span>
+                      </div>
+                      <button class="o-add">+ Add trigger</button>
+                    </div>
+                    <div class="o-group">
+                      <div class="o-row">
+                        <span class="otag if">IF</span>
+                        <span class="otext"><b>Time is 22:00–06:00</b><small>Runs overnight</small></span>
+                      </div>
+                      <div class="o-row">
+                        <span class="otag if">IF</span>
+                        <span class="otext"><b>Rain chance above 60%</b><small>Weather · Home · planned</small></span>
+                      </div>
+                      <button class="o-add">+ Add condition</button>
+                    </div>
+                    <div class="o-group" style="margin-bottom:0">
+                      <div class="o-row active">
+                        <span class="otag then">THEN</span>
+                        <span class="otext"><b>Turn on Hallway Light</b><small>Set state = ON</small></span>
+                      </div>
+                      <div class="o-row">
+                        <span class="otag then">THEN</span>
+                        <span class="otext"><b>Send notification</b><small>“Hallway light on”</small></span>
+                      </div>
+                      <button class="o-add">+ Add action</button>
+                    </div>
+                  </aside>
+
+                  <section class="focus">
+                    <div class="f-head">
+                      <span class="tag then">Then</span>
+                      <h3>Action 1</h3>
+                      <span class="pill ok">Set value <span class="mono">state = ON</span></span>
+                    </div>
+                    <div class="sentence-row" style="margin-top:0">
+                      <span class="source-chip"><svg class="i"><use href="#i-light"/></svg>Hallway Light</span>
+                      <select aria-label="Action"><option>Turn on</option><option>Turn off</option><option>Set brightness…</option></select>
+                      <span class="spacer"></span>
+                      <button class="btn icon sm ghost" aria-label="Drag action"><svg class="i sm"><use href="#i-drag"/></svg></button>
+                      <button class="btn icon sm ghost" aria-label="Delete action"><svg class="i sm"><use href="#i-trash"/></svg></button>
+                    </div>
+                    <p class="adv-explain">The right pane shows only the selected line. “Turn on” is a friendly label over the existing set-values action; switching to “Set a value” reveals brightness or colour temperature without changing the payload model.</p>
+                    <details class="adv-box" open>
+                      <summary>Advanced action options</summary>
+                      <div class="sentence-row" style="margin-top:8px">
+                        <label class="micro">Wait before acting</label>
+                        <input type="text" value="0" style="width:56px" />
+                        <select style="width:96px"><option>seconds</option><option>minutes</option></select>
+                        <span class="micro" style="margin-left:4px">Send mode applies only when setting several values.</span>
+                      </div>
+                    </details>
+                    <div class="c-actions">
+                      <button class="btn ghost">Cancel</button>
+                      <button class="btn primary">Apply</button>
+                    </div>
+                  </section>
+
+                  <div class="palette-overlay">
+                    <div class="cmd" role="dialog" aria-label="Add a source or action">
+                      <div class="c-input">
+                        <svg class="i"><use href="#i-search"/></svg>
+                        <span>rain</span>
+                        <kbd>esc</kbd>
+                      </div>
+                      <div class="c-list">
+                        <h5>Conditions · integrations</h5>
+                        <div class="cmd-item hi">
+                          <svg class="i"><use href="#i-weather"/></svg>
+                          <span><b>Weather · Rain chance</b> <span class="faint">above/below</span></span>
+                          <small>Home · today</small>
+                        </div>
+                        <div class="cmd-item">
+                          <svg class="i"><use href="#i-weather"/></svg>
+                          <span><b>Weather · Current condition</b></span>
+                          <small>Home · now</small>
+                        </div>
+                        <div class="cmd-item">
+                          <svg class="i"><use href="#i-alert"/></svg>
+                          <span><b>Weather alerts · Active warning</b></span>
+                          <small>Home · now</small>
+                        </div>
+                        <h5>Devices</h5>
+                        <div class="cmd-item">
+                          <svg class="i"><use href="#i-motion"/></svg>
+                          <span><b>Hallway Motion · Occupancy</b></span>
+                          <small>Device property</small>
+                        </div>
+                      </div>
+                      <div class="c-foot"><span><kbd>↑</kbd><kbd>↓</kbd> navigate</span><span><kbd>↵</kbd> choose</span><span><kbd>esc</kbd> close</span></div>
+                    </div>
+                  </div>
+                </div>
+
+                <div class="savebar">
+                  <span class="state"><svg class="i"><use href="#i-check"/></svg>All changes saved</span>
+                  <button class="btn ghost">Discard</button>
+                  <button class="btn primary">Save</button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="sec" id="shared">
+      <div class="sec-head"><h2>Shared details present in all three</h2></div>
+      <div class="card" style="max-width:900px">
+        <ul style="margin:0;padding-left:18px;display:flex;flex-direction:column;gap:7px;color:var(--muted);font-size:12.5px">
+          <li><b style="color:var(--text)">One settings surface.</b> Description, on/off, daily enable/disable schedule, move/retarget, delete and the raw payload are no longer spread across separate cards.</li>
+          <li><b style="color:var(--text)">Event-first device trigger.</b> Choosing a property and target value creates the required matching expose condition behind the scenes; validation explains the hub rule in plain language instead of a warning after the fact.</li>
+          <li><b style="color:var(--text)">Action quick picks.</b> Common outcomes (turn on/off, set value, change number, send notification) are labels over existing action types; uncommon options (wait, publish mode, step formula) are collapsed.</li>
+          <li><b style="color:var(--text)">Source picker is a registry.</b> Devices, this host device, sun/time and integrations are entries in one typed picker with search, icons, current values and freshness. New integration types only need descriptors in that registry.</li>
+          <li><b style="color:var(--text)">Truthful status.</b> Readiness, unready/replacement source, last run, history, inline field errors and a disabled-run reason stay visible without a separate “Check” card.</li>
+          <li><b style="color:var(--text)">Synthetic form data only.</b> No household names, IDs or real recipes are used in this mock.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+</div>
+
+<script>
+  const root = document.documentElement;
+  const button = document.getElementById('mode-toggle');
+  button.addEventListener('click', () => {
+    root.dataset.mode = root.dataset.mode === 'dark' ? 'light' : 'dark';
+  });
+  document.querySelectorAll('.seg').forEach((seg) => {
+    seg.addEventListener('click', (event) => {
+      const btn = event.target.closest('button');
+      if (!btn) return;
+      seg.querySelectorAll('button').forEach((b) => b.classList.remove('active'));
+      btn.classList.add('active');
+    });
+  });
+</script>
+</body>
+</html>

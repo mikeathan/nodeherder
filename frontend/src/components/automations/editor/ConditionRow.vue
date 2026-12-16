@@ -31,7 +31,7 @@
 <template>
   <div class="nh-cond">
     <div class="nh-cond-head">
-      <span class="nh-cond-kind"><UiIcon :name="isTimeCondition(condition) ? 'clock' : 'gauge'" />{{ isTimeCondition(condition) ? 'Time' : 'Value' }}</span>
+      <span class="nh-cond-kind"><UiIcon :name="isTimeCondition(condition) ? 'clock' : 'gauge'" />{{ isTimeCondition(condition) ? 'Time window' : 'Device value' }}</span>
       <span class="nh-reorder">
         <UiButton size="sm" variant="ghost" icon="moveUp" label="Move condition up" :disabled="index === 0" @click="$emit('move', index - 1)" />
         <UiButton size="sm" variant="ghost" icon="moveDown" label="Move condition down" :disabled="index === count - 1" @click="$emit('move', index + 1)" />
@@ -96,7 +96,7 @@
     flex: 1 1 11rem;
   }
   .nh-cond-body > .is-op {
-    width: 7.5rem;
+    width: 9.5rem;
   }
   .nh-time {
     display: inline-flex;
@@ -109,7 +109,7 @@
       flex-basis: 100%;
     }
     .nh-cond-body > .is-op {
-      flex: 0 0 7rem;
+      flex: 0 0 9rem;
     }
     .nh-cond-body > :last-child:not(.nh-select:first-child) {
       flex: 1 1 8rem;

@@ -1,5 +1,6 @@
 <script setup lang="ts">
   /* "Set values" action: one or more expose = value pairs, optional wait, publish mode. */
+  import { computed } from 'vue';
   import { Device } from '@/types/device';
   import { AutomationTriggerAction, PublishModes } from '@/types/automation.type';
   import { TimeUnit } from '@/types/types.type';
@@ -7,6 +8,7 @@
   import UiSelect from '@/components/ui/UiSelect.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiSegmented from '@/components/ui/UiSegmented.vue';
+  import UiIcon from '@/components/ui/UiIcon.vue';
   import ExposeValueInput from '../ExposeValueInput.vue';
   import IssueText from '../IssueText.vue';
   import { exposeOptions, writable } from '../options';
@@ -24,6 +26,15 @@
     { value: PublishModes.Batch, label: 'All at once' },
     { value: PublishModes.Single, label: 'One by one' },
   ];
+  const waitValue = computed(() => action.value.delay?.value ?? 0);
+  const advancedSummary = computed(() => {
+    const parts: string[] = [];
+    if (waitValue.value > 0) parts.push(`Wait ${waitValue.value} ${action.value.delay?.unit ?? 'seconds'} before acting`);
+    if (action.value.exposes.length > 1) {
+      parts.push(action.value.publishMode === PublishModes.Single ? 'Send one value at a time' : 'Send all values together');
+    }
+    return parts.length ? parts.join(' · ') : 'Timing and sending options';
+  });
 
   function setProperty(row: { name: string; data: unknown }, name: unknown) {
     if (row.name === name) return;
@@ -52,21 +63,24 @@
     <div class="nh-inline">
       <UiButton size="sm" icon="add" :disabled="!action.id" @click="addRow">Add value</UiButton>
     </div>
-    <div class="nh-inline nh-act-opts">
-      <label class="nh-inline">
-        <span class="nh-label">Wait</span>
-        <input type="number" min="0" step="1" class="nh-input is-num" :value="action.delay?.value ?? 0" aria-label="Wait before acting" @input="setDelay" />
-      </label>
-      <UiSelect
-        :model-value="action.delay?.unit ?? 'seconds'"
-        :options="units"
-        label="Wait unit"
-        @update:model-value="action.delay = { value: action.delay?.value ?? 0, unit: $event as TimeUnit }" />
-      <template v-if="action.exposes.length > 1">
-        <span class="nh-label">Send</span>
-        <UiSegmented :model-value="action.publishMode ?? PublishModes.Batch" :options="modes" label="How to send several values" @update:model-value="action.publishMode = $event" />
-      </template>
-    </div>
+    <details class="nh-action-details">
+      <summary><UiIcon name="clock" />{{ advancedSummary }}</summary>
+      <div class="nh-act-opts">
+        <label class="nh-inline">
+          <span class="nh-label">Wait before acting</span>
+          <input type="number" min="0" step="1" class="nh-input is-num" :value="waitValue" aria-label="Wait before acting" @input="setDelay" />
+        </label>
+        <UiSelect
+          :model-value="action.delay?.unit ?? 'seconds'"
+          :options="units"
+          label="Wait unit"
+          @update:model-value="action.delay = { value: action.delay?.value ?? 0, unit: $event as TimeUnit }" />
+        <template v-if="action.exposes.length > 1">
+          <span class="nh-label">Send values</span>
+          <UiSegmented :model-value="action.publishMode ?? PublishModes.Batch" :options="modes" label="How to send several values" @update:model-value="action.publishMode = $event" />
+        </template>
+      </div>
+    </details>
     <IssueText :issues="issues" :path="`${path}.delay.value`" />
   </div>
 </template>

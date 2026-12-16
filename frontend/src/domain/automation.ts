@@ -10,6 +10,7 @@ import {
   AutomationCondition,
   AutomationStepAction,
   AutomationTrigger,
+  ExposeCondition,
   SunEventType,
   SunEventTypes,
   isExposeCondition,
@@ -142,16 +143,36 @@ const sunOffsetText = (offset: number | undefined): string => {
   return minutes > 0 ? `, ${minutes} ${unit} later` : `, ${Math.abs(minutes)} ${unit} earlier`;
 };
 
-/** Sentence summary shown on trigger cards and in the automation list (AC-10). Text only (FE-05). */
+const EVENT_COMPARISON_WORDS: Record<string, string> = {
+  '=': 'is',
+  '<': 'is below',
+  '<=': 'is at most',
+  '>': 'is above',
+  '>=': 'is at least',
+};
+
+/**
+ * Sentence summary shown on the editor rule summary and used by tests (AC-10). Text only
+ * (FE-05). A device trigger's matching event condition is folded into the WHEN clause so
+ * the value is stated once; other conditions remain in the IF clause. Sun triggers select
+ * by timer, never by device payload (spec 104 ADR-001).
+ */
 export function describeTrigger(automation: Automation, t: AutomationTrigger | undefined, lookup: DeviceLookup): string {
   if (!t) return 'No triggers yet.';
   const source = lookup(automation.id)?.friendly_name ?? automation.friendlyname;
-  // Sun triggers select by timer, never by device payload (spec 104 ADR-001);
-  // device triggers keep the property-change summary.
-  const when = isSunTrigger(t)
-    ? `When ${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`
-    : `When ${source} ${lower(t.name)} changes`;
-  const ifs = t.conditions.length ? `, if ${t.conditions.map((c) => describeCondition(automation, c, lookup)).join(' and ')}` : '';
+  const event = isSunTrigger(t) ? undefined : matchingEventCondition(t);
+  let when: string;
+  let conditions = t.conditions;
+  if (isSunTrigger(t)) {
+    when = `When ${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`;
+  } else if (event) {
+    const comparator = EVENT_COMPARISON_WORDS[event.condition.equality] ?? event.condition.equality;
+    when = `When ${source} ${lower(event.condition.name)} ${comparator} ${valueText(lookup(automation.id), event.condition.name, event.condition.value)}`;
+    conditions = t.conditions.filter((_, index) => index !== event.index);
+  } else {
+    when = `When ${source} ${lower(t.name)} changes`;
+  }
+  const ifs = conditions.length ? `, if ${conditions.map((c) => describeCondition(automation, c, lookup)).join(' and ')}` : '';
   const thens = t.actions.length ? `, then ${t.actions.map((a) => describeAction(a, lookup)).join(', then ')}` : ', then …';
   return `${when}${ifs}${thens}.`;
 }
@@ -212,6 +233,51 @@ export function describeTriggerParts(
   return { when, then };
 }
 
+/**
+ * Locates the expose condition that represents a device trigger's event value:
+ * the first condition whose property equals the trigger property. Empty trigger
+ * names never match. Returned objects are live references into the trigger so the
+ * editor can update the condition in place; callers must not call this on load and
+ * write the result back.
+ *
+ * @param trigger Device trigger to inspect.
+ * @returns The matching condition, its array index and reference, or undefined for
+ * legacy triggers whose conditions cover different properties.
+ */
+export function matchingEventCondition(trigger: AutomationTrigger): { condition: ExposeCondition; index: number } | undefined {
+  if (!trigger.name) return undefined;
+  const index = trigger.conditions.findIndex((condition) => isExposeCondition(condition) && condition.name === trigger.name);
+  if (index < 0) return undefined;
+  return { index, condition: trigger.conditions[index] as ExposeCondition };
+}
+
+/**
+ * Aligns a device trigger's primary property with its event-value condition after
+ * an explicit user edit. An existing matching condition is renamed/reset in place
+ * (preserving condition order and unrelated conditions). With no matching
+ * condition, a new expose condition is appended only when the trigger has no
+ * conditions at all; legacy triggers with other conditions keep them and keep
+ * "changes" semantics. An empty property never creates a condition.
+ *
+ * @param trigger Device trigger being edited (mutated in place).
+ * @param property Newly selected expose name, or empty when cleared.
+ * @returns The trigger that was mutated, for convenient chaining in tests.
+ */
+export function setDeviceTriggerProperty(trigger: AutomationTrigger, property: string): AutomationTrigger {
+  const match = matchingEventCondition(trigger);
+  trigger.name = property;
+  if (match) {
+    match.condition.name = property;
+    match.condition.equality = '=';
+    match.condition.value = null;
+    return trigger;
+  }
+  if (property && !trigger.conditions.length) {
+    trigger.conditions.push({ type: 'expose', name: property, value: null, equality: '=' } as ExposeCondition);
+  }
+  return trigger;
+}
+
 /** Whether an inventory entry cannot execute (spec 107). */
 export function isAutomationUnready(a: Automation): boolean {
   return a.status === 'missing-device' || a.status === 'unavailable';
@@ -260,7 +326,7 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
     }
     if (t.conditions.length === 0 && !isSunTrigger(t)) {
       // backend/internal/automations/trigger.go: device-triggered runs without conditions are blocked
-      warn(tp, 'No conditions: the hub only runs this trigger when you run it by hand.');
+      warn(tp, 'No conditions yet: the hub will only run this trigger when you run it by hand.');
     }
     t.conditions.forEach((c, j) => {
       const cp = `${tp}.conditions.${j}`;
@@ -271,7 +337,7 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
         if (!c.name) err(`${cp}.name`, 'Choose a property to compare.');
         else if (options.checkSourceProperties && source && !source.exposes[c.name]) {
           err(`${cp}.name`, 'This property is not available on the selected device.');
-        } else if (blank(c.value)) err(`${cp}.value`, 'Enter a value to compare with.');
+        } else if (blank(c.value)) err(`${cp}.value`, 'Choose a value to compare with.');
       }
     });
     if (!t.actions.length) err(`${tp}.actions`, 'Add at least one action.');

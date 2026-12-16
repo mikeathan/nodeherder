@@ -141,6 +141,8 @@ export const ui = {
     path: (id: string) => `/editor/${id}`,
     save: async (page: Page) => page.getByRole('button', { name: 'Save', exact: true }).click(),
     enabled: (page: Page) => page.getByRole('switch', { name: 'Automation on' }),
+    description: (page: Page) => page.getByRole('textbox', { name: 'Description', exact: true }),
+    history: (page: Page) => page.getByRole('button', { name: 'History', exact: true }),
     addTrigger: (page: Page) => page.getByRole('button', { name: 'Add trigger', exact: true }),
     removeTrigger: async (page: Page) => {
       await page.getByRole('button', { name: 'Delete trigger', exact: true }).click();
@@ -148,13 +150,18 @@ export const ui = {
     },
     when: (page: Page) => page.getByRole('combobox', { name: 'Property that starts this trigger', exact: true }),
     source: (page: Page) => page.getByRole('combobox', { name: 'Replacement device', exact: true }),
-    triggerKind: (page: Page) => page.getByRole('combobox', { name: 'Trigger starts when', exact: true }),
+    triggerKind: (page: Page) => page.getByRole('group', { name: 'What starts this trigger', exact: true }),
+    selectTriggerKind: async (page: Page, label: 'This device changes' | 'Sun or twilight') => {
+      await page.getByRole('group', { name: 'What starts this trigger', exact: true }).getByRole('button', { name: label, exact: true }).click();
+    },
+    triggerOperator: (page: Page) => page.getByRole('combobox', { name: 'How the trigger value is checked', exact: true }),
+    triggerValue: (page: Page) => page.getByRole('combobox', { name: 'Trigger value', exact: true }),
     sunEvent: (page: Page) => page.getByRole('combobox', { name: 'Sun event', exact: true }),
     sunOffset: (page: Page) => page.getByLabel(/Offset in minutes/),
     actionType: (page: Page, index = 1) => page.getByRole('combobox', { name: `Action ${index} type`, exact: true }),
     notifyTitle: (page: Page) => page.getByLabel(/Notification title/),
     notifyMessage: (page: Page) => page.getByLabel('Message', { exact: true }),
-    addCondition: (page: Page) => page.getByRole('button', { name: 'Value condition', exact: true }),
+    addCondition: (page: Page) => page.getByRole('button', { name: 'Add value condition', exact: true }),
     conditionProperty: (page: Page) => page.getByRole('combobox', { name: 'Property', exact: true }),
     compareWith: (page: Page) => page.getByRole('combobox', { name: 'Compare with', exact: true }),
     addAction: (page: Page) => page.getByRole('button', { name: 'Add action', exact: true }),
