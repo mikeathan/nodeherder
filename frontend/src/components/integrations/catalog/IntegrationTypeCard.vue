@@ -10,7 +10,6 @@
   defineProps<{
     type: ConnectionCatalogType;
     providerCount: number;
-    selected: boolean;
   }>();
   defineEmits<{ select: [] }>();
 </script>
@@ -19,8 +18,6 @@
   <button
     type="button"
     class="catalog-type"
-    :class="{ 'is-selected': selected }"
-    :aria-pressed="selected"
     @click="$emit('select')">
     <span class="catalog-type-icon"><UiIcon :name="integrationTypeIcon(type.id)" /></span>
     <span class="catalog-type-copy">
@@ -56,10 +53,6 @@
   }
   .catalog-type:hover {
     border-color: var(--nh-accent);
-  }
-  .catalog-type.is-selected {
-    border-color: var(--nh-accent);
-    box-shadow: inset 0 0 0 1px var(--nh-accent);
   }
   .catalog-type:focus-visible {
     outline: 3px solid var(--nh-focus);

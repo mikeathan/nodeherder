@@ -1,6 +1,6 @@
 <script setup lang="ts">
-  // Grouped entry rows; layout actions stay in the page and each entry remains presentation-only.
-  import { computed, reactive, watch } from 'vue';
+  // Inventory rows grouped by type; layout actions stay in the page and each entry remains presentation-only.
+  import { computed } from 'vue';
   import type {
     ConnectionBoardEntry,
     ConnectionCatalog,
@@ -16,7 +16,7 @@
     catalog: ConnectionCatalog | null;
     editing: boolean;
     busy: boolean;
-    filtersActive: boolean;
+    showTypeLabel: boolean;
   }>();
   const emit = defineEmits<{
     move: [id: string, offset: number];
@@ -32,11 +32,6 @@
     items: ConnectionInstance[];
   }
 
-  const collapsed = reactive(new Set<string>());
-  watch(
-    () => props.entries,
-    () => collapsed.clear()
-  );
   const groups = computed<EntryGroup[]>(() => {
     const grouped = new Map<string, EntryGroup>();
     for (const entry of props.entries) {
@@ -53,137 +48,122 @@
       grouped.set(typeId, group);
     }
     return Array.from(grouped.values()).sort(
-      (left, right) => integrationTypeRank(left.id) - integrationTypeRank(right.id) || left.title.localeCompare(right.title)
+      (left, right) =>
+        integrationTypeRank(left.id) - integrationTypeRank(right.id) || left.title.localeCompare(right.title)
     );
   });
   function providerName(item: ConnectionInstance): string {
     return props.catalog?.providers.find((provider) => provider.key === item.provider_key)?.name ?? '';
   }
-  function toggleGroup(id: string) {
-    if (collapsed.has(id)) collapsed.delete(id);
-    else collapsed.add(id);
-  }
 </script>
 
 <template>
-  <div class="connection-entry-groups">
-    <section v-for="group in groups" :key="group.id" class="connection-entry-group" :aria-label="group.title">
-      <header>
-        <h2>
-          <button
-            type="button"
-            class="connection-entry-group-toggle"
-            :aria-expanded="!collapsed.has(group.id)"
-            @click="toggleGroup(group.id)">
-            <span class="connection-entry-group-icon"><UiIcon :name="group.icon" /></span>
-            <span class="connection-entry-group-title">{{ group.title }}</span>
-            <span class="connection-entry-group-count">{{ group.items.length }}</span>
-            <UiIcon
-              class="connection-entry-group-chevron"
-              :class="{ 'is-collapsed': collapsed.has(group.id) }"
-              name="chevronDown" />
-          </button>
-        </h2>
-      </header>
-      <div v-show="!collapsed.has(group.id)" class="connection-entry-group-list">
-        <IntegrationEntry
-          v-for="(item, index) in group.items"
-          :key="item.id"
-          :item="item"
-          :type-title="group.title"
-          :provider-name="providerName(item)"
-          :editing="editing"
-          :busy="busy"
-          :first="index === 0"
-          :last="index === group.items.length - 1"
-          @open="emit('open', item.id, $event)"
-          @refresh="emit('refresh', item)"
-          @hide="emit('hide', item.id)"
-          @move="emit('move', item.id, $event)" />
-      </div>
+  <div class="inv-table">
+    <div class="inv-head" aria-hidden="true">
+      <span>Integration</span>
+      <span>Current result</span>
+      <span>Status</span>
+      <span>Actions</span>
+    </div>
+    <section v-for="group in groups" :key="group.id" class="inv-group" :aria-label="group.title">
+      <h2 class="inv-group-row">
+        <UiIcon :name="group.icon" />
+        <span>{{ group.title }}</span>
+        <span class="group-count">{{ group.items.length }}</span>
+      </h2>
+      <IntegrationEntry
+        v-for="(item, index) in group.items"
+        :key="item.id"
+        :item="item"
+        :type-title="group.title"
+        :provider-name="providerName(item)"
+        :show-type-label="showTypeLabel"
+        :editing="editing"
+        :busy="busy"
+        :first="index === 0"
+        :last="index === group.items.length - 1"
+        @open="emit('open', item.id, $event)"
+        @refresh="emit('refresh', item)"
+        @hide="emit('hide', item.id)"
+        @move="emit('move', item.id, $event)" />
     </section>
-    <p v-if="filtersActive && !groups.length" class="connection-entry-empty">
-      No integrations match these filters.
-    </p>
   </div>
 </template>
 
 <style scoped>
-  .connection-entry-groups {
-    display: grid;
-    gap: 1.5rem;
-  }
-  .connection-entry-group {
-    display: grid;
-    gap: 0.55rem;
+  .inv-table {
     min-width: 0;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-m);
+    overflow: hidden;
+    background: var(--nh-surface);
   }
-  .connection-entry-group-toggle {
+  .inv-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1.15fr) minmax(0, 1.35fr) minmax(7.75rem, 0.85fr) auto;
+    gap: 0.75rem;
+    padding: 0.5rem 0.8rem;
+    background: var(--nh-surface-2);
+    border-bottom: 1px solid var(--nh-border);
+    color: var(--nh-text-muted);
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+  }
+  .inv-group {
+    display: block;
+  }
+  .inv-group-row {
     display: flex;
     align-items: center;
-    gap: 0.55rem;
-    width: 100%;
-    padding: 0;
-    border: 0;
-    background: transparent;
-    color: inherit;
-    font: inherit;
-    text-align: start;
-    cursor: pointer;
+    gap: 0.45rem;
+    margin: 0;
+    padding: 0.5rem 0.8rem;
+    background: color-mix(in srgb, var(--nh-surface-2) 60%, var(--nh-surface));
+    border-bottom: 1px solid var(--nh-border);
+    color: var(--nh-text-muted);
+    font-size: 0.68rem;
+    font-weight: 750;
+    text-transform: uppercase;
+    letter-spacing: 0.075em;
   }
-  .connection-entry-group-toggle:hover .connection-entry-group-title {
-    text-decoration: underline;
-  }
-  .connection-entry-group-toggle:focus-visible {
-    outline: 3px solid var(--nh-focus);
-    outline-offset: 0.2rem;
-    border-radius: var(--nh-radius-s);
-  }
-  .connection-entry-group-icon {
-    display: grid;
-    place-items: center;
-    width: 1.8rem;
-    height: 1.8rem;
-    border-radius: 50%;
-    background: var(--nh-surface-2);
+  .inv-group-row .nh-ic {
+    width: 0.85rem;
+    height: 0.85rem;
     color: var(--nh-accent);
   }
-  .connection-entry-group-icon :deep(.nh-ic) {
-    width: 1rem;
-    height: 1rem;
-  }
-  .connection-entry-group h2 {
-    margin: 0;
-    font-size: 0.95rem;
-  }
-  .connection-entry-group-count {
+  .group-count {
     display: grid;
     place-items: center;
-    min-width: 1.5rem;
-    height: 1.5rem;
+    min-width: 1.4rem;
+    height: 1.4rem;
+    margin-left: auto;
     padding: 0 0.35rem;
     border-radius: 999px;
     background: var(--nh-surface-2);
     color: var(--nh-text-muted);
-    font-size: 0.72rem;
+    font-size: 0.68rem;
   }
-  .connection-entry-group-chevron {
-    margin-inline-start: auto;
-    color: var(--nh-text-muted);
-    transition: transform var(--nh-motion);
-  }
-  .connection-entry-group-chevron.is-collapsed {
-    transform: rotate(-90deg);
-  }
-  .connection-entry-group-list {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 23rem), 1fr));
-    align-items: stretch;
-    gap: 0.6rem;
-  }
-  .connection-entry-empty {
-    padding: 2rem 1rem;
-    color: var(--nh-text-muted);
-    text-align: center;
+
+  @container integrations-page (max-width: 900px) {
+    .inv-table {
+      display: grid;
+      gap: 0.625rem;
+      border: 0;
+      border-radius: 0;
+      background: transparent;
+      overflow: visible;
+    }
+    .inv-head {
+      display: none;
+    }
+    .inv-group {
+      display: grid;
+      gap: 0.625rem;
+    }
+    .inv-group-row {
+      display: none;
+    }
   }
 </style>

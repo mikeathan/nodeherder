@@ -54,7 +54,7 @@ export function useConnectionsBoard() {
     const saved = state.value.boardReturn;
     if (!saved || !isActive()) return;
     await nextTick();
-    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.integration-entry-link'));
+    const links = Array.from(document.querySelectorAll<HTMLAnchorElement>('.inv-link'));
     const link = links.find((element) => element.dataset.instanceId === saved.id);
     const fallback = document.querySelector<HTMLElement>('[data-board-add]');
     (link ?? fallback)?.focus({ preventScroll: true });

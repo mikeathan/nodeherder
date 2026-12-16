@@ -55,6 +55,10 @@ export function useConnectionBoardLayout(scope: ConnectionScope) {
     }
     return !!result;
   }
+  /** Restore a hidden draft entry without persisting; used while editing layout. */
+  function show(id: string) {
+    draft.value = draft.value.map((entry) => (entry.instance_id === id ? { ...entry, hidden: false } : entry));
+  }
   /** Persist visibility for an existing configured connection, preserving other placements. */
   async function restore(id: string) {
     const board = scope.state.value.board;
@@ -64,5 +68,5 @@ export function useConnectionBoardLayout(scope: ConnectionScope) {
     if (result) scope.commit('board', result);
     return !!result;
   }
-  return { editing, entries, visible, hidden, begin, cancel, hide, move, save, restore };
+  return { editing, entries, visible, hidden, begin, cancel, hide, show, move, save, restore };
 }
