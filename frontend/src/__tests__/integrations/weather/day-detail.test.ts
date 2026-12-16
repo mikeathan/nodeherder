@@ -1,4 +1,4 @@
-import { weatherDayDetail, weatherHourDetail } from '@/integrations/weather/day-detail';
+import { weatherDayDetail, weatherDayNavigation, weatherHourDetail } from '@/integrations/weather/day-detail';
 import type { WeatherDay, WeatherForecast, WeatherPoint } from '@/types/integrations/weather';
 
 function point(time: string, uv: number | null = null): WeatherPoint {
@@ -131,4 +131,35 @@ test('daily detail omits missing values and reports no hourly coverage', () => {
   expect(detail.stats.map((stat) => stat.id)).toEqual(['precipitation-chance']);
   expect(detail.hours).toEqual([]);
   expect(detail.hourlyHorizonHours).toBeNull();
+});
+
+
+test('day navigation derives Today, previous and next availability from available days', () => {
+  const days = [
+    day({ date: '2026-10-28' }),
+    day({ date: '2026-10-29' }),
+    day({ date: '2026-10-30' }),
+  ];
+  expect(weatherDayNavigation(days, null, '2026-10-28')).toEqual({
+    selectedIndex: -1,
+    showingToday: false,
+    canPreviousDay: false,
+    canNextDay: false,
+    canSelectToday: true,
+  });
+  expect(weatherDayNavigation(days, '2026-10-29', '2026-10-28')).toEqual({
+    selectedIndex: 1,
+    showingToday: false,
+    canPreviousDay: true,
+    canNextDay: true,
+    canSelectToday: true,
+  });
+  expect(weatherDayNavigation(days, '2026-10-28', '2026-10-28')).toEqual({
+    selectedIndex: 0,
+    showingToday: true,
+    canPreviousDay: false,
+    canNextDay: true,
+    canSelectToday: false,
+  });
+  expect(weatherDayNavigation(days.slice(1), '2026-10-29', '2026-10-28').canSelectToday).toBe(false);
 });

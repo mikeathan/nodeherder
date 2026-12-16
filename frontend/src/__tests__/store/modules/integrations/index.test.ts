@@ -180,3 +180,23 @@ test('an old detail response cannot restore a removed integration', async () => 
   await pending;
   expect((store.state as { integrations: ConnectionsState }).integrations.current).toBeNull();
 });
+
+
+test('catalog-only load resolves discovery metadata and ignores stale or aborted replies', async () => {
+  const { store } = fixture();
+  jest.spyOn(connectionsApi, 'catalog').mockResolvedValue(catalog);
+  await store.dispatch('integrations/loadCatalog');
+  expect((store.state as { integrations: ConnectionsState }).integrations.catalog).toEqual(catalog);
+
+  let resolveLate!: (value: ConnectionCatalog) => void;
+  jest.spyOn(connectionsApi, 'catalog').mockImplementation(
+    () => new Promise((done) => { resolveLate = done; })
+  );
+  const controller = new AbortController();
+  const pending = store.dispatch('integrations/loadCatalog', controller.signal);
+  store.commit('integrations/clear');
+  controller.abort();
+  resolveLate(catalog);
+  await pending;
+  expect((store.state as { integrations: ConnectionsState }).integrations.catalog).toBeNull();
+});

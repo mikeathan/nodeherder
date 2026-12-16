@@ -29,6 +29,39 @@ export interface WeatherDayDetail {
   hourlyHorizonHours: number | null;
 }
 
+/** Derived controls for moving between available daily detail views. */
+export interface WeatherDayNavigation {
+  /** Index into the upcoming daily list, or -1 when the default 24-hour view is shown. */
+  selectedIndex: number;
+  /** Whether the selected day is today's provider-local calendar date. */
+  showingToday: boolean;
+  /** Whether a preceding available day exists for the Previous day action. */
+  canPreviousDay: boolean;
+  /** Whether a following available day exists for the Next day action. */
+  canNextDay: boolean;
+  /** Whether a Today action can select today's available daily entry. */
+  canSelectToday: boolean;
+}
+
+/**
+ * Derive day navigation state from the upcoming daily list and selected calendar date.
+ * Selected dates refer to provider-local dates; absence means the default 24-hour view.
+ */
+export function weatherDayNavigation(
+  daily: readonly WeatherDay[],
+  selectedDate: string | null,
+  today: string
+): WeatherDayNavigation {
+  const selectedIndex = selectedDate ? daily.findIndex((day) => day.date === selectedDate) : -1;
+  return {
+    selectedIndex,
+    showingToday: selectedDate === today,
+    canPreviousDay: selectedIndex > 0,
+    canNextDay: selectedIndex >= 0 && selectedIndex < daily.length - 1,
+    canSelectToday: daily.some((day) => day.date === today) && selectedDate !== today,
+  };
+}
+
 /** Inline detail for one hourly card. */
 export interface WeatherHourDetail {
   id: string;

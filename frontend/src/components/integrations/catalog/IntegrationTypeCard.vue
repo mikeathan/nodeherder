@@ -40,9 +40,9 @@
   .catalog-type {
     display: flex;
     align-items: flex-start;
-    gap: 0.8rem;
+    gap: 0.75rem;
     width: 100%;
-    padding: 1rem;
+    padding: 0.9rem;
     border: var(--nh-border-w) solid var(--nh-border);
     border-radius: var(--nh-radius-l);
     background: var(--nh-surface);
@@ -52,7 +52,8 @@
     cursor: pointer;
   }
   .catalog-type:hover {
-    border-color: var(--nh-accent);
+    border-color: var(--nh-border-strong);
+    background: color-mix(in srgb, var(--nh-surface-2) 30%, var(--nh-surface));
   }
   .catalog-type:focus-visible {
     outline: 3px solid var(--nh-focus);
@@ -62,15 +63,15 @@
     display: grid;
     place-items: center;
     flex: none;
-    width: 2.6rem;
-    height: 2.6rem;
-    border-radius: 50%;
-    background: var(--nh-surface-2);
+    width: 2.45rem;
+    height: 2.45rem;
+    border-radius: var(--nh-radius-m);
+    background: var(--nh-accent-soft);
     color: var(--nh-accent);
   }
   .catalog-type-icon :deep(.nh-ic) {
-    width: 1.35rem;
-    height: 1.35rem;
+    width: 1.25rem;
+    height: 1.25rem;
   }
   .catalog-type-copy {
     display: flex;

@@ -23,19 +23,41 @@
   gap: 0.4rem;
   margin: 0 0 1.25rem;
 }
+.connections .connection-tabs {
+  align-items: center;
+}
 .connections .connection-tabs a {
   box-sizing: border-box;
   display: inline-flex;
   align-items: center;
-  padding: 0.65rem 0.8rem;
+  gap: 0.4rem;
+  padding: 0.55rem 0.8rem;
   border-radius: var(--nh-radius-m);
   text-decoration: none;
   color: var(--nh-text-muted);
-  min-height: 44px;
+  min-height: 2.75rem;
+  font-size: 0.88rem;
+  font-weight: 500;
+}
+.connections .connection-tabs a .nh-ic {
+  width: 1.05rem;
+  height: 1.05rem;
+}
+.connections .connection-tabs a:hover {
+  color: var(--nh-text);
+  background: var(--nh-surface-2);
+}
+.connections .connection-tabs a[aria-current='page'] .nh-ic {
+  color: var(--nh-accent);
+}
+.connections .integration-panel.nh-card,
+.connections .integration-summary.nh-card {
+  margin-top: 0;
 }
 .connections .connection-tabs a[aria-current='page'] {
   background: var(--nh-accent-soft);
-  color: var(--nh-accent);
+  color: var(--nh-accent-strong);
+  font-weight: 600;
 }
 .connections .connection-notice {
   padding: 1rem;
@@ -152,11 +174,6 @@
 .connections .connection-break {
   overflow-wrap: anywhere;
 }
-.connections .connection-help-layout {
-  display: grid;
-  grid-template-columns: 15rem minmax(0, 1fr);
-  gap: 1rem;
-}
 .connections .connection-help-topic {
   scroll-margin-top: 1rem;
 }
@@ -172,9 +189,6 @@
 }
 @media (max-width: 640px) {
   .connections .connection-row,
-  .connections .connection-help-layout {
-    grid-template-columns: minmax(0, 1fr);
-  }
   .connections .connection-actions > * {
     flex-grow: 1;
   }
@@ -195,12 +209,6 @@
   gap: 0.5rem;
   min-height: 44px;
 }
-.connections .connection-help-layout nav a {
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-}
-
 .connections .connection-form-fields {
   border: 0;
   padding: 0;

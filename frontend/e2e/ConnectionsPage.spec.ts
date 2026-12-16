@@ -1,6 +1,8 @@
 import { test, expect, HUB_API, AUTOMATION_HUB_API } from './support/fixtures';
 import { ui } from './support/ui';
 import type { Page } from '@playwright/test';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { ConnectionInstance } from '../src/types/integrations';
 
 async function signInConnections(page: Page) {
@@ -205,8 +207,12 @@ test('Form and YAML repair share a draft across Help and work without horizontal
   await page.getByRole('textbox', { name: 'Display name', exact: true }).press('Tab');
   await expect(page.getByRole('textbox', { name: 'Provider URL', exact: true })).toBeFocused();
   await page.getByRole('link', { name: 'Help', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'WhenIsBins notes' })).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Shared guidance' })).toBeVisible();
   await page.getByRole('searchbox', { name: 'Find help' }).fill('schema');
+  await expect(page.getByText('1 matching topic', { exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: 'Map the response fields' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Clear search', exact: true })).toBeVisible();
   // Deliberately hold instance loading open: focus must be restored after the fieldset reopens.
   let releaseInstances!: () => void;
   let requestInstances!: () => void;
@@ -754,7 +760,7 @@ test('cached navigation keeps the header and content stable while reads are pend
     await page.getByRole('link', { name: 'Open Bin collections integration', exact: true }).click();
     // The real saved identity and data are already available from the board; no placeholder flash.
     await expect(page.locator('.connection-detail h1')).toHaveText('Bin collections');
-    await expect(page.locator('.connection-detail .nh-sub')).toHaveText('XX1 1XX');
+    await expect(page.locator('.connection-detail .nh-sub')).toHaveText('WhenIsBins · XX1 1XX');
     await expect(page.locator('.connection-detail')).toHaveAttribute('aria-busy', 'true');
     const pendingInstance = await bounds();
     await page.getByRole('link', { name: 'Setup', exact: true }).click();
@@ -828,7 +834,7 @@ test('a missing cached integration never reuses another detail or clears the loo
   try {
     await page.getByRole('link', { name: 'Open Different property integration', exact: true }).click();
     await expect(page.locator('.connection-detail h1')).toHaveText('Different property');
-    await expect(page.locator('.connection-detail .nh-sub')).toHaveText('YY2 2YY');
+    await expect(page.locator('.connection-detail .nh-sub')).toHaveText('WhenIsBins · YY2 2YY');
     await expect(page.getByRole('heading', { name: 'Blue bin', exact: true })).toHaveCount(0);
     release();
     await expect(page.getByRole('alert')).toContainText('no longer exists');
@@ -880,6 +886,57 @@ test('widget and full results show bins in upcoming collection-date order', asyn
   ]);
 });
 
+test('alerts, air quality and fuel results share summaries without narrow overflow', { tag: '@responsive' }, async ({
+  page,
+}) => {
+  await signInConnections(page);
+  const cases = [
+    { id: 'air-layout', name: 'Air layout', provider: 'air_quality/open_meteo', fixture: 'airquality' },
+    { id: 'alerts-layout', name: 'Alerts layout', provider: 'alerts/met_office', fixture: 'alerts' },
+    { id: 'fuel-layout', name: 'Fuel layout', provider: 'fuel_prices/fuel_finder', fixture: 'fuel' },
+  ] as const;
+  for (const entry of cases) {
+    const resource = JSON.parse(
+      readFileSync(resolve(process.cwd(), `src/__tests__/fixtures/integrations/${entry.fixture}.json`), 'utf8')
+    ) as Record<string, unknown>;
+    const instance = {
+      id: entry.id, name: entry.name, provider_key: entry.provider, revision: 1, etag: '"synthetic-1"',
+      enabled: true, status: 'ready', postcode: '', credential_slots: [], runs: [],
+      credential_configured: false, resources: [{ ...resource, instance_id: entry.id }],
+      schedule: null, last_error: null, updated_at: '2026-10-29T14:05:00Z',
+    };
+    await page.route(`**/api/integrations/instances/${entry.id}`, async (route) => {
+      if (route.request().method() !== 'GET') return route.fallback();
+      await route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: instance, error: null }),
+      });
+    });
+  }
+  for (const width of [320, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    for (const entry of cases) {
+      await page.goto(`/integrations/${entry.id}`);
+      await expect(page.getByRole('heading', { name: entry.name, exact: true })).toBeVisible();
+      const summary = page.locator('.integration-summary');
+      await expect(summary).toBeVisible();
+      expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+      expect(await summary.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+    }
+  }
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.goto('/integrations/alerts-layout');
+  await expect(page.getByText('1 active warning', { exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('heading', { name: 'Strong winds may cause disruption on Thursday' })).toBeVisible();
+  await page.goto('/integrations/air-layout');
+  await expect(page.getByText('European AQI · Fair', { exact: true })).toBeVisible();
+  await expect(page.getByText(/Europe\/London/)).toBeVisible();
+  await page.goto('/integrations/fuel-layout');
+  await expect(page.getByRole('heading', { name: 'Shell Abbeydale' })).toBeVisible();
+  await expect(page.getByText('Lowest', { exact: true })).toBeVisible();
+});
+
 test('weather details retain five-day mobile pages and desktop scrolling', { tag: '@responsive' }, async ({ page }, testInfo) => {
   await signInConnections(page);
   await ui.integrations.setup(page, 'Weather', 'Open-Meteo');
@@ -891,6 +948,33 @@ test('weather details retain five-day mobile pages and desktop scrolling', { tag
   await page.getByRole('link', { name: 'Open Weather integration', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Weather', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '15-day forecast' })).toBeVisible();
+  const days = page.getByRole('region', { name: 'Daily forecast' });
+  await days.locator('.weather-day-card').nth(1).click();
+  await expect(page.getByRole('heading', { name: /Selected day · / })).toBeVisible();
+  await expect(page.locator('.weather-day-summary')).toBeVisible();
+  await expect(page.locator('.weather-hour').first()).toBeVisible();
+  await page.locator('.weather-hour').first().click();
+  await expect(page.locator('.weather-hour-detail h3')).toBeVisible();
+  await page.locator('.weather-hour-detail').getByRole('button', { name: 'Hide', exact: true }).click();
+  await expect(page.locator('.weather-hour-detail')).toHaveCount(0);
+  await page.locator('.weather-hour').first().click();
+  await expect(page.locator('.weather-hour-detail h3')).toBeVisible();
+  await page.getByRole('button', { name: 'Next day', exact: true }).click();
+  await expect(page.locator('.weather-hour-detail')).toHaveCount(0);
+  await expect(page.getByRole('heading', { name: /Selected day · / })).toBeVisible();
+  await page.getByRole('button', { name: 'Previous day', exact: true }).click();
+  await expect(page.getByRole('heading', { name: /Selected day · / })).toBeVisible();
+  await page.getByRole('button', { name: 'Previous day', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Selected day · Today' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Today', exact: true })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Previous day', exact: true })).toBeDisabled();
+  await page.getByRole('button', { name: 'Next day', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Today', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Next day', exact: true }).click();
+  await page.getByRole('button', { name: 'Today', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Selected day · Today' })).toBeVisible();
+  await page.getByRole('button', { name: 'Next 24 hours', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Next 24 hours' })).toBeVisible();
   for (const width of [320, 375, 768, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const days = page.getByRole('region', { name: 'Daily forecast' });

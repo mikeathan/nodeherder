@@ -10,6 +10,8 @@
   import { useProviderEditor } from '@/composables/integrations/useProviderEditor';
   import { useProviderSections } from '@/composables/integrations/useProviderSections';
   import IntegrationSections from '../shared/IntegrationSections.vue';
+  import { computed } from 'vue';
+  import { integrationTypeIcon } from '@/domain/integrations/catalog';
   import '../connections.css';
   const {
     key,
@@ -45,11 +47,17 @@
     test,
   } = useProviderEditor();
   const sectionContext = useProviderSections();
+  const headerIcon = computed(() =>
+    integrationTypeIcon(sectionContext.value.providerKey.split('/')[0] ?? '')
+  );
 </script>
 
 <template>
   <div class="connections connection-stack provider-editor" :aria-busy="busy" @focusin="rememberFocus">
-    <IntegrationPageHeader title="Configure operations" :subtitle="provider?.document.name" />
+    <IntegrationPageHeader
+      title="Configure operations"
+      :subtitle="provider?.document.name"
+      :icon="headerIcon" />
     <IntegrationSections active="operations" :context="sectionContext" />
     <ConnectionFeedback :error="error" :busy="busy" compact-busy />
     <div v-if="busy && !provider" class="provider-loading-placeholder" aria-hidden="true" />
