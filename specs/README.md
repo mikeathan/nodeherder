@@ -132,6 +132,7 @@ Generated from 121 spec directories on 2026-12-16.
 | 122 | [Automation list compact card grid](122-automation-card-grid/spec.md) | Implemented (local checks; maintainer review pending) |
 | 123 | [Device automation editor usability (sentence builder)](123-device-automation-editor-usability/spec.md) | Implemented (local checks; maintainer review pending) |
 | 124 | [Integrations inventory layout and two-step setup](124-integrations-inventory-layout/spec.md) | Implemented (local checks passed; maintainer review pending) |
+| 126 | [Usable BLE observation classification, tracking and visualisation](126-wireless-observations-usability/spec.md) | Draft — implemented locally; verification recorded; maintainer review pending |
 
 ## Notes
 

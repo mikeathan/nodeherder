@@ -125,6 +125,30 @@ describe('parseObservationSnapshot', () => {
     expect(parsed?.identities[0].rssi).not.toBe(0);
   });
 
+  test('parses optional discovery metadata and summary key', () => {
+    const payload = validSnapshot();
+    const identity = (payload.identities as Record<string, unknown>[])[0];
+    Object.assign(identity, {
+      vendorName: 'Apple',
+      deviceType: 'phone',
+      family: 'abc123def456',
+      summaryKey: 'fam:abc123def456',
+    });
+    const parsed = parseObservationSnapshot(payload);
+    expect(parsed?.identities[0].vendorName).toBe('Apple');
+    expect(parsed?.identities[0].deviceType).toBe('phone');
+    expect(parsed?.identities[0].family).toBe('abc123def456');
+    expect(parsed?.identities[0].summaryKey).toBe('fam:abc123def456');
+  });
+
+  test('rejects malformed optional discovery metadata', () => {
+    for (const field of ['vendorName', 'deviceType', 'family', 'summaryKey']) {
+      const payload = validSnapshot();
+      Object.assign((payload.identities as Record<string, unknown>[])[0], { [field]: 42 });
+      expect(parseObservationSnapshot(payload)).toBeNull();
+    }
+  });
+
   test('accepts an identity without trend fields so an older backend still parses', () => {
     const payload = validSnapshot();
     const parsed = parseObservationSnapshot(payload);

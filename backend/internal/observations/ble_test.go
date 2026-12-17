@@ -196,6 +196,97 @@ func TestResolveIdentityIgnoresMalformedData(t *testing.T) {
 	}
 }
 
+func TestResolveIdentityParsesMetadataAndFamily(t *testing.T) {
+	appleNearby := func(name string) []byte {
+		// Apple company ID + Continuity type 0x10 (Nearby Info), length 2, minimal payload.
+		payload := []byte{byte(companyApple), byte(companyApple >> 8), appleContinuityNearby, 0x02, 0x11, 0x22}
+		manufacturer := [2][]byte{{adManufacturerData}, payload}
+		if name != "" {
+			return buildAD(manufacturer, [2][]byte{{adCompleteLocalName}, []byte(name)})
+		}
+		return buildAD(manufacturer)
+	}
+
+	first, _, ok := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "40:11:22:33:44:01"), AddressType: AddressTypeRandom, Data: appleNearby(""),
+	})
+	if !ok {
+		t.Fatal("apple advertisement produced no identity")
+	}
+	if first.Vendor != companyApple || first.VendorName != "Apple" {
+		t.Fatalf("vendor = %#x/%q, want Apple", first.Vendor, first.VendorName)
+	}
+	if first.DeviceType != model.DeviceTypePhone {
+		t.Fatalf("deviceType = %q, want phone hint", first.DeviceType)
+	}
+	if first.Family == "" {
+		t.Fatal("Family is empty for named Apple continuity advertisement")
+	}
+
+	// A rotated address with the same advertisement shape must share the family even when a
+	// scan response includes a name and a later packet omits it.
+	named, _, _ := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "40:11:22:33:44:02"), AddressType: AddressTypeRandom, Data: appleNearby("Maya's iPhone"),
+	})
+	if named.Family != first.Family {
+		t.Fatalf("family changed across rotation/name presence: %q != %q", named.Family, first.Family)
+	}
+
+	watchPayload := []byte{byte(companyApple), byte(companyApple >> 8), appleContinuityWatch, 0x02, 0x33, 0x44}
+	watch, _, _ := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "40:11:22:33:44:03"), AddressType: AddressTypeRandom,
+		Data: buildAD([2][]byte{{adManufacturerData}, watchPayload}),
+	})
+	if watch.DeviceType != model.DeviceTypeWatch {
+		t.Fatalf("watch deviceType = %q, want watch", watch.DeviceType)
+	}
+	if watch.Family == first.Family {
+		t.Fatal("different Apple continuity type shared a family")
+	}
+}
+
+func TestResolveIdentityParsesServiceUUIDAndAppearanceHints(t *testing.T) {
+	// Fast Pair service data carries the service UUID (0xFE2C) little-endian before its
+	// payload, as real Fast Pair advertisements do.
+	data := buildAD(
+		[2][]byte{{adServiceData16}, []byte{0x2C, 0xFE, 0x01, 0x02, 0x03}},
+		[2][]byte{{adAppearance}, []byte{0xC0, 0x00}},
+	)
+	identity, _, ok := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "aa:bb:cc:dd:ee:10"), AddressType: AddressTypePublic, Data: data,
+	})
+	if !ok {
+		t.Fatal("advertisement produced no identity")
+	}
+	if identity.DeviceType != model.DeviceTypeAccessory {
+		t.Fatalf("deviceType = %q, want accessory from Fast Pair service data hint", identity.DeviceType)
+	}
+	if identity.Family == "" {
+		t.Fatal("Family is empty")
+	}
+}
+
+func TestResolveIdentityDistinguishesNamedGenericAdvertisers(t *testing.T) {
+	generic := func(name string) []byte {
+		return buildAD(
+			[2][]byte{{adFlags}, []byte{0x06}},
+			[2][]byte{{adCompleteLocalName}, []byte(name)},
+		)
+	}
+	first, _, _ := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "40:11:22:33:55:01"), AddressType: AddressTypeRandom, Data: generic("Sensor A"),
+	})
+	second, _, _ := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "40:11:22:33:55:02"), AddressType: AddressTypeRandom, Data: generic("Sensor B"),
+	})
+	if first.Family == "" || second.Family == "" {
+		t.Fatal("generic named advertisement has no family")
+	}
+	if first.Family == second.Family {
+		t.Fatalf("generic named advertisers shared family %q", first.Family)
+	}
+}
+
 func TestResolveIdentityParsesEddystoneUID(t *testing.T) {
 	// Service data: 16-bit UUID (little-endian) then frame type, tx power, namespace and
 	// instance.

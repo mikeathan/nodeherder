@@ -185,7 +185,10 @@
    */
   const placed = computed(() =>
     measured.value.filter(({ identity }) => !isEphemeralIdentity(identity)).map(({ identity, metres }) => {
-      const bearing = (bearingForIdentity(identity.key) * Math.PI) / 180;
+      // Stable identities get their own layout slot even when they share a family hint.
+      // Rotating identities are counted rather than plotted, so family is only a fallback.
+      const spokeKey = identity.stable ? identity.key : (identity.family || identity.key);
+      const bearing = (bearingForIdentity(spokeKey) * Math.PI) / 180;
       const ratio = radialRatio(metres, activeSpan.value);
       return {
         identity,
@@ -341,7 +344,7 @@
    * overflowing into the next device.
    */
   function shortLabel(blip: (typeof placed.value)[number]): string {
-    const name = blip.identity.label || blip.identity.key;
+    const name = identityTitle(blip.identity);
     return name.length > LABEL_MAX_CHARS ? `${name.slice(0, LABEL_MAX_CHARS - 1)}…` : name;
   }
 
@@ -577,7 +580,7 @@
           r="2.4"
         />
         <title>
-          {{ blip.identity.label || blip.identity.key }} · {{ Math.round(blip.metres) }} m ·
+          {{ identityTitle(blip.identity) }} · {{ Math.round(blip.metres) }} m ·
           {{ blip.label }}
         </title>
       </g>
@@ -612,7 +615,7 @@
         </span>
       </span>
       Range only · no bearing. Distances are estimated from signal strength and are accurate to
-      a few metres indoors.
+      a few metres indoors; spoke positions are stable layout slots, not direction.
       <!--
         Unidentifiable devices, as counts rather than blips. Rendered as HTML below the canvas
         rather than as SVG text inside it: the labels were long enough to run past the viewBox edge

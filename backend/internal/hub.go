@@ -299,6 +299,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		summaryRecorder = observations.NewSummarisingRecorder(opened, utils.NewRealClock())
 		summaryRecorder.Start()
 		observationDeps.History = opened
+		observationDeps.Transitions = opened
 		observationDeps.Recorder = summaryRecorder
 		options = append(options, WithObservationHistory(opened))
 	}

@@ -178,10 +178,26 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
   // explanation — worse than showing nothing.
   const classification = parseClassification(raw.classification);
   if (classification === null) return null;
+  const optionalText = (key: string, max: number): string | undefined | null => {
+    const value = raw[key];
+    if (value === undefined || value === null) return undefined;
+    const text = boundedString(value, max);
+    if (text === null) return null;
+    return text.trim() ? text : undefined;
+  };
+  const vendorName = optionalText('vendorName', 80);
+  const deviceType = optionalText('deviceType', 40);
+  const family = optionalText('family', 64);
+  const summaryKey = optionalText('summaryKey', 256);
+  if (vendorName === null || deviceType === null || family === null || summaryKey === null) return null;
   return {
     key,
     kind,
     vendor: vendor === null ? undefined : vendor,
+    ...(vendorName ? { vendorName } : {}),
+    ...(deviceType ? { deviceType } : {}),
+    ...(family ? { family } : {}),
+    ...(summaryKey ? { summaryKey } : {}),
     stable: raw.stable,
     label: boundedString(raw.label, 120) ?? undefined,
     decision,

@@ -18,6 +18,7 @@ import {
 } from '@/types/observations.type';
 import {
   ANY_DISTANCE_RANGE,
+  identityDecisionKey,
   shownByDefault,
   distanceRangeById,
   isRecentArrival,
@@ -27,6 +28,13 @@ import {
   type DistanceRange,
   type RadarSpan,
 } from '@/domain/observations/presentation';
+import {
+  ACTIVITY_MAX_FRAMES,
+  ACTIVITY_SAMPLE_INTERVAL_MS,
+  buildActivityGrid,
+  captureActivityFrame,
+  type ObservationActivityFrame,
+} from '@/domain/observations/activity';
 import {
   ANY_CLASS_GROUP,
   CLASS_GROUPS,
@@ -106,6 +114,27 @@ export function useObservationViewer(snapshot: () => ObservationSnapshot | null)
   /** Identities to render: the frozen copy while paused, otherwise the live snapshot. */
   const identities = computed(() => frozen.value ?? liveIdentities.value);
 
+  /** Bounded in-memory session samples for the range activity heatmap; never persisted. */
+  const activityFrames = ref<ObservationActivityFrame[]>([]);
+  let lastActivitySample = 0;
+  let stopActivityWatch: (() => void) | null = null;
+
+  // Session activity heatmap: sample the live snapshot at a coarse cadence, bounded in memory.
+  // Paused views stop sampling so the frozen picture and heatmap agree about the same moment.
+  stopActivityWatch = watch(
+    () => snapshot(),
+    (value) => {
+      if (!value || frozen.value) return;
+      const parsed = Date.parse(value.at);
+      const at = Number.isNaN(parsed) ? Date.now() : parsed;
+      if (lastActivitySample !== 0 && at - lastActivitySample < ACTIVITY_SAMPLE_INTERVAL_MS) return;
+      lastActivitySample = at;
+      const frame = captureActivityFrame(value, at);
+      activityFrames.value = [...activityFrames.value.slice(-(ACTIVITY_MAX_FRAMES - 1)), frame];
+    },
+    { immediate: true },
+  );
+
   function togglePause(): void {
     frozen.value = paused.value ? null : liveIdentities.value.map((identity) => ({ ...identity }));
   }
@@ -131,15 +160,19 @@ export function useObservationViewer(snapshot: () => ObservationSnapshot | null)
   const now = ref(Date.now());
   const clock = setInterval(() => (now.value = Date.now()), 1000);
   /**
-   * Stop the coarse clock.
+   * Stop the coarse clock and session sampler.
    *
-   * A component clears it on unmount. Tests call it directly, because outside a component instance
-   * there is no unmount to hook: `onUnmounted` only warns, the interval survives, and Jest hangs at
-   * the end of the run on the open handle. Exposing it is what makes the lifetime explicit instead
-   * of relying on the caller happening to be a component.
+   * A component clears them on unmount. Tests call this directly, because outside a component
+   * instance there is no unmount to hook: the interval survives and Jest hangs at the end of the
+   * run on the open handle. Exposing it is what makes the lifetime explicit instead of relying on
+   * the caller happening to be a component.
    */
   function stop(): void {
     clearInterval(clock);
+    if (stopActivityWatch) {
+      stopActivityWatch();
+      stopActivityWatch = null;
+    }
   }
   if (getCurrentInstance()) onUnmounted(stop);
 
@@ -303,12 +336,34 @@ export function useObservationViewer(snapshot: () => ObservationSnapshot | null)
   function applyDecisionToFrozen(key: string, decision: ObservationIdentityView['decision']): void {
     if (!frozen.value) return;
     frozen.value = frozen.value.map((identity) =>
-      identity.key === key ? { ...identity, decision } : identity,
+      identity.key === key || identityDecisionKey(identity) === key ? { ...identity, decision } : identity,
     );
   }
 
   /** What the radar and list render. Isolation is applied once so every view agrees. */
   const scoped = computed(() => (selected.value ? [selected.value] : visible.value));
+
+  /**
+   * Range activity grid for the visible set. An isolated rotating identity is narrowed to its
+   * family so every rotation is represented; an isolated stable identity stays key-scoped so
+   * another device sharing its approximate advertisement family is not included.
+   */
+  const activity = computed(() => {
+    const chosen = selected.value;
+    if (chosen) {
+      if (chosen.stable || !chosen.family) {
+        return buildActivityGrid(activityFrames.value, { key: chosen.key });
+      }
+      return buildActivityGrid(activityFrames.value, { family: chosen.family });
+    }
+    const includeKeys = new Set<string>();
+    const includeFamilies = new Set<string>();
+    for (const identity of visible.value) {
+      includeKeys.add(identity.key);
+      if (!identity.stable && identity.family) includeFamilies.add(identity.family);
+    }
+    return buildActivityGrid(activityFrames.value, { includeKeys, includeFamilies });
+  });
 
   /**
    * Views offered now. Focus is only meaningful with a selection; offering it without one would
@@ -358,6 +413,7 @@ export function useObservationViewer(snapshot: () => ObservationSnapshot | null)
     clearSelection,
     applyDecisionToFrozen,
     scoped,
+    activity,
     availableViews,
     stop,
   };

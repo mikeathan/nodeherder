@@ -336,9 +336,13 @@ export function bearingForIdentity(key: string): number {
 export function matchesIdentityQuery(identity: ObservationIdentityView, query: string): boolean {
   const needle = query.trim().toLowerCase();
   if (!needle) return true;
-  return [identityTitle(identity), identity.key, vendorHex(identity.vendor)].some((value) =>
-    value.toLowerCase().includes(needle),
-  );
+  return [
+    identityTitle(identity),
+    identity.key,
+    vendorHex(identity.vendor),
+    identity.vendorName ?? '',
+    deviceTypeLabel(identity.deviceType),
+  ].some((value) => value.toLowerCase().includes(needle));
 }
 
 /**
@@ -441,11 +445,44 @@ export function isUsefulFacet(values: readonly string[]): boolean {
   return values.length > 1;
 }
 
-/** Display name for an identity, preferring the operator label, then the advertised name. */
+/** Operator-readable labels for coarse device types inferred by the backend. */
+const DEVICE_TYPE_LABELS: Readonly<Record<string, string>> = {
+  device: 'Bluetooth device',
+  beacon: 'Beacon',
+  phone: 'Phone / tablet',
+  computer: 'Computer',
+  watch: 'Watch',
+  audio: 'Audio',
+  wearable: 'Wearable',
+  tracker: 'Tracker',
+  sensor: 'Sensor',
+  accessory: 'Accessory',
+};
+
+/** Human label for a coarse device type, or an empty string when absent/unknown. */
+export function deviceTypeLabel(deviceType: string | undefined): string {
+  if (!deviceType) return '';
+  return DEVICE_TYPE_LABELS[deviceType] ?? deviceType;
+}
+
+/** Display name for an identity, preferring labels, then metadata, then the kind/key. */
 export function identityTitle(identity: ObservationIdentityView): string {
   if (identity.label) return identity.label;
   if (identity.kind && identity.kind !== 'adv') return identity.kind;
+  const vendor = identity.vendorName?.trim();
+  const type = deviceTypeLabel(identity.deviceType);
+  if (vendor && type) return `${vendor} · ${type}`;
+  if (vendor) return vendor;
+  if (type) return type;
   return identity.key.length > 24 ? `${identity.key.slice(0, 24)}…` : identity.key;
+}
+
+/**
+ * Key used for triage decisions. Rotating identities share a family summary key so a
+ * known/ignored decision survives address rotation; stable identities use their own key.
+ */
+export function identityDecisionKey(identity: Pick<ObservationIdentityView, 'key' | 'summaryKey'>): string {
+  return identity.summaryKey || identity.key;
 }
 
 /**
@@ -656,6 +693,18 @@ const TREND_PRESENTATION: Readonly<
 /** Presentation for a trend value, defaulting to unknown for an absent field. */
 export function trendPresentation(trend: ObservationTrend | undefined) {
   return TREND_PRESENTATION[trend ?? ObservationTrends.Unknown] ?? TREND_PRESENTATION.unknown;
+}
+
+/**
+ * Signal-only explanation of a trend delta. Positive dB means the signal strengthened;
+ * this is a proximity hint from one anchor, not a position or velocity claim.
+ */
+export function trendDeltaText(trend: ObservationTrend | undefined, deltaDb: number | undefined): string {
+  if (trend !== ObservationTrends.Approaching && trend !== ObservationTrends.Receding) return '';
+  if (typeof deltaDb !== 'number' || !Number.isFinite(deltaDb)) return '';
+  const magnitude = Math.abs(deltaDb);
+  if (magnitude < 0.1) return '';
+  return `${trend === ObservationTrends.Approaching ? 'signal +' : 'signal −'}${magnitude.toFixed(1)} dB`;
 }
 
 /** Human summary of a snapshot for the header, avoiding invented precision. */

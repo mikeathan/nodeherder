@@ -10,6 +10,7 @@
   import { ref } from 'vue';
   import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
   import type { ObservationClassGroup } from '@/domain/observations/classes';
+  import { identityDecisionKey } from '@/domain/observations/presentation';
   import ObservationRow from './ObservationRow.vue';
 
   const props = defineProps<{
@@ -71,7 +72,7 @@
           v-for="identity in group.identities"
           :key="identity.key"
           :identity="identity"
-          :pending="props.pending.has(identity.key)"
+          :pending="props.pending.has(identityDecisionKey(identity))"
           :selected="props.selectedKey === identity.key"
           :now="props.now"
           :source-names="props.sourceNames"

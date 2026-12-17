@@ -39,6 +39,11 @@ const (
 	// pruneEvery bounds retention work; the window is 30 days, so daily is generous.
 	pruneEvery = 24 * time.Hour
 
+	// partialSaveEvery bounds how much in-progress evidence a crash can lose. Checkpoints
+	// replace the same-day row with the full accumulator (including any restart baseline),
+	// so repeated saves are idempotent rather than additive.
+	partialSaveEvery = 15 * time.Minute
+
 	// dayLayout is the storage day format.
 	dayLayout = "2006-01-02"
 )
@@ -59,6 +64,7 @@ type Now interface {
 type SummaryRepository interface {
 	SaveSummary(summary model.DailySummary) error
 	SaveTransition(transition model.Transition) error
+	Summaries(key string, limit int) ([]model.DailySummary, error)
 	Prune(before time.Time) error
 	Close() error
 }
@@ -80,16 +86,22 @@ type SummarisingRecorder struct {
 
 	// mutex guards the accumulator map and the drop counter. The worker owns the map in practice,
 	// but Observe runs on the caller's goroutine, so the map needs a lock rather than an assumption.
-	mutex      sync.Mutex
-	accumulate map[string]*dayAccumulator
-	dropped    uint64
-	lastPrune  time.Time
+	mutex         sync.Mutex
+	accumulate    map[string]*dayAccumulator
+	dropped       uint64
+	lastPrune     time.Time
+	lastPartialAt time.Time
 }
 
 // dayAccumulator is one identity's in-progress day.
+//
+// base holds a same-day summary already on disk from before a process restart. Snapshots
+// merge it with the current process's evidence and overwrite the row, so checkpoints are
+// idempotent rather than additive on each save.
 type dayAccumulator struct {
 	day    string
 	family string
+	base   *model.DailySummary
 	state  evidence
 }
 
@@ -182,7 +194,7 @@ func (r *SummarisingRecorder) drain() {
 
 // handle folds one observation into its accumulator, promoting a previous day if midnight passed.
 func (r *SummarisingRecorder) handle(observation model.Observation) {
-	key := observation.Identity.Key
+	key := summaryKeyFor(observation.Identity)
 	day := observation.ObservedAt.UTC().Format(dayLayout)
 	family := fingerprintFamily(observation.Identity)
 
@@ -196,7 +208,7 @@ func (r *SummarisingRecorder) handle(observation model.Observation) {
 			r.mutex.Unlock()
 			return
 		}
-		accumulator = &dayAccumulator{day: day, family: family}
+		accumulator = &dayAccumulator{day: day, family: family, base: r.loadSameDay(key, day)}
 		r.accumulate[key] = accumulator
 	}
 
@@ -205,7 +217,7 @@ func (r *SummarisingRecorder) handle(observation model.Observation) {
 		// The observation belongs to a new day, so the previous one is complete. Store it and start
 		// the new day with this observation rather than discarding it.
 		previous := accumulator.snapshot(key)
-		accumulator.start(day, family)
+		accumulator.start(day, family, r.loadSameDay(key, day))
 		completed = &previous
 	}
 
@@ -242,6 +254,28 @@ func (r *SummarisingRecorder) tick() {
 			utils.LogErrorf("observation summaries: prune: %v", err)
 		}
 	}
+
+	if r.lastPartialAt.IsZero() || now.Sub(r.lastPartialAt) >= partialSaveEvery {
+		r.lastPartialAt = now
+		r.saveInProgress()
+	}
+}
+
+// saveInProgress stores the current day without retiring its accumulator, so a crash or
+// restart loses at most partialSaveEvery of evidence. Each snapshot already includes any
+// pre-restart baseline and atomically replaces the same-day row, so repeated checkpoints
+// cannot double-count.
+func (r *SummarisingRecorder) saveInProgress() {
+	r.mutex.Lock()
+	pending := make([]model.DailySummary, 0, len(r.accumulate))
+	for key, accumulator := range r.accumulate {
+		pending = append(pending, accumulator.snapshot(key))
+	}
+	r.mutex.Unlock()
+
+	for _, summary := range pending {
+		r.save(summary)
+	}
 }
 
 // promoteAll stores every in-progress day, so a restart does not discard the day so far.
@@ -272,15 +306,115 @@ func (r *SummarisingRecorder) save(summary model.DailySummary) {
 	}
 }
 
-// snapshot renders the accumulator's current day as a storable row.
+// snapshot renders the accumulator's current day as a storable row, merged with any
+// same-day evidence that predates this process restart.
 func (a *dayAccumulator) snapshot(key string) model.DailySummary {
 	summary := a.state.summary(key, a.day, a.family)
+	if a.base != nil && a.base.Day == summary.Day {
+		summary = mergeDailySummary(*a.base, summary)
+	}
 	return summary
 }
 
 // start resets the accumulator for a new day, keeping lifetime fields.
-func (a *dayAccumulator) start(day, family string) {
+func (a *dayAccumulator) start(day, family string, base *model.DailySummary) {
 	a.day = day
 	a.family = family
+	a.base = base
 	a.state.resetDaily()
+}
+
+// loadSameDay reads an existing summary for this identity/day, if one is already stored.
+// It runs on the recorder worker before creating an accumulator; a read failure is treated
+// as no baseline so a broken read does not discard new evidence.
+func (r *SummarisingRecorder) loadSameDay(key, day string) *model.DailySummary {
+	existing, err := r.repo.Summaries(key, 1)
+	if err != nil {
+		utils.LogErrorf("observation summaries: load %s: %v", key, err)
+		return nil
+	}
+	for i := range existing {
+		if existing[i].Day == day {
+			found := existing[i]
+			return &found
+		}
+	}
+	return nil
+}
+
+// countActiveHours returns the number of set bits in a 24-bit hour mask. The loop keeps
+// the value bounded in uint8 without an unchecked narrowing conversion.
+func countActiveHours(mask uint32) uint8 {
+	var count uint8
+	for mask != 0 {
+		count++
+		mask &= mask - 1
+	}
+	return count
+}
+
+// mergeDailySummary combines evidence recorded before a restart with the current process's
+// same-day accumulator. Packets/crossings add, hour masks union, and RSSI mean/M2 use the
+// parallel Welford combination.
+func mergeDailySummary(existing, incoming model.DailySummary) model.DailySummary {
+	if existing.Day == "" {
+		return incoming
+	}
+	if incoming.Day == "" {
+		return existing
+	}
+	merged := existing
+	merged.Packets = existing.Packets + incoming.Packets
+	merged.Crossings = existing.Crossings + incoming.Crossings
+	merged.HourMask = existing.HourMask | incoming.HourMask
+	merged.ActiveHours = countActiveHours(merged.HourMask)
+	if incoming.Family != "" {
+		merged.Family = incoming.Family
+	}
+	merged.RSSIMean, merged.RSSIM2 = combineRSSI(existing, incoming)
+	merged.Strongest = mergeStrongest(existing.Strongest, incoming.Strongest)
+	merged.Weakest = mergeWeakest(existing.Weakest, incoming.Weakest)
+	return merged
+}
+
+func combineRSSI(left, right model.DailySummary) (float64, float64) {
+	if left.Packets == 0 {
+		return right.RSSIMean, right.RSSIM2
+	}
+	if right.Packets == 0 {
+		return left.RSSIMean, left.RSSIM2
+	}
+	n1 := float64(left.Packets)
+	n2 := float64(right.Packets)
+	total := n1 + n2
+	delta := right.RSSIMean - left.RSSIMean
+	mean := (left.RSSIMean*n1 + right.RSSIMean*n2) / total
+	m2 := left.RSSIM2 + right.RSSIM2 + delta*delta*n1*n2/total
+	return mean, m2
+}
+
+func mergeStrongest(left, right int) int {
+	switch {
+	case left == 0:
+		return right
+	case right == 0:
+		return left
+	case right > left:
+		return right
+	default:
+		return left
+	}
+}
+
+func mergeWeakest(left, right int) int {
+	switch {
+	case left == 0:
+		return right
+	case right == 0:
+		return left
+	case right < left:
+		return right
+	default:
+		return left
+	}
 }

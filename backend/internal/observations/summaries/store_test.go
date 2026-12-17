@@ -67,6 +67,27 @@ func TestStoreSavesAndReadsASummary(t *testing.T) {
 
 // TestStoreRefusesADayBelowTheWriteFloor is the requirement that noise costs no row. It is enforced
 // at the write boundary rather than by convention, so a caller cannot fill the database by mistake.
+func TestStoreOverwritesSameDayCheckpoint(t *testing.T) {
+	store := storeAt(t)
+	first := summary("fam:abc", 0)
+	first.Packets = 100
+	second := first
+	second.Packets = 130
+	if err := store.SaveSummary(first); err != nil {
+		t.Fatalf("SaveSummary first: %v", err)
+	}
+	if err := store.SaveSummary(second); err != nil {
+		t.Fatalf("SaveSummary second: %v", err)
+	}
+	got, err := store.Summaries("fam:abc", 30)
+	if err != nil {
+		t.Fatalf("Summaries: %v", err)
+	}
+	if len(got) != 1 || got[0].Packets != 130 {
+		t.Fatalf("got %+v, want one checkpoint row with the latest packet count", got)
+	}
+}
+
 func TestStoreRefusesADayBelowTheWriteFloor(t *testing.T) {
 	store := storeAt(t)
 

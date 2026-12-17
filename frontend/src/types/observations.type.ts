@@ -65,6 +65,14 @@ export type ObservationIdentityView = {
   key: string;
   kind: string;
   vendor?: number;
+  /** Human vendor name inferred from manufacturer data/company ID, e.g. Apple. */
+  vendorName?: string;
+  /** Coarse device type hint, e.g. beacon, phone, watch, audio, tracker. */
+  deviceType?: string;
+  /** Opaque family token grouping rotating addresses with the same advertisement shape. */
+  family?: string;
+  /** Backend evidence key (family key for rotating identities, otherwise the identity key). */
+  summaryKey?: string;
   stable: boolean;
   label?: string;
   decision: ObservationDecision;

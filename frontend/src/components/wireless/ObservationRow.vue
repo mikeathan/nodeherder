@@ -16,6 +16,7 @@
   import {
     distanceRSSI,
     estimateDistanceMetres,
+    identityDecisionKey,
     identityTitle,
     isEphemeralIdentity,
     roundedDistanceMetres,
@@ -120,7 +121,7 @@
         :disabled="props.pending"
         size="sm"
         variant="default"
-        @click="emit('decide', props.identity.key, ObservationDecisions.Known)"
+        @click="emit('decide', identityDecisionKey(props.identity), ObservationDecisions.Known)"
       >
         Known
       </UiButton>
@@ -129,7 +130,7 @@
         :disabled="props.pending"
         size="sm"
         variant="ghost"
-        @click="emit('decide', props.identity.key, ObservationDecisions.Ignored)"
+        @click="emit('decide', identityDecisionKey(props.identity), ObservationDecisions.Ignored)"
       >
         Ignore
       </UiButton>

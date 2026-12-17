@@ -34,6 +34,7 @@ func (c *fixedClock) advance(d time.Duration) {
 type recordingRepository struct {
 	mutex     sync.Mutex
 	summaries []model.DailySummary
+	existing  []model.DailySummary
 	pruned    []time.Time
 	closed    bool
 }
@@ -47,7 +48,20 @@ func (r *recordingRepository) SaveSummary(summary model.DailySummary) error {
 
 func (r *recordingRepository) SaveTransition(model.Transition) error { return nil }
 
-func (r *recordingRepository) Summaries(string, int) ([]model.DailySummary, error) { return nil, nil }
+func (r *recordingRepository) Summaries(key string, limit int) ([]model.DailySummary, error) {
+	r.mutex.Lock()
+	defer r.mutex.Unlock()
+	var out []model.DailySummary
+	for _, summary := range r.existing {
+		if summary.Key == key {
+			out = append(out, summary)
+		}
+	}
+	if limit > 0 && len(out) > limit {
+		out = out[len(out)-limit:]
+	}
+	return out, nil
+}
 
 func (r *recordingRepository) Transitions(string, int) ([]model.Transition, error) { return nil, nil }
 
@@ -200,6 +214,104 @@ func TestRecorderKnowsItsFamily(t *testing.T) {
 	// With no label the vendor alone is the family: coarser, but still groups the rotations.
 	if families["fp:2222"] != "004c" {
 		t.Errorf("family = %q, want the vendor alone", families["fp:2222"])
+	}
+}
+
+func TestRecorderMergesRotatingAddressesByFamily(t *testing.T) {
+	start := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
+	recorder, repo, _ := newTestRecorder(t, start)
+	recorder.Start()
+
+	// Two rotating addresses from one family, observed across two hours with enough packets.
+	for i := 0; i < 10; i++ {
+		first := model.Observation{
+			Medium: model.MediumBLEAdvertisement,
+			Identity: model.Identity{
+				Key: "fp:1111", Kind: model.KindAdvertisement, Stable: false, Family: "family-a",
+			},
+			RSSI: -60, ObservedAt: start.Add(time.Duration(i) * time.Minute),
+		}
+		second := first
+		second.Identity.Key = "fp:2222"
+		second.ObservedAt = start.Add(2*time.Hour + time.Duration(i)*time.Minute)
+		recorder.Observe(first)
+		recorder.Observe(second)
+	}
+	recorder.Close()
+
+	saved := repo.saved()
+	if len(saved) != 1 {
+		t.Fatalf("saved %d summaries, want 1 family row", len(saved))
+	}
+	if saved[0].Key != "fam:family-a" {
+		t.Errorf("Key = %q, want fam:family-a", saved[0].Key)
+	}
+	if saved[0].Packets != 20 || saved[0].ActiveHours != 2 {
+		t.Errorf("packets/hours = %d/%d, want 20/2", saved[0].Packets, saved[0].ActiveHours)
+	}
+}
+
+func TestRecorderPersistsInProgressDayPeriodically(t *testing.T) {
+	start := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
+	recorder, repo, clock := newTestRecorder(t, start)
+	recorder.Start()
+
+	for _, hour := range []int{9, 10} {
+		for i := 0; i < 12; i++ {
+			recorder.Observe(observationAt("addr:aa:bb:cc:dd:ee:01", -60, start.Add(time.Duration(hour-9)*time.Hour+time.Duration(i)*time.Minute)))
+		}
+	}
+	waitFor(t, func() bool {
+		recorder.mutex.Lock()
+		defer recorder.mutex.Unlock()
+		accumulator, ok := recorder.accumulate["addr:aa:bb:cc:dd:ee:01"]
+		return ok && accumulator.state.packets == 24
+	})
+
+	clock.advance(partialSaveEvery + time.Minute)
+	recorder.tick()
+
+	saved := repo.saved()
+	if len(saved) == 0 {
+		t.Fatal("periodic tick saved nothing; an in-progress day must survive a crash")
+	}
+	if saved[len(saved)-1].Day != "2026-11-13" || saved[len(saved)-1].Packets != 24 {
+		t.Errorf("partial summary = %+v", saved[len(saved)-1])
+	}
+	recorder.Close()
+}
+
+func TestRecorderMergesRestartEvidenceOnSameDay(t *testing.T) {
+	start := time.Date(2026, 11, 13, 11, 0, 0, 0, time.UTC)
+	recorder, repo, _ := newTestRecorder(t, start)
+	repo.existing = []model.DailySummary{{
+		Key: "addr:aa:bb:cc:dd:ee:01", Day: "2026-11-13", Packets: 100,
+		ActiveHours: 2, HourMask: (1 << 9) | (1 << 10),
+		RSSIMean: -60, RSSIM2: 100, Strongest: -55, Weakest: -65, Crossings: 1,
+	}}
+	recorder.Start()
+	for i := 0; i < 12; i++ {
+		recorder.Observe(observationAt("addr:aa:bb:cc:dd:ee:01", -70, start.Add(time.Duration(i)*time.Second)))
+	}
+	recorder.Close()
+
+	saved := repo.saved()
+	if len(saved) != 1 {
+		t.Fatalf("saved %d summaries, want 1 merged row", len(saved))
+	}
+	merged := saved[0]
+	if merged.Packets != 112 || merged.Crossings != 1 {
+		t.Errorf("packets/crossings = %d/%d, want 112/1", merged.Packets, merged.Crossings)
+	}
+	if merged.HourMask != (1<<9)|(1<<10)|(1<<11) || merged.ActiveHours != 3 {
+		t.Errorf("mask/hours = %#b/%d, want bits 9,10,11 and 3", merged.HourMask, merged.ActiveHours)
+	}
+	if merged.Strongest != -55 || merged.Weakest != -70 {
+		t.Errorf("strongest/weakest = %d/%d, want -55/-70", merged.Strongest, merged.Weakest)
+	}
+	wantMean := (100*-60.0 + 12*-70.0) / 112.0
+	if diff := merged.RSSIMean - wantMean; diff > 0.001 || diff < -0.001 {
+		t.Errorf("mean = %f, want %f", merged.RSSIMean, wantMean)
 	}
 }
 

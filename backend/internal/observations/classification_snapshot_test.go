@@ -669,6 +669,235 @@ func TestUnregisteringASourceDropsItsReadings(t *testing.T) {
 	}
 }
 
+// transitionStub records persisted class transitions for service wiring tests.
+type transitionStub struct {
+	mutex       sync.Mutex
+	transitions []model.Transition
+}
+
+func (t *transitionStub) SaveTransition(transition model.Transition) error {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	t.transitions = append(t.transitions, transition)
+	return nil
+}
+
+func (t *transitionStub) saved() []model.Transition {
+	t.mutex.Lock()
+	defer t.mutex.Unlock()
+	return append([]model.Transition(nil), t.transitions...)
+}
+
+func TestServicePersistsAClassTransition(t *testing.T) {
+	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
+	key := "addr:aa:bb:cc:dd:ee:01"
+	infra := []model.DailySummary{
+		summaryOn(0, func(s *model.DailySummary) {
+			s.Key = key
+			s.ActiveHours = 24
+			s.HourMask = allDay()
+		}),
+	}
+	history := &historyStub{byKey: map[string][]model.DailySummary{key: infra}}
+	transitions := &transitionStub{}
+	capture := &publishedCapture{}
+	service := NewService(Deps{
+		Store:            decisionsStub{},
+		Clock:            clock,
+		History:          history,
+		Transitions:      transitions,
+		Publish:          capture.publish,
+		ClassifyInterval: time.Nanosecond,
+	})
+	service.record(model.Observation{
+		Source: "esp-1", Identity: model.Identity{Key: key, Stable: true},
+		RSSI: -55, ObservedAt: clock.Now(),
+	})
+	service.flush()
+	if got := capture.last().Identities[0].Classification.Class; got != ClassInfrastructure {
+		t.Fatalf("setup class = %q, want infrastructure", got)
+	}
+
+	var personal []model.DailySummary
+	for age := 0; age < 3; age++ {
+		personal = append(personal, summaryOn(age, func(s *model.DailySummary) {
+			s.Key = key
+			s.ActiveHours = 16
+			s.HourMask = hoursOf(7, 8, 9, 12, 13, 17, 18, 19, 20, 21, 22)
+			s.Crossings = 8
+		}))
+	}
+	history.mutex.Lock()
+	history.byKey[key] = personal
+	history.mutex.Unlock()
+	clock.Advance(time.Second)
+	service.flush()
+
+	saved := transitions.saved()
+	if len(saved) != 1 {
+		t.Fatalf("saved %d transitions, want 1", len(saved))
+	}
+	if saved[0].From != ClassInfrastructure || saved[0].To != ClassPersonal {
+		t.Errorf("transition = %s -> %s, want infrastructure -> personal", saved[0].From, saved[0].To)
+	}
+	if saved[0].Key != key || saved[0].Reason == "" {
+		t.Errorf("transition key/reason = %q/%q", saved[0].Key, saved[0].Reason)
+	}
+}
+
+func TestFamilyTransitionIsRecordedOnceForMultipleMembers(t *testing.T) {
+	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
+	familyKey := "fam:family-b"
+	history := &historyStub{byKey: map[string][]model.DailySummary{familyKey: {
+		summaryOn(0, func(s *model.DailySummary) {
+			s.Key = familyKey
+			s.ActiveHours = 24
+			s.HourMask = allDay()
+		}),
+	}}}
+	transitions := &transitionStub{}
+	capture := &publishedCapture{}
+	service := NewService(Deps{
+		Store:            decisionsStub{},
+		Clock:            clock,
+		History:          history,
+		Transitions:      transitions,
+		Publish:          capture.publish,
+		ClassifyInterval: time.Nanosecond,
+	})
+	for _, key := range []string{"fp:member-1", "fp:member-2"} {
+		service.record(model.Observation{
+			Source: "esp-1",
+			Identity: model.Identity{
+				Key: key, Stable: false, Family: "family-b",
+			},
+			RSSI: -60, ObservedAt: clock.Now(),
+		})
+	}
+	service.flush()
+
+	var personal []model.DailySummary
+	for age := 0; age < 3; age++ {
+		personal = append(personal, summaryOn(age, func(s *model.DailySummary) {
+			s.Key = familyKey
+			s.ActiveHours = 16
+			s.HourMask = hoursOf(7, 8, 9, 12, 13, 17, 18, 19, 20, 21, 22)
+			s.Crossings = 8
+		}))
+	}
+	history.mutex.Lock()
+	history.byKey[familyKey] = personal
+	history.mutex.Unlock()
+	clock.Advance(time.Second)
+	service.flush()
+
+	saved := transitions.saved()
+	if len(saved) != 1 {
+		t.Fatalf("saved %d transitions for two live family members, want 1", len(saved))
+	}
+	if saved[0].Key != familyKey || saved[0].From != ClassInfrastructure || saved[0].To != ClassPersonal {
+		t.Errorf("transition = %+v", saved[0])
+	}
+}
+
+func TestServiceUsesLiveReferenceForNeighbourClassification(t *testing.T) {
+	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
+	weakKey := "addr:aa:bb:cc:dd:ee:02"
+	strongKey := "addr:aa:bb:cc:dd:ee:01"
+	var days []model.DailySummary
+	for age := 0; age < 4; age++ {
+		days = append(days, summaryOn(age, func(s *model.DailySummary) {
+			s.Key = weakKey
+			s.ActiveHours = 10
+			s.HourMask = hoursOf(8, 9, 10, 19, 20, 21)
+			s.RSSIMean = -88
+			s.Strongest = -85
+			s.Weakest = -92
+		}))
+	}
+	history := &historyStub{byKey: map[string][]model.DailySummary{weakKey: days}}
+	service, capture := classifyService(t, clock, history, &recorderStub{})
+	service.record(model.Observation{
+		Source: "esp-1", Identity: model.Identity{Key: strongKey, Stable: true},
+		RSSI: -50, ObservedAt: clock.Now(),
+	})
+	service.record(model.Observation{
+		Source: "esp-1", Identity: model.Identity{Key: weakKey, Stable: true},
+		RSSI: -88, ObservedAt: clock.Now(),
+	})
+	service.flush()
+
+	for _, identity := range capture.last().Identities {
+		if identity.Key != weakKey {
+			continue
+		}
+		if identity.Classification.Class != ClassNeighbour {
+			t.Fatalf("class = %q, want neighbour with a live stronger reference", identity.Classification.Class)
+		}
+		return
+	}
+	t.Fatal("weak identity missing from snapshot")
+}
+
+func TestServiceAttachesFamilyClassificationToRotatingIdentity(t *testing.T) {
+	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
+	familyKey := "fam:family-a"
+	var days []model.DailySummary
+	for age := 0; age < 3; age++ {
+		days = append(days, summaryOn(age, func(s *model.DailySummary) {
+			s.Key = familyKey
+			s.ActiveHours = 24
+			s.HourMask = allDay()
+			s.Family = "family-a"
+		}))
+	}
+	history := &historyStub{byKey: map[string][]model.DailySummary{familyKey: days}}
+	service, capture := classifyService(t, clock, history, &recorderStub{})
+	service.record(model.Observation{
+		Source: "esp-1",
+		Identity: model.Identity{
+			Key: "fp:aabbccddeeff", Stable: false, Family: "family-a", VendorName: "Apple", DeviceType: model.DeviceTypePhone,
+		},
+		RSSI: -58, ObservedAt: clock.Now(),
+	})
+	service.flush()
+
+	identity := capture.last().Identities[0]
+	if identity.SummaryKey != familyKey {
+		t.Errorf("SummaryKey = %q, want %q", identity.SummaryKey, familyKey)
+	}
+	if identity.Family != "family-a" || identity.VendorName != "Apple" || identity.DeviceType != model.DeviceTypePhone {
+		t.Errorf("metadata lost: %+v", identity)
+	}
+	if identity.Classification == nil || identity.Classification.Class != ClassInfrastructure {
+		t.Errorf("classification = %+v, want family infrastructure class", identity.Classification)
+	}
+}
+
+func TestServiceResolvesFamilyTriageAcrossRotations(t *testing.T) {
+	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
+	service := NewService(Deps{
+		Store: decisionsStub{decisions: map[string]settings.ObservationIdentity{
+			"fam:family-a": {Decision: settings.DecisionIgnored},
+		}},
+		Clock:   clock,
+		History: &historyStub{},
+	})
+	service.record(model.Observation{
+		Source: "esp-1",
+		Identity: model.Identity{
+			Key: "fp:newrotation", Stable: false, Family: "family-a",
+		},
+		RSSI: -65, ObservedAt: clock.Now(),
+	})
+	service.mutex.Lock()
+	snapshot := service.snapshotLocked(clock.Now())
+	service.mutex.Unlock()
+	if len(snapshot.Identities) != 0 {
+		t.Fatalf("snapshot contains %d identities, want ignored family hidden across rotation", len(snapshot.Identities))
+	}
+}
+
 func TestAnEqualStrengthSourceDoesNotDisplaceTheIncumbent(t *testing.T) {
 	// Two proxies hearing a device equally well must not take turns. The first to report becomes
 	// primary, and a later equal reading cannot displace it — which is what keeps the displayed

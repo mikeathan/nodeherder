@@ -268,6 +268,21 @@ func TestClassifyHandlesNoEvidence(t *testing.T) {
 	}
 }
 
+func TestClassifyTransientReachableAtWriteFloor(t *testing.T) {
+	// Stored rows always have at least two active hours, so the transient threshold must be
+	// reachable at that floor rather than below it.
+	got := classify([]model.DailySummary{
+		summaryOn(0, func(s *model.DailySummary) {
+			s.Packets = 20
+			s.ActiveHours = 2
+			s.HourMask = hoursOf(15, 16)
+		}),
+	}, classifyReferenceDay)
+	if got.Class != ClassTransient {
+		t.Fatalf("class = %q, want transient for brief stored observation", got.Class)
+	}
+}
+
 func TestClassifyIgnoresSummariesOlderThanRetention(t *testing.T) {
 	// Summaries beyond the retention window cannot be evidence, because they do not exist in
 	// the store; a caller passing them must not extend the apparent history.
