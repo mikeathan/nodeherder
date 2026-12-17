@@ -29,6 +29,31 @@ const (
 	KindAdvertisement = "adv"
 )
 
+// Coarse device types inferred from advertisement metadata. They are advisory hints for
+// presentation; the raw key and class remain authoritative.
+const (
+	// DeviceTypeDevice is the fallback when metadata identifies no more specific type.
+	DeviceTypeDevice = "device"
+	// DeviceTypeBeacon is an iBeacon or Eddystone payload.
+	DeviceTypeBeacon = "beacon"
+	// DeviceTypePhone covers phones, tablets and similar mobile devices.
+	DeviceTypePhone = "phone"
+	// DeviceTypeComputer covers laptops and desktop computers.
+	DeviceTypeComputer = "computer"
+	// DeviceTypeWatch is a smartwatch hint (e.g. Apple Watch connection).
+	DeviceTypeWatch = "watch"
+	// DeviceTypeAudio covers earbuds, headphones and speakers.
+	DeviceTypeAudio = "audio"
+	// DeviceTypeWearable covers heart-rate and health wearables.
+	DeviceTypeWearable = "wearable"
+	// DeviceTypeTracker covers tags and finder devices.
+	DeviceTypeTracker = "tracker"
+	// DeviceTypeSensor covers environmental and health sensor hints.
+	DeviceTypeSensor = "sensor"
+	// DeviceTypeAccessory covers remotes, input devices and Fast Pair accessories.
+	DeviceTypeAccessory = "accessory"
+)
+
 // Identity is the stable handle a viewer groups sightings by. Key is opaque to consumers.
 // Stable is false for identities derived from an address that rotates, so consumers never
 // present them as arrivals.
@@ -36,6 +61,13 @@ type Identity struct {
 	Key    string `json:"key"`
 	Kind   string `json:"kind"`
 	Vendor uint16 `json:"vendor,omitempty"`
+	// VendorName is a display name resolved from the Bluetooth company identifier.
+	VendorName string `json:"vendorName,omitempty"`
+	// DeviceType is a coarse advisory type inferred from advertisement hints.
+	DeviceType string `json:"deviceType,omitempty"`
+	// Family is an opaque token grouping rotating addresses that share a normalised
+	// advertisement signature. It is never a raw payload and is empty when unknown.
+	Family string `json:"family,omitempty"`
 	Stable bool   `json:"stable"`
 	Label  string `json:"label,omitempty"`
 }

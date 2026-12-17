@@ -134,6 +134,7 @@ declare module 'vue' {
     NotificationsSettings: typeof import('./src/components/hub/settings/NotificationsSettings.vue')['default']
     NotifyAction: typeof import('./src/components/automations/editor/actions/NotifyAction.vue')['default']
     NumericHistory: typeof import('./src/components/chart/history/NumericHistory.vue')['default']
+    ObservationActivityHeatmap: typeof import('./src/components/wireless/ObservationActivityHeatmap.vue')['default']
     ObservationFilters: typeof import('./src/components/wireless/ObservationFilters.vue')['default']
     ObservationFocus: typeof import('./src/components/wireless/ObservationFocus.vue')['default']
     ObservationGroupList: typeof import('./src/components/wireless/ObservationGroupList.vue')['default']

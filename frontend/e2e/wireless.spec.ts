@@ -92,6 +92,20 @@ test.describe('wireless viewer', () => {
     await showRadar(page);
     // The viewer must never imply a bearing it cannot compute from a single source.
     await expect(page.getByText(/Range only · no bearing/)).toBeVisible();
+    await expect(page.getByText(/stable layout slots, not direction/)).toBeVisible();
+  });
+
+  test('the radar view shows a session range-activity heatmap', async ({ page }) => {
+    await signIn(page, '/wireless');
+    await showRadar(page);
+
+    const heatmap = page.locator('.observation-activity');
+    await expect(heatmap).toBeVisible();
+    await expect(heatmap.getByText('Range activity', { exact: true })).toBeVisible();
+    // Measured bands are rendered as rows; cells are populated from the live snapshot.
+    await expect(heatmap.locator('.observation-activity__row')).toHaveCount(6);
+    await expect(heatmap.locator('.observation-activity__cell').first()).toBeVisible();
+    await expect(heatmap.getByText(/not a direction or a true 2D position/)).toBeVisible();
   });
 
   test('facet filters appear because a source declares them', async ({ page }) => {

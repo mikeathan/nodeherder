@@ -11,6 +11,7 @@
     RADAR_SPANS_M,
     DEFAULT_RADAR_SPAN,
     ANY_DISTANCE_RANGE,
+    identityDecisionKey,
     stepRadarSpan,
     snapshotSummary,
     sourceIsSilent,
@@ -26,6 +27,7 @@
   import ObservationFilters from './ObservationFilters.vue';
   import ObservationGroupList from './ObservationGroupList.vue';
   import ObservationFocus from './ObservationFocus.vue';
+  import ObservationActivityHeatmap from './ObservationActivityHeatmap.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import { OBSERVATION_PROVIDER_KEY } from '@/domain/integrations/observation';
   import { RouteName } from '@/types/router';
@@ -67,6 +69,7 @@
     clearSelection,
     applyDecisionToFrozen,
     scoped,
+    activity,
     availableViews,
   } = useObservationViewer(() => snapshot.value);
 
@@ -428,6 +431,7 @@
             @select="selectIdentity"
             @span-changed="reportedSpan = $event"
           />
+          <ObservationActivityHeatmap :activity="activity" />
         </div>
         <!--
           Selecting a device adds its detail beside the radar. The radar no longer shares its
@@ -436,7 +440,7 @@
         <div v-if="selected" class="wireless-viewer__detail">
           <ObservationFocus
             :identity="selected"
-            :pending="pending.has(selected.key)"
+            :pending="pending.has(identityDecisionKey(selected))"
             @decide="decide"
             @clear="clearSelection"
           />

@@ -18,10 +18,12 @@
     distanceBand,
     distanceRSSI,
     estimateDistanceMetres,
+    identityDecisionKey,
     identityTitle,
     isEphemeralIdentity,
     isProvisional,
     roundedDistanceMetres,
+    trendDeltaText,
     trendPresentation,
   } from '@/domain/observations/presentation';
   import ClassBadge from './ClassBadge.vue';
@@ -44,6 +46,7 @@
   const distanceText = computed(() => (rounded.value === null ? '—' : `${rounded.value} m`));
   const band = computed(() => distanceBand(metres.value));
   const trend = computed(() => trendPresentation(props.identity.trend));
+  const trendDelta = computed(() => trendDeltaText(props.identity.trend, props.identity.trendDeltaDb));
   const provisional = computed(() => isProvisional(props.identity.classification));
 
   /** Motion tone, so "approaching" reads as a state rather than as one word among many. */
@@ -113,8 +116,11 @@
         <span v-if="trend.arrow" aria-hidden="true">{{ trend.arrow }}</span>
         {{ trend.label }}
       </span>
+      <span v-if="trendDelta" class="observation-focus__motion-detail">{{ trendDelta }}</span>
     </p>
-    <p class="observation-focus__band-line">{{ DISTANCE_BAND_LABELS[band] }} range</p>
+    <p class="observation-focus__band-line">
+      {{ DISTANCE_BAND_LABELS[band] }} range · signal-strength trend, not position
+    </p>
 
     <!--
       The class and its reasoning. A bare badge would be useless here: this is the panel the
@@ -158,13 +164,25 @@
         <dt>Last seen</dt>
         <dd>{{ time(props.identity.lastSeen) }}</dd>
       </div>
+      <div v-if="props.identity.vendorName">
+        <dt>Vendor hint</dt>
+        <dd>{{ props.identity.vendorName }}</dd>
+      </div>
+      <div v-if="props.identity.deviceType">
+        <dt>Type hint</dt>
+        <dd>{{ props.identity.deviceType }}</dd>
+      </div>
+      <div v-if="props.identity.family">
+        <dt>Address group</dt>
+        <dd>{{ props.identity.stable ? 'Shared advert signature' : 'Rotating addresses grouped' }}</dd>
+      </div>
       <div v-for="reading in sources" :key="reading.id">
         <dt>From {{ reading.id }}</dt>
         <dd>{{ signal(reading.rssi) }}</dd>
       </div>
     </dl>
 
-    <EvidenceTimeline :identity-key="props.identity.key" />
+    <EvidenceTimeline :identity-key="props.identity.summaryKey || props.identity.key" />
 
     <div class="observation-focus__actions">
       <UiButton
@@ -172,7 +190,7 @@
         size="sm"
         variant="primary"
         :disabled="props.pending"
-        @click="emit('decide', props.identity.key, ObservationDecisions.Known)"
+        @click="emit('decide', identityDecisionKey(props.identity), ObservationDecisions.Known)"
       >
         Mark known
       </UiButton>
@@ -181,7 +199,7 @@
         size="sm"
         variant="ghost"
         :disabled="props.pending"
-        @click="emit('decide', props.identity.key, ObservationDecisions.Ignored)"
+        @click="emit('decide', identityDecisionKey(props.identity), ObservationDecisions.Ignored)"
       >
         Ignore
       </UiButton>
@@ -253,6 +271,12 @@
 
   .observation-focus__motion.is-receding {
     color: var(--nh-warn);
+  }
+
+  .observation-focus__motion-detail {
+    font-size: 0.72rem;
+    color: var(--nh-text-muted);
+    font-variant-numeric: tabular-nums;
   }
 
   .observation-focus__band-line {

@@ -53,11 +53,10 @@ const (
 
 	// transientHours is the total observed hours at or below which a device is a passer-by.
 	//
-	// Only stored daily summaries contribute, and one is written only when a day passed the write
-	// floor of two distinct hours and twenty packets. A contributing summary therefore always
-	// represents real observation, so "one hour in total" means a device that was genuinely almost
-	// never there rather than a session that had only just started.
-	transientHours = 1
+	// Stored daily summaries require at least two active hours, so a threshold of one could never
+	// match real stored evidence. Two is the smallest reachable threshold that still means "barely
+	// observed" while keeping the write floor unchanged.
+	transientHours = 2
 
 	// infrastructureMinDutyCycle is the fraction of the day below which a device cannot be called
 	// always-present, however little it moves.
@@ -170,6 +169,18 @@ func classifyWithPrevious(summaries []model.DailySummary, now time.Time, previou
 // have the function invent a reference from the same data it is judging.
 func classifyWithReference(summaries []model.DailySummary, now time.Time, referenceRSSI int) Classified {
 	return classifyInternal(summaries, now, referenceRSSI, Classified{})
+}
+
+// classifyWithPreviousAndReference classifies using both the last announced class for
+// hysteresis and the room's strongest reading for neighbour comparison. The production
+// service uses this entry point; the smaller wrappers remain for focused tests.
+func classifyWithPreviousAndReference(
+	summaries []model.DailySummary,
+	now time.Time,
+	referenceRSSI int,
+	previous Classified,
+) Classified {
+	return classifyInternal(summaries, now, referenceRSSI, previous)
 }
 
 // classifyInternal implements the rules.

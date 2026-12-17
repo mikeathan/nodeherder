@@ -59,8 +59,18 @@ type IdentityView struct {
 	Key    string `json:"key"`
 	Kind   string `json:"kind"`
 	Vendor uint16 `json:"vendor,omitempty"`
-	Stable bool   `json:"stable"`
-	Label  string `json:"label,omitempty"`
+	// VendorName is a display name resolved from the Bluetooth company identifier.
+	VendorName string `json:"vendorName,omitempty"`
+	// DeviceType is a coarse advisory type inferred from advertisement hints.
+	DeviceType string `json:"deviceType,omitempty"`
+	// Family groups rotating addresses with the same normalised advertisement signature.
+	Family string `json:"family,omitempty"`
+	// SummaryKey is the stored-evidence key for this identity: the family key for rotating
+	// identities with a family, otherwise the identity key. Clients may use it to fetch
+	// history for a member without knowing the backend's family scheme.
+	SummaryKey string `json:"summaryKey,omitempty"`
+	Stable     bool   `json:"stable"`
+	Label      string `json:"label,omitempty"`
 	// Decision is the operator's triage state: unknown, known or ignored.
 	Decision string `json:"decision"`
 	// FirstSeen is when this process first heard the identity, so a viewer can offer

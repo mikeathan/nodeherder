@@ -182,6 +182,30 @@ describe('useObservationViewer', () => {
       expect(OBSERVATION_VIEW_LABELS[view]).toBeTruthy();
     }
   });
+
+  test('isolated stable identity activity excludes other members of its metadata family', () => {
+    const first = identity('addr:one', {
+      stable: true,
+      family: 'fam-shared',
+      summaryKey: 'addr:one',
+      rssi: -70,
+      rssiSmoothed: -70,
+    });
+    const second = identity('addr:two', {
+      stable: true,
+      family: 'fam-shared',
+      summaryKey: 'addr:two',
+      rssi: -70,
+      rssiSmoothed: -70,
+    });
+    const initial = { ...snapshot([first, second]), at: '2026-12-17T10:00:00Z' };
+    const state = ref(initial as ObservationSnapshot);
+    const viewer = createViewer(() => state.value);
+
+    viewer.selectIdentity('addr:one');
+    const cells = viewer.activity.value.rows.flatMap((row) => row.cells);
+    expect(cells.reduce((sum, value) => sum + value, 0)).toBe(1);
+  });
 });
 
 /**

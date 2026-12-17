@@ -16,6 +16,9 @@ import {
   seenLabel,
   sparklinePoints,
   identityTitle,
+  deviceTypeLabel,
+  identityDecisionKey,
+  trendDeltaText,
   isEphemeralIdentity,
   isRecentArrival,
   snapshotSummary,
@@ -132,11 +135,37 @@ describe('identityTitle', () => {
     expect(identityTitle(identity({ kind: 'ibeacon' }))).toBe('ibeacon');
   });
 
+  test('uses vendor and device-type hints before a raw hash', () => {
+    expect(
+      identityTitle(identity({ key: 'fp:abc', vendorName: 'Apple', deviceType: 'phone' })),
+    ).toBe('Apple · Phone / tablet');
+    expect(identityTitle(identity({ key: 'fp:abc', deviceType: 'watch' }))).toBe('Watch');
+    expect(identityTitle(identity({ key: 'fp:abc', deviceType: 'device' }))).toBe('Bluetooth device');
+  });
+
   test('abbreviates a long key', () => {
     const long = 'addr:' + 'a'.repeat(80);
     const title = identityTitle(identity({ key: long }));
     expect(title.length).toBeLessThanOrEqual(25);
     expect(title).toContain('…');
+  });
+
+  test('family decision key survives rotating identity changes', () => {
+    expect(identityDecisionKey(identity({ key: 'fp:abc', summaryKey: 'fam:family1' }))).toBe('fam:family1');
+    expect(identityDecisionKey(identity({ key: 'addr:01' }))).toBe('addr:01');
+  });
+
+  test('device type labels are human-readable and unknown values pass through', () => {
+    expect(deviceTypeLabel('phone')).toBe('Phone / tablet');
+    expect(deviceTypeLabel('future-type')).toBe('future-type');
+    expect(deviceTypeLabel(undefined)).toBe('');
+  });
+
+  test('trend delta text is signal-only and paired with direction', () => {
+    expect(trendDeltaText('approaching', 5.5)).toBe('signal +5.5 dB');
+    expect(trendDeltaText('receding', -4)).toBe('signal −4.0 dB');
+    expect(trendDeltaText('steady', 1)).toBe('');
+    expect(trendDeltaText('approaching', undefined)).toBe('');
   });
 });
 

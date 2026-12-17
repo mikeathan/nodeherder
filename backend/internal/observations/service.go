@@ -78,6 +78,12 @@ type HistoryReader interface {
 	Summaries(key string, limit int) ([]model.DailySummary, error)
 }
 
+// TransitionStore persists settled class changes. It is separate from HistoryReader so tests
+// and deployments can supply read-only history without pretending transitions are writable.
+type TransitionStore interface {
+	SaveTransition(transition model.Transition) error
+}
+
 // Deps are the service's collaborators. Every field is injected so tests use a fake clock and
 // a stub store, and the service owns no global state.
 type Deps struct {
@@ -99,6 +105,8 @@ type Deps struct {
 	Dropped func()
 	// History reads stored daily evidence for classification; nil disables classification.
 	History HistoryReader
+	// Transitions persists class changes; nil keeps classification advisory-only without a log.
+	Transitions TransitionStore
 	// Recorder receives every observation so evidence accumulates for later classification.
 	// Nil disables accumulation.
 	Recorder ObservationRecorder
@@ -130,6 +138,7 @@ type Service struct {
 	telemetryGap  time.Duration
 	staleAfter    time.Duration
 	history       HistoryReader
+	transitions   TransitionStore
 	recorder      ObservationRecorder
 	classifyEvery time.Duration
 	active        func() bool
@@ -223,6 +232,7 @@ func NewService(deps Deps) *Service {
 		telemetryGap:  telemetryGap,
 		staleAfter:    staleAfter,
 		history:       deps.History,
+		transitions:   deps.Transitions,
 		recorder:      deps.Recorder,
 		classifyEvery: classifyEvery,
 		active:        deps.Active,
@@ -596,11 +606,15 @@ func (s *Service) flush() {
 	// touching the database. Reading the store under this lock would let a slow disk stall the
 	// radio, which is the one thing this service must never do.
 	due := s.lastClassify.IsZero() || now.Sub(s.lastClassify) >= s.classifyEvery
-	var pending []string
+	var pending []classificationTarget
 	if due {
-		pending = make([]string, 0, len(s.aggregates))
-		for key := range s.aggregates {
-			pending = append(pending, key)
+		pending = make([]classificationTarget, 0, len(s.aggregates))
+		for key, current := range s.aggregates {
+			pending = append(pending, classificationTarget{
+				key:        key,
+				summaryKey: summaryKeyFor(current.identity),
+				stable:     current.identity.Stable,
+			})
 		}
 	}
 	s.mutex.Unlock()
@@ -683,7 +697,7 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 
 	visible := make([]*aggregate, 0, len(s.aggregates))
 	for _, current := range s.aggregates {
-		if decisions[current.identity.Key].Decision == settings.DecisionIgnored {
+		if decisionFor(current.identity, decisions).Decision == settings.DecisionIgnored {
 			continue
 		}
 		visible = append(visible, current)
@@ -707,28 +721,34 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 
 	snapshot.Identities = make([]model.IdentityView, 0, len(visible))
 	for _, current := range visible {
-		decision := decisions[current.identity.Key].Decision
+		decisionRecord := decisionFor(current.identity, decisions)
+		decision := decisionRecord.Decision
 		if decision == "" {
 			decision = settings.DecisionUnknown
 		}
+		summaryKey := summaryKeyFor(current.identity)
 		view := model.IdentityView{
-			Key:       current.identity.Key,
-			Kind:      current.identity.Kind,
-			Vendor:    current.identity.Vendor,
-			Stable:    current.identity.Stable,
-			Decision:  string(decision),
-			FirstSeen: current.firstSeen,
-			LastSeen:  current.lastSeen,
-			Packets:   current.packets,
-			RSSI:      current.rssi,
-			Sources:   sourceReadings(current.sources),
+			Key:        current.identity.Key,
+			Kind:       current.identity.Kind,
+			Vendor:     current.identity.Vendor,
+			VendorName: current.identity.VendorName,
+			DeviceType: current.identity.DeviceType,
+			Family:     current.identity.Family,
+			SummaryKey: summaryKey,
+			Stable:     current.identity.Stable,
+			Decision:   string(decision),
+			FirstSeen:  current.firstSeen,
+			LastSeen:   current.lastSeen,
+			Packets:    current.packets,
+			RSSI:       current.rssi,
+			Sources:    sourceReadings(current.sources),
 		}
 		// The trend describes the primary source's window, so the arrow and the distance agree: both
 		// answer "how is this device moving relative to the antenna that hears it best".
 		trend := computeTrend(current.readings[current.primary], now)
 		view.Trend, view.TrendDeltaDB, view.Signal = trend.Trend, trend.DeltaDB, trend.Signal
 		view.RSSISmoothed = trend.Smoothed
-		if label := decisions[current.identity.Key].Label; label != "" {
+		if label := decisionRecord.Label; label != "" {
 			view.Label = label
 		} else {
 			view.Label = current.identity.Label
@@ -736,7 +756,7 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 		// A stored classification is attached when available; otherwise the first-packet
 		// pre-filter decides. Both paths carry ShowByDefault, so the viewer never has to guess
 		// whether a missing class means "hidden" or "not yet known".
-		if cached, ok := s.classified[current.identity.Key]; ok {
+		if cached, ok := s.classified[summaryKey]; ok {
 			attached := cached
 			view.Classification = &attached
 		} else {
@@ -746,6 +766,16 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 		snapshot.Identities = append(snapshot.Identities, view)
 	}
 	return snapshot
+}
+
+// decisionFor resolves the operator decision for an identity. Rotating identities use their
+// family decision key first so a triage decision survives address rotation; stable identities
+// and older per-key decisions fall back to the identity key.
+func decisionFor(identity model.Identity, decisions map[string]settings.ObservationIdentity) settings.ObservationIdentity {
+	if decision, ok := decisions[summaryKeyFor(identity)]; ok {
+		return decision
+	}
+	return decisions[identity.Key]
 }
 
 // provisionalLocked renders the first-packet pre-filter for one identity. Caller holds the mutex.
@@ -791,30 +821,44 @@ func (s *Service) strongestRSSILocked() int {
 	return strongest
 }
 
+// classificationTarget is one live identity that needs its stored evidence re-read.
+// summaryKey is the family key for rotating identities and the identity key for stable ones.
+type classificationTarget struct {
+	key        string
+	summaryKey string
+	stable     bool
+}
+
 // refreshClassifications re-reads stored evidence and updates the cache.
 //
 // It is called on the slow interval, outside the service mutex, because it touches the database.
 // Reading the store while holding the aggregation lock would let a slow disk stall the radio,
 // which is the one thing this service must never do.
-func (s *Service) refreshClassifications(keys []string) {
+func (s *Service) refreshClassifications(targets []classificationTarget) {
 	if s.history == nil {
 		return
 	}
 
 	s.mutex.Lock()
-	stable := make(map[string]bool, len(s.aggregates))
-	for key, current := range s.aggregates {
-		stable[key] = current.identity.Stable
+	previous := make(map[string]model.ClassificationView, len(s.classified))
+	for key, view := range s.classified {
+		previous[key] = view
 	}
+	referenceRSSI := s.strongestRSSILocked()
 	s.mutex.Unlock()
 
-	s.mutex.Lock()
-	previous := s.classified
-	s.mutex.Unlock()
-
-	refreshed := make(map[string]model.ClassificationView, len(keys))
-	for _, key := range keys {
-		summaries, err := s.history.Summaries(key, retentionDays)
+	now := s.clock.Now()
+	refreshed := make(map[string]model.ClassificationView, len(targets))
+	var changes []model.Transition
+	seen := make(map[string]struct{}, len(targets))
+	for _, target := range targets {
+		if _, duplicate := seen[target.summaryKey]; duplicate {
+			// Several rotating addresses can be live for one family at once. Evidence,
+			// hysteresis and transitions belong to the family key, so process it once.
+			continue
+		}
+		seen[target.summaryKey] = struct{}{}
+		summaries, err := s.history.Summaries(target.summaryKey, retentionDays)
 		if err != nil {
 			// A read failure must not clear an existing class: showing nothing is a worse answer
 			// than showing the last good evidence. Carrying the cached entry forward is what makes
@@ -822,9 +866,9 @@ func (s *Service) refreshClassifications(keys []string) {
 			// dropped the class the comment promises to keep. It is logged because the store
 			// returns errors rather than logging them, and swallowing one would leave a broken
 			// database looking exactly like an installation with no history yet.
-			utils.LogErrorf("observation summaries: read %s: %v", key, err)
-			if cached, ok := previous[key]; ok {
-				refreshed[key] = cached
+			utils.LogErrorf("observation summaries: read %s: %v", target.summaryKey, err)
+			if cached, ok := previous[target.summaryKey]; ok {
+				refreshed[target.summaryKey] = cached
 			}
 			continue
 		}
@@ -833,11 +877,32 @@ func (s *Service) refreshClassifications(keys []string) {
 			// correct first-day behaviour rather than an empty class.
 			continue
 		}
-		result := classify(summaries, s.clock.Now())
-		refreshed[key] = model.ClassificationView{
+		previousClassified := Classified{}
+		if cached, ok := previous[target.summaryKey]; ok {
+			previousClassified = Classified{
+				Class:          cached.Class,
+				Provisional:    cached.Provisional,
+				HoursObserved:  cached.HoursObserved,
+				DaysConsidered: cached.DaysConsidered,
+				Evidence:       EvidenceView{Reason: cached.Reason},
+			}
+		}
+		result := classifyWithPreviousAndReference(summaries, now, referenceRSSI, previousClassified)
+		if cached, ok := previous[target.summaryKey]; ok && cached.Class != result.Class &&
+			shouldRecordTransition(cached.Class, result.Class) {
+			changes = append(changes, model.Transition{
+				Key:    target.summaryKey,
+				Day:    now.UTC().Format(dayLayout),
+				At:     now.UTC().Format(time.RFC3339),
+				From:   cached.Class,
+				To:     result.Class,
+				Reason: result.Evidence.Reason,
+			})
+		}
+		refreshed[target.summaryKey] = model.ClassificationView{
 			Class:          result.Class,
 			Provisional:    result.Provisional,
-			ShowByDefault:  showByDefaultFor(result.Class, stable[key]),
+			ShowByDefault:  showByDefaultFor(result.Class, target.stable),
 			Candidate:      result.Candidate,
 			ChangePending:  result.ChangePending,
 			Confidence:     result.Confidence,
@@ -857,6 +922,27 @@ func (s *Service) refreshClassifications(keys []string) {
 	s.classified = refreshed
 	s.lastClassify = s.clock.Now()
 	s.mutex.Unlock()
+
+	if s.transitions != nil {
+		for _, transition := range changes {
+			if err := s.transitions.SaveTransition(transition); err != nil {
+				utils.LogErrorf("observation transitions: save %s: %v", transition.Key, err)
+			}
+		}
+	}
+}
+
+// shouldRecordTransition reports whether a class change is meaningful enough to persist.
+// Learning is a waiting state, not a verdict, so moves from or to learning are not logged;
+// provisional-to-settled and settled-to-settled changes are.
+func shouldRecordTransition(from, to string) bool {
+	if from == "" || to == "" || from == to {
+		return false
+	}
+	if from == ClassLearning || to == ClassLearning {
+		return false
+	}
+	return isAssertedClass(from) || from == ProvisionalMobile || from == ProvisionalNeighbour
 }
 
 // showByDefaultFor decides the default visibility of a settled class.
@@ -955,6 +1041,14 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 		signature = append(signature, 0)
 		signature = append(signature, identity.Decision...)
 		signature = append(signature, identity.Label...)
+		signature = append(signature, identity.VendorName...)
+		signature = append(signature, 0)
+		signature = append(signature, identity.DeviceType...)
+		signature = append(signature, 0)
+		signature = append(signature, identity.Family...)
+		signature = append(signature, 0)
+		signature = append(signature, identity.SummaryKey...)
+		signature = append(signature, 0)
 		if telemetry {
 			signature = appendUint64(signature, identity.Packets)
 			if identity.RSSI != nil {
@@ -992,12 +1086,14 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 func (s *Service) classificationProgressLocked(now time.Time) model.ClassificationProgress {
 	progress := model.ClassificationProgress{Identities: len(s.aggregates)}
 
-	for key := range s.aggregates {
+	stored := make(map[string]struct{}, len(s.classified))
+	for _, current := range s.aggregates {
+		key := summaryKeyFor(current.identity)
 		if _, ok := s.classified[key]; ok {
-			progress.DaysStored++
-			continue
+			stored[key] = struct{}{}
 		}
 	}
+	progress.DaysStored = len(stored)
 
 	// The best single identity's evidence decides readiness, because classification is per
 	// identity: one device with a day of history is classifiable even if forty others are not.
@@ -1005,14 +1101,21 @@ func (s *Service) classificationProgressLocked(now time.Time) model.Classificati
 		if view.HoursObserved > progress.HoursObserved {
 			progress.HoursObserved = view.HoursObserved
 		}
+		if isAssertedClass(view.Class) {
+			progress.Ready = true
+		}
 	}
 
-	progress.Ready = progress.DaysStored > 0
 	if !progress.Ready && progress.Identities > 0 {
-		// No summaries exist yet, so no identity has been classified. Say why, and say it in terms
-		// of the rule that caused it rather than in terms of a percentage.
-		progress.Note = "Classification begins after the first full day. Until then every device " +
-			"is shown as learning and installed equipment is not hidden."
+		// Summaries may exist while no device has accumulated enough hours for a verdict.
+		// Say which state this is rather than making a slow classifier look dead.
+		if progress.DaysStored == 0 {
+			progress.Note = "Classification begins after the first full day. Until then every device " +
+				"is shown as learning and installed equipment is not hidden."
+		} else {
+			progress.Note = "Evidence is being recorded, but no device has reached a class yet. " +
+				"Hours observed accumulate across days."
+		}
 	}
 	return progress
 }
