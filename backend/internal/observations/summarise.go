@@ -12,7 +12,6 @@ package observations
 
 import (
 	"context"
-	"math/bits"
 	"sync"
 	"time"
 
@@ -343,6 +342,17 @@ func (r *SummarisingRecorder) loadSameDay(key, day string) *model.DailySummary {
 	return nil
 }
 
+// countActiveHours returns the number of set bits in a 24-bit hour mask. The loop keeps
+// the value bounded in uint8 without an unchecked narrowing conversion.
+func countActiveHours(mask uint32) uint8 {
+	var count uint8
+	for mask != 0 {
+		count++
+		mask &= mask - 1
+	}
+	return count
+}
+
 // mergeDailySummary combines evidence recorded before a restart with the current process's
 // same-day accumulator. Packets/crossings add, hour masks union, and RSSI mean/M2 use the
 // parallel Welford combination.
@@ -357,7 +367,7 @@ func mergeDailySummary(existing, incoming model.DailySummary) model.DailySummary
 	merged.Packets = existing.Packets + incoming.Packets
 	merged.Crossings = existing.Crossings + incoming.Crossings
 	merged.HourMask = existing.HourMask | incoming.HourMask
-	merged.ActiveHours = uint8(bits.OnesCount32(merged.HourMask))
+	merged.ActiveHours = countActiveHours(merged.HourMask)
 	if incoming.Family != "" {
 		merged.Family = incoming.Family
 	}
