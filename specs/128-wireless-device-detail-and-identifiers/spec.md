@@ -97,6 +97,13 @@ and responsive Playwright checks.
 - AC-12: Given an older/current backend snapshot without the optional metadata fields, then
   the viewer parses and renders; raw keys remain local display data and are never placed in
   browser storage or external requests.
+- AC-15: Given the detail signal chart with at least two valid readings, when rendered at
+  any viewport width, then its stroke keeps a uniform visual thickness, RSSI variation uses
+  the full padded plot height, and the taller gridded scope with a soft fill and end marker
+  reads as a radio-frequency trace without changing the min/max dBm readout.
+- AC-16: Given a usable range estimate, when the distance band renders, then the taller
+  squared-off near/mid/far track, uncertainty outline, aligned zone labels and pointer remain
+  legible together and introduce no directional or 2D-position claim.
 
 ## Requirements and success
 

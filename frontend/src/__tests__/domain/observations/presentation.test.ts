@@ -10,6 +10,7 @@ import {
   estimateDistanceMetres,
   matchesIdentityQuery,
   seenLabel,
+  signalTrace,
   sparklinePoints,
   identityTitle,
   deviceTypeLabel,
@@ -350,6 +351,59 @@ describe('sparklinePoints', () => {
 
   test('ignores non-finite readings', () => {
     expect(sparklinePoints([-60, Number.NaN, -70], 20, 10).split(' ')).toHaveLength(2);
+  });
+});
+
+describe('signalTrace', () => {
+  test('returns null when fewer than two finite readings or an invalid box exist', () => {
+    expect(signalTrace([-60])).toBeNull();
+    expect(signalTrace([])).toBeNull();
+    expect(signalTrace(undefined)).toBeNull();
+    expect(signalTrace([-60, -50], 0, 100)).toBeNull();
+    expect(signalTrace([-60, -50], -10, 100)).toBeNull();
+    expect(signalTrace([-60, -50], 100, 0)).toBeNull();
+    expect(signalTrace([-60, -50], Number.NaN, 100)).toBeNull();
+    expect(signalTrace([-60, -50], Number.POSITIVE_INFINITY, 100)).toBeNull();
+    expect(signalTrace([-60, -50], 100, Number.NaN)).toBeNull();
+  });
+
+  test('places the weakest reading low and the strongest high inside the padded box', () => {
+    const trace = signalTrace([-80, -60])!;
+    expect(trace.min).toBe(-80);
+    expect(trace.max).toBe(-60);
+    expect(trace.line).toBe('M 1.50 88.00 L 98.50 12.00');
+    expect(trace.lastX).toBeCloseTo(98.5, 5);
+    expect(trace.lastY).toBeCloseTo(12, 5);
+  });
+
+  test('smooths multi-sample traces through the readings and closes the area fill', () => {
+    const trace = signalTrace([-74, -72, -70, -68, -66, -64, -62])!;
+    expect(trace.line.startsWith('M ')).toBe(true);
+    expect(trace.line).toContain(' C ');
+    expect(trace.line).not.toContain('NaN');
+    expect(trace.area.startsWith(trace.line)).toBe(true);
+    expect(trace.area.endsWith('L 98.50 100.00 L 1.50 100.00 Z')).toBe(true);
+    expect(trace.lastY).toBeCloseTo(12, 5);
+  });
+
+  test('centres a flat reading instead of pinning it to an edge', () => {
+    const trace = signalTrace([-60, -60, -60], 100, 100)!;
+    expect(trace.lastY).toBeCloseTo(50, 5);
+    expect(trace.line).not.toContain('NaN');
+  });
+
+  test('keeps smoothed control points inside the measured range', () => {
+    const trace = signalTrace([-80, -60, -60], 100, 100)!;
+    const numbers = (trace.line.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number);
+    const ys = numbers.filter((_, index) => index % 2 === 1);
+    expect(Math.min(...ys)).toBeGreaterThanOrEqual(12);
+    expect(Math.max(...ys)).toBeLessThanOrEqual(88);
+  });
+
+  test('ignores non-finite and missing readings', () => {
+    const trace = signalTrace([-60, Number.NaN, null, undefined, -70])!;
+    expect(trace.line.startsWith('M ')).toBe(true);
+    expect(trace.line).not.toContain('NaN');
   });
 });
 
