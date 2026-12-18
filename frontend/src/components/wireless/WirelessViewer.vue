@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  import { computed, onMounted, onUnmounted, ref } from 'vue';
+  import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
   import { store } from '@/store';
   import type {
     ObservationDecision,
@@ -39,6 +39,8 @@
   const pending = ref<Set<string>>(new Set());
   const openSources = ref<Set<string>>(new Set());
   const sortOptions = Object.keys(OBSERVATION_SORT_LABELS) as ObservationSortMode[];
+  const detailPane = ref<HTMLElement | null>(null);
+  const listPane = ref<HTMLElement | null>(null);
 
   const {
     facetSelection,
@@ -162,6 +164,24 @@
     }
     clearSelection();
   }
+
+  // The list and detail views swap in place, so move focus with the view rather than leaving
+  // it on a detached row/button. Only the selected key is watched: live snapshot object updates
+  // must not keep stealing focus while the operator reads the detail.
+  watch(
+    () => selected.value?.key ?? null,
+    async (key, previous) => {
+      await nextTick();
+      if (key) {
+        detailPane.value?.focus({ preventScroll: true });
+        detailPane.value?.scrollIntoView({ block: 'start' });
+      } else if (previous) {
+        listPane.value?.focus({ preventScroll: true });
+        listPane.value?.scrollIntoView({ block: 'start' });
+      }
+    },
+  );
+
   onMounted(() => {
     window.addEventListener('keydown', onKeydown);
     if (!store.getters['integrations/instanceForProviderKey'](OBSERVATION_PROVIDER_KEY)) {
@@ -276,56 +296,78 @@
         </span>
       </p>
 
-      <div class="wireless-viewer__toolbar">
-        <UiButton :variant="paused ? 'primary' : 'default'" :aria-pressed="paused" @click="togglePause">
-          {{ paused ? 'Resume updates' : 'Pause updates' }}
-        </UiButton>
-        <span v-if="paused" class="wireless-viewer__paused" role="status">Frozen</span>
-        <span class="wireless-viewer__count">
-          {{ visible.length }} of {{ stableIdentities.length }} stable devices shown
-        </span>
-        <label class="wireless-viewer__sort">
-          <span>Sort</span>
-          <select v-model="sortMode" aria-label="Sort devices">
-            <option v-for="option in sortOptions" :key="option" :value="option">
-              {{ OBSERVATION_SORT_LABELS[option] }}
-            </option>
-          </select>
-        </label>
-      </div>
+      <section
+        v-if="selected"
+        ref="detailPane"
+        class="wireless-viewer__detail"
+        aria-label="Device detail"
+        tabindex="-1"
+      >
+        <ObservationFocus
+          :identity="selected"
+          :pending="pending.has(selected.summaryKey || selected.key)"
+          :now="now"
+          @decide="decide"
+          @label="saveLabel"
+          @clear="clearSelection"
+        />
+      </section>
 
-      <p v-if="selectionLost" class="wireless-viewer__notice" role="status">
-        That identity has not been heard recently, so it left the list.
-        <button type="button" class="wireless-viewer__link" @click="clearSelection">Show all</button>
-      </p>
+      <div v-show="!selected" class="wireless-viewer__list-view">
+        <div class="wireless-viewer__toolbar">
+          <UiButton :variant="paused ? 'primary' : 'default'" :aria-pressed="paused" @click="togglePause">
+            {{ paused ? 'Resume updates' : 'Pause updates' }}
+          </UiButton>
+          <span v-if="paused" class="wireless-viewer__paused" role="status">Frozen</span>
+          <span class="wireless-viewer__count">
+            {{ visible.length }} of {{ stableIdentities.length }} stable devices shown
+          </span>
+          <label class="wireless-viewer__sort">
+            <span>Sort</span>
+            <select v-model="sortMode" aria-label="Sort devices">
+              <option v-for="option in sortOptions" :key="option" :value="option">
+                {{ OBSERVATION_SORT_LABELS[option] }}
+              </option>
+            </select>
+          </label>
+        </div>
 
-      <ObservationFilters
-        :identities="stableIdentities"
-        :facets="facets"
-        :selected="facetSelection"
-        :only-new="onlyNew"
-        :range-band="rangeBand"
-        :class-filter="classFilter"
-        :class-options="classOptions"
-        :search="search"
-        :show-demoted="showDemoted"
-        :has-demoted="hasDemoted"
-        @update:selected="facetSelection = $event"
-        @update:only-new="onlyNew = $event"
-        @update:range-band="rangeBand = $event"
-        @update:class-filter="classFilter = $event"
-        @update:search="search = $event"
-        @update:show-demoted="showDemoted = $event"
-        @clear="clearFilters"
-      />
+        <p v-if="selectionLost" class="wireless-viewer__notice" role="status">
+          That identity has not been heard recently, so it left the list.
+          <button type="button" class="wireless-viewer__link" @click="clearSelection">Show all</button>
+        </p>
 
-      <p v-if="demotedCount > 0" class="wireless-viewer__demoted" role="status">
-        {{ demotedCount }} of {{ stableIdentities.length }} devices hidden — installed equipment that never moves.
-        <button type="button" class="wireless-viewer__link" @click="showDemoted = true">Show installed</button>
-      </p>
+        <ObservationFilters
+          :identities="stableIdentities"
+          :facets="facets"
+          :selected="facetSelection"
+          :only-new="onlyNew"
+          :range-band="rangeBand"
+          :class-filter="classFilter"
+          :class-options="classOptions"
+          :search="search"
+          :show-demoted="showDemoted"
+          :has-demoted="hasDemoted"
+          @update:selected="facetSelection = $event"
+          @update:only-new="onlyNew = $event"
+          @update:range-band="rangeBand = $event"
+          @update:class-filter="classFilter = $event"
+          @update:search="search = $event"
+          @update:show-demoted="showDemoted = $event"
+          @clear="clearFilters"
+        />
 
-      <div class="wireless-viewer__layout" :class="{ 'is-split': selected }">
-        <section class="wireless-viewer__list-pane" aria-label="Devices">
+        <p v-if="demotedCount > 0" class="wireless-viewer__demoted" role="status">
+          {{ demotedCount }} of {{ stableIdentities.length }} devices hidden — installed equipment that never moves.
+          <button type="button" class="wireless-viewer__link" @click="showDemoted = true">Show installed</button>
+        </p>
+
+        <section
+          ref="listPane"
+          class="wireless-viewer__list-pane"
+          aria-label="Devices"
+          tabindex="-1"
+        >
           <div class="wireless-viewer__list-head">
             <h2>Devices</h2>
             <span>Stable identities only</span>
@@ -333,7 +375,6 @@
           <ObservationGroupList
             :groups="grouped"
             :pending="pending"
-            :selected-key="selectedKey"
             :now="now"
             :empty-message="emptyMessage"
             @decide="decide"
@@ -358,17 +399,6 @@
             </div>
           </details>
         </section>
-
-        <aside v-if="selected" class="wireless-viewer__detail">
-          <ObservationFocus
-            :identity="selected"
-            :pending="pending.has(selected.summaryKey || selected.key)"
-            :now="now"
-            @decide="decide"
-            @label="saveLabel"
-            @clear="clearSelection"
-          />
-        </aside>
       </div>
     </template>
   </section>
@@ -613,15 +643,11 @@
     padding: 0.25rem 0.4rem;
   }
 
-  .wireless-viewer__layout {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr);
-    gap: 0.9rem;
-    align-items: start;
-  }
-
-  .wireless-viewer__layout.is-split {
-    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
+  .wireless-viewer__list-view {
+    display: flex;
+    flex-direction: column;
+    gap: 0.75rem;
+    min-width: 0;
   }
 
   .wireless-viewer__list-pane {
@@ -630,6 +656,19 @@
     background: var(--nh-surface);
     overflow: hidden;
     min-width: 0;
+    scroll-margin-top: calc(var(--nh-header-h) + 0.75rem);
+  }
+
+  .wireless-viewer__detail {
+    min-width: 0;
+    scroll-margin-top: calc(var(--nh-header-h) + 0.75rem);
+  }
+
+  .wireless-viewer__list-pane:focus-visible,
+  .wireless-viewer__detail:focus-visible {
+    outline: 2px solid var(--nh-accent);
+    outline-offset: 2px;
+    border-radius: var(--nh-radius-m);
   }
 
   .wireless-viewer__list-head {
@@ -689,15 +728,7 @@
     font-size: 0.66rem;
   }
 
-  .wireless-viewer__detail {
-    min-width: 0;
-  }
-
   @media (max-width: 1099px) {
-    .wireless-viewer__layout.is-split {
-      grid-template-columns: minmax(0, 1fr);
-    }
-
     .wireless-viewer__source-details {
       grid-template-columns: minmax(0, 1fr);
     }

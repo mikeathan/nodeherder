@@ -228,6 +228,12 @@ func parseMetadata(data []byte) adMetadata {
 					meta.hasIBeaconPower = true
 				}
 				meta.manufacturers = append(meta.manufacturers, record)
+				// Keep the first Apple Continuity type even when another company's
+				// manufacturer record precedes it in the packet.
+				if record.hasAppleType && !meta.hasAppleType {
+					meta.appleType = record.appleType
+					meta.hasAppleType = true
+				}
 				// Preserve the first manufacturer as the display/family hint while keeping
 				// every record above for extraction correctness. The two-byte prefix feeds
 				// the legacy family signature only; no full payload is retained.
@@ -239,8 +245,6 @@ func parseMetadata(data []byte) adMetadata {
 					meta.companyID = companyID
 					meta.hasCompany = true
 					meta.companyPrefix = append([]byte(nil), prefix...)
-					meta.appleType = record.appleType
-					meta.hasAppleType = record.hasAppleType
 				}
 			}
 		case adIncompleteUUID16, adCompleteUUID16:
@@ -388,6 +392,19 @@ func applyMetadata(identity *model.Identity, meta adMetadata) {
 	}
 	if identity.DeviceType == "" {
 		identity.DeviceType = inferDeviceType(identity.Kind, meta)
+	}
+	if len(identity.ServiceUUIDs) == 0 && len(meta.serviceUUIDs) > 0 {
+		serviceUUIDs := meta.serviceUUIDs
+		if len(serviceUUIDs) > maxServiceUUIDs {
+			serviceUUIDs = serviceUUIDs[:maxServiceUUIDs]
+		}
+		identity.ServiceUUIDs = append([]string(nil), serviceUUIDs...)
+	}
+	if identity.Appearance == 0 && meta.hasAppearance {
+		identity.Appearance = meta.appearance
+	}
+	if identity.AppleType == 0 && meta.hasAppleType {
+		identity.AppleType = meta.appleType
 	}
 	if identity.Family == "" {
 		if identity.Kind == model.KindIBeacon || identity.Kind == model.KindEddystone {

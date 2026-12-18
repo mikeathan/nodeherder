@@ -14,6 +14,11 @@ import {
   identityTitle,
   deviceTypeLabel,
   identityDecisionKey,
+  identityIdentifier,
+  identityMetadataHints,
+  appearanceLabel,
+  appleContinuityLabel,
+  serviceUUIDLabel,
   trendDeltaText,
   isRecentArrival,
   snapshotSummary,
@@ -132,6 +137,109 @@ describe('identityTitle', () => {
     expect(trendDeltaText('receding', -4)).toBe('signal −4.0 dB');
     expect(trendDeltaText('steady', 1)).toBe('');
     expect(trendDeltaText('approaching', undefined)).toBe('');
+  });
+});
+
+describe('identityIdentifier', () => {
+  test('strips the addr prefix for Bluetooth addresses', () => {
+    expect(identityIdentifier(identity({ key: 'addr:aa:bb:cc:dd:ee:01' }))).toEqual({
+      label: 'Bluetooth address',
+      value: 'aa:bb:cc:dd:ee:01',
+    });
+  });
+
+  test('renders full iBeacon UUID, major and minor and shortens only compact rows', () => {
+    const beacon = identity({
+      kind: 'ibeacon',
+      key: 'ibeacon:2f234454-cf6d-4a0f-adf2-f4911ba9ffa6:1:2',
+    });
+    expect(identityIdentifier(beacon)).toEqual({
+      label: 'iBeacon ID',
+      value: 'UUID 2f234454-cf6d-4a0f-adf2-f4911ba9ffa6 · major 1 · minor 2',
+    });
+    expect(identityIdentifier(beacon, { compact: true })).toEqual({
+      label: 'iBeacon ID',
+      value: 'UUID 2f234454…ffa6 · major 1 · minor 2',
+    });
+  });
+
+  test('renders Eddystone namespace and instance with compact shortening', () => {
+    const beacon = identity({
+      kind: 'eddystone',
+      key: 'eddystone:00112233445566778899:abcdabcdabcd',
+    });
+    expect(identityIdentifier(beacon)).toEqual({
+      label: 'Eddystone ID',
+      value: 'namespace 00112233445566778899 · instance abcdabcdabcd',
+    });
+    expect(identityIdentifier(beacon, { compact: true })).toEqual({
+      label: 'Eddystone ID',
+      value: 'namespace 00112233…8899 · instance abcd…abcd',
+    });
+  });
+
+  test('falls back to the raw key for unknown shapes rather than inventing one', () => {
+    expect(identityIdentifier(identity({ key: 'future:opaque-id' }))).toEqual({
+      label: 'Device key',
+      value: 'future:opaque-id',
+    });
+    expect(identityIdentifier(identity({ key: 'ibeacon:broken' }))).toEqual({
+      label: 'Device key',
+      value: 'ibeacon:broken',
+    });
+  });
+});
+
+describe('device metadata labels', () => {
+  test('maps known GATT service UUIDs and keeps readable fallbacks', () => {
+    expect(serviceUUIDLabel('180D')).toBe('Heart rate');
+    expect(serviceUUIDLabel('180f')).toBe('Battery');
+    expect(serviceUUIDLabel('0000180d-0000-1000-8000-00805f9b34fb')).toBe('Heart rate');
+    expect(serviceUUIDLabel('0000180F')).toBe('Battery');
+    expect(serviceUUIDLabel('FE2C')).toBe('Fast Pair');
+    expect(serviceUUIDLabel('FEAA')).toBe('Eddystone');
+    expect(serviceUUIDLabel('ABCD')).toBe('Service 0xABCD');
+    expect(serviceUUIDLabel('12345678-1234-5678-1234-56789abcdef0')).toBe(
+      '12345678-1234-5678-1234-56789ABCDEF0',
+    );
+    expect(serviceUUIDLabel('')).toBe('');
+  });
+
+  test('maps appearance values through exact names and category fallback', () => {
+    expect(appearanceLabel(0x00c1)).toBe('Sports watch');
+    expect(appearanceLabel(0x00c2)).toBe('Smartwatch');
+    expect(appearanceLabel(0x03c1)).toBe('Keyboard');
+    expect(appearanceLabel(0x0040)).toBe('Phone');
+    expect(appearanceLabel(0x0083)).toBe('Laptop');
+    expect(appearanceLabel(0x0540)).toBe('Sensor');
+    expect(appearanceLabel(0x1234)).toBe('Appearance 0x1234');
+    expect(appearanceLabel(0)).toBe('');
+    expect(appearanceLabel(undefined)).toBe('');
+  });
+
+  test('maps Apple continuity message types to readable labels with hex fallback', () => {
+    expect(appleContinuityLabel(0x07)).toBe('Proximity pairing');
+    expect(appleContinuityLabel(0x0c)).toBe('Handoff');
+    expect(appleContinuityLabel(0x10)).toBe('Nearby info');
+    expect(appleContinuityLabel(0x12)).toBe('Find My');
+    expect(appleContinuityLabel(0x7a)).toBe('Apple message 0x7A');
+    expect(appleContinuityLabel(0)).toBe('');
+    expect(appleContinuityLabel(undefined)).toBe('');
+  });
+
+  test('builds compact list hints only from present metadata', () => {
+    expect(
+      identityMetadataHints({
+        kind: 'adv',
+        serviceUUIDs: ['180D', '180F'],
+        appearance: 0x00c1,
+        appleType: 0x10,
+      }),
+    ).toEqual(['Nearby info', 'Sports watch', 'Heart rate, Battery']);
+    expect(identityMetadataHints({ kind: 'ibeacon', serviceUUIDs: ['FEAA'], appleType: 0x02 })).toEqual([
+      'Eddystone',
+    ]);
+    expect(identityMetadataHints({ kind: 'adv' })).toEqual([]);
   });
 });
 

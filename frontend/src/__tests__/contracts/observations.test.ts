@@ -131,12 +131,18 @@ describe('parseObservationSnapshot', () => {
     Object.assign(identity, {
       vendorName: 'Apple',
       deviceType: 'phone',
+      serviceUUIDs: ['180D', '180F'],
+      appearance: 0x00c1,
+      appleType: 0x10,
       family: 'abc123def456',
       summaryKey: 'fam:abc123def456',
     });
     const parsed = parseObservationSnapshot(payload);
     expect(parsed?.identities[0].vendorName).toBe('Apple');
     expect(parsed?.identities[0].deviceType).toBe('phone');
+    expect(parsed?.identities[0].serviceUUIDs).toEqual(['180D', '180F']);
+    expect(parsed?.identities[0].appearance).toBe(0x00c1);
+    expect(parsed?.identities[0].appleType).toBe(0x10);
     expect(parsed?.identities[0].family).toBe('abc123def456');
     expect(parsed?.identities[0].summaryKey).toBe('fam:abc123def456');
   });
@@ -145,6 +151,20 @@ describe('parseObservationSnapshot', () => {
     for (const field of ['vendorName', 'deviceType', 'family', 'summaryKey']) {
       const payload = validSnapshot();
       Object.assign((payload.identities as Record<string, unknown>[])[0], { [field]: 42 });
+      expect(parseObservationSnapshot(payload)).toBeNull();
+    }
+    for (const [field, value] of [
+      ['serviceUUIDs', '180D'],
+      ['serviceUUIDs', ['']],
+      ['serviceUUIDs', Array.from({ length: 17 }, () => '180D')],
+      ['appearance', -1],
+      ['appearance', 0x10000],
+      ['appearance', 1.5],
+      ['appleType', 256],
+      ['appleType', '0x10'],
+    ] as const) {
+      const payload = validSnapshot();
+      Object.assign((payload.identities as Record<string, unknown>[])[0], { [field]: value });
       expect(parseObservationSnapshot(payload)).toBeNull();
     }
   });

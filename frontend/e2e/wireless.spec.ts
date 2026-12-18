@@ -74,35 +74,77 @@ test.describe('wireless viewer', () => {
     await expect(page.locator('.wireless-viewer__anon')).toContainText(/not devices/);
   });
 
-  test('selecting a device opens detail without hiding the list; Escape and All devices clear it', async ({ page }) => {
+  test('selecting a device opens detail as the main page; Back and Escape return to the list', async ({ page }) => {
     await signIn(page, '/wireless');
     const list = page.locator('.observation-groups');
-    await list.getByRole('button', { name: /^Isolate Front door tag, / }).click();
+    await expect(list.locator('.observation-row').filter({ hasText: 'Front door tag' })).toContainText(
+      '2f234454…ffa6',
+    );
+    await expect(list.locator('.observation-row').filter({ hasText: 'Hallway tracker' })).toContainText(
+      'aa:bb:cc:dd:ee:01',
+    );
+    await expect(list.locator('.observation-row').filter({ hasText: 'Hallway tracker' })).toContainText(
+      'Sports watch',
+    );
+    await list.getByRole('button', { name: /^Open details for Front door tag, iBeacon / }).click();
 
-    const detail = page.locator('.observation-focus');
+    const detailPane = page.locator('.wireless-viewer__detail');
+    const detail = detailPane.locator('.observation-focus');
+    await expect(detailPane).toBeVisible();
+    await expect(detailPane).toBeFocused();
     await expect(detail).toBeVisible();
     await expect(detail.getByRole('heading', { name: 'Front door tag' })).toBeVisible();
+    await expect(detail).toContainText('2f234454-cf6d-4a0f-adf2-f4911ba9ffa6');
+    await expect(detail).toContainText('Technical ID');
+    await expect(detail).toContainText('ibeacon:2f234454-cf6d-4a0f-adf2-f4911ba9ffa6:1:2');
+    await expect(detail).toContainText('First seen');
     await expect(detail.getByText(/Single receiver estimates range from signal strength only/)).toBeVisible();
     await expect(detail.locator('.observation-focus__gauge')).toBeVisible();
     await expect(detail.locator('.observation-focus__facts')).toContainText('Smoothed');
-    await expect(list.locator('.observation-row')).toHaveCount(10);
+
+    // The list, filters and toolbar are hidden while the main-page detail is shown.
+    await expect(list).not.toBeVisible();
+    await expect(page.locator('.observation-filters')).not.toBeVisible();
+    await expect(page.locator('.wireless-viewer__toolbar')).not.toBeVisible();
 
     await page.keyboard.press('Escape');
-    await expect(detail).toHaveCount(0);
+    await expect(detailPane).toHaveCount(0);
+    await expect(list).toBeVisible();
+    await expect(page.locator('.wireless-viewer__list-pane')).toBeFocused();
 
-    await list.getByRole('button', { name: /^Isolate Front door tag, / }).click();
-    await page.getByRole('button', { name: '‹ All devices', exact: true }).click();
-    await expect(detail).toHaveCount(0);
+    await list.getByRole('button', { name: /^Open details for Front door tag, / }).click();
+    await page.getByRole('button', { name: 'Back to devices', exact: true }).click();
+    await expect(detailPane).toHaveCount(0);
+    await expect(list).toBeVisible();
+  });
+
+  test('returning from detail preserves list search, sort and filters', async ({ page }) => {
+    await resetMockState(page);
+    await signIn(page, '/wireless');
+    await revealFilters(page);
+    await page.getByPlaceholder('Name, address or vendor').fill('Hallway tracker');
+    await page.getByLabel('Sort devices').selectOption('name');
+    const list = page.locator('.observation-groups');
+    await list.getByRole('button', { name: /^Open details for Hallway tracker, Bluetooth address aa:bb:cc:dd:ee:01/ }).click();
+    await page.getByRole('button', { name: 'Back to devices', exact: true }).click();
+    await expect(page.getByPlaceholder('Name, address or vendor')).toHaveValue('Hallway tracker');
+    await expect(page.getByLabel('Sort devices')).toHaveValue('name');
+    await expect(list.getByText('Hallway tracker')).toBeVisible();
+    await expect(list.getByText('Front door tag')).toHaveCount(0);
   });
 
   test('unknown range explains why instead of inventing metres', async ({ page }) => {
     await signIn(page, '/wireless');
     const list = page.locator('.observation-groups');
-    await list.getByRole('button', { name: /^Isolate Hallway tracker, / }).click();
+    await list.getByRole('button', { name: /^Open details for Hallway tracker, / }).click();
     const detail = page.locator('.observation-focus');
     await expect(detail.locator('.observation-focus__value')).toHaveText('Range unknown');
     await expect(detail.getByText(/Needs at least 3 fresh readings/)).toBeVisible();
     await expect(detail.getByText(/Single receiver estimates range from signal strength only/)).toBeVisible();
+    await expect(detail).toContainText('Appearance');
+    await expect(detail).toContainText('Sports watch');
+    await expect(detail).toContainText('Services');
+    await expect(detail).toContainText('Heart rate · Battery');
   });
 
   test('filters isolate devices by search, class, range band, status and friendly vendor', async ({ page }) => {
@@ -180,11 +222,13 @@ test.describe('wireless viewer', () => {
     await resetMockState(page);
     await signIn(page, '/wireless');
     const list = page.locator('.observation-groups');
-    await list.getByRole('button', { name: /^Isolate Hallway tracker, / }).click();
+    await list.getByRole('button', { name: /^Open details for Hallway tracker, / }).click();
     const detail = page.locator('.observation-focus');
     const label = detail.getByLabel('Operator label');
     await label.fill('Kitchen tracker');
     await detail.getByRole('button', { name: 'Save', exact: true }).click();
+    await expect(detail.getByRole('heading', { name: 'Kitchen tracker' })).toBeVisible();
+    await detail.getByRole('button', { name: 'Back to devices', exact: true }).click();
     await expect(list.getByText('Kitchen tracker')).toBeVisible();
   });
 
@@ -199,7 +243,7 @@ test.describe('wireless viewer', () => {
     await resetMockState(page);
     await signIn(page, '/wireless');
     const list = page.locator('.observation-groups');
-    await list.getByRole('button', { name: /^Isolate Hallway tracker, / }).click();
+    await list.getByRole('button', { name: /^Open details for Hallway tracker, / }).click();
     const detail = page.locator('.observation-focus');
     const label = detail.getByLabel('Operator label');
     await label.fill('Draft name');
@@ -208,7 +252,7 @@ test.describe('wireless viewer', () => {
     await expect(label).toHaveValue('Draft name');
   });
 
-  test('layout fits at desktop and phone widths without overflow', { tag: '@responsive' }, async ({ page }) => {
+  test('layout fits at desktop and phone widths in list and detail views without overflow', { tag: '@responsive' }, async ({ page }) => {
     for (const viewport of [
       { width: 1280, height: 800 },
       { width: 390, height: 844 },
@@ -216,11 +260,22 @@ test.describe('wireless viewer', () => {
       await page.setViewportSize(viewport);
       await signIn(page, '/wireless');
       await revealFilters(page);
-      const overflow = await page.evaluate(
+      const listOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );
-      expect(overflow, `horizontal overflow at ${viewport.width}px`).toBeLessThanOrEqual(1);
+      expect(listOverflow, `list horizontal overflow at ${viewport.width}px`).toBeLessThanOrEqual(1);
       await expect(page.locator('.observation-filters')).toBeVisible();
+
+      await page.locator('.observation-row').filter({ hasText: 'Front door tag' }).locator('.observation-row__main').click();
+      await expect(page.locator('.wireless-viewer__detail')).toBeVisible();
+      const detailOverflow = await page.evaluate(
+        () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
+      );
+      expect(detailOverflow, `detail horizontal overflow at ${viewport.width}px`).toBeLessThanOrEqual(1);
+      await expect(page.getByRole('button', { name: 'Back to devices', exact: true })).toBeVisible();
+      await page.getByRole('button', { name: 'Back to devices', exact: true }).click();
+      await expect(page.locator('.wireless-viewer__detail')).toHaveCount(0);
+      await expect(page.locator('.observation-filters__fields')).toBeVisible();
     }
   });
 

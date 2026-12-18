@@ -66,6 +66,13 @@ type IdentityView struct {
 	VendorName string `json:"vendorName,omitempty"`
 	// DeviceType is a coarse advisory type inferred from advertisement hints.
 	DeviceType string `json:"deviceType,omitempty"`
+	// ServiceUUIDs are canonical GATT service UUIDs advertised by the device, bounded and
+	// deduplicated. Advisory presentation metadata; never raw advertisement payload bytes.
+	ServiceUUIDs []string `json:"serviceUUIDs,omitempty"`
+	// Appearance is the advertised GATT appearance value, or zero when unknown.
+	Appearance uint16 `json:"appearance,omitempty"`
+	// AppleType is the first Apple Continuity message type byte, or zero when unknown.
+	AppleType uint8 `json:"appleType,omitempty"`
 	// Family groups rotating addresses with the same normalised advertisement signature.
 	Family string `json:"family,omitempty"`
 	// SummaryKey is the stored-evidence key for this identity: the family key for rotating

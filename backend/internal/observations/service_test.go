@@ -2,7 +2,7 @@ package observations
 
 import (
 	"context"
-
+	"fmt"
 	"testing"
 	"time"
 
@@ -880,7 +880,15 @@ func TestSplitFrameMetadataEnrichesExistingIdentity(t *testing.T) {
 		Identity: model.Identity{
 			Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true,
 			Vendor: 0x004C, VendorName: "Apple", DeviceType: model.DeviceTypePhone, Family: "fam-1",
-			Label: "Complete Later Name", LabelComplete: true,
+			ServiceUUIDs: []string{"180D"},
+			Label:        "Complete Later Name", LabelComplete: true,
+		},
+	})
+	service.record(model.Observation{
+		Source: "ble-1", RSSI: -64, ObservedAt: clock.Now(),
+		Identity: model.Identity{
+			Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true,
+			ServiceUUIDs: []string{"180D", "180F"}, Appearance: 0x00C0, AppleType: appleContinuityNearby,
 		},
 	})
 
@@ -892,6 +900,74 @@ func TestSplitFrameMetadataEnrichesExistingIdentity(t *testing.T) {
 	if identity.VendorName != "Apple" || identity.DeviceType != model.DeviceTypePhone ||
 		identity.Family != "fam-1" || identity.Label != "Complete Later Name" {
 		t.Fatalf("enriched identity = %+v", identity)
+	}
+	if len(identity.ServiceUUIDs) != 2 || identity.ServiceUUIDs[0] != "180D" || identity.ServiceUUIDs[1] != "180F" {
+		t.Fatalf("serviceUUIDs = %v, want [180D 180F]", identity.ServiceUUIDs)
+	}
+	if identity.Appearance != 0x00C0 || identity.AppleType != appleContinuityNearby {
+		t.Fatalf("appearance/appleType = %#x/%#x, want 0x00C0/%#x",
+			identity.Appearance, identity.AppleType, appleContinuityNearby)
+	}
+}
+
+func TestMetadataEnrichmentPublishesSnapshotChange(t *testing.T) {
+	clock := newFakeClock()
+	var published []model.Snapshot
+	service := NewService(Deps{
+		Store:   &recordingStore{},
+		Clock:   clock,
+		Publish: func(s model.Snapshot) { published = append(published, s) },
+	})
+	service.RegisterSource("ble-1", "Hallway", nil, nil)
+
+	service.record(model.Observation{
+		Source: "ble-1", RSSI: -62, ObservedAt: clock.Now(),
+		Identity: model.Identity{
+			Key: "addr:aa:bb:cc:dd:ee:02", Kind: model.KindAdvertisement, Stable: true,
+		},
+	})
+	service.flush()
+	before := snapshotSignature(service.Snapshot(), false)
+
+	service.record(model.Observation{
+		Source: "ble-1", RSSI: -63, ObservedAt: clock.Now(),
+		Identity: model.Identity{
+			Key: "addr:aa:bb:cc:dd:ee:02", Kind: model.KindAdvertisement, Stable: true,
+			ServiceUUIDs: []string{"180D", "180F"}, Appearance: 0x00C0, AppleType: appleContinuityNearby,
+		},
+	})
+	after := snapshotSignature(service.Snapshot(), false)
+	if before == after {
+		t.Fatal("metadata enrichment did not change the snapshot signature")
+	}
+	clock.Advance(time.Second)
+	service.flush()
+	if len(published) != 2 {
+		t.Fatalf("published %d snapshots, want 2 after metadata enrichment", len(published))
+	}
+	identity := published[1].Identities[0]
+	if len(identity.ServiceUUIDs) != 2 || identity.Appearance != 0x00C0 ||
+		identity.AppleType != appleContinuityNearby {
+		t.Fatalf("enriched metadata = %+v, want service UUIDs and appearance/appleType", identity)
+	}
+}
+
+func TestMergeServiceUUIDsBoundsAndDeduplicates(t *testing.T) {
+	current := []string{"180F", "180D"}
+	incoming := []string{"180D"}
+	for i := 0; i < 25; i++ {
+		incoming = append(incoming, fmt.Sprintf("18%02X", i))
+	}
+	merged := mergeServiceUUIDs(current, incoming)
+	if len(merged) != maxServiceUUIDs {
+		t.Fatalf("merged count = %d, want bounded %d", len(merged), maxServiceUUIDs)
+	}
+	seen := make(map[string]struct{}, len(merged))
+	for _, uuid := range merged {
+		if _, duplicate := seen[uuid]; duplicate {
+			t.Fatalf("duplicate UUID in merged list: %v", merged)
+		}
+		seen[uuid] = struct{}{}
 	}
 }
 

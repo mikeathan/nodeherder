@@ -21,8 +21,6 @@
     }[];
     /** Identity keys with a save in flight, so their controls report progress. */
     pending: ReadonlySet<string>;
-    /** Currently isolated identity, so the row can be marked. */
-    selectedKey?: string | null;
     /** Current time in milliseconds, shared by every row's relative label. */
     now: number;
     /** Explanation shown when filters leave nothing to render. */
@@ -71,7 +69,6 @@
           :key="identity.key"
           :identity="identity"
           :pending="props.pending.has(identityDecisionKey(identity))"
-          :selected="props.selectedKey === identity.key"
           :now="props.now"
           @decide="(key, decision) => emit('decide', key, decision)"
           @select="(key) => emit('select', key)"
