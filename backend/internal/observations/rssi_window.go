@@ -103,7 +103,7 @@ func (w *RSSIWindow) Summary(now time.Time) RSSISummary {
 	readings := make([]rssiReading, len(fresh))
 	for index, sample := range fresh {
 		values[index] = float64(sample.RSSI)
-		readings[index] = rssiReading{RSSI: sample.RSSI, At: sample.At}
+		readings[index] = rssiReading(sample)
 	}
 	summary.Smoothed = medianFloat(values)
 	summary.DispersionDB = medianAbsoluteDeviation(values, summary.Smoothed)

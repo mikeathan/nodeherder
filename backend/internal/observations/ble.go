@@ -202,7 +202,7 @@ func parseMetadata(data []byte) adMetadata {
 			}
 		case adTxPowerLevel:
 			if len(payload) >= 1 {
-				meta.txPowerDBm = int(int8(payload[0]))
+				meta.txPowerDBm = signedByte(payload[0])
 				meta.hasTxPower = true
 			}
 		case adManufacturerData:
@@ -217,7 +217,7 @@ func parseMetadata(data []byte) adMetadata {
 				if companyID == companyApple && len(body) >= int(ibeaconMeasuredPowerMinBytes) &&
 					body[0] == ibeaconType && body[1] == ibeaconLength {
 					record.hasBeaconPower = true
-					record.beaconMeasuredPowerDBm = int(int8(body[22]))
+					record.beaconMeasuredPowerDBm = signedByte(body[22])
 					meta.ibeaconPowerDBm = record.beaconMeasuredPowerDBm
 					meta.hasIBeaconPower = true
 				}
@@ -305,8 +305,16 @@ func parseEddystoneTxPower(meta *adMetadata, body []byte) {
 	if len(body) < eddystoneUIDMinBytes || body[0] != 0x00 {
 		return
 	}
-	meta.eddystonePowerDBm = int(int8(body[1]))
+	meta.eddystonePowerDBm = signedByte(body[1])
 	meta.hasEddystonePower = true
+}
+
+// signedByte decodes a one-byte two's-complement field (BLE TX power) as an int.
+func signedByte(value byte) int {
+	if value&0x80 != 0 {
+		return int(value) - 256
+	}
+	return int(value)
 }
 
 // dedupeStrings removes adjacent duplicates from a sorted slice in place.
