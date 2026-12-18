@@ -1,0 +1,283 @@
+{
+  "limits": {
+    "minRssi": -120,
+    "maxRssi": -1,
+    "minTxPowerAt1m": -90,
+    "maxTxPowerAt1m": -30,
+    "minPathLossExponent": 1.5,
+    "maxPathLossExponent": 5.0,
+    "minRxOffsetDb": -30,
+    "maxRxOffsetDb": 30,
+    "jitterFloorDb": 3.0,
+    "uncertaintyK": 1.5,
+    "minSamplesForRange": 3,
+    "staleHorizonSeconds": 45,
+    "maxEffectiveSigmaDb": 20.0,
+    "windowSampleLimit": 20
+  },
+  "defaults": {
+    "txPowerAt1m": -59,
+    "pathLossExponent": 2.5,
+    "rxOffsetDb": 0
+  },
+  "distanceCases": [
+    {
+      "name": "one metre at reference",
+      "rssi": -59,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 0,
+      "distanceMetres": 1.0
+    },
+    {
+      "name": "ten dB weaker indoors",
+      "rssi": -69,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 0,
+      "distanceMetres": 2.51188643150958
+    },
+    {
+      "name": "positive receiver offset corrects a weak reader",
+      "rssi": -64,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 5,
+      "distanceMetres": 1.0
+    },
+    {
+      "name": "negative receiver offset corrects a strong reader",
+      "rssi": -69,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": -5,
+      "distanceMetres": 3.9810717055349722
+    },
+    {
+      "name": "denser environment exponent",
+      "rssi": -79,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 3.0,
+      "rxOffsetDb": 0,
+      "distanceMetres": 4.641588833612778
+    },
+    {
+      "name": "offset zero at reference",
+      "rssi": -59,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 0,
+      "distanceMetres": 1.0
+    }
+  ],
+  "invalidCases": [
+    {
+      "name": "missing zero",
+      "rssi": 0
+    },
+    {
+      "name": "protocol sentinel",
+      "rssi": -127
+    },
+    {
+      "name": "too weak",
+      "rssi": -121
+    },
+    {
+      "name": "positive rssi",
+      "rssi": 20
+    },
+    {
+      "name": "zero path loss",
+      "rssi": -69,
+      "pathLossExponent": 0
+    },
+    {
+      "name": "negative path loss",
+      "rssi": -69,
+      "pathLossExponent": -1
+    },
+    {
+      "name": "path loss too low",
+      "rssi": -69,
+      "pathLossExponent": 1.0
+    },
+    {
+      "name": "path loss too high",
+      "rssi": -69,
+      "pathLossExponent": 6.0
+    },
+    {
+      "name": "tx power too low",
+      "rssi": -69,
+      "txPowerAt1m": -100
+    },
+    {
+      "name": "tx power too high",
+      "rssi": -69,
+      "txPowerAt1m": -10
+    },
+    {
+      "name": "receiver offset too low",
+      "rssi": -69,
+      "rxOffsetDb": -40
+    },
+    {
+      "name": "receiver offset too high",
+      "rssi": -69,
+      "rxOffsetDb": 40
+    }
+  ],
+  "intervalCases": [
+    {
+      "name": "three dB sigma at two point five exponent",
+      "rssi": -69,
+      "sigmaDb": 3.0,
+      "k": 1.5,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 0,
+      "minMetres": 1.6595869074375607,
+      "maxMetres": 3.8018939632056115
+    },
+    {
+      "name": "six dB sigma widens interval",
+      "rssi": -69,
+      "sigmaDb": 6.0,
+      "k": 1.5,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 0,
+      "minMetres": 1.096478196143185,
+      "maxMetres": 5.7543993733715695
+    },
+    {
+      "name": "sigma with receiver offset",
+      "rssi": -69,
+      "sigmaDb": 3.0,
+      "k": 1.5,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 3.0,
+      "rxOffsetDb": -5,
+      "minMetres": 2.2387211385683394,
+      "maxMetres": 4.466835921509632
+    }
+  ],
+  "sigmaCases": [
+    {
+      "dispersionDb": 1.0,
+      "samples": 20,
+      "effectiveSigmaDb": 3.0
+    },
+    {
+      "dispersionDb": 12.0,
+      "samples": 4,
+      "effectiveSigmaDb": 6.0
+    },
+    {
+      "dispersionDb": 12.0,
+      "samples": 1,
+      "effectiveSigmaDb": 12.0
+    },
+    {
+      "dispersionDb": 0,
+      "samples": 0,
+      "effectiveSigmaDb": 3.0
+    },
+    {
+      "dispersionDb": 100.0,
+      "samples": 1,
+      "effectiveSigmaDb": 20.0
+    }
+  ],
+  "calibrationCases": [
+    {
+      "name": "derive path loss from ten metre reading",
+      "rssiAt1m": -59,
+      "rssiAtSecond": -79,
+      "secondDistanceMetres": 10,
+      "valid": true,
+      "pathLossExponent": 2.0
+    },
+    {
+      "name": "derive path loss from four metre reading",
+      "rssiAt1m": -59,
+      "rssiAtSecond": -78,
+      "secondDistanceMetres": 4,
+      "valid": true,
+      "pathLossExponent": 3.155831690142994
+    },
+    {
+      "name": "second distance one metre is degenerate",
+      "rssiAt1m": -59,
+      "rssiAtSecond": -79,
+      "secondDistanceMetres": 1,
+      "valid": false
+    },
+    {
+      "name": "stronger second reading is not a path loss",
+      "rssiAt1m": -59,
+      "rssiAtSecond": -50,
+      "secondDistanceMetres": 5,
+      "valid": false
+    },
+    {
+      "name": "derived exponent outside supported range",
+      "rssiAt1m": -59,
+      "rssiAtSecond": -60,
+      "secondDistanceMetres": 10,
+      "valid": false
+    }
+  ],
+  "offsetCases": [
+    {
+      "referenceRssi": -65,
+      "receiverRssi": -70,
+      "offsetDb": 5.0
+    },
+    {
+      "referenceRssi": -65,
+      "receiverRssi": -60,
+      "offsetDb": -5.0
+    },
+    {
+      "referenceRssi": -65,
+      "receiverRssi": -65,
+      "offsetDb": 0.0
+    }
+  ],
+  "boundaryCases": [
+    {
+      "name": "min rssi boundary",
+      "rssi": -120,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 0,
+      "distanceMetres": 275.4228703338166
+    },
+    {
+      "name": "max rssi boundary",
+      "rssi": -1,
+      "txPowerAt1m": -59,
+      "pathLossExponent": 2.5,
+      "rxOffsetDb": 0,
+      "distanceMetres": 0.004786300923226385
+    },
+    {
+      "name": "calibration lower bounds",
+      "rssi": -90,
+      "txPowerAt1m": -90,
+      "pathLossExponent": 1.5,
+      "rxOffsetDb": -30,
+      "distanceMetres": 100.0
+    },
+    {
+      "name": "calibration upper bounds",
+      "rssi": -30,
+      "txPowerAt1m": -30,
+      "pathLossExponent": 5,
+      "rxOffsetDb": 30,
+      "distanceMetres": 0.251188643150958
+    }
+  ]
+}
