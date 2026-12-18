@@ -571,6 +571,43 @@ func enrichIdentity(current *model.Identity, incoming model.Identity) {
 		current.Label = incoming.Label
 		current.LabelComplete = incoming.LabelComplete
 	}
+	if len(incoming.ServiceUUIDs) > 0 {
+		current.ServiceUUIDs = mergeServiceUUIDs(current.ServiceUUIDs, incoming.ServiceUUIDs)
+	}
+	if current.Appearance == 0 && incoming.Appearance != 0 {
+		current.Appearance = incoming.Appearance
+	}
+	if current.AppleType == 0 && incoming.AppleType != 0 {
+		current.AppleType = incoming.AppleType
+	}
+}
+
+// maxServiceUUIDs bounds the advisory service list carried in a snapshot. Real advertisers
+// expose a handful; capping prevents a hostile or noisy packet from bloating every broadcast.
+const maxServiceUUIDs = 16
+
+// mergeServiceUUIDs unions two sorted UUID lists, dropping blanks/duplicates and applying
+// the snapshot bound. Returns a new slice so the previous aggregate state is not mutated.
+func mergeServiceUUIDs(current, incoming []string) []string {
+	seen := make(map[string]struct{}, len(current)+len(incoming))
+	merged := make([]string, 0, min(maxServiceUUIDs, len(current)+len(incoming)))
+	for _, list := range [][]string{current, incoming} {
+		for _, uuid := range list {
+			if uuid == "" {
+				continue
+			}
+			if _, exists := seen[uuid]; exists {
+				continue
+			}
+			seen[uuid] = struct{}{}
+			merged = append(merged, uuid)
+		}
+	}
+	sort.Strings(merged)
+	if len(merged) > maxServiceUUIDs {
+		return merged[:maxServiceUUIDs]
+	}
+	return merged
 }
 
 // strongestSource returns the source whose reading currently describes the device.
@@ -783,6 +820,9 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 			Vendor:       current.identity.Vendor,
 			VendorName:   current.identity.VendorName,
 			DeviceType:   current.identity.DeviceType,
+			ServiceUUIDs: append([]string(nil), current.identity.ServiceUUIDs...),
+			Appearance:   current.identity.Appearance,
+			AppleType:    current.identity.AppleType,
 			Family:       current.identity.Family,
 			SummaryKey:   summaryKey,
 			Stable:       current.identity.Stable,
@@ -1100,6 +1140,13 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 		signature = append(signature, 0)
 		signature = append(signature, identity.DeviceType...)
 		signature = append(signature, 0)
+		for _, uuid := range identity.ServiceUUIDs {
+			signature = append(signature, uuid...)
+			signature = append(signature, 0)
+		}
+		signature = append(signature, 0)
+		signature = appendUint64(signature, uint64(identity.Appearance))
+		signature = append(signature, identity.AppleType)
 		signature = append(signature, identity.Family...)
 		signature = append(signature, 0)
 		signature = append(signature, identity.SummaryKey...)

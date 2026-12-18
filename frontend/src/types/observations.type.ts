@@ -71,6 +71,12 @@ export type ObservationIdentityView = {
   vendorName?: string;
   /** Coarse device type hint, e.g. beacon, phone, watch, audio, tracker. */
   deviceType?: string;
+  /** Canonical GATT service UUIDs advertised by the device, advisory and bounded. */
+  serviceUUIDs?: string[];
+  /** Advertised GATT appearance value (16-bit), or absent/zero when unknown. */
+  appearance?: number;
+  /** Apple Continuity message type byte, or absent/zero when not an Apple advert. */
+  appleType?: number;
   /** Opaque family token grouping rotating addresses with the same advertisement shape. */
   family?: string;
   /** Backend evidence key (family key for rotating identities, otherwise the identity key). */

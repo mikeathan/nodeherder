@@ -134,6 +134,7 @@ Generated from 125 spec directories on 2026-12-17.
 | 124 | [Integrations inventory layout and two-step setup](124-integrations-inventory-layout/spec.md) | Implemented (local checks passed; maintainer review pending) |
 | 126 | [Usable BLE observation classification, tracking and visualisation](126-wireless-observations-usability/spec.md) | Draft — implemented locally; verification recorded; maintainer review pending |
 | 127 | [Working one-proxy BLE detection, identity and range](127-wireless-ble-positioning/spec.md) | Draft — one-proxy detection/range/UI implemented locally; backend cleanup + 3x ESP32-S3 map deferred |
+| 128 | [Wireless device detail page and distinguishing identifiers](128-wireless-device-detail-and-identifiers/spec.md) | Draft — implemented locally; checks recorded; review pending |
 
 ## Notes
 

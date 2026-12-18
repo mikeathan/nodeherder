@@ -9,6 +9,8 @@
   import { ObservationDecisions } from '@/types/observations.type';
   import {
     identityDecisionKey,
+    identityIdentifier,
+    identityMetadataHints,
     identityTitle,
     seenLabel,
     trendDeltaText,
@@ -24,7 +26,6 @@
   const props = defineProps<{
     identity: ObservationIdentityView;
     pending: boolean;
-    selected: boolean;
     now: number;
   }>();
 
@@ -44,8 +45,12 @@
       : isValidRSSI(props.identity.rssi)
         ? props.identity.rssi
         : null;
+    const identifier = identityIdentifier(props.identity, { compact: true });
+    const hints = identityMetadataHints(props.identity);
     return {
       title: identityTitle(props.identity),
+      identifier,
+      hints: hints.join(' · '),
       trend,
       trendDelta:
         trend.label === 'Approaching' || trend.label === 'Receding'
@@ -54,6 +59,7 @@
       vendor: vendorLabel(props.identity),
       seen: seenLabel(props.identity.lastSeen, props.now),
       signal: reading,
+      accessibleName: `Open details for ${identityTitle(props.identity)}, ${identifier.label} ${identifier.value}, ${range.value.label}`,
     };
   });
 
@@ -61,12 +67,11 @@
 </script>
 
 <template>
-  <li class="observation-row" :class="{ 'is-selected': props.selected }">
+  <li class="observation-row">
     <button
       type="button"
       class="observation-row__main"
-      :aria-pressed="props.selected"
-      :aria-label="`Isolate ${view.title}, ${range.label}`"
+      :aria-label="view.accessibleName"
       @click="emit('select', props.identity.key)"
     >
       <span class="observation-row__identity">
@@ -80,6 +85,11 @@
           {{ props.identity.decision === ObservationDecisions.Known ? '✓ known' : '? untriaged' }}
         </span>
       </span>
+      <span class="observation-row__identifier" :title="`${view.identifier.label}: ${view.identifier.value}`">
+        <span class="observation-row__identifier-label">{{ view.identifier.label }}</span>
+        <span class="observation-row__identifier-value">{{ view.identifier.value }}</span>
+      </span>
+      <span v-if="view.hints" class="observation-row__hints">{{ view.hints }}</span>
       <span class="observation-row__meta">
         <span class="observation-row__band" :class="`is-${range.band}`">{{ range.label }}</span>
         <span class="observation-row__trend">
@@ -133,11 +143,6 @@
     border-bottom: 1px solid color-mix(in srgb, var(--nh-border) 55%, transparent);
   }
 
-  .observation-row.is-selected {
-    background: color-mix(in srgb, var(--nh-accent) 14%, transparent);
-    box-shadow: inset 3px 0 0 var(--nh-accent);
-  }
-
   .observation-row__main {
     display: flex;
     flex-direction: column;
@@ -184,6 +189,35 @@
 
   .observation-row__triage.is-unknown {
     color: var(--nh-warn-strong);
+  }
+
+  .observation-row__identifier {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.4rem;
+    min-width: 0;
+    font-size: 0.68rem;
+    line-height: 1.35;
+  }
+
+  .observation-row__identifier-label {
+    color: var(--nh-text-muted);
+    white-space: nowrap;
+  }
+
+  .observation-row__identifier-value {
+    font-family: var(--nh-font-mono);
+    color: var(--nh-text);
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .observation-row__hints {
+    color: var(--nh-text-muted);
+    font-size: 0.66rem;
+    line-height: 1.3;
+    overflow-wrap: anywhere;
   }
 
   .observation-row__meta {

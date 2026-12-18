@@ -195,6 +195,11 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
   };
   const vendorName = optionalText('vendorName', 80);
   const deviceType = optionalText('deviceType', 40);
+  const serviceUUIDs = parseOptionalStringList(raw.serviceUUIDs, 16, 64);
+  if (serviceUUIDs === null) return null;
+  const appearance = parseOptionalBoundedInteger(raw.appearance, 0, 0xffff);
+  const appleType = parseOptionalBoundedInteger(raw.appleType, 0, 0xff);
+  if (appearance === null || appleType === null) return null;
   const family = optionalText('family', 64);
   const summaryKey = optionalText('summaryKey', 256);
   if (vendorName === null || deviceType === null || family === null || summaryKey === null) return null;
@@ -204,6 +209,9 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
     vendor: vendor === null ? undefined : vendor,
     ...(vendorName ? { vendorName } : {}),
     ...(deviceType ? { deviceType } : {}),
+    ...(serviceUUIDs && serviceUUIDs.length > 0 ? { serviceUUIDs } : {}),
+    ...(appearance === undefined ? {} : { appearance }),
+    ...(appleType === undefined ? {} : { appleType }),
     ...(family ? { family } : {}),
     ...(summaryKey ? { summaryKey } : {}),
     stable: raw.stable,
@@ -221,6 +229,27 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
     ...(signal ? { signal } : {}),
     ...(classification ? { classification } : {}),
   };
+}
+
+/** Parse an optional bounded string list; absent/null means the field is omitted. */
+function parseOptionalStringList(raw: unknown, max: number, maxText: number): string[] | undefined | null {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw) || raw.length > max) return null;
+  const values: string[] = [];
+  for (const value of raw) {
+    const text = boundedString(value, maxText);
+    if (!text || !text.trim()) return null;
+    values.push(text.trim());
+  }
+  return values;
+}
+
+/** Parse an optional bounded integer; absent/null means omitted, invalid returns null. */
+function parseOptionalBoundedInteger(raw: unknown, min: number, max: number): number | undefined | null {
+  if (raw === undefined || raw === null) return undefined;
+  const value = finiteNumber(raw);
+  if (value === null || !Number.isInteger(value) || value < min || value > max) return null;
+  return value;
 }
 
 /**

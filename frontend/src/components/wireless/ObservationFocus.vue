@@ -1,7 +1,8 @@
 <script setup lang="ts">
   /*
-   * Detail panel for the selected stable identity. Range is displayed as a linear band with
-   * uncertainty and an explicit single-receiver caption, never as a bearing or 2D position.
+   * Detail view for the selected stable identity, shown as the main page content. Range is
+   * displayed as a linear band with uncertainty and an explicit single-receiver caption, never
+   * as a bearing or 2D position.
    */
   import { computed, ref, watch } from 'vue';
   import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
@@ -16,12 +17,16 @@
     isValidRSSI,
   } from '@/domain/observations/range';
   import {
+    appearanceLabel,
+    appleContinuityLabel,
     deviceTypeLabel,
     identityDecisionKey,
+    identityIdentifier,
     identityTitle,
     isProvisional,
     kindLabel,
     seenLabel,
+    serviceUUIDLabel,
     trendDeltaText,
     trendPresentation,
     vendorLabel,
@@ -45,6 +50,16 @@
   }>();
 
   const range = computed(() => summarizeIdentityRange(props.identity, props.now));
+  const identifier = computed(() => identityIdentifier(props.identity));
+  const services = computed(() =>
+    (props.identity.serviceUUIDs ?? []).map(serviceUUIDLabel).filter(Boolean).join(' · '),
+  );
+  const appearance = computed(() => appearanceLabel(props.identity.appearance));
+  const appleMessage = computed(() =>
+    props.identity.kind === 'ibeacon' || props.identity.kind === 'eddystone'
+      ? ''
+      : appleContinuityLabel(props.identity.appleType),
+  );
   const trend = computed(() => trendPresentation(props.identity.trend));
   const trendDelta = computed(() => trendDeltaText(props.identity.trend, props.identity.trendDeltaDb));
   const provisional = computed(() => isProvisional(props.identity.classification));
@@ -87,6 +102,17 @@
     return zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(parsed);
   }
 
+  function dateTime(value: string): string {
+    const parsed = new Date(value);
+    if (Number.isNaN(parsed.getTime())) return '—';
+    return zonedFormatter(timezone.value, {
+      month: 'short',
+      day: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(parsed);
+  }
+
   function signal(rssi: number | null | undefined): string {
     if (!isValidRSSI(rssi)) return '—';
     return `${rssi} dBm`;
@@ -110,9 +136,11 @@
 </script>
 
 <template>
-  <aside class="observation-focus" aria-labelledby="observation-focus-title">
+  <section class="observation-focus" aria-labelledby="observation-focus-title">
     <header class="observation-focus__header">
-      <UiButton size="sm" variant="ghost" @click="emit('clear')">‹ All devices</UiButton>
+      <UiButton size="sm" variant="ghost" @click="emit('clear')">
+        <span aria-hidden="true">‹</span> Back to devices
+      </UiButton>
       <span class="observation-focus__tag">stable</span>
     </header>
 
@@ -121,7 +149,10 @@
         <h2 id="observation-focus-title" class="observation-focus__title">
           {{ identityTitle(props.identity) }}
         </h2>
-        <p class="observation-focus__key">{{ props.identity.key }}</p>
+        <p class="observation-focus__key">
+          <span class="observation-focus__identifier-label">{{ identifier.label }}</span>
+          <span class="observation-focus__identifier-value">{{ identifier.value }}</span>
+        </p>
       </div>
       <span
         class="observation-focus__decision"
@@ -200,20 +231,25 @@
     </p>
 
     <dl class="observation-focus__facts">
-      <div><dt>Signal</dt><dd>{{ signal(props.identity.rssi) }}</dd></div>
-      <div><dt>Smoothed</dt><dd>{{ signal(props.identity.rssiSmoothed) }}</dd></div>
-      <div><dt>Samples</dt><dd>{{ range.samples }}</dd></div>
+      <div><dt>Latest signal</dt><dd>{{ signal(props.identity.rssi) }}</dd></div>
+      <div><dt>Smoothed signal</dt><dd>{{ signal(props.identity.rssiSmoothed) }}</dd></div>
+      <div><dt>Recent samples</dt><dd>{{ range.samples }}</dd></div>
       <div><dt>Freshness</dt><dd>{{ range.stale ? 'stale' : seenLabel(props.identity.lastSeen, props.now) }}</dd></div>
-      <div><dt>Packets</dt><dd>{{ props.identity.packets }}</dd></div>
+      <div><dt>Packets heard</dt><dd>{{ props.identity.packets }}</dd></div>
+      <div><dt>First seen</dt><dd>{{ dateTime(props.identity.firstSeen) }}</dd></div>
       <div><dt>Last seen</dt><dd>{{ time(props.identity.lastSeen) }}</dd></div>
       <div><dt>Vendor</dt><dd>{{ vendorLabel(props.identity) }}</dd></div>
       <div v-if="props.identity.deviceType"><dt>Type hint</dt><dd>{{ deviceTypeLabel(props.identity.deviceType) }}</dd></div>
+      <div v-if="appearance"><dt>Appearance</dt><dd>{{ appearance }}</dd></div>
+      <div v-if="appleMessage"><dt>Apple message</dt><dd>{{ appleMessage }}</dd></div>
+      <div v-if="services" class="observation-focus__fact--wide"><dt>Services</dt><dd>{{ services }}</dd></div>
       <div>
-        <dt>Calibration</dt>
+        <dt>Range calibration</dt>
         <dd>{{ DEFAULT_TX_POWER_AT_1M }} dBm · n {{ DEFAULT_PATH_LOSS_EXPONENT }} · offset {{ DEFAULT_RX_OFFSET_DB }} dB</dd>
       </div>
+      <div class="observation-focus__fact--wide"><dt>Technical ID</dt><dd>{{ props.identity.key }}</dd></div>
       <div v-for="reading in props.identity.sources" :key="reading.id">
-        <dt>From {{ reading.id }}</dt><dd>{{ signal(reading.rssi) }}</dd>
+        <dt>Reading from {{ reading.id }}</dt><dd>{{ signal(reading.rssi) }}</dd>
       </div>
     </dl>
 
@@ -256,7 +292,7 @@
       </UiButton>
       <span v-if="props.pending" class="observation-focus__pending" role="status">Saving…</span>
     </div>
-  </aside>
+  </section>
 </template>
 
 <style scoped>
@@ -302,6 +338,20 @@
     color: var(--nh-text-muted);
     font-size: 0.68rem;
     overflow-wrap: anywhere;
+  }
+
+  .observation-focus__key {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 0.15rem 0.4rem;
+  }
+
+  .observation-focus__identifier-value {
+    font-family: var(--nh-font-mono);
+    color: var(--nh-text);
+    font-size: 0.72rem;
+    font-weight: 500;
   }
 
   .observation-focus__decision {
@@ -412,11 +462,13 @@
   .observation-focus__class {
     display: flex;
     flex-direction: column;
+    align-items: flex-start;
     gap: 0.25rem;
   }
 
   .observation-focus__reason {
     margin: 0;
+    max-width: 72ch;
     font-size: 0.75rem;
     line-height: 1.4;
   }
@@ -461,7 +513,7 @@
 
   .observation-focus__facts {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(145px, 1fr));
     gap: 0.35rem;
     margin: 0;
   }
@@ -472,6 +524,10 @@
     padding: 0.4rem 0.5rem;
     background: var(--nh-surface-2);
     min-width: 0;
+  }
+
+  .observation-focus__facts > .observation-focus__fact--wide {
+    grid-column: 1 / -1;
   }
 
   .observation-focus__facts dt {

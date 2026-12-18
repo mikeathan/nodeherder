@@ -246,6 +246,9 @@ func TestResolveIdentityParsesMetadataAndFamily(t *testing.T) {
 	if first.DeviceType != model.DeviceTypePhone {
 		t.Fatalf("deviceType = %q, want phone hint", first.DeviceType)
 	}
+	if first.AppleType != appleContinuityNearby {
+		t.Fatalf("appleType = %#x, want %#x", first.AppleType, appleContinuityNearby)
+	}
 	if first.Family == "" {
 		t.Fatal("Family is empty for named Apple continuity advertisement")
 	}
@@ -287,6 +290,12 @@ func TestResolveIdentityParsesServiceUUIDAndAppearanceHints(t *testing.T) {
 	}
 	if identity.DeviceType != model.DeviceTypeAccessory {
 		t.Fatalf("deviceType = %q, want accessory from Fast Pair service data hint", identity.DeviceType)
+	}
+	if len(identity.ServiceUUIDs) != 1 || identity.ServiceUUIDs[0] != "FE2C" {
+		t.Fatalf("serviceUUIDs = %v, want [FE2C]", identity.ServiceUUIDs)
+	}
+	if identity.Appearance != 0x00C0 {
+		t.Fatalf("appearance = %#x, want 0x00C0", identity.Appearance)
 	}
 	if identity.Family == "" {
 		t.Fatal("Family is empty")
@@ -375,6 +384,24 @@ func TestParseMetadataDecodes128BitServiceUUIDsInCanonicalOrder(t *testing.T) {
 	}
 }
 
+func TestResolveIdentityBoundsAdvertisedServiceUUIDs(t *testing.T) {
+	payload := make([]byte, 0, 48)
+	for i := 0; i < 20; i++ {
+		payload = append(payload, byte(i), 0x18)
+	}
+	identity, _, ok := ResolveIdentity(Advertisement{
+		Address:     mustAddress(t, "aa:bb:cc:dd:ee:30"),
+		AddressType: AddressTypePublic,
+		Data:        buildAD([2][]byte{{adCompleteUUID16}, payload}),
+	})
+	if !ok {
+		t.Fatal("advertisement with service UUIDs produced no identity")
+	}
+	if len(identity.ServiceUUIDs) != maxServiceUUIDs {
+		t.Fatalf("serviceUUIDs count = %d, want bounded %d", len(identity.ServiceUUIDs), maxServiceUUIDs)
+	}
+}
+
 func TestParseMetadataDecodes32BitServiceDataAndDedupesUUIDs(t *testing.T) {
 	data := buildAD(
 		[2][]byte{{adServiceData32}, []byte{0x0F, 0x18, 0x00, 0x00, 0xAA}},
@@ -408,6 +435,18 @@ func TestParseMetadataExtractsIBeaconMeasuredPower(t *testing.T) {
 	if len(meta.manufacturers) != 1 || !meta.manufacturers[0].hasBeaconPower ||
 		meta.manufacturers[0].beaconMeasuredPowerDBm != -60 {
 		t.Fatalf("manufacturer record = %+v", meta.manufacturers)
+	}
+}
+
+func TestParseMetadataFindsAppleTypeAfterOtherManufacturer(t *testing.T) {
+	microsoft := buildAD([2][]byte{{adManufacturerData}, []byte{0x06, 0x00, 0xAA, 0xBB}})
+	apple := buildAD([2][]byte{{adManufacturerData}, []byte{0x4C, 0x00, appleContinuityNearby, 0x02, 0x11}})
+	meta := parseMetadata(append(microsoft, apple...))
+	if !meta.hasAppleType || meta.appleType != appleContinuityNearby {
+		t.Fatalf("appleType = %v/%#x, want true/%#x", meta.hasAppleType, meta.appleType, appleContinuityNearby)
+	}
+	if !meta.hasCompany || meta.companyID != 0x0006 {
+		t.Fatalf("primary company = %v/%#x, want true/0x0006", meta.hasCompany, meta.companyID)
 	}
 }
 

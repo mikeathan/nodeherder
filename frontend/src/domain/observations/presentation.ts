@@ -176,6 +176,290 @@ export function identityTitle(identity: ObservationIdentityView): string {
   return identity.key.length > 24 ? `${identity.key.slice(0, 24)}…` : identity.key;
 }
 
+/** Human-readable identifier derived from an identity key. */
+export type IdentityIdentifier = {
+  /** Short noun describing the identifier kind, e.g. "Bluetooth address". */
+  label: string;
+  /** Display value without the storage-only key prefix. */
+  value: string;
+};
+
+/** Shorten a long hex identifier in the middle while keeping both ends recognisable. */
+function middleEllipsis(value: string, head: number, tail: number): string {
+  if (value.length <= head + tail + 1) return value;
+  return `${value.slice(0, head)}…${value.slice(-tail)}`;
+}
+
+/**
+ * Render the stable identifier embedded in an identity key for display.
+ *
+ * Stable devices keep their address or beacon payload identifier in the key; showing it beside
+ * the title lets the operator tell same-vendor/same-type devices apart. Compact mode shortens
+ * long beacon UUIDs/namespaces for dense list rows while the detail view shows the full value.
+ * Unknown key shapes fall back to the raw key rather than hiding identity information.
+ */
+export function identityIdentifier(
+  identity: Pick<ObservationIdentityView, 'key'>,
+  options: { compact?: boolean } = {},
+): IdentityIdentifier {
+  const key = identity.key;
+  if (key.startsWith('addr:')) {
+    return { label: 'Bluetooth address', value: key.slice('addr:'.length) };
+  }
+  if (key.startsWith('ibeacon:')) {
+    const [uuid, major, minor] = key.slice('ibeacon:'.length).split(':');
+    if (uuid && major !== undefined && minor !== undefined) {
+      const shown = options.compact ? middleEllipsis(uuid, 8, 4) : uuid;
+      return { label: 'iBeacon ID', value: `UUID ${shown} · major ${major} · minor ${minor}` };
+    }
+  }
+  if (key.startsWith('eddystone:')) {
+    const [namespace, instance] = key.slice('eddystone:'.length).split(':');
+    if (namespace && instance) {
+      const shownNamespace = options.compact ? middleEllipsis(namespace, 8, 4) : namespace;
+      const shownInstance = options.compact ? middleEllipsis(instance, 4, 4) : instance;
+      return { label: 'Eddystone ID', value: `namespace ${shownNamespace} · instance ${shownInstance}` };
+    }
+  }
+  return { label: 'Device key', value: key };
+}
+
+/** Bluetooth SIG GATT service UUIDs mapped to operator-readable service names. */
+const SERVICE_UUID_LABELS: Readonly<Record<string, string>> = {
+  '1800': 'Generic access',
+  '1801': 'Generic attribute',
+  '1802': 'Immediate alert',
+  '1803': 'Link loss',
+  '1804': 'Tx power',
+  '1805': 'Current time',
+  '1806': 'Reference time',
+  '1807': 'Next DST change',
+  '1808': 'Glucose',
+  '1809': 'Health thermometer',
+  '180A': 'Device information',
+  '180D': 'Heart rate',
+  '180E': 'Phone alert status',
+  '180F': 'Battery',
+  '1810': 'Blood pressure',
+  '1811': 'Alert notification',
+  '1812': 'Human interface device',
+  '1813': 'Scan parameters',
+  '1814': 'Running speed & cadence',
+  '1815': 'Automation IO',
+  '1816': 'Cycling speed & cadence',
+  '1818': 'Cycling power',
+  '1819': 'Location & navigation',
+  '181A': 'Environmental sensing',
+  '181B': 'Body composition',
+  '181C': 'User data',
+  '181D': 'Weight scale',
+  '181E': 'Bond management',
+  '181F': 'Continuous glucose monitoring',
+  '1820': 'IP support',
+  '1821': 'Indoor positioning',
+  '1822': 'Pulse oximeter',
+  '1823': 'HTTP proxy',
+  '1824': 'Transport discovery',
+  '1825': 'Object transfer',
+  '1826': 'Fitness machine',
+  '1827': 'Mesh provisioning',
+  '1828': 'Mesh proxy',
+  '1829': 'Reconnection configuration',
+  '183A': 'Insulin delivery',
+  '183B': 'Binary sensor',
+  '183C': 'Emergency configuration',
+  '183D': 'Authorization control',
+  '183E': 'Physical activity monitor',
+  '183F': 'Elapsed time',
+  '1840': 'Health sensor',
+  '1843': 'Audio input control',
+  '1844': 'Volume control',
+  '1845': 'Volume offset control',
+  '1846': 'Coordinated set',
+  '1847': 'Device time',
+  '1848': 'Media control',
+  '1849': 'Generic media control',
+  '184A': 'Constant tone extension',
+  '184B': 'Telephone bearer',
+  '184C': 'Generic telephone bearer',
+  '184D': 'Microphone control',
+  '184E': 'Audio stream control',
+  '184F': 'Broadcast audio scan',
+  '1850': 'Published audio capabilities',
+  '1851': 'Basic audio announcement',
+  '1852': 'Broadcast audio announcement',
+  '1853': 'Common audio',
+  '1854': 'Hearing access',
+  '1855': 'Telephony & media audio',
+  '1856': 'Public broadcast announcement',
+  '1857': 'Electronic shelf label',
+  '1858': 'Gaming audio',
+  '1859': 'Mesh proxy solicitation',
+  '185A': 'Industrial measurement',
+  '185B': 'Ranging',
+  '185C': 'HID ISO',
+  '185D': 'Cookware',
+  '185E': 'Voice assistant',
+  '185F': 'Generic voice assistant',
+  '1860': 'Tire pressure monitoring',
+  'FE2C': 'Fast Pair',
+  'FEAA': 'Eddystone',
+};
+
+/**
+ * Human-readable label for one advertised service UUID.
+ *
+ * Known SIG services and common beacon/service UUIDs get friendly names; unknown values fall back
+ * to an explicit hex service label or the canonical 128-bit UUID, never an empty string.
+ */
+export function serviceUUIDLabel(uuid: string | undefined): string {
+  const normalized = (uuid ?? '').trim().toUpperCase();
+  if (!normalized) return '';
+  const known = SERVICE_UUID_LABELS[normalized];
+  if (known) return known;
+  const standard128 = /^0000([0-9A-F]{4})-0000-1000-8000-00805F9B34FB$/.exec(normalized);
+  if (standard128) return SERVICE_UUID_LABELS[standard128[1]!] ?? `Service 0x${standard128[1]}`;
+  const standard32 = /^0000([0-9A-F]{4})$/.exec(normalized);
+  if (standard32) return SERVICE_UUID_LABELS[standard32[1]!] ?? `Service 0x${standard32[1]}`;
+  if (/^[0-9A-F]{4}([0-9A-F]{4})?$/.test(normalized)) return `Service 0x${normalized}`;
+  return normalized;
+}
+
+/** Full GATT appearance values with familiar names before category fallback. */
+const APPEARANCE_VALUE_LABELS: Readonly<Record<number, string>> = {
+  0x0083: 'Laptop',
+  0x0087: 'Tablet',
+  0x00c1: 'Sports watch',
+  0x00c2: 'Smartwatch',
+  0x03c1: 'Keyboard',
+  0x03c2: 'Mouse',
+  0x03c4: 'Gamepad',
+  0x0546: 'Smoke sensor',
+};
+
+/** Bluetooth SIG GATT appearance categories (bits 15..6 of the appearance value). */
+const APPEARANCE_CATEGORY_LABELS: Readonly<Record<number, string>> = {
+  0x001: 'Phone',
+  0x002: 'Computer',
+  0x003: 'Watch',
+  0x004: 'Clock',
+  0x005: 'Display',
+  0x006: 'Remote control',
+  0x007: 'Glasses',
+  0x008: 'Tag',
+  0x009: 'Keyring',
+  0x00a: 'Media player',
+  0x00b: 'Barcode scanner',
+  0x00c: 'Thermometer',
+  0x00d: 'Heart rate sensor',
+  0x00e: 'Blood pressure monitor',
+  0x00f: 'Human interface device',
+  0x010: 'Glucose meter',
+  0x011: 'Running / walking sensor',
+  0x012: 'Cycling',
+  0x013: 'Control device',
+  0x014: 'Network device',
+  0x015: 'Sensor',
+  0x016: 'Light fixture',
+  0x017: 'Fan',
+  0x018: 'HVAC',
+  0x019: 'Air conditioning',
+  0x01a: 'Humidifier',
+  0x01b: 'Heating',
+  0x01c: 'Access control',
+  0x01d: 'Motorized device',
+  0x01e: 'Power device',
+  0x01f: 'Light source',
+  0x020: 'Window covering',
+  0x021: 'Audio sink',
+  0x022: 'Audio source',
+  0x023: 'Motorized vehicle',
+  0x024: 'Domestic appliance',
+  0x025: 'Wearable audio',
+  0x026: 'Aircraft',
+  0x027: 'AV equipment',
+  0x028: 'Display equipment',
+  0x029: 'Hearing aid',
+  0x02a: 'Gaming',
+  0x02b: 'Signage',
+  0x031: 'Pulse oximeter',
+  0x032: 'Weight scale',
+  0x033: 'Personal mobility',
+  0x034: 'Glucose monitor',
+  0x035: 'Insulin pump',
+  0x036: 'Medication delivery',
+  0x037: 'Spirometer',
+  0x051: 'Outdoor sports',
+  0x052: 'Industrial measurement',
+  0x053: 'Industrial tools',
+  0x054: 'Cookware',
+};
+
+/**
+ * Human-readable label for an advertised GATT appearance value.
+ *
+ * Returns an empty string when absent/unknown (zero); unknown non-zero values fall back to a
+ * readable category or raw hex value rather than disappearing.
+ */
+export function appearanceLabel(appearance: number | undefined): string {
+  if (typeof appearance !== 'number' || !Number.isInteger(appearance) || appearance <= 0) return '';
+  const exact = APPEARANCE_VALUE_LABELS[appearance];
+  if (exact) return exact;
+  const category = APPEARANCE_CATEGORY_LABELS[appearance >> 6];
+  if (category) return category;
+  return `Appearance 0x${appearance.toString(16).toUpperCase().padStart(4, '0')}`;
+}
+
+/** Apple Continuity message types (Type-Length-Value type byte) mapped to readable names. */
+const APPLE_TYPE_LABELS: Readonly<Record<number, string>> = {
+  0x02: 'iBeacon',
+  0x03: 'AirPrint',
+  0x05: 'AirDrop',
+  0x06: 'HomeKit',
+  0x07: 'Proximity pairing',
+  0x08: 'Hey Siri',
+  0x09: 'AirPlay',
+  0x0b: 'Watch proximity',
+  0x0c: 'Handoff',
+  0x0d: 'Tethering target',
+  0x0e: 'Tethering source',
+  0x0f: 'Nearby action',
+  0x10: 'Nearby info',
+  0x12: 'Find My',
+};
+
+/**
+ * Human-readable label for an Apple Continuity message type byte.
+ *
+ * These are reverse-engineered, advisory hints; unknown non-zero types remain visible as a hex
+ * label instead of being hidden or guessed. Zero/absent returns an empty string.
+ */
+export function appleContinuityLabel(appleType: number | undefined): string {
+  if (typeof appleType !== 'number' || !Number.isInteger(appleType) || appleType <= 0) return '';
+  return APPLE_TYPE_LABELS[appleType] ?? `Apple message 0x${appleType.toString(16).toUpperCase().padStart(2, '0')}`;
+}
+
+/**
+ * Compact readable metadata hints for one identity's list row.
+ *
+ * Only present values are included; details carry the full labels. Apple's continuity type is
+ * skipped for beacon payload identities because their kind already names the payload format.
+ */
+export function identityMetadataHints(
+  identity: Pick<ObservationIdentityView, 'kind' | 'serviceUUIDs' | 'appearance' | 'appleType'>,
+): string[] {
+  const hints: string[] = [];
+  if (identity.kind !== 'ibeacon' && identity.kind !== 'eddystone') {
+    const apple = appleContinuityLabel(identity.appleType);
+    if (apple) hints.push(apple);
+  }
+  const appearance = appearanceLabel(identity.appearance);
+  if (appearance) hints.push(appearance);
+  const services = (identity.serviceUUIDs ?? []).map(serviceUUIDLabel).filter(Boolean);
+  if (services.length > 0) hints.push(services.join(', '));
+  return hints;
+}
+
 /**
  * Key used for triage decisions. Rotating identities share a family summary key so a
  * known/ignored decision survives address rotation; stable identities use their own key.
