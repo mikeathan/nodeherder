@@ -70,6 +70,9 @@ type Identity struct {
 	Family string `json:"family,omitempty"`
 	Stable bool   `json:"stable"`
 	Label  string `json:"label,omitempty"`
+	// LabelComplete is true when Label came from a complete local-name AD rather than a
+	// shortened name. It is internal merge metadata and is never serialized.
+	LabelComplete bool `json:"-"`
 }
 
 // Observation is one sensed transmission, normalised away from its transport.

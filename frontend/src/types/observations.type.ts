@@ -33,6 +33,8 @@ export type ObservationSourceDiagnostics = {
   dropped: number;
   /** Absent when the source has never delivered an advertisement. */
   lastAdvertisement?: string | null;
+  /** Safe transport state code, e.g. subscription_rejected; never a raw error. */
+  diagnostic?: string;
 };
 
 /** One observing device and the filter dimensions it can populate. */
@@ -83,6 +85,8 @@ export type ObservationIdentityView = {
   rssi?: number | null;
   /** Median of the recent window; distance must be derived from this, not the newest packet. */
   rssiSmoothed?: number | null;
+  /** Newest valid signal timestamp; absent on older backends where lastSeen is the fallback. */
+  lastSignalAt?: string | null;
   sources: ObservationSourceReading[];
   /** Direction of change over the recent window; unknown is never shown as steady. */
   trend?: ObservationTrend;
@@ -145,18 +149,6 @@ export type ObservationClassification = {
   /** Always true for a computed class: an operator triage decision outranks it. */
   advisory?: boolean;
 };
-
-/** How the operator wants the identities presented. */
-export const ObservationViews = {
-  /** Radar plus detailed table. */
-  Radar: 'radar',
-  /** Dense grouped list, for scanning many devices quickly. */
-  List: 'list',
-  /** One isolated identity with a large proximity readout. */
-  Focus: 'focus',
-} as const;
-
-export type ObservationViewMode = (typeof ObservationViews)[keyof typeof ObservationViews];
 
 /**
  * How far the evidence needed for classification has got.

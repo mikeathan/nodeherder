@@ -196,6 +196,37 @@ describe('parseObservationSnapshot', () => {
     expect(parseObservationSnapshot(payload)).not.toBeNull();
   });
 
+  test('parses optional source diagnostics codes and rejects malformed values', () => {
+    const payload = validSnapshot();
+    (payload.sources as Record<string, unknown>[])[0].diagnostics = {
+      advertisements: 0,
+      decoded: 0,
+      dropped: 0,
+      lastAdvertisement: null,
+      diagnostic: 'subscription_rejected',
+    };
+    const parsed = parseObservationSnapshot(payload);
+    expect(parsed?.sources[0].diagnostics?.diagnostic).toBe('subscription_rejected');
+
+    (payload.sources as Record<string, unknown>[])[0].diagnostics = {
+      advertisements: 0,
+      decoded: 0,
+      dropped: 0,
+      lastAdvertisement: null,
+      diagnostic: 42,
+    };
+    expect(parseObservationSnapshot(payload)).toBeNull();
+  });
+
+  test('parses optional lastSignalAt and rejects invalid timestamps', () => {
+    const payload = validSnapshot();
+    (payload.identities as Record<string, unknown>[])[0].lastSignalAt = '2026-11-11T10:15:19.000Z';
+    expect(parseObservationSnapshot(payload)?.identities[0].lastSignalAt).toBe('2026-11-11T10:15:19.000Z');
+
+    (payload.identities as Record<string, unknown>[])[0].lastSignalAt = 'not-a-date';
+    expect(parseObservationSnapshot(payload)).toBeNull();
+  });
+
   test('accepts a source without diagnostics so an older backend still parses', () => {
     const payload = validSnapshot();
     delete (payload.sources as Record<string, unknown>[])[0].diagnostics;

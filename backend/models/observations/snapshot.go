@@ -32,6 +32,9 @@ type SourceDiagnostics struct {
 	Dropped uint64 `json:"dropped"`
 	// LastAdvertisement is when the most recent advertisement arrived; nil means never.
 	LastAdvertisement *time.Time `json:"lastAdvertisement,omitempty"`
+	// Diagnostic is an optional source state code from the transport (for example
+	// "subscription_rejected" when ESPHome refuses the advertisement subscription).
+	Diagnostic string `json:"diagnostic,omitempty"`
 }
 
 // SourceReading is one source's view of an identity. RSSI is absent when the source
@@ -84,7 +87,11 @@ type IdentityView struct {
 	// RSSISmoothed is the median of the recent window and is what distance must be derived
 	// from. A single reading swings several dB, which through the log-distance curve becomes a
 	// multi-metre jump; the median removes that without lagging a real move.
-	RSSISmoothed *int            `json:"rssiSmoothed,omitempty"`
+	RSSISmoothed *int `json:"rssiSmoothed,omitempty"`
+	// LastSignalAt is when the newest valid RSSI reading arrived. It is separate from LastSeen
+	// because a device can keep advertising unmeasurable RSSI readings while its signal window is
+	// stale; absent means an older backend without signal timing.
+	LastSignalAt *time.Time      `json:"lastSignalAt,omitempty"`
 	Sources      []SourceReading `json:"sources"`
 	// Trend describes the direction of change over the recent window: approaching, receding,
 	// steady or unknown. Unknown is never presented as steady.

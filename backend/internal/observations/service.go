@@ -186,6 +186,9 @@ type aggregate struct {
 	// two antennas' readings, so a device heard strongly by one proxy and weakly by another would
 	// average to a distance true of neither — and "strongest reading wins" could not be applied.
 	readings map[string][]rssiReading
+	// lastSignalAt is the newest valid RSSI sample timestamp; presence lastSeen can keep moving
+	// for invalid/unmeasurable packets, so range freshness must use this separately.
+	lastSignalAt *time.Time
 	// primary is the source whose readings describe this identity: the one heard most strongly and
 	// still reporting recently. With one source it is always that source.
 	primary string
@@ -300,6 +303,19 @@ func (s *Service) RecordSourceActivity(id string, advertisements, decoded uint64
 	if advertisements > 0 {
 		seenAt := at
 		state.diagnostics.LastAdvertisement = &seenAt
+	}
+}
+
+// RecordSourceDiagnostic stores a transport-reported source state code without exposing raw
+// errors or credentials. Empty values clear the diagnostic.
+func (s *Service) RecordSourceDiagnostic(id, diagnostic string) {
+	if id == "" {
+		return
+	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	if state, ok := s.sources[id]; ok {
+		state.diagnostics.Diagnostic = diagnostic
 	}
 }
 
@@ -483,29 +499,38 @@ func (s *Service) record(observation model.Observation) {
 		if observation.Identity.Stable {
 			s.arrivals++
 		}
+	} else {
+		enrichIdentity(&current.identity, observation.Identity)
 	}
 	current.packets++
 	if seenAt.After(current.lastSeen) {
 		current.lastSeen = seenAt
 	}
-	// Prefer the operator-supplied label, then the most recent advertised one.
-	if current.identity.Label == "" && observation.Identity.Label != "" {
-		current.identity.Label = observation.Identity.Label
+	// Prefer an operator-supplied label, otherwise the best advertised one. Complete advertised
+	// names upgrade earlier short names; labels set by the operator decision are applied at
+	// snapshot rendering and are not overwritten here.
+	if observation.Identity.Label != "" {
+		if current.identity.Label == "" ||
+			(observation.Identity.LabelComplete && !current.identity.LabelComplete) {
+			current.identity.Label = observation.Identity.Label
+			current.identity.LabelComplete = observation.Identity.LabelComplete
+		}
 	}
 	// A distinct allocation per source reading. Assigning `&observation.RSSI` would alias the
 	// observation, which the caller may reuse for its next entry — a genuine hazard with batch
 	// decoders that decode into a reused struct.
 	rssi := observation.RSSI
 
-	// RSSI 0 means the source could not measure the signal, not "zero dBm". Every other consumer of
-	// this value already treats it that way: evidence.observe skips it, the provisional classifier
-	// rejects it, and the neighbour score ignores it. Accepting it here put a 0 dBm spike into the
-	// 20-reading window, which can make the median 0 — rendered as "0 dBm" and mapped to the minimum
-	// distance, so the device is drawn on top of the radar. The packet still counts; only the signal
-	// reading is discarded.
-	if observation.RSSI == 0 {
+	// Missing/out-of-range RSSI (0, -127, outside the shared bounds) means the source could not
+	// measure the signal, not "zero dBm". The packet still counts for presence, but no source
+	// reading or signal window is updated.
+	if !ValidRSSI(float64(observation.RSSI)) {
 		current.primary = s.strongestSource(current.sources, current.readings, current.primary, s.clock.Now())
 		return
+	}
+	timestamp := seenAt
+	if current.lastSignalAt == nil || timestamp.After(*current.lastSignalAt) {
+		current.lastSignalAt = &timestamp
 	}
 	current.sources[observation.Source] = &rssi
 
@@ -520,6 +545,31 @@ func (s *Service) record(observation model.Observation) {
 		// RSSI tracks the most recent reading, not a lifetime maximum: a device that moves away must
 		// appear further, and a high-water mark would freeze its distance at its closest point.
 		current.rssi = &rssi
+	}
+}
+
+// enrichIdentity fills missing metadata on an existing aggregate from a later packet.
+// Merged or split advertisement/scan-response frames can deliver name/vendor/type hints after the
+// first sighting; missing fields are filled without overwriting richer values already known.
+func enrichIdentity(current *model.Identity, incoming model.Identity) {
+	if current.Vendor == 0 && incoming.Vendor != 0 {
+		current.Vendor = incoming.Vendor
+	}
+	if current.VendorName == "" && incoming.VendorName != "" {
+		current.VendorName = incoming.VendorName
+	}
+	if current.DeviceType == "" && incoming.DeviceType != "" {
+		current.DeviceType = incoming.DeviceType
+	}
+	if current.Family == "" && incoming.Family != "" {
+		current.Family = incoming.Family
+	}
+	// A later complete-name packet upgrades an earlier shortened split-frame name. The operator's
+	// saved label lives in settings and overrides this advertised label at render time.
+	if incoming.Label != "" &&
+		(current.Label == "" || (incoming.LabelComplete && !current.LabelComplete)) {
+		current.Label = incoming.Label
+		current.LabelComplete = incoming.LabelComplete
 	}
 }
 
@@ -728,20 +778,21 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 		}
 		summaryKey := summaryKeyFor(current.identity)
 		view := model.IdentityView{
-			Key:        current.identity.Key,
-			Kind:       current.identity.Kind,
-			Vendor:     current.identity.Vendor,
-			VendorName: current.identity.VendorName,
-			DeviceType: current.identity.DeviceType,
-			Family:     current.identity.Family,
-			SummaryKey: summaryKey,
-			Stable:     current.identity.Stable,
-			Decision:   string(decision),
-			FirstSeen:  current.firstSeen,
-			LastSeen:   current.lastSeen,
-			Packets:    current.packets,
-			RSSI:       current.rssi,
-			Sources:    sourceReadings(current.sources),
+			Key:          current.identity.Key,
+			Kind:         current.identity.Kind,
+			Vendor:       current.identity.Vendor,
+			VendorName:   current.identity.VendorName,
+			DeviceType:   current.identity.DeviceType,
+			Family:       current.identity.Family,
+			SummaryKey:   summaryKey,
+			Stable:       current.identity.Stable,
+			Decision:     string(decision),
+			FirstSeen:    current.firstSeen,
+			LastSeen:     current.lastSeen,
+			Packets:      current.packets,
+			RSSI:         current.rssi,
+			LastSignalAt: current.lastSignalAt,
+			Sources:      sourceReadings(current.sources),
 		}
 		// The trend describes the primary source's window, so the arrow and the distance agree: both
 		// answer "how is this device moving relative to the antenna that hears it best".
@@ -951,9 +1002,9 @@ func shouldRecordTransition(from, to string) bool {
 //
 // Hiding neighbours was a mistake. Rotating addresses are never hidden — they are the
 // `mobile-unidentifiable` class — while a stable address is the only kind that can be identified
-// and drawn as a blip. So hiding stable-but-weak devices removed precisely the ones the operator
-// could see, and left a radar showing one dot out of forty. The class still labels it as probably
-// outside; that is information, not a reason to hide it.
+// and shown as a named row. Hiding stable-but-weak devices removed precisely the ones the operator
+// could see while leaving the anonymous count. The class still labels it as probably outside; that
+// is information, not a reason to hide it.
 //
 // Installed equipment stays hidden because a fridge genuinely is noise, and a rotating address
 // cannot be installed equipment whatever the evidence says, so stability is still required.
@@ -1024,6 +1075,10 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 	}
 	for _, source := range snapshot.Sources {
 		signature = append(signature, source.ID...)
+		signature = append(signature, 0)
+		// A diagnostic-only change (for example subscription_rejected) must publish promptly even
+		// when no counters moved and even when only the structural signature is compared.
+		signature = append(signature, source.Diagnostics.Diagnostic...)
 		signature = append(signature, 0)
 		if telemetry {
 			signature = appendUint64(signature, source.Diagnostics.Advertisements)

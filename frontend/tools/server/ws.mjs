@@ -502,10 +502,12 @@ export function resetObservationDecisions() {
   observationEnabled = true;
 }
 
-/** Apply a triage decision to the fixture, so a rebroadcast reflects it. */
+/** Apply a triage decision/label to the fixture, so a rebroadcast reflects it. */
 function applyObservationDecision(message) {
   if (!message || typeof message.key !== 'string' || typeof message.decision !== 'string') return;
-  observationDecisions.set(message.key, message.decision);
+  const existing = observationDecisions.get(message.key);
+  const label = typeof message.label === 'string' ? message.label : existing?.label;
+  observationDecisions.set(message.key, { decision: message.decision, ...(label !== undefined ? { label } : {}) });
 }
 
 function buildObservationSnapshot() {
@@ -536,12 +538,27 @@ function buildObservationSnapshot() {
         facets: ['kind'],
         diagnostics: { advertisements: 0, decoded: 0, dropped: 0, lastAdvertisement: null },
       },
+      {
+        id: 'mock-proxy-3',
+        name: 'Mock office proxy',
+        media: ['ble.adv'],
+        facets: ['kind'],
+        diagnostics: {
+          advertisements: 0,
+          decoded: 0,
+          dropped: 0,
+          lastAdvertisement: null,
+          diagnostic: 'subscription_rejected',
+        },
+      },
     ],
     identities: [
       {
         key: 'ibeacon:2f234454-cf6d-4a0f-adf2-f4911ba9ffa6:1:2',
         kind: 'ibeacon',
         vendor: 76,
+        vendorName: 'Apple',
+        deviceType: 'beacon',
         stable: true,
         label: 'Front door tag',
         decision: 'known',
@@ -570,7 +587,11 @@ function buildObservationSnapshot() {
       {
         key: 'addr:aa:bb:cc:dd:ee:01',
         kind: 'adv',
+        vendor: 0x012d,
+        vendorName: 'Sony',
+        deviceType: 'tracker',
         stable: true,
+        label: 'Hallway tracker',
         decision: 'unknown',
         firstSeen: at(720),
         lastSeen: at(8),
@@ -619,6 +640,9 @@ function buildObservationSnapshot() {
         return {
           key: `fp:crowd${String(index).padStart(2, '0')}`,
           kind: 'adv',
+          vendor: 76,
+          vendorName: 'Apple',
+          deviceType: index % 4 === 0 ? 'audio' : 'phone',
           stable: false,
           decision: 'unknown',
           firstSeen: at(120 + index * 7),
@@ -645,10 +669,20 @@ function buildObservationSnapshot() {
       // outside. These are the ones the default filter used to hide, leaving the radar almost empty.
       ...Array.from({ length: 8 }, (_, index) => {
         const rssi = -78 - index * 1.5;
+        const vendor = [
+          { vendor: 0x05a7, vendorName: 'Sonos', deviceType: 'audio', label: 'Living room speaker' },
+          { vendor: 0x0075, vendorName: 'Samsung Electronics', deviceType: 'phone', label: 'Kitchen tablet' },
+          { vendor: 0x0006, vendorName: 'Microsoft', deviceType: 'computer', label: 'Office laptop' },
+          { vendor: 0x004c, vendorName: 'Apple', deviceType: 'watch', label: 'Spare watch' },
+        ][index % 4];
         return {
           key: `addr:aa:bb:cc:dd:ef:${String(index).padStart(2, '0')}`,
           kind: 'adv',
+          vendor: vendor.vendor,
+          vendorName: vendor.vendorName,
+          deviceType: vendor.deviceType,
           stable: true,
+          label: vendor.label,
           decision: 'unknown',
           firstSeen: at(600 + index * 30),
           lastSeen: at(6 + index),
@@ -673,7 +707,11 @@ function buildObservationSnapshot() {
       {
         key: 'addr:aa:bb:cc:dd:ee:02',
         kind: 'adv',
+        vendor: 0x004c,
+        vendorName: 'Apple',
+        deviceType: 'computer',
         stable: true,
+        label: 'Office hub',
         decision: 'unknown',
         firstSeen: at(3600),
         lastSeen: at(60),
@@ -698,7 +736,13 @@ function buildObservationSnapshot() {
       },
     ].map((identity) => {
       const decided = observationDecisions.get(identity.key);
-      return decided ? { ...identity, decision: decided } : identity;
+      return decided
+        ? {
+            ...identity,
+            decision: decided.decision,
+            ...(decided.label !== undefined ? { label: decided.label } : {}),
+          }
+        : identity;
     }),
     arrivals: 1,
   };

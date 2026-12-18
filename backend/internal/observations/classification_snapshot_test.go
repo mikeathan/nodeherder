@@ -341,7 +341,7 @@ func TestShowByDefaultForSettledClasses(t *testing.T) {
 	}{
 		{name: "infrastructure is hidden", class: ClassInfrastructure, stable: true, want: false},
 		// A neighbour used to be hidden. That removed exactly the identifiable devices from the
-		// radar while keeping the anonymous ones, which is the bug behind "I only get one dot".
+		// list while keeping the anonymous ones, which is the bug behind "I only get one dot".
 		{name: "neighbour is shown", class: ClassNeighbour, stable: true, want: true},
 		{name: "personal is shown", class: ClassPersonal, stable: false, want: true},
 		{name: "transient is shown", class: ClassTransient, stable: false, want: true},

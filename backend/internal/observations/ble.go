@@ -53,14 +53,16 @@ const (
 // companyNames maps common Bluetooth SIG company identifiers to operator-facing vendor
 // names. Unknown identifiers still carry the numeric vendor field in the snapshot.
 var companyNames = map[uint16]string{
-	0x004C: "Apple",
 	0x0006: "Microsoft",
-	0x00E0: "Google",
-	0x0075: "Samsung",
-	0x0087: "Garmin",
+	0x004C: "Apple",
 	0x0059: "Nordic Semiconductor",
+	0x0075: "Samsung Electronics",
+	0x0087: "Garmin",
+	0x00E0: "Google",
+	0x012D: "Sony",
 	0x0157: "Xiaomi",
 	0x02E5: "Espressif",
+	0x05A7: "Sonos",
 }
 
 // Apple Continuity message types used as coarse category hints. These are best-effort
@@ -131,6 +133,7 @@ type adMetadata struct {
 	eddystonePowerDBm int
 	hasEddystonePower bool
 	localName         string
+	nameComplete      bool
 	signature         string
 }
 
@@ -162,6 +165,7 @@ func ResolveIdentity(adv Advertisement) (model.Identity, string, bool) {
 	}
 	meta := parseMetadata(adv.Data)
 	if identity, ok := beaconIdentity(adv.Data); ok {
+		identity.LabelComplete = meta.nameComplete
 		applyMetadata(&identity, meta)
 		return identity, meta.localName, true
 	}
@@ -170,7 +174,9 @@ func ResolveIdentity(adv Advertisement) (model.Identity, string, bool) {
 	if !stable {
 		key = "fp:" + fingerprint(adv.Address)
 	}
-	identity := model.Identity{Key: key, Kind: model.KindAdvertisement, Stable: stable}
+	identity := model.Identity{
+		Key: key, Kind: model.KindAdvertisement, Stable: stable, LabelComplete: meta.nameComplete,
+	}
 	applyMetadata(&identity, meta)
 	return identity, meta.localName, true
 }
@@ -179,8 +185,8 @@ func ResolveIdentity(adv Advertisement) (model.Identity, string, bool) {
 // normalised signature used for family grouping. Malformed structures are ignored, matching
 // walkAD's tolerant parsing so a stranger's packet cannot break identity resolution.
 func parseMetadata(data []byte) adMetadata {
-	name := localName(data)
-	meta := adMetadata{serviceUUIDs: make([]string, 0, 4), localName: name}
+	name, complete := localNameQuality(data)
+	meta := adMetadata{serviceUUIDs: make([]string, 0, 4), localName: name, nameComplete: complete}
 	adTypes := make([]string, 0, 8)
 	walkAD(data, func(adType uint8, payload []byte) {
 		// Local names are excluded from the family signature: a device can include its
@@ -597,6 +603,13 @@ func formatUUID(value []byte) string {
 // localName returns the advertised local name, preferring the complete name over a
 // shortened one. An empty result means the packet carried no name.
 func localName(data []byte) string {
+	name, _ := localNameQuality(data)
+	return name
+}
+
+// localNameQuality returns the preferred advertised name and whether it came from a
+// complete-name AD; callers use completeness to upgrade short names on later split frames.
+func localNameQuality(data []byte) (string, bool) {
 	var complete, short string
 	walkAD(data, func(adType uint8, payload []byte) {
 		if len(payload) == 0 {
@@ -614,9 +627,9 @@ func localName(data []byte) string {
 		}
 	})
 	if complete != "" {
-		return complete
+		return complete, true
 	}
-	return short
+	return short, false
 }
 
 // cleanLocalName converts a raw advertised-name field into bounded display text:
