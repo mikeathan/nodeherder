@@ -99,7 +99,18 @@ test.describe('wireless viewer', () => {
     await expect(detail).toContainText('ibeacon:2f234454-cf6d-4a0f-adf2-f4911ba9ffa6:1:2');
     await expect(detail).toContainText('First seen');
     await expect(detail.getByText(/Single receiver estimates range from signal strength only/)).toBeVisible();
-    await expect(detail.locator('.observation-focus__gauge')).toBeVisible();
+    const gauge = detail.locator('.observation-focus__gauge');
+    await expect(gauge).toBeVisible();
+    await expect(gauge.locator('.observation-focus__gauge-seg')).toHaveCount(3);
+    await expect(gauge.locator('.observation-focus__gauge-band')).toBeVisible();
+    await expect(gauge.locator('.observation-focus__gauge-marker')).toBeVisible();
+    await expect(detail.locator('.observation-focus__gauge-labels')).toContainText('Near · < 2 m');
+    const spark = detail.locator('.observation-focus__spark');
+    await expect(spark.locator('svg[aria-label="Recent signal strength"]')).toBeVisible();
+    await expect(spark.locator('.observation-focus__spark-line')).toHaveAttribute('d', / C /);
+    await expect(spark.locator('.observation-focus__spark-area')).toHaveAttribute('fill', /^url\(#/);
+    await expect(spark.locator('.observation-focus__spark-dot')).toBeVisible();
+    await expect(spark.locator('.observation-focus__spark-meta')).toContainText('-74 to -62 dBm');
     await expect(detail.locator('.observation-focus__facts')).toContainText('Smoothed');
 
     // The list, filters and toolbar are hidden while the main-page detail is shown.
@@ -268,6 +279,10 @@ test.describe('wireless viewer', () => {
 
       await page.locator('.observation-row').filter({ hasText: 'Front door tag' }).locator('.observation-row__main').click();
       await expect(page.locator('.wireless-viewer__detail')).toBeVisible();
+      await expect(page.locator('.observation-focus__spark-line')).toHaveAttribute('d', / C /);
+      await expect(page.locator('.observation-focus__spark-dot')).toBeVisible();
+      await expect(page.locator('.observation-focus__gauge-band')).toBeVisible();
+      await expect(page.locator('.observation-focus__gauge-marker')).toBeVisible();
       const detailOverflow = await page.evaluate(
         () => document.documentElement.scrollWidth - document.documentElement.clientWidth,
       );

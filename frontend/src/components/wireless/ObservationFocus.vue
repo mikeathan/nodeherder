@@ -4,7 +4,7 @@
    * displayed as a linear band with uncertainty and an explicit single-receiver caption, never
    * as a bearing or 2D position.
    */
-  import { computed, ref, watch } from 'vue';
+  import { computed, ref, useId, watch } from 'vue';
   import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
   import { ObservationDecisions } from '@/types/observations.type';
   import { useHubTimezone } from '@/composables/useHubTimezone';
@@ -27,6 +27,7 @@
     kindLabel,
     seenLabel,
     serviceUUIDLabel,
+    signalTrace,
     trendDeltaText,
     trendPresentation,
     vendorLabel,
@@ -120,19 +121,9 @@
 
   const spark = computed(() => {
     const samples = (props.identity.signal ?? []).filter((value): value is number => isValidRSSI(value));
-    if (samples.length < 2) return null;
-    const min = Math.min(...samples);
-    const max = Math.max(...samples);
-    const span = max - min || 1;
-    const points = samples
-      .map((value, index) => {
-        const x = (index / (samples.length - 1)) * 100;
-        const y = 100 - ((value - min) / span) * 100;
-        return `${x.toFixed(2)},${y.toFixed(2)}`;
-      })
-      .join(' ');
-    return { points, min, max };
+    return signalTrace(samples);
   });
+  const sparkFillId = `observation-spark-fill-${useId().replace(/[^a-zA-Z0-9_-]/g, '')}`;
 </script>
 
 <template>
@@ -219,9 +210,32 @@
 
     <figure v-if="spark" class="observation-focus__spark">
       <figcaption class="observation-focus__section-label">Signal · recent window</figcaption>
-      <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Recent signal strength">
-        <polyline class="observation-focus__spark-line" :points="spark.points" />
-      </svg>
+      <div class="observation-focus__scope">
+        <svg
+          viewBox="0 0 100 100"
+          preserveAspectRatio="none"
+          role="img"
+          aria-label="Recent signal strength"
+        >
+          <defs>
+            <linearGradient :id="sparkFillId" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" class="observation-focus__spark-stop-top" />
+              <stop offset="100%" class="observation-focus__spark-stop-bottom" />
+            </linearGradient>
+          </defs>
+          <path class="observation-focus__spark-area" :d="spark.area" :fill="`url(#${sparkFillId})`" />
+          <path
+            class="observation-focus__spark-line"
+            :d="spark.line"
+            vector-effect="non-scaling-stroke"
+          />
+        </svg>
+        <span
+          class="observation-focus__spark-dot"
+          :style="{ left: `${spark.lastX}%`, top: `${spark.lastY}%` }"
+          aria-hidden="true"
+        ></span>
+      </div>
       <figcaption class="observation-focus__spark-meta">
         {{ spark.min }} to {{ spark.max }} dBm over the recent window.
       </figcaption>
@@ -390,65 +404,104 @@
   .observation-focus__range {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    padding: 0.65rem;
+    gap: 0.5rem;
+    padding: 0.8rem 0.85rem;
     border: 1px solid var(--nh-border);
-    border-radius: 0.6rem;
-    background: var(--nh-surface-2);
+    border-radius: 0.65rem;
+    background:
+      linear-gradient(180deg, color-mix(in srgb, var(--nh-accent) 5%, transparent), transparent 55%),
+      var(--nh-surface-2);
   }
 
   .observation-focus__gauge-labels {
-    display: flex;
-    justify-content: space-between;
+    display: grid;
+    grid-template-columns: 20fr 40fr 40fr;
+    gap: 3px;
     color: var(--nh-text-muted);
-    font-size: 0.65rem;
+    font-size: 0.66rem;
+    font-weight: 600;
+  }
+
+  .observation-focus__gauge-labels span {
+    white-space: nowrap;
+  }
+
+  .observation-focus__gauge-labels span:nth-child(2) {
+    text-align: center;
+  }
+
+  .observation-focus__gauge-labels span:nth-child(3) {
+    text-align: right;
   }
 
   .observation-focus__gauge {
     position: relative;
     display: grid;
     grid-template-columns: 20fr 40fr 40fr;
-    gap: 2px;
-    height: 0.75rem;
-    padding: 2px 0;
+    gap: 3px;
+    height: 1.15rem;
+    border-radius: 0.18rem;
   }
 
   .observation-focus__gauge-seg {
-    border-radius: 999px;
-    opacity: 0.55;
+    position: relative;
+    border-radius: 0.18rem;
+    color: var(--nh-info);
+    background:
+      linear-gradient(180deg, rgb(255 255 255 / 0.24), transparent 48%),
+      linear-gradient(180deg, currentColor, color-mix(in srgb, currentColor 72%, var(--nh-bg)));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.22),
+      inset 0 -2px 5px rgb(0 0 0 / 0.2),
+      0 0 14px color-mix(in srgb, currentColor 26%, transparent);
   }
 
-  .observation-focus__gauge-seg.is-near { background: var(--nh-ok); }
-  .observation-focus__gauge-seg.is-mid { background: var(--nh-info); }
-  .observation-focus__gauge-seg.is-far { background: var(--nh-warn); }
+  .observation-focus__gauge-seg.is-near { color: var(--nh-ok); }
+  .observation-focus__gauge-seg.is-mid { color: var(--nh-info); }
+  .observation-focus__gauge-seg.is-far { color: var(--nh-warn); }
 
   .observation-focus__gauge-band {
     position: absolute;
-    top: 0;
-    bottom: 0;
-    border: 1.5px solid var(--nh-text);
-    border-radius: 999px;
-    background: color-mix(in srgb, var(--nh-text) 16%, transparent);
+    top: -3px;
+    bottom: -3px;
+    border: 2px solid var(--nh-text);
+    border-radius: 0.22rem;
+    background: color-mix(in srgb, var(--nh-text) 12%, transparent);
+    box-shadow:
+      0 0 0 1px color-mix(in srgb, var(--nh-bg) 75%, transparent),
+      0 0 14px color-mix(in srgb, var(--nh-text) 24%, transparent);
   }
 
   .observation-focus__gauge-marker {
     position: absolute;
-    top: 100%;
+    top: calc(100% + 3px);
     width: 0;
     height: 0;
     transform: translateX(-50%);
-    border-left: 5px solid transparent;
-    border-right: 5px solid transparent;
-    border-bottom: 6px solid var(--nh-text);
+    border-left: 6px solid transparent;
+    border-right: 6px solid transparent;
+    border-bottom: 7px solid var(--nh-text);
+    filter: drop-shadow(0 1px 3px color-mix(in srgb, var(--nh-bg) 55%, transparent));
+  }
+
+  .observation-focus__gauge-readout {
+    align-items: baseline;
+    padding-top: 0.1rem;
   }
 
   .observation-focus__gauge-readout strong {
-    font-size: 0.9rem;
+    font-size: 1rem;
+    letter-spacing: -0.01em;
+    font-variant-numeric: tabular-nums;
   }
 
   .observation-focus__gauge-readout span {
+    padding: 0.12rem 0.5rem;
+    border: 1px solid var(--nh-border);
+    border-radius: 0.25rem;
+    background: color-mix(in srgb, var(--nh-bg) 40%, transparent);
     color: var(--nh-text-muted);
-    font-size: 0.68rem;
+    font-size: 0.66rem;
   }
 
   .observation-focus__caption,
@@ -475,10 +528,12 @@
 
   .observation-focus__spark {
     margin: 0;
-    padding: 0.55rem 0.65rem;
+    padding: 0.7rem 0.75rem 0.6rem;
     border: 1px solid var(--nh-border);
-    border-radius: 0.6rem;
-    background: var(--nh-surface-2);
+    border-radius: 0.65rem;
+    background:
+      radial-gradient(120% 140% at 50% 0%, color-mix(in srgb, var(--nh-accent) 8%, transparent), transparent 62%),
+      var(--nh-surface-2);
   }
 
   .observation-focus__section-label {
@@ -491,24 +546,69 @@
     text-transform: uppercase;
   }
 
-  .observation-focus__spark svg {
+  .observation-focus__scope {
+    position: relative;
+    height: clamp(5rem, 10vw, 6.8rem);
+    border: 1px solid color-mix(in srgb, var(--nh-border) 85%, transparent);
+    border-radius: 0.5rem;
+    background-color: color-mix(in srgb, var(--nh-bg) 52%, var(--nh-surface-2));
+    background-image:
+      linear-gradient(to right, color-mix(in srgb, var(--nh-chart-grid) 70%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in srgb, var(--nh-chart-grid) 70%, transparent) 1px, transparent 1px);
+    background-size: 12.5% 100%, 100% 25%;
+    background-position: -1px 0, 0 -1px;
+    box-shadow: inset 0 1px 12px color-mix(in srgb, var(--nh-bg) 45%, transparent);
+    overflow: hidden;
+  }
+
+  .observation-focus__scope svg {
     display: block;
     width: 100%;
-    height: 2.7rem;
+    height: 100%;
+  }
+
+  .observation-focus__spark-stop-top {
+    stop-color: var(--nh-accent);
+    stop-opacity: 0.34;
+  }
+
+  .observation-focus__spark-stop-bottom {
+    stop-color: var(--nh-accent);
+    stop-opacity: 0;
+  }
+
+  .observation-focus__spark-area {
+    pointer-events: none;
   }
 
   .observation-focus__spark-line {
     fill: none;
     stroke: var(--nh-accent);
-    stroke-width: 1.8;
+    stroke-width: 2;
     stroke-linejoin: round;
     stroke-linecap: round;
+    vector-effect: non-scaling-stroke;
+    filter: drop-shadow(0 0 5px color-mix(in srgb, var(--nh-accent) 58%, transparent));
+  }
+
+  .observation-focus__spark-dot {
+    position: absolute;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    transform: translate(-50%, -50%);
+    background: var(--nh-accent);
+    box-shadow:
+      0 0 0 3px color-mix(in srgb, var(--nh-accent) 22%, transparent),
+      0 0 12px color-mix(in srgb, var(--nh-accent) 75%, transparent);
+    pointer-events: none;
   }
 
   .observation-focus__spark-meta {
-    margin-top: 0.2rem;
+    margin-top: 0.35rem;
     color: var(--nh-text-muted);
     font-size: 0.68rem;
+    font-variant-numeric: tabular-nums;
   }
 
   .observation-focus__facts {
@@ -565,5 +665,11 @@
   .observation-focus__pending {
     color: var(--nh-text-muted);
     font-size: 0.7rem;
+  }
+
+  @media (max-width: 560px) {
+    .observation-focus__gauge-labels {
+      font-size: 0.58rem;
+    }
   }
 </style>

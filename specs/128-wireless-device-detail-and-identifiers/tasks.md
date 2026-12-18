@@ -17,6 +17,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete locally (
 - [x] T010 — Expose additive optional `serviceUUIDs`/`appearance`/`appleType` from BLE decoder through model/snapshot/enrichment with bounded merge and tests; IDs: FR-04, AC-13/14, BE-01/03/04/05; done: Go targeted tests/vet/race pass.
 - [x] T011 — Validate additive metadata in frontend contract, map to readable labels/hints/facts and update mock fixture/tests; IDs: FR-02/04, AC-05..09/13/14, FE-02/03; done: Jest contracts/presentation tests and Playwright wireless cases pass.
 - [x] T012 — Polish UI/UX: human-readable identifier wording, compact beacon IDs, responsive facts grid, un-stretched class badge, readable metadata facts, focus scroll below sticky header; IDs: FR-01..04, AC-05..13, FE-04; done: visual capture + responsive Playwright checks pass.
+- [x] T013 — Refine detail signal trace and range gauge visuals; add `signalTrace` unit coverage (bounded smoothing, finite boxes) and Playwright trace/gauge wiring assertions; IDs: AC-15, AC-16, FE-04; done: Jest presentation 72/72, lint/build/type-check pass, wireless desktop 15/15 + mobile 2/2, visual capture checked, independent reviewer findings addressed.
 
 ## Handoff
 

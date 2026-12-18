@@ -47,6 +47,12 @@ Design:
 7. Versioning: user-visible navigation/identifier capability → MINOR bump to 3.14.0 in
    `frontend/package.json` and lockfile root metadata. SDD artifacts/new spec 128 and
    `specs/README.md` index updated before production edits.
+8. Visual polish follow-up: build the detail signal trace as a pure `signalTrace` presentation
+   helper (padded auto-scale, centered flat readings, smoothed SVG path, area closure and
+   percentage end point) so it can be unit-tested; render it in a taller gridded scope with a
+   non-scaling stroke, glow/gradient fill and CSS end marker. Enlarge and restyle the range
+   gauge with darker/gradient near/mid/far segments, stronger uncertainty band and pointer,
+   grid-aligned zone labels and a clearer readout without changing range math or wording.
 
 ## Constitution Check
 
@@ -89,7 +95,8 @@ publishes. No persistence/migration/rollback required.
 | FR-02, AC-05..09 | `presentation.ts`, `ObservationRow.vue`, `ObservationFocus.vue`, `presentation.test.ts` | Jest presentation tests; Playwright identifier/raw-key/First-seen assertions | PASS: targeted Jest 7 suites / 197 tests including readable IDs, compact shortening and metadata labels; Playwright asserts address/iBeacon IDs, raw key/Technical ID, First seen and readable facts |
 | FR-04, AC-13/14 | `backend/internal/observations/{ble,service}.go`, `backend/models/observations/{observation,snapshot}.go`, `frontend/src/contracts/observations.ts`, `types/observations.type.ts`, fixture | Go decoder/enrichment tests; Jest contract tests; Playwright metadata hints/facts | PASS: Go targeted tests/vet + `-race` observations pass; Jest contract tests reject malformed metadata and preserve older payloads; Playwright shows Sports watch/Heart rate/Battery hints/facts |
 | FR-03, AC-10..12 | existing wireless components/tests, `wireless.spec.ts` | targeted Jest suite, ESLint, build, type-check:e2e, Playwright wireless desktop/mobile; responsive check | PASS: targeted observations Jest 7/7 suites; `npm run build` + `build:e2e` pass; `type-check:e2e` pass; `npm run lint` 0 errors (pre-existing warnings, none in changed files); Playwright responsive list/detail no overflow at 1280/390 |
-| NH-05 full frontend | `frontend/` | `npm test -- --runInBand` | PARTIAL: 183 suites / 1,326 tests passed, 6 unrelated pre-existing environment failures (`connection-board`, `waste-calendar`, `day-card` ICU date punctuation; `export`/`useHomeLayoutFiles` missing `File`; `unique` crypto descriptor) — not touched by this diff |
+| AC-15/16 (visual follow-up) | `domain/observations/presentation.ts`, `ObservationFocus.vue`, `presentation.test.ts`, `e2e/wireless.spec.ts` | Jest `signalTrace` cases incl. no-overshoot/non-finite box; lint/build; Playwright wireless desktop/mobile wiring assertions and visual capture | PASS: independent reviewer findings addressed (bounded smoothing, finite dimensions, Playwright trace/gauge wiring); Jest presentation incl. `signalTrace` cases; `npm run lint` 0 errors; `npm run build` + `type-check:e2e` pass; Playwright wireless desktop 15/15, mobile 2/2; dark desktop/mobile visual capture checked trace/gauge no overflow |
+| NH-05 full frontend | `frontend/` | `npm test -- --runInBand` | PARTIAL: 183 suites / 1,332 tests passed after the visual follow-up; 6 unrelated pre-existing environment failures (5 failing tests + 1 suite setup) in `connection-board`, `waste-calendar`, `day-card` ICU date punctuation, `export`/`useHomeLayoutFiles` missing `File`, and `unique` crypto descriptor — not touched by this diff |
 
 Actual check notes: no real-device tests run. Backend targeted package tests/vet/race and
 `go build ./internal/... ./models/...` passed; full `go build ./...` is locally blocked by the

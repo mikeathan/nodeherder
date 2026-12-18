@@ -86,6 +86,117 @@ export function sparklinePoints(
 }
 
 /**
+ * Geometry for the detail-view RSSI trace, in a `width` by `height` view box.
+ *
+ * Coordinates keep a vertical inset so peaks and troughs are not clipped, and a flat series
+ * sits on the centre line instead of the bottom edge. `line` and `area` are SVG path data;
+ * `lastX`/`lastY` are percentages of the box for an HTML end marker that does not stretch
+ * with the viewBox. Values remain dBm readings; no sample is invented or interpolated as data.
+ */
+export interface SignalTrace {
+  /** Smoothed SVG path through every finite reading. */
+  line: string;
+  /** Closed path under `line` down to the bottom edge, for a soft area fill. */
+  area: string;
+  /** Weakest finite reading in dBm. */
+  min: number;
+  /** Strongest finite reading in dBm. */
+  max: number;
+  /** End point's horizontal position as a percentage of the view box (0–100). */
+  lastX: number;
+  /** End point's vertical position as a percentage of the view box (0–100). */
+  lastY: number;
+}
+
+const TRACE_INSET_X = 0.015;
+const TRACE_INSET_Y = 0.12;
+
+function formatTraceCoordinate(value: number): string {
+  return value.toFixed(2);
+}
+
+function smoothTracePath(points: ReadonlyArray<{ x: number; y: number }>): string {
+  const first = points[0];
+  if (points.length === 2) {
+    const last = points[1];
+    return `M ${formatTraceCoordinate(first.x)} ${formatTraceCoordinate(first.y)} L ${formatTraceCoordinate(last.x)} ${formatTraceCoordinate(last.y)}`;
+  }
+
+  let path = `M ${formatTraceCoordinate(first.x)} ${formatTraceCoordinate(first.y)}`;
+  for (let index = 0; index < points.length - 1; index += 1) {
+    const previous = points[Math.max(0, index - 1)];
+    const current = points[index];
+    const next = points[index + 1];
+    const afterNext = points[Math.min(points.length - 1, index + 2)];
+    // Catmull-Rom control points keep the curve through each sample; clamping to the segment's
+    // endpoint range prevents smoothing from implying a stronger or weaker reading than measured.
+    const minSegmentY = Math.min(current.y, next.y);
+    const maxSegmentY = Math.max(current.y, next.y);
+    const clampSegmentY = (value: number) => Math.min(maxSegmentY, Math.max(minSegmentY, value));
+    const control1X = current.x + (next.x - previous.x) / 6;
+    const control1Y = clampSegmentY(current.y + (next.y - previous.y) / 6);
+    const control2X = next.x - (afterNext.x - current.x) / 6;
+    const control2Y = clampSegmentY(next.y - (afterNext.y - current.y) / 6);
+    path += ` C ${formatTraceCoordinate(control1X)} ${formatTraceCoordinate(control1Y)}, ${formatTraceCoordinate(control2X)} ${formatTraceCoordinate(control2Y)}, ${formatTraceCoordinate(next.x)} ${formatTraceCoordinate(next.y)}`;
+  }
+  return path;
+}
+
+/**
+ * Build the SVG trace for the detail signal chart from finite RSSI readings in dBm.
+ *
+ * Returns null when fewer than two finite readings exist or the view box is non-positive:
+ * a single reading is not a trend. The weakest reading sits low and the strongest high with a
+ * vertical inset on both ends; a flat series stays centred rather than pinned to an edge.
+ */
+export function signalTrace(
+  signal: readonly (number | null | undefined)[] | undefined,
+  width: number = 100,
+  height: number = 100,
+): SignalTrace | null {
+  const values = (signal ?? []).filter(
+    (value): value is number => typeof value === 'number' && Number.isFinite(value),
+  );
+  if (
+    values.length < 2 ||
+    !Number.isFinite(width) ||
+    !Number.isFinite(height) ||
+    width <= 0 ||
+    height <= 0
+  ) {
+    return null;
+  }
+
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = max - min;
+  const insetX = width * TRACE_INSET_X;
+  const insetY = height * TRACE_INSET_Y;
+  const usableWidth = width - insetX * 2;
+  const usableHeight = height - insetY * 2;
+
+  const points = values.map((value, index) => {
+    const x = insetX + (index / (values.length - 1)) * usableWidth;
+    const ratio = span === 0 ? 0.5 : (value - min) / span;
+    const y = insetY + (1 - ratio) * usableHeight;
+    return { x, y };
+  });
+
+  const line = smoothTracePath(points);
+  const first = points[0];
+  const last = points[points.length - 1];
+  const area = `${line} L ${formatTraceCoordinate(last.x)} ${formatTraceCoordinate(height)} L ${formatTraceCoordinate(first.x)} ${formatTraceCoordinate(height)} Z`;
+  return {
+    line,
+    area,
+    min,
+    max,
+    lastX: (last.x / width) * 100,
+    lastY: (last.y / height) * 100,
+  };
+}
+
+/**
  * Render a BLE company identifier the way people recognise it, e.g. `0x004C` for Apple.
  * Returns an empty string when the identity carries no vendor, so the facet never invents one.
  */
