@@ -18,7 +18,7 @@ const maxObservationLabelRunes = 120
 type observationIdentityRequest struct {
 	key      string
 	decision settings.ObservationDecision
-	label    string
+	label    *string
 }
 
 // registerObservationHandlers binds the triage actions. The cache is the same instance the
@@ -32,9 +32,14 @@ func registerObservationHandlers(hub ws.EventHub, cache *settings.AppConfigCache
 		if err != nil {
 			return err
 		}
+		existing, ok := cache.ObservationIdentities()[request.key]
+		var previous *settings.ObservationIdentity
+		if ok {
+			previous = &existing
+		}
 		return cache.SaveObservationIdentity(request.key, settings.ObservationIdentity{
 			Decision: request.decision,
-			Label:    request.label,
+			Label:    resolveObservationLabel(request.label, previous),
 		})
 	})
 	hub.OnDeleteObservationIdentity(func(payload interface{}) error {
@@ -62,14 +67,29 @@ func parseObservationIdentityRequest(payload interface{}) (observationIdentityRe
 	if !settings.ValidObservationDecision(decision) {
 		return observationIdentityRequest{}, errors.New("invalid observation decision")
 	}
-	label := ""
+	var label *string
 	if raw, ok := fields["label"].(string); ok {
-		label = strings.TrimSpace(raw)
-		if len([]rune(label)) > maxObservationLabelRunes {
+		trimmed := strings.TrimSpace(raw)
+		if len([]rune(trimmed)) > maxObservationLabelRunes {
 			return observationIdentityRequest{}, errors.New("observation label is too long")
 		}
+		label = &trimmed
+	} else if _, present := fields["label"]; present && fields["label"] != nil {
+		return observationIdentityRequest{}, errors.New("observation label must be text")
 	}
 	return observationIdentityRequest{key: key, decision: decision, label: label}, nil
+}
+
+// resolveObservationLabel applies an explicit label (including explicit empty) when supplied,
+// otherwise preserves the operator's existing saved label for triage-only updates.
+func resolveObservationLabel(requested *string, existing *settings.ObservationIdentity) string {
+	if requested != nil {
+		return *requested
+	}
+	if existing != nil {
+		return existing.Label
+	}
+	return ""
 }
 
 // observationIdentityKey extracts the opaque identity key from a payload.

@@ -1,12 +1,11 @@
 import { describe, expect, test } from '@jest/globals';
 import { ref } from 'vue';
-import { useObservationViewer, OBSERVATION_VIEW_LABELS } from '@/composables/useObservationViewer';
+import { useObservationViewer, OBSERVATION_SORT_LABELS } from '@/composables/useObservationViewer';
 import type { ObservationSnapshot } from '@/types/observations.type';
 import {
   ObservationClasses,
   ObservationDecisions,
   ObservationTrends,
-  ObservationViews,
 } from '@/types/observations.type';
 
 /** Minimal identity fixture; only the fields the viewer reads are meaningful. */
@@ -23,6 +22,7 @@ function identity(key: string, overrides: Record<string, unknown> = {}) {
     count: 5,
     rssi: -60,
     rssiSmoothed: -60,
+    signal: [-60, -60, -60],
     trend: ObservationTrends.Steady,
     decision: ObservationDecisions.Unknown,
     ...overrides,
@@ -123,7 +123,7 @@ describe('useObservationViewer', () => {
     expect(() => viewer.applyDecisionToFrozen('missing', ObservationDecisions.Known)).not.toThrow();
   });
 
-  test('selecting an identity isolates it and switches to focus', () => {
+  test('selecting an identity shows its detail without hiding the list', () => {
     const state = ref(
       snapshot([identity('addr:aa:bb:cc:dd:ee:01'), identity('addr:aa:bb:cc:dd:ee:02')]),
     );
@@ -131,12 +131,11 @@ describe('useObservationViewer', () => {
 
     viewer.selectIdentity('addr:aa:bb:cc:dd:ee:02');
 
-    expect(viewer.scoped.value).toHaveLength(1);
-    expect(viewer.viewMode.value).toBe(ObservationViews.Focus);
-    expect(viewer.availableViews.value).toContain(ObservationViews.Focus);
+    expect(viewer.selected.value?.key).toBe('addr:aa:bb:cc:dd:ee:02');
+    expect(viewer.visible.value).toHaveLength(2);
   });
 
-  test('clearing a selection leaves focus', () => {
+  test('clearing a selection removes the detail but keeps the list', () => {
     const state = ref(snapshot([identity('addr:aa:bb:cc:dd:ee:01')]));
     const viewer = createViewer(() => state.value);
     viewer.selectIdentity('addr:aa:bb:cc:dd:ee:01');
@@ -144,19 +143,7 @@ describe('useObservationViewer', () => {
     viewer.clearSelection();
 
     expect(viewer.selected.value).toBeNull();
-    // List is the default surface, so that is where leaving a detail returns to.
-    expect(viewer.viewMode.value).toBe(ObservationViews.List);
-  });
-
-  test('clearing returns to the view the operator selected from', () => {
-    const state = ref(snapshot([identity('addr:aa:bb:cc:dd:ee:01')]));
-    const viewer = createViewer(() => state.value);
-    viewer.viewMode.value = ObservationViews.Radar;
-
-    viewer.selectIdentity('addr:aa:bb:cc:dd:ee:01');
-    viewer.clearSelection();
-
-    expect(viewer.viewMode.value).toBe(ObservationViews.Radar);
+    expect(viewer.visible.value).toHaveLength(1);
   });
 
   test('an identity that leaves the snapshot is reported as a lost selection', () => {
@@ -170,41 +157,88 @@ describe('useObservationViewer', () => {
     expect(viewer.selectionLost.value).toBe(true);
   });
 
-  test('focus is not offered without a selection', () => {
-    const state = ref(snapshot([identity('addr:aa:bb:cc:dd:ee:01')]));
-    const viewer = createViewer(() => state.value);
-
-    expect(viewer.availableViews.value).not.toContain(ObservationViews.Focus);
-  });
-
-  test('every view has a label', () => {
-    for (const view of Object.values(ObservationViews)) {
-      expect(OBSERVATION_VIEW_LABELS[view]).toBeTruthy();
+  test('every sort mode has a label', () => {
+    for (const label of Object.values(OBSERVATION_SORT_LABELS)) {
+      expect(label).toBeTruthy();
     }
   });
 
-  test('isolated stable identity activity excludes other members of its metadata family', () => {
-    const first = identity('addr:one', {
-      stable: true,
-      family: 'fam-shared',
-      summaryKey: 'addr:one',
-      rssi: -70,
-      rssiSmoothed: -70,
-    });
-    const second = identity('addr:two', {
-      stable: true,
-      family: 'fam-shared',
-      summaryKey: 'addr:two',
-      rssi: -70,
-      rssiSmoothed: -70,
-    });
-    const initial = { ...snapshot([first, second]), at: '2026-12-17T10:00:00Z' };
-    const state = ref(initial as ObservationSnapshot);
+  test('rotating addresses are counted anonymously and excluded from stable devices', () => {
+    const state = ref(
+      snapshot([
+        identity('addr:aa:bb:cc:dd:ee:01', { vendorName: 'Apple', deviceType: 'phone' }),
+        identity('fp:one', { stable: false, vendorName: 'Apple', deviceType: 'phone' }),
+        identity('fp:two', { stable: false, vendorName: 'Apple', deviceType: 'phone' }),
+        identity('fp:three', { stable: false, vendor: undefined } as never),
+      ]),
+    );
     const viewer = createViewer(() => state.value);
 
-    viewer.selectIdentity('addr:one');
-    const cells = viewer.activity.value.rows.flatMap((row) => row.cells);
-    expect(cells.reduce((sum, value) => sum + value, 0)).toBe(1);
+    expect(viewer.stableIdentities.value).toHaveLength(1);
+    expect(viewer.visible.value).toHaveLength(1);
+    expect(viewer.unidentified.value.count).toBe(3);
+    expect(viewer.unidentified.value.groups).toEqual([
+      { label: 'Apple · Phone / tablet', count: 2 },
+      { label: 'Unknown', count: 1 },
+    ]);
+  });
+
+  test('range-band filter uses coarse single-receiver bands', () => {
+    const state = ref(
+      snapshot([
+        identity('addr:near', { rssi: -63, rssiSmoothed: -63, signal: [-63, -63, -63] }),
+        identity('addr:far', { rssi: -83, rssiSmoothed: -83, signal: [-83, -83, -83] }),
+      ]),
+    );
+    const viewer = createViewer(() => state.value);
+
+    viewer.rangeBand.value = 'near';
+    expect(viewer.visible.value.map((entry) => entry.key)).toEqual(['addr:near']);
+
+    viewer.rangeBand.value = 'far';
+    expect(viewer.visible.value.map((entry) => entry.key)).toEqual(['addr:far']);
+  });
+
+  test('clearFilters restores the unfiltered stable view', () => {
+    const state = ref(
+      snapshot([
+        identity('addr:01', { label: 'Front door tag' }),
+        identity('addr:02', { label: 'Hallway sensor' }),
+      ]),
+    );
+    const viewer = createViewer(() => state.value);
+
+    viewer.search.value = 'front';
+    viewer.classFilter.value = 'learning';
+    viewer.rangeBand.value = 'mid';
+    viewer.onlyNew.value = true;
+    expect(viewer.activeFilterCount.value).toBeGreaterThan(0);
+
+    viewer.clearFilters();
+
+    expect(viewer.search.value).toBe('');
+    expect(viewer.classFilter.value).toBe('any');
+    expect(viewer.rangeBand.value).toBe('any');
+    expect(viewer.onlyNew.value).toBe(false);
+    expect(viewer.activeFilterCount.value).toBe(0);
+    expect(viewer.visible.value).toHaveLength(2);
+  });
+
+  test('sort modes reorder by recency and display title, not raw key', () => {
+    const state = ref(
+      snapshot([
+        identity('addr:z', { label: 'Alpha', lastSeen: '2026-12-18T10:00:00Z' }),
+        identity('addr:a', { label: 'Zulu', lastSeen: '2026-12-18T10:01:00Z' }),
+      ]),
+    );
+    const viewer = createViewer(() => state.value);
+
+    viewer.sortMode.value = 'recent';
+    expect(viewer.visible.value.map((entry) => entry.key)).toEqual(['addr:a', 'addr:z']);
+
+    viewer.sortMode.value = 'name';
+    // Alpha (key addr:z) must come before Zulu (key addr:a).
+    expect(viewer.visible.value.map((entry) => entry.key)).toEqual(['addr:z', 'addr:a']);
   });
 });
 
@@ -488,7 +522,7 @@ describe('search', () => {
 
     viewer.search.value = 'phone';
     viewer.classFilter.value = 'yours';
-    viewer.distanceRange.value = '2to5';
+    viewer.rangeBand.value = 'mid';
 
     expect(viewer.visible.value).toHaveLength(0);
   });

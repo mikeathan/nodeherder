@@ -42,6 +42,7 @@ type recordingRegistry struct {
 	advertisements uint64
 	decoded        uint64
 	lastAt         *time.Time
+	diagnostics    []string
 }
 
 func (r *recordingRegistry) RegisterSource(id, name string, media []model.Medium, facets []string) {
@@ -51,6 +52,10 @@ func (r *recordingRegistry) RegisterSource(id, name string, media []model.Medium
 }
 
 func (r *recordingRegistry) UnregisterSource(id string) { r.unregistered = append(r.unregistered, id) }
+
+func (r *recordingRegistry) RecordSourceDiagnostic(id, diagnostic string) {
+	r.diagnostics = append(r.diagnostics, id+"|"+diagnostic)
+}
 
 // RecordSourceActivity records delivery counts reported by the sink.
 func (r *recordingRegistry) RecordSourceActivity(id string, advertisements, decoded uint64, at time.Time) {
@@ -128,6 +133,15 @@ func TestObservationCapabilityIsStructural(t *testing.T) {
 	}
 	if _, ok := any(observing).(ObservationSource); !ok {
 		t.Fatal("observing sink did not satisfy ObservationSource")
+	}
+}
+
+func TestObservationDiagnosticReachesWrappedRegistry(t *testing.T) {
+	registry := &recordingRegistry{}
+	wrapped := &supervisedSink{SupervisorSink: observingRegistrySink(registry)}
+	recordObservationDiagnostic(wrapped, "subscription_rejected")
+	if len(registry.diagnostics) != 1 || registry.diagnostics[0] != "enrollment-1|subscription_rejected" {
+		t.Fatalf("diagnostics = %v, want enrollment-1|subscription_rejected", registry.diagnostics)
 	}
 }
 

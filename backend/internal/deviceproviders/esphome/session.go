@@ -248,6 +248,7 @@ func (s *Session) runSubscribed(ctx context.Context, c nativeClient, sink Sink, 
 	// Bluetooth proxy component still delivers its entity state.
 	observer, observes := capability[Observer](sink)
 	var source string
+	sourceAnnounced := false
 	if observes {
 		if sourceDescriptor, ok := capability[ObservationSource](sink); ok {
 			source, _, _, _ = sourceDescriptor.SourceDescriptor()
@@ -255,22 +256,23 @@ func (s *Session) runSubscribed(ctx context.Context, c nativeClient, sink Sink, 
 		// Declare the source before subscribing so the viewer can render its filter facets
 		// even if no advertisement ever arrives.
 		announceObservationSource(sink)
+		sourceAnnounced = true
 		if err := subscribeAdvertisements(c); err != nil {
 			// Logged because otherwise a missing bluetooth_proxy component is indistinguishable
 			// from a device that is merely silent, which makes field diagnosis impossible.
 			utils.LogInfof("ESPHome observation unavailable for %s: %v", source, err)
+			recordObservationDiagnostic(sink, "subscription_rejected")
 			observer = nil
 			observes = false
-			// A rejected subscription is not a session failure, but the source must not
-			// advertise facets it will never populate.
-			withdrawObservationSource(sink)
 		} else {
+			recordObservationDiagnostic(sink, "")
 			utils.LogInfof("ESPHome observation subscribed for %s", source)
 		}
 	}
-	if observes {
+	if sourceAnnounced {
 		// Forget the descriptor on every session exit so a removed or reconfigured device
-		// does not leave stale filter facets in the viewer.
+		// does not leave stale filter facets in the viewer. Keeping it until exit lets a
+		// rejected subscription remain visible as a source diagnostic instead of vanishing.
 		defer withdrawObservationSource(sink)
 	}
 	// advertisementsSeen keeps the first-batch diagnostic to one line per session.

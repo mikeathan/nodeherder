@@ -484,6 +484,37 @@ func TestStaleIdentitiesAreDropped(t *testing.T) {
 	}
 }
 
+func TestSourceDiagnosticPublishesWithoutCounterChange(t *testing.T) {
+	clock := newFakeClock()
+	var published []model.Snapshot
+	service := NewService(Deps{
+		Store:   &recordingStore{},
+		Clock:   clock,
+		Queue:   4,
+		Publish: func(snapshot model.Snapshot) { published = append(published, snapshot) },
+	})
+	service.RegisterSource("ble-1", "Hallway", nil, nil)
+	clock.Advance(300 * time.Millisecond)
+	service.flush()
+	if len(published) != 1 {
+		t.Fatalf("initial published = %d, want 1", len(published))
+	}
+
+	service.RecordSourceDiagnostic("ble-1", "subscription_rejected")
+	clock.Advance(300 * time.Millisecond)
+	service.flush()
+	if len(published) != 2 {
+		t.Fatalf("diagnostic published = %d, want 2", len(published))
+	}
+	if got := published[1].Sources[0].Diagnostics.Diagnostic; got != "subscription_rejected" {
+		t.Fatalf("published diagnostic = %q, want subscription_rejected", got)
+	}
+	service.RecordSourceDiagnostic("ble-1", "")
+	if diag := service.Snapshot().Sources[0].Diagnostics.Diagnostic; diag != "" {
+		t.Fatalf("cleared diagnostic = %q, want empty", diag)
+	}
+}
+
 func TestSourceDiagnosticsReachTheSnapshot(t *testing.T) {
 	clock := newFakeClock()
 	var published []model.Snapshot
@@ -800,10 +831,10 @@ func TestReEnablingTheGateRestoresObservation(t *testing.T) {
 	}
 }
 
-// TestZeroRSSIIsNotAZeroReading pins that an unmeasurable signal is not plotted as zero dBm.
+// TestZeroRSSIIsNotAZeroReading pins that an unmeasurable signal is not stored as zero dBm.
 //
 // ESPHome reports RSSI 0 when it could not measure. Every other consumer of this value already
-// rejects it; accepting it here made the median 0 and drew the device on top of the radar.
+// rejects it; accepting it here made the median 0 and showed the device as nearest.
 func TestZeroRSSIIsNotAZeroReading(t *testing.T) {
 	clock := newFakeClock()
 	service := NewService(Deps{Store: &recordingStore{}, Clock: clock, Queue: 8})
@@ -832,6 +863,65 @@ func TestZeroRSSIIsNotAZeroReading(t *testing.T) {
 //
 // An empty identity list is the normal state of a working installation. Without the gate flag, a
 // consumer would have to guess why the list is empty, and the two answers have opposite fixes.
+func TestSplitFrameMetadataEnrichesExistingIdentity(t *testing.T) {
+	clock := newFakeClock()
+	service := NewService(Deps{Store: &recordingStore{}, Clock: clock, Queue: 4})
+	service.RegisterSource("ble-1", "Hallway", nil, nil)
+
+	service.record(model.Observation{
+		Source: "ble-1", RSSI: -62, ObservedAt: clock.Now(),
+		Identity: model.Identity{
+			Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true,
+			Label: "Short",
+		},
+	})
+	service.record(model.Observation{
+		Source: "ble-1", RSSI: -63, ObservedAt: clock.Now(),
+		Identity: model.Identity{
+			Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true,
+			Vendor: 0x004C, VendorName: "Apple", DeviceType: model.DeviceTypePhone, Family: "fam-1",
+			Label: "Complete Later Name", LabelComplete: true,
+		},
+	})
+
+	snapshot := service.Snapshot()
+	if len(snapshot.Identities) != 1 {
+		t.Fatalf("identities = %d, want 1", len(snapshot.Identities))
+	}
+	identity := snapshot.Identities[0]
+	if identity.VendorName != "Apple" || identity.DeviceType != model.DeviceTypePhone ||
+		identity.Family != "fam-1" || identity.Label != "Complete Later Name" {
+		t.Fatalf("enriched identity = %+v", identity)
+	}
+}
+
+func TestInvalidRSSIDoesNotRefreshSignalWindow(t *testing.T) {
+	clock := newFakeClock()
+	service := NewService(Deps{Store: &recordingStore{}, Clock: clock, Queue: 4})
+	service.RegisterSource("ble-1", "Hallway", nil, nil)
+
+	service.record(stableObservation("ble-1", "addr:01", -62, clock.Now()))
+	firstSeen := clock.Now()
+	clock.Advance(2 * time.Second)
+	service.record(stableObservation("ble-1", "addr:01", -127, clock.Now()))
+	service.record(stableObservation("ble-1", "addr:01", 20, clock.Now()))
+
+	snapshot := service.Snapshot()
+	identity := snapshot.Identities[0]
+	if identity.Packets != 3 {
+		t.Fatalf("packets = %d, want 3 (all packets count for presence)", identity.Packets)
+	}
+	if identity.LastSeen != clock.Now() {
+		t.Fatalf("LastSeen = %v, want %v", identity.LastSeen, clock.Now())
+	}
+	if identity.LastSignalAt == nil || !identity.LastSignalAt.Equal(firstSeen) {
+		t.Fatalf("LastSignalAt = %v, want %v (invalid RSSI must not refresh signal)", identity.LastSignalAt, firstSeen)
+	}
+	if identity.RSSI == nil || *identity.RSSI != -62 || identity.RSSISmoothed == nil || *identity.RSSISmoothed != -62 {
+		t.Fatalf("signal fields = %v/%v, want -62", identity.RSSI, identity.RSSISmoothed)
+	}
+}
+
 func TestSilentRoomIsNotAnAbsentObserver(t *testing.T) {
 	clock := newFakeClock()
 	service := NewService(Deps{Store: &recordingStore{}, Clock: clock, Queue: 4})

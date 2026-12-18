@@ -1,6 +1,6 @@
 # Plan: Working one-proxy BLE detection, identity and range
 
-Spec: [spec.md](spec.md) | Status: Draft (Phase 0 extraction/range implemented locally; later phases not authorized) | Author: agent draft | Updated: 2026-12-18
+Spec: [spec.md](spec.md) | Status: Draft (one-proxy detection/range/UI implemented locally; map and backend cleanup deferred) | Author: agent draft | Updated: 2026-12-18
 Constitutions: parent 1.0.0 (Proposed); backend 1.0.0, frontend 1.0.0 (Proposed)
 Research: [research.md](research.md) | UI: [ui-design.md](ui-design.md) | Calculations: [calculation-validation.md](calculation-validation.md) | ADRs: [001](adr-001-stable-identities.md), [002 deferred](adr-002-multi-anchor-map.md), [003](adr-003-contract-and-storage.md), [004](adr-004-range-and-solver-math.md)
 
@@ -36,8 +36,9 @@ unused map complexity now.
 - **Identity**: `Family` becomes the evidence/triage/classification key for rotating addresses.
   It over-groups unrelated devices (empty/flag-only packets, common Apple type prefixes) and
   cannot identify a specific phone/watch. Family decisions can hide or label unrelated devices.
-- **Range/UI**: `ObservationRadar.vue` places devices on hash-derived spokes and uses hard-coded
-  `txPowerAt1m=-59`/`pathLossExponent=2.5`; `activity.ts` reuses that conversion. One proxy RSSI
+- **Range/UI**: the old `ObservationRadar.vue` placed devices on hash-derived spokes and used
+  hard-coded `txPowerAt1m=-59`/`pathLossExponent=2.5`; `activity.ts` reused that conversion and both
+  were removed in this increment. One proxy RSSI
   is a noisy range proxy only — no bearing or 2D point. The heatmap is session-only. No explicit
   source health/setup/diagnostics surface exists.
 
@@ -258,45 +259,41 @@ source model:
 
 | Requirement/acceptance IDs | Paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01/09, AC-06/11/25/26 | `internal/observations/ble*.go`, esphome advertisement | golden decoder fixtures/fuzz, UUID/tx-power/beacon tests, metadata merge, no persistence | PARTIAL PASS — Phase 0 decoder fixtures/fuzz and extraction fixes pass; split-frame service enrichment remains Phase 1 |
-| FR-02, AC-01..05/18/20 | `internal/observations/service.go`, esphome session/advertisement, integration gate | source state/counters/rejection/conflict-suspect tests with fake clock; manual authorized proxy check | pending |
-| FR-03, AC-07..11 | `ble.go`, models, settings decisions/summaries | stable key tests, rotating summary limits, legacy family decision isolation, migration/store tests | pending |
-| FR-05/10, AC-12..16/27..29 | range helpers/service, models, settings, frontend domain/detail | shared Go/TS range reference vectors and staleness/invalid/offset/uncertainty/calibration tests; band/hysteresis/detail rendering deferred | PARTIAL PASS — Phase 0 shared range math/window/calibration derivation tests pass in Go/TS; band/hysteresis, settings persistence and UI integration remain pending |
-| FR-11, AC-30/31 | `calculation-validation.md`, ADR-004/ADR-002 | arrival-time/freshness contract tests; solver design review/harness plan (no solver in current increment) | PARTIAL — design/validation plan recorded; service timestamp contract tests remain pending; future solver not implemented |
-| FR-06, AC-17..20 | components/wireless, useObservationViewer, domain/observations | Jest domain/component logic; Playwright need state/list/detail/diagnostics at 390/1280; keyboard/a11y | pending |
-| FR-04/07/08, AC-21..24 | contracts/store/settings, bounded ingest paths | malformed payload tests, bounds/race checks, restart merge, compatibility fixtures | pending |
-| NFR-01..04, SC-01..03 | all affected | backend `go test ./...`, targeted `-race`, `go vet`; frontend Jest/lint/build/type-check:e2e; browser desktop/mobile; separately authorized real proxy | PARTIAL — Phase 0 targeted backend/race/vet, frontend Jest 210 tests, build, type-check:e2e, lint and wireless desktop 41/41 pass; full backend suite/manual real proxy/later phases unrun |
+| FR-01/09, AC-06/11/25/26 | `internal/observations/ble*.go`, service, esphome advertisement | golden decoder fixtures/fuzz, UUID/tx-power/beacon tests, split-frame metadata enrichment, friendly vendor labels, no persistence | PASS locally — decoder/fuzz + enrichment + vendor tests; raw payload not persisted |
+| FR-02, AC-01..05/18/20 | `internal/observations/service.go`, esphome session/advertisement, integration gate, WirelessViewer | source state/counters/rejection/conflict-suspect tests, source strip notices; manual authorized proxy check | PARTIAL PASS — subscription diagnostic, source strip details, off/silent/quiet-conflict notices tested; bounded coalescing ingest/manual proxy pending |
+| FR-03, AC-07..11 | `ble.go`, models, settings decisions/summaries, UI viewer | stable key tests, rotating summary limits, legacy family decision isolation, migration/store tests | PARTIAL PASS — UI lists stable identities only and summarizes rotating advertisers; backend evidence/family cleanup remains deferred |
+| FR-05/10, AC-12..16/27..29 | range helpers/service, models, settings, frontend domain/detail | shared Go/TS range vectors/limits/boundaries, range-view staleness/uncertainty tests, detail gauge; hysteresis/settings persistence deferred | PASS for implemented range bands/gauge/vendor/calibration math; persisted calibration UI and hysteresis remain deferred |
+| FR-11, AC-30/31 | `calculation-validation.md`, ADR-004/ADR-002 | arrival-time/freshness contract tests; solver design review/harness plan (no solver in current increment) | PARTIAL — design/validation plan recorded; future solver not implemented |
+| FR-06, AC-17..20 | components/wireless, useObservationViewer, domain/observations, e2e/wireless.spec.ts | Jest domain/composable logic; Playwright state/list/detail/diagnostics at 390/1280; keyboard/a11y | PASS locally — targeted Jest 7 suites / 189 tests, wireless Playwright desktop 14/14 + mobile 2/2; filters/clear-all/sort/label/isolation/source details/rejected diagnostics/label-Escape verified |
+| FR-04/07/08, AC-21..24 | contracts/store/settings, bounded ingest paths | malformed payload tests, bounds/race checks, restart merge, compatibility fixtures | PARTIAL — malformed contracts, label preservation and targeted race/vet pass; calibration settings persistence/bounded ingest pending |
+| NFR-01..04, SC-01..03 | all affected | backend package sweep, targeted `-race`, `go vet`; frontend Jest/lint/build/type-check:e2e; browser desktop/mobile; separately authorized real proxy | PARTIAL PASS — frontend targeted Jest 7 suites / 189 tests, lint/build/type-check, wireless desktop 14/14 + mobile 2/2; full Jest has 6 pre-existing env failures; manual proxy/deferred items pending |
 
-Phase 0 checks run 2026-12-18:
-- Backend: `go test ./internal/observations/...`, `go test -race ./internal/observations/...`,
-  `go vet ./internal/observations/...` — PASS. Full `go test ./...` was not run (later phases and
-  pre-existing unreadable `backend/data` paths remain outside this phase).
-- Frontend: targeted Jest (`range.test.ts`, `presentation.test.ts`, contracts observations,
-  `useObservationViewer.test.ts`) — 4 suites / 210 tests PASS; `npm run lint` — 0 errors,
-  114 pre-existing warnings; `npm run build` — PASS; `npm run type-check:e2e` — PASS;
-  `npm run build:e2e` + `npx playwright test e2e/wireless.spec.ts --project=desktop` — 41/41 PASS.
-- Planned later: full `go test ./...`/`go build ./...`, full frontend Jest suite, mobile browser
-  project, settings/source/UI phases, and separately authorized real-proxy manual checks. Routine
-  automated tests do not touch household devices.
+Current implementation checks (2026-12-18):
+- Backend: `go test ./internal/observations/...`, `go test -race ./internal/observations/... ./internal/deviceproviders/esphome/...`, `go vet ...`, `gofmt -l ...` — PASS. Full package sweep via explicit package list — PASS; plain `go test ./...` remains blocked locally by pre-existing unreadable `backend/data/device-providers`. UI/source/vendor tests added for extraction, diagnostics, metadata enrichment, complete-name upgrade, invalid RSSI freshness and handler label preservation.
+- Frontend: targeted observation Jest (domain observations, contracts observations, useObservationViewer) — 7 suites / 189 tests PASS; full Jest — 183 suites / 1,318 tests pass, 5 pre-existing failures plus 1 environment-sensitive suite that fails to load (`File` undefined, crypto descriptor, locale punctuation) unrelated to wireless; `npm run lint` — 0 errors, 113 pre-existing warnings; `npm run build` — PASS; `npm run type-check:e2e` — PASS.
+- Browser: `npm run build:e2e` + `npx playwright test e2e/wireless.spec.ts --project=desktop` — 14/14 PASS; `--project=mobile` — 2/2 PASS (responsive/filter tests).
+- Unrun: manual authorized ESPHome proxy check, full CI (run after push), persisted calibration settings, backend stable-only summary/classification cleanup, bounded coalescing ingest, future multi-proxy map. Routine tests do not touch household devices.
 
 ## Implementation phases and status
 
-`tasks.md` exists and tracks these phases; only Phase 0 is complete/authorized so far.
+`tasks.md` exists and tracks these phases.
 
-0. **Pin correctness first — DONE locally (Phase 0)**: golden decoder fixtures/fuzz
-   (AC-25/26), shared Go/TS range vectors/limits/boundaries (AC-27..29), bounded RSSI window and
-   freshness contract (AC-30) before UI displays any range; future solver harness plan remains
-   deferred/AC-31.
-1. **Diagnose and fix detection — deferred**: source gate/state/diagnostics, ESPHome subscription
-   handling, bounded coalescing ingest, split-frame service metadata enrichment; AC-01..06.
-2. **Stabilize identity/triage/evidence — deferred**: stable-only history/decisions, rotating
-   summaries, legacy family isolation; AC-07..11.
-3. **Honest range/calibration — deferred**: per-source window integration, calibration settings,
-   range bands/uncertainty, contract changes; AC-12..16, AC-21..24.
-4. **UI replacement — deferred**: list/detail/diagnostics, remove radar/hard-coded distance/heatmap,
-   responsive/accessibility; AC-17..20.
-5. **Hardening/verification — deferred**: bounds, malformed inputs, race/leak tests,
-   migration/rollback, manual authorized proxy check.
+0. **Pin correctness first — DONE locally (Phase 0)**: golden decoder fixtures/fuzz, shared
+   Go/TS range vectors/limits/boundaries, bounded RSSI window and freshness contract.
+1. **Detection and source diagnostics — IMPLEMENTED locally**: explicit source state/counters,
+   subscription failure diagnostic, silent/quiet-conflict warnings, metadata enrichment across
+   split frames; bounded coalescing ingest refactor remains deferred.
+2. **Stable identity presentation — IMPLEMENTED in UI**: list/detail only stable identities,
+   rotating advertisers counted anonymously with vendor/type hints; backend evidence/family
+   cleanup and legacy migration remain deferred.
+3. **Honest range/calibration — IMPLEMENTED locally**: range-band pills/gauge with uncertainty,
+   stale/unknown states, shared calibration math and friendly vendor names; persisted
+   calibration settings action/UI and band hysteresis remain deferred.
+4. **UI replacement — DONE locally**: old radar/heatmap components removed; list + detail,
+   source strip/diagnostics, search/class/range/status/vendor filters, clear-all, sorting,
+   isolation, operator label editing, accessible responsive layout.
+5. **Hardening/verification — PARTIAL**: unit/contract/browser checks pass; manual authorized
+   proxy check and later deferred backend items remain.
 
 ## Debt, risks, exceptions
 
@@ -315,8 +312,14 @@ Phase 0 checks run 2026-12-18:
 
 ## Completion
 
-Planning artifacts and Phase 0 (BLE extraction fixes + shared pure range math/window) are
-implemented locally on branch `feat/wireless-ble-extraction-range`; later phases remain
-unauthorized and unimplemented. Phase 0 checks and unrun checks are recorded above. No
-maintainer approval or ratification is claimed; resolve Q2–Q5 where relevant before dependent
-later phases.
+Planning artifacts, Phase 0 (BLE extraction fixes + shared pure range math/window), and the
+one-proxy implementation increment (source diagnostics, metadata enrichment, complete-over-short
+name upgrade, stable-only UI list with anonymous rotating summary, friendly vendor labels,
+range-band gauge/list/detail, filters, sort-by-title/recent/nearest, isolation/label editing,
+source details with shared calibration constants and last advertisement, responsive UI, and removal
+of the fake radar/heatmap components and dead domain helpers) are implemented locally on branch
+`feat/wireless-ble-extraction-range`. Remaining deferred work: bounded coalescing ingest refactor,
+persisted calibration settings/UI and band hysteresis, backend stable-only
+summary/classification/family cleanup, manual authorized proxy verification, and future
+multi-anchor map positioning (requires >=3 positioned calibrated proxies). Checks and unrun checks
+are recorded above; no maintainer approval or ratification is claimed.

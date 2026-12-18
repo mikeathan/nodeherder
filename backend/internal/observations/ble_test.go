@@ -196,6 +196,33 @@ func TestResolveIdentityIgnoresMalformedData(t *testing.T) {
 	}
 }
 
+func TestResolveIdentityNamesKnownCompanyIdentifiers(t *testing.T) {
+	// Screenshot-observed company identifiers should resolve to familiar vendor labels rather than
+	// raw hex in the filter/detail UI. Unknown identifiers keep the explicit hex fallback.
+	for _, test := range []struct {
+		company uint16
+		want    string
+	}{
+		{0x0006, "Microsoft"},
+		{0x004C, "Apple"},
+		{0x0075, "Samsung Electronics"},
+		{0x00E0, "Google"},
+		{0x012D, "Sony"},
+		{0x05A7, "Sonos"},
+		{0x8803, "Vendor 0x8803"},
+	} {
+		payload := []byte{byte(test.company), byte(test.company >> 8), 0x01, 0x02}
+		identity, _, ok := ResolveIdentity(Advertisement{
+			Address:     mustAddress(t, "aa:bb:cc:dd:ee:40"),
+			AddressType: AddressTypePublic,
+			Data:        buildAD([2][]byte{{adManufacturerData}, payload}),
+		})
+		if !ok || identity.VendorName != test.want {
+			t.Fatalf("company %#04x vendorName = %q (ok=%v), want %q", test.company, identity.VendorName, ok, test.want)
+		}
+	}
+}
+
 func TestResolveIdentityParsesMetadataAndFamily(t *testing.T) {
 	appleNearby := func(name string) []byte {
 		// Apple company ID + Continuity type 0x10 (Nearby Info), length 2, minimal payload.

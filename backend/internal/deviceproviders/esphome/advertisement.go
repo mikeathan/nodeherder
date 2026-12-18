@@ -50,6 +50,23 @@ type sourceRegistry interface {
 	RecordSourceActivity(id string, advertisements, decoded uint64, at time.Time)
 }
 
+// sourceDiagnosticReporter is an optional source-registry capability for reporting a safe
+// transport state code (not raw errors) to the viewer.
+type sourceDiagnosticReporter interface {
+	RecordSourceDiagnostic(id, diagnostic string)
+}
+
+// recordObservationDiagnostic forwards a safe diagnostic code when the registry supports it.
+func recordObservationDiagnostic(sink Sink, code string) {
+	observing, ok := resolveObservingSink(sink)
+	if !ok || observing.registry == nil {
+		return
+	}
+	if reporter, ok := observing.registry.(sourceDiagnosticReporter); ok {
+		reporter.RecordSourceDiagnostic(observing.sourceID, code)
+	}
+}
+
 // observingSink adds observation to a device sink. It exists as a distinct type so that a
 // driver without an observer produces a sink that does NOT satisfy Observer: the session
 // asserts for the interface, and the assertion failing is what keeps a state-only device from

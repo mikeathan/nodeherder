@@ -1,31 +1,32 @@
 <script setup lang="ts">
   /*
-   * Detail panel for the isolated identity.
-   *
-   * This is no longer a screen. It used to replace the whole view with its own mini radar and its
-   * own ring maths, which meant selecting a device threw away the radar the operator was reading —
-   * and the two radars could disagree because they were separate implementations.
-   *
-   * Now it is the panel beside the shared radar, which stays visible and shows the selection.
+   * Detail panel for the selected stable identity. Range is displayed as a linear band with
+   * uncertainty and an explicit single-receiver caption, never as a bearing or 2D position.
    */
-  import { computed } from 'vue';
+  import { computed, ref, watch } from 'vue';
   import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
   import { ObservationDecisions } from '@/types/observations.type';
   import { useHubTimezone } from '@/composables/useHubTimezone';
   import { zonedFormatter } from '@/utils/display-time';
+  import { formatDistance } from '@/utils/units';
   import {
-    DISTANCE_BAND_LABELS,
-    distanceBand,
-    distanceRSSI,
-    estimateDistanceMetres,
+    DEFAULT_PATH_LOSS_EXPONENT,
+    DEFAULT_RX_OFFSET_DB,
+    DEFAULT_TX_POWER_AT_1M,
+    isValidRSSI,
+  } from '@/domain/observations/range';
+  import {
+    deviceTypeLabel,
     identityDecisionKey,
     identityTitle,
-    isEphemeralIdentity,
     isProvisional,
-    roundedDistanceMetres,
+    kindLabel,
+    seenLabel,
     trendDeltaText,
     trendPresentation,
+    vendorLabel,
   } from '@/domain/observations/presentation';
+  import { summarizeIdentityRange } from '@/domain/observations/rangeView';
   import ClassBadge from './ClassBadge.vue';
   import EvidenceTimeline from './EvidenceTimeline.vue';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -33,35 +34,52 @@
   const props = defineProps<{
     identity: ObservationIdentityView;
     pending: boolean;
+    now: number;
   }>();
   const { timezone } = useHubTimezone();
 
   const emit = defineEmits<{
     (event: 'decide', key: string, decision: ObservationDecision): void;
+    (event: 'label', key: string, label: string): void;
     (event: 'clear'): void;
   }>();
 
-  const metres = computed(() => estimateDistanceMetres(distanceRSSI(props.identity)));
-  const rounded = computed(() => roundedDistanceMetres(metres.value));
-  const distanceText = computed(() => (rounded.value === null ? '—' : `${rounded.value} m`));
-  const band = computed(() => distanceBand(metres.value));
+  const range = computed(() => summarizeIdentityRange(props.identity, props.now));
   const trend = computed(() => trendPresentation(props.identity.trend));
   const trendDelta = computed(() => trendDeltaText(props.identity.trend, props.identity.trendDeltaDb));
   const provisional = computed(() => isProvisional(props.identity.classification));
-
-  /** Motion tone, so "approaching" reads as a state rather than as one word among many. */
-  const motionTone = computed(() => props.identity.trend ?? 'unknown');
   const isUntriaged = computed(() => props.identity.decision === ObservationDecisions.Unknown);
 
-  /**
-   * The class reasoning, shown once.
-   *
-   * It previously appeared twice in a row — once inside the badge component's own evidence line
-   * and once as a paragraph — so the panel said the same sentence back to back.
-   */
-  const reason = computed(() => props.identity.classification?.reason ?? '');
+  const gaugeBand = computed(() => {
+    const interval = range.value.interval;
+    if (!interval) return null;
+    const scale = (metres: number) => Math.min(100, Math.max(0, (metres / 10) * 100));
+    const left = scale(interval.minMetres);
+    const right = scale(interval.maxMetres);
+    const center = scale(range.value.centerMetres ?? interval.minMetres);
+    const width = Math.min(100, Math.max(1, right - left));
+    return { left: Math.min(left, 100 - width), width, center };
+  });
 
-  const sources = computed(() => props.identity.sources);
+  const intervalText = computed(() => {
+    const interval = range.value.interval;
+    if (!interval) return '';
+    const fmt = (metres: number) => formatDistance(metres, { digits: metres < 10 ? 1 : 0 });
+    return `about ${fmt(interval.minMetres)}–${fmt(interval.maxMetres)}`;
+  });
+
+  const labelDraft = ref('');
+  watch(
+    () => [props.identity.key, props.identity.label] as const,
+    ([, label]) => {
+      labelDraft.value = label ?? '';
+    },
+    { immediate: true },
+  );
+
+  function saveLabel(): void {
+    emit('label', identityDecisionKey(props.identity), labelDraft.value.trim());
+  }
 
   function time(value: string): string {
     const parsed = new Date(value);
@@ -69,15 +87,13 @@
     return zonedFormatter(timezone.value, { hour: '2-digit', minute: '2-digit', second: '2-digit' }).format(parsed);
   }
 
-  /** Absent readings must not render as 0 dBm, which would read as a strong signal. */
   function signal(rssi: number | null | undefined): string {
-    if (typeof rssi !== 'number' || !Number.isFinite(rssi)) return '—';
+    if (!isValidRSSI(rssi)) return '—';
     return `${rssi} dBm`;
   }
 
-  /** Sparkline geometry, computed here rather than in the template. */
   const spark = computed(() => {
-    const samples = props.identity.signal ?? [];
+    const samples = (props.identity.signal ?? []).filter((value): value is number => isValidRSSI(value));
     if (samples.length < 2) return null;
     const min = Math.min(...samples);
     const max = Math.max(...samples);
@@ -97,38 +113,73 @@
   <aside class="observation-focus" aria-labelledby="observation-focus-title">
     <header class="observation-focus__header">
       <UiButton size="sm" variant="ghost" @click="emit('clear')">‹ All devices</UiButton>
-      <span v-if="isEphemeralIdentity(props.identity)" class="observation-focus__tag">rotating</span>
+      <span class="observation-focus__tag">stable</span>
     </header>
 
-    <h2 id="observation-focus-title" class="observation-focus__title">
-      {{ identityTitle(props.identity) }}
-    </h2>
-    <p class="observation-focus__key">{{ props.identity.key }}</p>
+    <div class="observation-focus__heading">
+      <div>
+        <h2 id="observation-focus-title" class="observation-focus__title">
+          {{ identityTitle(props.identity) }}
+        </h2>
+        <p class="observation-focus__key">{{ props.identity.key }}</p>
+      </div>
+      <span
+        class="observation-focus__decision"
+        :class="{ 'is-unknown': props.identity.decision === ObservationDecisions.Unknown }"
+      >
+        {{ props.identity.decision === ObservationDecisions.Known ? '✓ known' : '? untriaged' }}
+      </span>
+    </div>
+    <p class="observation-focus__submeta">
+      {{ vendorLabel(props.identity) }}
+      <template v-if="props.identity.deviceType"> · {{ deviceTypeLabel(props.identity.deviceType) }}</template>
+      · {{ kindLabel(props.identity.kind) }}
+    </p>
 
-    <!--
-      One sentence about position and movement, rather than a distance and a trend as two unrelated
-      lines. The operator opened this panel to answer "where is it and is it coming closer", and
-      "2 m · approaching" answers both in the space one fact took before.
-    -->
     <p class="observation-focus__headline" role="status">
-      <span class="observation-focus__value">{{ distanceText }}</span>
-      <span class="observation-focus__motion" :class="`is-${motionTone}`">
+      <span class="observation-focus__value">{{ range.label }}</span>
+      <span class="observation-focus__motion" :class="`is-${props.identity.trend ?? 'unknown'}`">
         <span v-if="trend.arrow" aria-hidden="true">{{ trend.arrow }}</span>
         {{ trend.label }}
       </span>
       <span v-if="trendDelta" class="observation-focus__motion-detail">{{ trendDelta }}</span>
     </p>
-    <p class="observation-focus__band-line">
-      {{ DISTANCE_BAND_LABELS[band] }} range · signal-strength trend, not position
-    </p>
 
-    <!--
-      The class and its reasoning. A bare badge would be useless here: this is the panel the
-      operator opened to judge the classification, so it carries the evidence and the caveat.
-    -->
+    <section class="observation-focus__range" aria-label="Range band">
+      <div class="observation-focus__gauge-labels" aria-hidden="true">
+        <span>Near · &lt; 2 m</span><span>Mid · 2–6 m</span><span>Far · ≥ 6 m</span>
+      </div>
+      <div
+        class="observation-focus__gauge"
+        role="img"
+        :aria-label="range.usable ? `Estimated range ${intervalText}, single receiver, no direction` : range.label"
+      >
+        <span class="observation-focus__gauge-seg is-near"></span>
+        <span class="observation-focus__gauge-seg is-mid"></span>
+        <span class="observation-focus__gauge-seg is-far"></span>
+        <template v-if="gaugeBand">
+          <span
+            class="observation-focus__gauge-band"
+            :style="{ left: `${gaugeBand.left}%`, width: `${gaugeBand.width}%` }"
+          />
+          <span class="observation-focus__gauge-marker" :style="{ left: `${gaugeBand.center}%` }" />
+        </template>
+      </div>
+      <div class="observation-focus__gauge-readout">
+        <strong>{{ range.usable ? intervalText : range.label }}</strong>
+        <span>{{ range.usable ? 'signal-based estimate' : (range.stale ? 'stale' : `${range.samples} ${range.samples === 1 ? 'sample' : 'samples'}`) }}</span>
+      </div>
+      <p class="observation-focus__caption">
+        Single receiver estimates range from signal strength only — no direction or 2D position.
+        <template v-if="!range.usable"> {{ range.explanation }}</template>
+      </p>
+    </section>
+
     <section v-if="props.identity.classification" class="observation-focus__class">
       <ClassBadge :classification="props.identity.classification" compact />
-      <p v-if="reason" class="observation-focus__reason">{{ reason }}</p>
+      <p v-if="props.identity.classification.reason" class="observation-focus__reason">
+        {{ props.identity.classification.reason }}
+      </p>
       <p class="observation-focus__note">
         <template v-if="provisional">A guess from the first packet, not a verdict. </template>
         Advisory only — your own decision overrules it.
@@ -136,51 +187,51 @@
     </section>
 
     <figure v-if="spark" class="observation-focus__spark">
+      <figcaption class="observation-focus__section-label">Signal · recent window</figcaption>
       <svg viewBox="0 0 100 30" preserveAspectRatio="none" role="img" aria-label="Recent signal strength">
         <polyline class="observation-focus__spark-line" :points="spark.points" />
       </svg>
-      <figcaption>{{ spark.min }} to {{ spark.max }} dBm over the recent window.</figcaption>
+      <figcaption class="observation-focus__spark-meta">
+        {{ spark.min }} to {{ spark.max }} dBm over the recent window.
+      </figcaption>
     </figure>
-
     <p v-else class="observation-focus__note">
-      Signal history builds as advertisements arrive. A direction needs a few readings.
+      Signal history builds as advertisements arrive. A range band needs at least 3 fresh readings.
     </p>
 
-    <!-- The measurements a card cannot show, all in one place. -->
     <dl class="observation-focus__facts">
+      <div><dt>Signal</dt><dd>{{ signal(props.identity.rssi) }}</dd></div>
+      <div><dt>Smoothed</dt><dd>{{ signal(props.identity.rssiSmoothed) }}</dd></div>
+      <div><dt>Samples</dt><dd>{{ range.samples }}</dd></div>
+      <div><dt>Freshness</dt><dd>{{ range.stale ? 'stale' : seenLabel(props.identity.lastSeen, props.now) }}</dd></div>
+      <div><dt>Packets</dt><dd>{{ props.identity.packets }}</dd></div>
+      <div><dt>Last seen</dt><dd>{{ time(props.identity.lastSeen) }}</dd></div>
+      <div><dt>Vendor</dt><dd>{{ vendorLabel(props.identity) }}</dd></div>
+      <div v-if="props.identity.deviceType"><dt>Type hint</dt><dd>{{ deviceTypeLabel(props.identity.deviceType) }}</dd></div>
       <div>
-        <dt>Signal</dt>
-        <dd>{{ signal(props.identity.rssi) }}</dd>
+        <dt>Calibration</dt>
+        <dd>{{ DEFAULT_TX_POWER_AT_1M }} dBm · n {{ DEFAULT_PATH_LOSS_EXPONENT }} · offset {{ DEFAULT_RX_OFFSET_DB }} dB</dd>
       </div>
-      <div>
-        <dt>Smoothed</dt>
-        <dd>{{ signal(props.identity.rssiSmoothed) }}</dd>
-      </div>
-      <div>
-        <dt>Packets</dt>
-        <dd>{{ props.identity.packets }}</dd>
-      </div>
-      <div>
-        <dt>Last seen</dt>
-        <dd>{{ time(props.identity.lastSeen) }}</dd>
-      </div>
-      <div v-if="props.identity.vendorName">
-        <dt>Vendor hint</dt>
-        <dd>{{ props.identity.vendorName }}</dd>
-      </div>
-      <div v-if="props.identity.deviceType">
-        <dt>Type hint</dt>
-        <dd>{{ props.identity.deviceType }}</dd>
-      </div>
-      <div v-if="props.identity.family">
-        <dt>Address group</dt>
-        <dd>{{ props.identity.stable ? 'Shared advert signature' : 'Rotating addresses grouped' }}</dd>
-      </div>
-      <div v-for="reading in sources" :key="reading.id">
-        <dt>From {{ reading.id }}</dt>
-        <dd>{{ signal(reading.rssi) }}</dd>
+      <div v-for="reading in props.identity.sources" :key="reading.id">
+        <dt>From {{ reading.id }}</dt><dd>{{ signal(reading.rssi) }}</dd>
       </div>
     </dl>
+
+    <section class="observation-focus__label">
+      <label class="observation-focus__section-label" :for="`observation-label-${props.identity.key}`">
+        Operator label
+      </label>
+      <div class="observation-focus__label-row">
+        <input
+          :id="`observation-label-${props.identity.key}`"
+          v-model="labelDraft"
+          type="text"
+          maxlength="120"
+          placeholder="Optional friendly name"
+        />
+        <UiButton size="sm" :disabled="props.pending" @click="saveLabel">Save</UiButton>
+      </div>
+    </section>
 
     <EvidenceTimeline :identity-key="props.identity.summaryKey || props.identity.key" />
 
@@ -212,28 +263,29 @@
   .observation-focus {
     display: flex;
     flex-direction: column;
-    gap: 0.5rem;
-    padding: 0.75rem;
+    gap: 0.7rem;
+    padding: 0.85rem;
     border: 1px solid var(--nh-border);
-    border-radius: 0.5rem;
-    background: var(--nh-surface-2);
-    /* A panel, not a page: it never grows wider than its column. */
+    border-radius: var(--nh-radius-m);
+    background: var(--nh-surface);
     min-width: 0;
-    max-height: 70vh;
-    overflow-y: auto;
   }
 
-  .observation-focus__header {
+  .observation-focus__header,
+  .observation-focus__heading,
+  .observation-focus__gauge-readout,
+  .observation-focus__label-row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 0.5rem;
+    flex-wrap: wrap;
   }
 
   .observation-focus__tag {
-    padding: 0 0.35rem;
-    border: 1px dashed var(--nh-border);
-    border-radius: 0.6rem;
+    padding: 0 0.4rem;
+    border: 1px solid var(--nh-border);
+    border-radius: 0.7rem;
     font-size: 0.65rem;
     color: var(--nh-text-muted);
   }
@@ -244,11 +296,22 @@
     line-height: 1.25;
   }
 
-  .observation-focus__key {
-    margin: 0;
-    font-size: 0.68rem;
+  .observation-focus__key,
+  .observation-focus__submeta {
+    margin: 0.15rem 0 0;
     color: var(--nh-text-muted);
+    font-size: 0.68rem;
     overflow-wrap: anywhere;
+  }
+
+  .observation-focus__decision {
+    font-size: 0.7rem;
+    color: var(--nh-ok-strong);
+    white-space: nowrap;
+  }
+
+  .observation-focus__decision.is-unknown {
+    color: var(--nh-warn-strong);
   }
 
   .observation-focus__headline {
@@ -256,129 +319,195 @@
     align-items: baseline;
     flex-wrap: wrap;
     gap: 0.5rem;
-    margin: 0.25rem 0 0;
+    margin: 0;
+  }
+
+  .observation-focus__value {
+    font-weight: 700;
+    font-size: 0.95rem;
   }
 
   .observation-focus__motion {
     font-size: 0.8rem;
-    color: var(--nh-text-muted);
-  }
-
-  /* Only the actionable states get colour; "steady" deliberately does not draw the eye. */
-  .observation-focus__motion.is-approaching {
-    color: var(--nh-accent);
-  }
-
-  .observation-focus__motion.is-receding {
-    color: var(--nh-warn);
+    color: var(--nh-accent-strong);
   }
 
   .observation-focus__motion-detail {
-    font-size: 0.72rem;
     color: var(--nh-text-muted);
-    font-variant-numeric: tabular-nums;
-  }
-
-  .observation-focus__band-line {
-    margin: -0.25rem 0 0;
     font-size: 0.7rem;
-    color: var(--nh-text-muted);
   }
 
-  .observation-focus__value {
-    font-size: 1.75rem;
-    font-weight: 700;
-    line-height: 1;
-    font-variant-numeric: tabular-nums;
+  .observation-focus__range {
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+    padding: 0.65rem;
+    border: 1px solid var(--nh-border);
+    border-radius: 0.6rem;
+    background: var(--nh-surface-2);
   }
 
-  .observation-focus__band {
-    font-size: 0.75rem;
+  .observation-focus__gauge-labels {
+    display: flex;
+    justify-content: space-between;
     color: var(--nh-text-muted);
+    font-size: 0.65rem;
+  }
+
+  .observation-focus__gauge {
+    position: relative;
+    display: grid;
+    grid-template-columns: 20fr 40fr 40fr;
+    gap: 2px;
+    height: 0.75rem;
+    padding: 2px 0;
+  }
+
+  .observation-focus__gauge-seg {
+    border-radius: 999px;
+    opacity: 0.55;
+  }
+
+  .observation-focus__gauge-seg.is-near { background: var(--nh-ok); }
+  .observation-focus__gauge-seg.is-mid { background: var(--nh-info); }
+  .observation-focus__gauge-seg.is-far { background: var(--nh-warn); }
+
+  .observation-focus__gauge-band {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    border: 1.5px solid var(--nh-text);
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--nh-text) 16%, transparent);
+  }
+
+  .observation-focus__gauge-marker {
+    position: absolute;
+    top: 100%;
+    width: 0;
+    height: 0;
+    transform: translateX(-50%);
+    border-left: 5px solid transparent;
+    border-right: 5px solid transparent;
+    border-bottom: 6px solid var(--nh-text);
+  }
+
+  .observation-focus__gauge-readout strong {
+    font-size: 0.9rem;
+  }
+
+  .observation-focus__gauge-readout span {
+    color: var(--nh-text-muted);
+    font-size: 0.68rem;
+  }
+
+  .observation-focus__caption,
+  .observation-focus__note {
+    margin: 0;
+    color: var(--nh-text-muted);
+    font-size: 0.7rem;
+    line-height: 1.4;
   }
 
   .observation-focus__class {
     display: flex;
     flex-direction: column;
-    align-items: flex-start;
     gap: 0.25rem;
-    padding-top: 0.4rem;
-    border-top: 1px solid var(--nh-border);
   }
 
   .observation-focus__reason {
     margin: 0;
-    font-size: 0.78rem;
+    font-size: 0.75rem;
     line-height: 1.4;
-    color: var(--nh-text-muted);
   }
-
-  .observation-focus__note {
-    margin: 0;
-    font-size: 0.7rem;
-    line-height: 1.35;
-    color: var(--nh-text-muted);
-  }
-
 
   .observation-focus__spark {
-    /* A sparkline is a glance, not a chart. It was stretching to fill the panel because the flex
-       column had spare height, which left a large empty box above the numbers. */
-    flex: 0 0 auto;
-    /* Browsers give <figure> a default block margin, which opened a gap below the sparkline that
-       looked like a broken layout. */
-    margin: 0.25rem 0 0;
+    margin: 0;
+    padding: 0.55rem 0.65rem;
+    border: 1px solid var(--nh-border);
+    border-radius: 0.6rem;
+    background: var(--nh-surface-2);
+  }
+
+  .observation-focus__section-label {
+    display: block;
+    margin: 0 0 0.3rem;
+    color: var(--nh-text-muted);
+    font-size: 0.65rem;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
   }
 
   .observation-focus__spark svg {
     display: block;
     width: 100%;
-    height: 3rem;
+    height: 2.7rem;
   }
 
   .observation-focus__spark-line {
     fill: none;
     stroke: var(--nh-accent);
-    stroke-width: 1.5;
-    vector-effect: non-scaling-stroke;
+    stroke-width: 1.8;
+    stroke-linejoin: round;
+    stroke-linecap: round;
   }
 
-  .observation-focus__spark figcaption {
+  .observation-focus__spark-meta {
     margin-top: 0.2rem;
-    font-size: 0.68rem;
-    line-height: 1.35;
     color: var(--nh-text-muted);
+    font-size: 0.68rem;
   }
 
   .observation-focus__facts {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 0.3rem 0.75rem;
-    margin: 0.4rem 0 0;
-    padding-top: 0.5rem;
-    border-top: 1px solid var(--nh-border);
-    font-size: 0.72rem;
+    gap: 0.35rem;
+    margin: 0;
+  }
+
+  .observation-focus__facts > div {
+    border: 1px solid var(--nh-border);
+    border-radius: 0.5rem;
+    padding: 0.4rem 0.5rem;
+    background: var(--nh-surface-2);
+    min-width: 0;
   }
 
   .observation-focus__facts dt {
     color: var(--nh-text-muted);
+    font-size: 0.62rem;
   }
 
   .observation-focus__facts dd {
-    margin: 0;
-    font-variant-numeric: tabular-nums;
+    margin: 0.1rem 0 0;
+    font-family: var(--nh-font-mono);
+    font-size: 0.7rem;
+    overflow-wrap: anywhere;
+  }
+
+  .observation-focus__label-row input {
+    flex: 1;
+    min-width: 0;
+    min-height: 2rem;
+    padding: 0 0.5rem;
+    border: 1px solid var(--nh-border);
+    border-radius: 0.45rem;
+    background: var(--nh-bg);
+    color: inherit;
+    font: inherit;
+    font-size: 0.78rem;
   }
 
   .observation-focus__actions {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem;
-    padding-top: 0.5rem;
-    border-top: 1px solid var(--nh-border);
+    gap: 0.4rem;
   }
 
   .observation-focus__pending {
-    font-size: 0.72rem;
     color: var(--nh-text-muted);
+    font-size: 0.7rem;
   }
 </style>

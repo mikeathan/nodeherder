@@ -59,7 +59,7 @@ func TestProvisionalNeverStrongIsLikelyNeighbour(t *testing.T) {
 		t.Errorf("class = %q, want %q for a device never heard strongly", got.Class, ProvisionalNeighbour)
 	}
 	if !got.ShowByDefault {
-		t.Errorf("ShowByDefault = false: a neighbour must stay visible, or the radar loses its blips")
+		t.Errorf("ShowByDefault = false: a neighbour must stay visible, or the stable list loses a named row")
 	}
 	if got.Reason == "" {
 		t.Errorf("Reason is empty, want the explanation of why it looks outside")

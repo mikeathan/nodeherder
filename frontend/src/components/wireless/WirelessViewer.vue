@@ -4,42 +4,41 @@
   import type {
     ObservationDecision,
     ObservationSourceDescriptor,
-    ObservationViewMode,
   } from '@/types/observations.type';
-  import { ObservationViews } from '@/types/observations.type';
+  import { ObservationDecisions } from '@/types/observations.type';
   import {
-    RADAR_SPANS_M,
-    DEFAULT_RADAR_SPAN,
-    ANY_DISTANCE_RANGE,
-    identityDecisionKey,
-    stepRadarSpan,
-    snapshotSummary,
+    seenLabel,
+    sourceDiagnostic,
     sourceIsSilent,
     sourceStatus,
+    snapshotSummary,
   } from '@/domain/observations/presentation';
-  import { ANY_CLASS_GROUP } from '@/domain/observations/classes';
   import {
-    OBSERVATION_VIEW_LABELS,
+    DEFAULT_PATH_LOSS_EXPONENT,
+    DEFAULT_RX_OFFSET_DB,
+    DEFAULT_TX_POWER_AT_1M,
+  } from '@/domain/observations/range';
+  import { RANGE_BAND_LABELS } from '@/domain/observations/rangeView';
+  import {
+    OBSERVATION_SORT_LABELS,
     useObservationViewer,
+    type ObservationSortMode,
   } from '@/composables/useObservationViewer';
-  import ObservationRadar from './ObservationRadar.vue';
   import IntegrationPageHeader from '@/components/integrations/shared/IntegrationPageHeader.vue';
   import ObservationFilters from './ObservationFilters.vue';
   import ObservationGroupList from './ObservationGroupList.vue';
   import ObservationFocus from './ObservationFocus.vue';
-  import ObservationActivityHeatmap from './ObservationActivityHeatmap.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import { OBSERVATION_PROVIDER_KEY } from '@/domain/integrations/observation';
   import { RouteName } from '@/types/router';
 
   const snapshot = computed(() => store.getters['observations/snapshot']);
   const loaded = computed(() => store.getters['observations/hasData']);
-  // Derived from the canonical socket status rather than a parallel flag of our own, so the
-  // warning cannot disagree with the connection indicator in the header.
   const stale = computed(() => store.getters['ws/getConnectionStatus'] !== 'connected');
 
-  /** Keys with a save in flight, so the row reports progress rather than looking inert. */
   const pending = ref<Set<string>>(new Set());
+  const openSources = ref<Set<string>>(new Set());
+  const sortOptions = Object.keys(OBSERVATION_SORT_LABELS) as ObservationSortMode[];
 
   const {
     facetSelection,
@@ -47,134 +46,91 @@
     showDemoted,
     demotedCount,
     hasDemoted,
-    distanceRange,
+    rangeBand,
     classFilter,
     classOptions,
     search,
-    radarSpan,
-    showRingLabels,
-    showDeviceNames,
-    viewMode,
-    identities,
+    sortMode,
+    stableIdentities,
+    unidentified,
     now,
     paused,
     togglePause,
     facets,
     grouped,
     visible,
+    activeFilterCount,
+    clearFilters,
     selectedKey,
     selected,
     selectionLost,
     selectIdentity,
     clearSelection,
     applyDecisionToFrozen,
-    scoped,
-    activity,
-    availableViews,
   } = useObservationViewer(() => snapshot.value);
 
-  /** Label for a view tab. */
-  function viewLabel(mode: ObservationViewMode): string {
-    return OBSERVATION_VIEW_LABELS[mode];
-  }
-
-  /**
-   * The radar's actual span, reported upward.
-   *
-   * This is the single source of truth for the readout and the zoom step. The viewer used to
-   * compute its own auto-span from every identity, while the radar computed one from the
-   * identifiable identities only — so at Auto the readout said 5 m while the rings were drawn at
-   * 10 m, and the zoom controls stepped from a number the canvas was not using. The radar emits
-   * what it settled on instead, and everything else reads that.
-   */
-  const reportedSpan = ref<number | null>(null);
-  const currentSpan = computed(() => reportedSpan.value ?? DEFAULT_RADAR_SPAN);
-
-  /**
-   * Zoom by one stop. The span is in metres, so zooming in means a *smaller* number.
-   *
-   * Stepping starts from the span actually drawn, so pressing "+" cannot jump to a range wider
-   * than the screen shows.
-   */
-  function zoom(direction: -1 | 1): void {
-    radarSpan.value = stepRadarSpan(currentSpan.value, direction);
-  }
-
-  const canZoomIn = computed(() => currentSpan.value > RADAR_SPANS_M[0]);
-  const canZoomOut = computed(() => currentSpan.value < RADAR_SPANS_M[RADAR_SPANS_M.length - 1]);
-
-  /** Current range, so the zoom direction is never ambiguous. */
-  const rangeLabel = computed(() => `${currentSpan.value} m`);
-
-  /**
-   * Whether classification has enough evidence yet.
-   *
-   * Undefined means an older backend that does not report progress; the banner is omitted rather
-   * than guessed at, because claiming "not ready" when the backend simply does not say would be a
-   * lie in the other direction.
-   */
   const progress = computed(() => snapshot.value?.classification);
-  const waitingForEvidence = computed(() => progress.value !== undefined && !progress.value.ready);
-
+  const waitingForEvidence = computed(
+    () => stableIdentities.value.length > 0 && progress.value !== undefined && !progress.value.ready,
+  );
   const summary = computed(() => snapshotSummary(snapshot.value));
-
-  /**
-   * What an empty list means this time.
-   *
-   * "Nothing to show" is wrong when a filter or query removed everything, and the operator needs
-   * to tell an empty household from a filter they forgot about.
-   */
-  const emptyMessage = computed(() => {
-    const query = search.value.trim();
-    if (query) return `No devices match “${query}”.`;
-    const narrowed =
-      classFilter.value !== ANY_CLASS_GROUP ||
-      distanceRange.value !== ANY_DISTANCE_RANGE.id ||
-      onlyNew.value ||
-      Object.values(facetSelection.value).some((values) => values.length > 0);
-    return narrowed
-      ? 'No devices match the current filters.'
-      : 'Nothing to show. Advertisements appear here as sources report them.';
-  });
-  /**
-   * Whether the integration is currently reading the radio.
-   *
-   * Undefined means an older backend that does not report it, which is treated as observing: those
-   * builds had no gate flag and anything on this page was being read. A viewer that silently shows
-   * nothing because the integration was disabled looks identical to one with a broken sensor, and
-   * the two have completely different fixes.
-   */
   const observing = computed(() => snapshot.value?.observing !== false);
-  /** The integration's own page, where observing is turned on and off. */
+  const truncated = computed(() => snapshot.value?.truncated === true);
+  const sources = computed<ObservationSourceDescriptor[]>(() => snapshot.value?.sources ?? []);
+  const silentSources = computed(() => sources.value.filter(sourceIsSilent));
+  const rejectedSources = computed(() =>
+    sources.value.filter((source) => sourceDiagnostic(source) === 'subscription_rejected'),
+  );
+
+
+  /** A source that previously delivered data but has gone quiet for 2+ minutes may have lost its
+   * single raw-advertisement subscriber to another client (e.g. Home Assistant). */
+  const quietSources = computed(() => {
+    const at = snapshot.value?.at ? Date.parse(snapshot.value.at) : Date.now();
+    if (!Number.isFinite(at)) return [];
+    return sources.value.filter((source) => {
+      const diagnostics = source.diagnostics;
+      if (!diagnostics || diagnostics.advertisements === 0 || !diagnostics.lastAdvertisement) return false;
+      const last = Date.parse(diagnostics.lastAdvertisement);
+      return Number.isFinite(last) && at - last > 2 * 60 * 1000;
+    });
+  });
+
   const settingsRoute = computed(() => {
     const instance = store.getters['integrations/instanceForProviderKey'](OBSERVATION_PROVIDER_KEY);
-    // No instance at all means it was never added or has been removed; the catalog is where that is
-    // fixed, so the link goes there rather than to a page that cannot exist yet.
     return instance
       ? { name: RouteName.Integration, params: { id: instance.id }, hash: '#setup' }
       : { name: RouteName.Integrations };
   });
-  const truncated = computed(() => snapshot.value?.truncated === true);
-  /** Sources that are connected but have delivered nothing, which usually means a config fault. */
-  const sources = computed<ObservationSourceDescriptor[]>(() => snapshot.value?.sources ?? []);
-  const silentSources = computed(() => sources.value.filter(sourceIsSilent));
-  /** Source id to display name, so a row can say which receiver heard it. */
-  const sourceNames = computed<ReadonlyMap<string, string>>(
-    () => new Map(sources.value.map((source): [string, string] => [source.id, source.name])),
-  );
 
-  /**
-   * Persist a triage decision. The row is marked pending until the request settles, and the
-   * snapshot is not updated locally: the backend is the authority and broadcasts the result.
-   */
-  function decide(key: string, decision: ObservationDecision): void {
+  const emptyMessage = computed(() => {
+    const query = search.value.trim();
+    if (query) return `No devices match “${query}”.`;
+    if (activeFilterCount.value > 0) return 'No devices match the current filters.';
+    if (unidentified.value.count > 0) {
+      return 'No stable devices shown. Rotating advertisers are counted below rather than listed as devices.';
+    }
+    return 'Nothing to show. Advertisements appear here as sources report them.';
+  });
+
+  function toggleSource(id: string): void {
+    const next = new Set(openSources.value);
+    if (next.has(id)) next.delete(id);
+    else next.add(id);
+    openSources.value = next;
+  }
+
+  function isSourceOpen(id: string): boolean {
+    return openSources.value.has(id);
+  }
+
+  function sendDecision(key: string, decision: ObservationDecision, label?: string): void {
     pending.value = new Set(pending.value).add(key);
-    applyDecisionToFrozen(key, decision);
+    applyDecisionToFrozen(key, decision, label);
+    const message: Record<string, unknown> = { key, decision };
+    if (label !== undefined) message.label = label;
     void store
-      .dispatch('ws/emit', {
-        event: 'saveObservationIdentity',
-        message: { key, decision },
-      })
+      .dispatch('ws/emit', { event: 'saveObservationIdentity', message })
       .finally(() => {
         const next = new Set(pending.value);
         next.delete(key);
@@ -182,17 +138,32 @@
       });
   }
 
-  // Escape leaves isolation, the expected way out of a selected detail view. Listening on the
-  // window keeps it working wherever focus sits inside the view.
+  function decide(key: string, decision: ObservationDecision): void {
+    sendDecision(key, decision);
+    if (decision === ObservationDecisions.Known && selected.value) {
+      // Keep selection in place; backend rebroadcast supplies the confirmed snapshot.
+    }
+  }
+
+  function saveLabel(key: string, label: string): void {
+    const identity = selected.value;
+    if (!identity) return;
+    const decision =
+      identity.decision === ObservationDecisions.Unknown ? ObservationDecisions.Known : identity.decision;
+    sendDecision(key, decision, label);
+  }
+
   function onKeydown(event: KeyboardEvent): void {
-    if (event.key === 'Escape' && selectedKey.value !== null) clearSelection();
+    if (event.key !== 'Escape' || selectedKey.value === null || event.defaultPrevented) return;
+    const target = event.target;
+    if (target instanceof HTMLElement) {
+      if (target.isContentEditable) return;
+      if (['INPUT', 'TEXTAREA', 'SELECT'].includes(target.tagName)) return;
+    }
+    clearSelection();
   }
   onMounted(() => {
     window.addEventListener('keydown', onKeydown);
-    // This page can be opened directly, so the instance list may never have been read. Without it
-    // the settings link has nothing to point at and would fall back to the catalog even though the
-    // integration exists. A failure is deliberately ignored: the radar still works without the link,
-    // and the link's fallback is still a valid destination.
     if (!store.getters['integrations/instanceForProviderKey'](OBSERVATION_PROVIDER_KEY)) {
       void store.dispatch('integrations/readInstances').catch(() => {});
     }
@@ -202,34 +173,15 @@
 
 <template>
   <section class="wireless-viewer" aria-labelledby="wireless-title">
-    <!--
-      Integration-style header with a way back. This page is reached from an integration card or a
-      Home shortcut, so it needs the same return affordance every other integration page has —
-      arriving here with no way back left the operator stranded on a page that looks like a section
-      of the application rather than a detail of an integration.
-    -->
     <IntegrationPageHeader :title="'Wireless observation'" :subtitle="summary">
       <template #actions>
         <p v-if="stale" class="wireless-viewer__stale" role="status">
           Disconnected. Showing the last received data.
         </p>
-        <!--
-          The way in and out of this page. Without it, an operator who lands here from the board or a
-          Home shortcut has no route to the controls that turn observation on and off, and would
-          have to go back and hunt through Integrations.
-
-          Labelled "Integration settings" rather than "Settings": the sidebar already has a Settings
-          destination, so a bare "Settings" here reads as a second one and is ambiguous to a screen
-          reader as well as to a person scanning for the app's settings.
-        -->
         <UiButton size="sm" icon="settings" :to="settingsRoute">Integration settings</UiButton>
       </template>
     </IntegrationPageHeader>
 
-    <!--
-      Not observing is a state, not an absence. The radar renders exactly what a broken sensor
-      renders — nothing — so it has to say which one this is and offer the fix inline.
-    -->
     <p v-if="loaded && !observing" class="wireless-viewer__notice" role="status">
       Observation is turned off, so nothing is being recorded.
       <RouterLink :to="settingsRoute">Turn it on in the integration settings</RouterLink>.
@@ -239,30 +191,68 @@
       Waiting for the first observation. Enrol a device with Bluetooth proxy enabled to begin.
     </p>
 
-    <template v-else>
+    <template v-else-if="observing">
       <p v-if="truncated" class="wireless-viewer__notice" role="status">
         Showing the most recently heard devices only; the snapshot reached its size limit.
       </p>
 
-      <!--
-        Silence has several indistinguishable causes, so each source states its own delivery
-        status. Without this an empty viewer could mean an unreachable host, a device without
-        bluetooth_proxy, or genuinely nothing in range.
-      -->
-      <!--
-        Source health is a diagnostic, not the main content. It sits behind a disclosure so it is
-        available when something looks wrong without occupying the top of the page on every visit;
-        a silent source still forces the notice below, so a fault cannot hide in here.
-      -->
-      <details v-if="sources.length > 0" class="wireless-viewer__sources-details">
-        <summary>{{ sources.length }} {{ sources.length === 1 ? 'source' : 'sources' }}</summary>
-      <ul class="wireless-viewer__sources">
-        <li v-for="source in sources" :key="source.id" :class="{ 'is-silent': sourceIsSilent(source) }">
-          <strong>{{ source.name }}</strong>
-          <span>{{ sourceStatus(source) }}</span>
-        </li>
-      </ul>
-      </details>
+      <section v-if="sources.length > 0" class="wireless-viewer__sources" aria-label="Observing sources">
+        <div v-for="source in sources" :key="source.id" class="wireless-viewer__source">
+          <div class="wireless-viewer__source-main">
+            <span
+              class="wireless-viewer__source-dot"
+              :class="{
+                'is-warn': sourceIsSilent(source) || sourceDiagnostic(source),
+                'is-danger': sourceDiagnostic(source) === 'subscription_rejected',
+              }"
+              aria-hidden="true"
+            />
+            <strong>{{ source.name }}</strong>
+            <span class="wireless-viewer__source-status">{{ sourceStatus(source) }}</span>
+            <button
+              type="button"
+              class="wireless-viewer__source-toggle"
+              :aria-expanded="isSourceOpen(source.id)"
+              @click="toggleSource(source.id)"
+            >
+              {{ isSourceOpen(source.id) ? 'Hide details' : 'Details' }}
+            </button>
+          </div>
+          <div v-if="isSourceOpen(source.id)" class="wireless-viewer__source-details">
+            <div>
+              <span class="wireless-viewer__detail-label">Delivery counters · current run</span>
+              <div class="wireless-viewer__counters">
+                <div><b>{{ source.diagnostics?.advertisements ?? 0 }}</b><span>Raw advertisements</span></div>
+                <div><b>{{ source.diagnostics?.decoded ?? 0 }}</b><span>Decoded identities</span></div>
+                <div><b>{{ source.diagnostics?.dropped ?? 0 }}</b><span>Dropped</span></div>
+              </div>
+              <p class="wireless-viewer__caption">
+                Last advertisement:
+                {{
+                  source.diagnostics?.lastAdvertisement
+                    ? `${seenLabel(source.diagnostics.lastAdvertisement, now)} (${source.diagnostics.lastAdvertisement})`
+                    : 'none yet'
+                }}. Counters are lifetime totals for this hub run and reset on restart. Raw advertisement payloads are never stored.
+              </p>
+            </div>
+            <div>
+              <span class="wireless-viewer__detail-label">Signal model · shared calibration</span>
+              <dl class="wireless-viewer__calibration">
+                <div><dt>TX power @ 1 m</dt><dd>{{ DEFAULT_TX_POWER_AT_1M }} dBm</dd></div>
+                <div><dt>Path-loss exponent</dt><dd>{{ DEFAULT_PATH_LOSS_EXPONENT }}</dd></div>
+                <div><dt>Receiver offset</dt><dd>{{ DEFAULT_RX_OFFSET_DB }} dB</dd></div>
+                <div><dt>Range mapping</dt><dd>{{ RANGE_BAND_LABELS.near }} · {{ RANGE_BAND_LABELS.mid }} · {{ RANGE_BAND_LABELS.far }}</dd></div>
+              </dl>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <p v-if="rejectedSources.length > 0" class="wireless-viewer__notice is-danger" role="status">
+        ESPHome rejected the advertisement subscription for
+        {{ rejectedSources.length === 1 ? rejectedSources[0]!.name : `${rejectedSources.length} sources` }}.
+        Confirm <code>bluetooth_proxy</code> and supported firmware.
+      </p>
 
       <p v-if="silentSources.length > 0" class="wireless-viewer__notice" role="status">
         {{ silentSources.length === 1 ? 'One source is' : `${silentSources.length} sources are` }}
@@ -270,11 +260,14 @@
         <code>bluetooth_proxy</code> in its ESPHome configuration.
       </p>
 
-      <!--
-        Waiting state. A first day of observation and a broken classifier look identical — both
-        show every row as learning — so this states which one it is. Without it the feature is
-        indistinguishable from one that does not work.
-      -->
+      <p v-if="quietSources.length > 0" class="wireless-viewer__notice is-warn" role="status">
+        No advertisements received recently from
+        {{ quietSources.length === 1 ? quietSources[0]!.name : `${quietSources.length} sources` }}.
+        ESPHome proxies stream raw advertisements to one API client at a time; another client
+        (for example Home Assistant) may have claimed the subscription. Use a dedicated proxy or
+        keep only NodeHerder subscribed.
+      </p>
+
       <p v-if="waitingForEvidence" class="wireless-viewer__waiting" role="status">
         <strong>Still gathering evidence.</strong>
         {{ progress?.note }}
@@ -289,39 +282,29 @@
         </UiButton>
         <span v-if="paused" class="wireless-viewer__paused" role="status">Frozen</span>
         <span class="wireless-viewer__count">
-          {{ visible.length }} of {{ identities.length }} shown
+          {{ visible.length }} of {{ stableIdentities.length }} stable devices shown
         </span>
-
-        <div class="wireless-viewer__views" role="group" aria-label="View">
-          <button
-            v-for="mode in availableViews"
-            :key="mode"
-            type="button"
-            class="wireless-viewer__view"
-            :class="{ 'is-active': viewMode === mode }"
-            :aria-pressed="viewMode === mode"
-            @click="viewMode = mode"
-          >
-            {{ viewLabel(mode) }}
-          </button>
-        </div>
+        <label class="wireless-viewer__sort">
+          <span>Sort</span>
+          <select v-model="sortMode" aria-label="Sort devices">
+            <option v-for="option in sortOptions" :key="option" :value="option">
+              {{ OBSERVATION_SORT_LABELS[option] }}
+            </option>
+          </select>
+        </label>
       </div>
 
-      <!--
-        A selection that aged out must say so. Silently reverting to the full list would look
-        like the click never registered.
-      -->
       <p v-if="selectionLost" class="wireless-viewer__notice" role="status">
         That identity has not been heard recently, so it left the list.
         <button type="button" class="wireless-viewer__link" @click="clearSelection">Show all</button>
       </p>
 
       <ObservationFilters
-        :identities="identities"
+        :identities="stableIdentities"
         :facets="facets"
         :selected="facetSelection"
         :only-new="onlyNew"
-        :distance="distanceRange"
+        :range-band="rangeBand"
         :class-filter="classFilter"
         :class-options="classOptions"
         :search="search"
@@ -329,135 +312,64 @@
         :has-demoted="hasDemoted"
         @update:selected="facetSelection = $event"
         @update:only-new="onlyNew = $event"
-        @update:distance="distanceRange = $event"
+        @update:range-band="rangeBand = $event"
         @update:class-filter="classFilter = $event"
         @update:search="search = $event"
         @update:show-demoted="showDemoted = $event"
+        @clear="clearFilters"
       />
 
-      <!--
-        Hidden-by-class notice. The count is always present when anything is hidden, because a
-        device that disappears without explanation reads as a fault rather than as a filter.
-      -->
-      <!--
-        One status line rather than two. "4 shown" and the hidden count were separate paragraphs,
-        each costing a row of vertical space above the radar; together they read as one sentence
-        about the current view and reclaim room for the canvas.
-      -->
       <p v-if="demotedCount > 0" class="wireless-viewer__demoted" role="status">
-        {{ demotedCount }} of {{ identities.length }} {{ identities.length === 1 ? 'device' : 'devices' }}
-        hidden — installed equipment that never moves.
-        <button type="button" class="wireless-viewer__link" @click="showDemoted = true">
-          Show them
-        </button>
+        {{ demotedCount }} of {{ stableIdentities.length }} devices hidden — installed equipment that never moves.
+        <button type="button" class="wireless-viewer__link" @click="showDemoted = true">Show installed</button>
       </p>
 
-      <div
-        v-if="viewMode !== ObservationViews.List"
-        class="wireless-viewer__layout"
-        :class="{ 'is-split': selected }"
-      >
-        <div class="wireless-viewer__radar-pane">
-          <!--
-            The scale bar sits above the canvas. It used to sit below it, which put zoom and the
-            label toggle off the bottom of the screen once the radar was tall enough to be useful —
-            the one place they are needed was the one place they could not be reached.
-          -->
-          <div class="wireless-viewer__scale" role="group" aria-label="Radar range">
-            <button
-              type="button"
-              class="wireless-viewer__zoom"
-              :disabled="!canZoomIn"
-              aria-label="Zoom in"
-              title="Zoom in"
-              @click="zoom(-1)"
-            >
-              +
-            </button>
-            <span class="wireless-viewer__range" aria-live="polite">
-              {{ rangeLabel }}
-            </span>
-            <button
-              type="button"
-              class="wireless-viewer__zoom"
-              :disabled="!canZoomOut"
-              aria-label="Zoom out"
-              title="Zoom out"
-              @click="zoom(1)"
-            >
-              −
-            </button>
-            <button
-              type="button"
-              class="wireless-viewer__scale-option"
-              :class="{ 'is-active': radarSpan === null }"
-              :aria-pressed="radarSpan === null"
-              @click="radarSpan = null"
-            >
-              Auto
-            </button>
-            <!--
-              Ring distances, not device names. The button used to read "Labels", which was taken
-              to mean device labels — a different feature. "Rings" says exactly what it toggles.
-            -->
-            <button
-              type="button"
-              class="wireless-viewer__scale-option"
-              :class="{ 'is-active': showRingLabels }"
-              :aria-pressed="showRingLabels"
-              @click="showRingLabels = !showRingLabels"
-            >
-              Rings
-            </button>
-            <!-- Device names are a separate control from ring distances: one labels the scale,
-                 the other labels the devices. -->
-            <button
-              type="button"
-              class="wireless-viewer__scale-option"
-              :class="{ 'is-active': showDeviceNames }"
-              :aria-pressed="showDeviceNames"
-              @click="showDeviceNames = !showDeviceNames"
-            >
-              Names
+      <div class="wireless-viewer__layout" :class="{ 'is-split': selected }">
+        <section class="wireless-viewer__list-pane" aria-label="Devices">
+          <div class="wireless-viewer__list-head">
+            <h2>Devices</h2>
+            <span>Stable identities only</span>
+          </div>
+          <ObservationGroupList
+            :groups="grouped"
+            :pending="pending"
+            :selected-key="selectedKey"
+            :now="now"
+            :empty-message="emptyMessage"
+            @decide="decide"
+            @select="selectIdentity"
+          />
+          <div v-if="hasDemoted" class="wireless-viewer__hidden-line">
+            <span>{{ demotedCount }} installed {{ demotedCount === 1 ? 'device' : 'devices' }} hidden by class filter</span>
+            <button type="button" class="wireless-viewer__link" @click="showDemoted = !showDemoted">
+              {{ showDemoted ? 'Hide installed' : 'Show them' }}
             </button>
           </div>
+          <details v-if="unidentified.count > 0" class="wireless-viewer__anon">
+            <summary>{{ unidentified.count }} unidentified advertisers nearby (rotating addresses)</summary>
+            <p class="wireless-viewer__caption">
+              Counts by coarse vendor/type hint only. They are not devices, have no history or
+              decisions, and are never assigned range or a room target.
+            </p>
+            <div class="wireless-viewer__anon-groups">
+              <span v-for="group in unidentified.groups" :key="group.label">
+                {{ group.label }} × {{ group.count }}
+              </span>
+            </div>
+          </details>
+        </section>
 
-          <ObservationRadar
-            :identities="scoped"
-            :selected-key="selectedKey"
-            :span="radarSpan"
-            :show-labels="showRingLabels"
-            :show-names="showDeviceNames"
-            @select="selectIdentity"
-            @span-changed="reportedSpan = $event"
-          />
-          <ObservationActivityHeatmap :activity="activity" />
-        </div>
-        <!--
-          Selecting a device adds its detail beside the radar. The radar no longer shares its
-          column with a row list: that rail was capped at 24rem, which truncated every name.
-        -->
-        <div v-if="selected" class="wireless-viewer__detail">
+        <aside v-if="selected" class="wireless-viewer__detail">
           <ObservationFocus
             :identity="selected"
-            :pending="pending.has(identityDecisionKey(selected))"
+            :pending="pending.has(selected.summaryKey || selected.key)"
+            :now="now"
             @decide="decide"
+            @label="saveLabel"
             @clear="clearSelection"
           />
-        </div>
+        </aside>
       </div>
-
-      <ObservationGroupList
-        v-else
-        :groups="grouped"
-        :pending="pending"
-        :selected-key="selectedKey"
-        :now="now"
-        :source-names="sourceNames"
-        :empty-message="emptyMessage"
-        @decide="decide"
-        @select="selectIdentity"
-      />
     </template>
   </section>
 </template>
@@ -466,279 +378,344 @@
   .wireless-viewer {
     display: flex;
     flex-direction: column;
-    /* Tighter than the previous 1.25rem: with the sources collapsed and the filters on one line,
-       that gap left visible dead space between every band and pushed the content down. */
     gap: 0.75rem;
     padding: 1.25rem;
+    min-width: 0;
   }
 
-  .wireless-viewer__header {
-    display: flex;
-    justify-content: space-between;
-    gap: 1rem;
-    flex-wrap: wrap;
-    align-items: baseline;
-  }
-
-  .wireless-viewer__header h1 {
-    font-size: 1.375rem;
-    margin: 0;
-  }
-
-  .wireless-viewer__summary,
+  .wireless-viewer__notice,
   .wireless-viewer__empty,
-  .wireless-viewer__notice {
-    color: var(--nh-text-muted);
-    margin: 0.25rem 0 0;
-    font-size: 0.875rem;
-  }
-
-  .wireless-viewer__stale {
-    color: var(--nh-warn);
+  .wireless-viewer__waiting,
+  .wireless-viewer__demoted {
     margin: 0;
-    font-size: 0.875rem;
-  }
-
-  .wireless-viewer__sources {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-    display: flex;
-    flex-wrap: wrap;
-    gap: 0.75rem;
-  }
-
-  .wireless-viewer__sources li {
-    display: flex;
-    flex-direction: column;
-    gap: 0.125rem;
-    padding: 0.375rem 0.625rem;
+    padding: 0.6rem 0.75rem;
     border: 1px solid var(--nh-border);
-    border-radius: 0.375rem;
-    font-size: 0.8125rem;
-  }
-
-  /* A silent source is a likely misconfiguration, so it is marked by border and text, not
-     colour alone. */
-  .wireless-viewer__sources li.is-silent {
-    border-style: dashed;
-    border-color: var(--nh-warn);
-  }
-
-  .wireless-viewer__sources li span {
+    border-radius: var(--nh-radius-s);
+    background: var(--nh-surface);
     color: var(--nh-text-muted);
+    font-size: 0.78rem;
+    line-height: 1.45;
+  }
+
+  .wireless-viewer__notice a,
+  .wireless-viewer__link {
+    color: var(--nh-accent);
+    font-weight: 650;
+    text-decoration: underline;
+  }
+
+  .wireless-viewer__notice.is-warn {
+    border-color: color-mix(in srgb, var(--nh-warn) 45%, transparent);
+    background: color-mix(in srgb, var(--nh-warn) 12%, var(--nh-surface));
+    color: var(--nh-text);
+  }
+
+  .wireless-viewer__notice.is-danger {
+    border-color: color-mix(in srgb, var(--nh-danger) 45%, transparent);
+    background: color-mix(in srgb, var(--nh-danger) 10%, var(--nh-surface));
+    color: var(--nh-text);
+  }
+
+  .wireless-viewer__link {
+    border: 0;
+    background: transparent;
+    padding: 0;
+    font: inherit;
+    cursor: pointer;
+    margin-left: 0.35rem;
   }
 
   .wireless-viewer__waiting {
-    margin: 0;
-    padding: 0.6rem 0.75rem;
     border-left: 3px solid var(--nh-accent);
-    background: var(--nh-surface-2);
-    border-radius: 0 0.25rem 0.25rem 0;
-    font-size: 0.8rem;
-    line-height: 1.45;
-    color: var(--nh-text-muted);
   }
 
   .wireless-viewer__waiting-count {
     display: block;
     margin-top: 0.15rem;
     font-variant-numeric: tabular-nums;
+  }
+
+  .wireless-viewer__stale {
+    color: var(--nh-warn);
+    margin: 0;
+    font-size: 0.82rem;
+  }
+
+  .wireless-viewer__sources {
+    display: flex;
+    flex-direction: column;
+    gap: 0.4rem;
+  }
+
+  .wireless-viewer__source {
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-m);
+    background: var(--nh-surface);
+    overflow: hidden;
+  }
+
+  .wireless-viewer__source-main {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.35rem 0.65rem;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.78rem;
+  }
+
+  .wireless-viewer__source-main strong {
+    font-size: 0.82rem;
+  }
+
+  .wireless-viewer__source-dot {
+    width: 0.55rem;
+    height: 0.55rem;
+    border-radius: 50%;
+    background: var(--nh-ok);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nh-ok) 18%, transparent);
+    flex: none;
+  }
+
+  .wireless-viewer__source-dot.is-warn {
+    background: var(--nh-warn);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nh-warn) 18%, transparent);
+  }
+
+  .wireless-viewer__source-dot.is-danger {
+    background: var(--nh-danger);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--nh-danger) 18%, transparent);
+  }
+
+  .wireless-viewer__source-status {
+    color: var(--nh-text-muted);
+    font-size: 0.74rem;
+  }
+
+  .wireless-viewer__source-toggle {
+    margin-left: auto;
+    border: 1px solid var(--nh-border);
+    border-radius: 0.5rem;
+    background: transparent;
+    color: var(--nh-text-muted);
+    padding: 0.2rem 0.55rem;
+    font: inherit;
+    font-size: 0.7rem;
+    cursor: pointer;
+  }
+
+  .wireless-viewer__source-details {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, 0.8fr);
+    gap: 0.9rem;
+    padding: 0.65rem 0.7rem;
+    border-top: 1px solid var(--nh-border);
+  }
+
+  .wireless-viewer__detail-label {
+    display: block;
+    margin-bottom: 0.3rem;
+    color: var(--nh-text-muted);
+    font-size: 0.64rem;
+    font-weight: 650;
+    letter-spacing: 0.05em;
+    text-transform: uppercase;
+  }
+
+  .wireless-viewer__counters {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+    gap: 0.35rem;
+  }
+
+  .wireless-viewer__counters > div {
+    border: 1px solid var(--nh-border);
+    border-radius: 0.5rem;
+    padding: 0.4rem 0.5rem;
+    background: var(--nh-bg);
+  }
+
+  .wireless-viewer__counters b {
+    display: block;
+    font-family: var(--nh-font-mono);
+    font-size: 0.9rem;
+  }
+
+  .wireless-viewer__counters span {
+    color: var(--nh-text-muted);
+    font-size: 0.65rem;
+  }
+
+  .wireless-viewer__caption {
+    margin: 0.4rem 0 0;
+    color: var(--nh-text-muted);
+    font-size: 0.68rem;
+    line-height: 1.4;
+  }
+
+  .wireless-viewer__calibration {
+    margin: 0;
+    display: grid;
+    gap: 0.3rem;
+    font-size: 0.72rem;
+  }
+
+  .wireless-viewer__calibration > div {
+    display: flex;
+    justify-content: space-between;
+    gap: 0.5rem;
+    border-bottom: 1px dashed var(--nh-border);
+    padding-bottom: 0.25rem;
+  }
+
+  .wireless-viewer__calibration dt {
     color: var(--nh-text-muted);
   }
 
-  .wireless-viewer__demoted {
-  margin: 0 0 0.75rem;
-  font-size: 0.8rem;
-  color: var(--nh-text-muted);
-}
-
-.wireless-viewer__link {
-    background: none;
-    border: 0;
-    color: var(--nh-accent);
-    font: inherit;
-    padding: 0;
-    margin-left: 0.375rem;
-    cursor: pointer;
-    text-decoration: underline;
-  }
-
-  .wireless-viewer__link:focus-visible {
-    outline: 2px solid var(--nh-accent);
-    outline-offset: 2px;
+  .wireless-viewer__calibration dd {
+    margin: 0;
+    font-family: var(--nh-font-mono);
+    text-align: right;
   }
 
   .wireless-viewer__toolbar {
     display: flex;
-    align-items: center;
-    gap: 0.75rem;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem 0.75rem;
   }
 
   .wireless-viewer__paused {
-    font-size: 0.8125rem;
     color: var(--nh-warn);
+    font-size: 0.78rem;
   }
 
-  .wireless-viewer__views {
+  .wireless-viewer__count {
+    color: var(--nh-text-muted);
+    font-size: 0.76rem;
+  }
+
+  .wireless-viewer__sort {
     display: inline-flex;
-    border: 1px solid var(--nh-border);
-    border-radius: 999px;
-    overflow: hidden;
+    align-items: center;
+    gap: 0.35rem;
     margin-left: auto;
+    color: var(--nh-text-muted);
+    font-size: 0.74rem;
   }
 
-  .wireless-viewer__view {
-    background: transparent;
-    border: 0;
-    color: inherit;
+  .wireless-viewer__sort select {
+    background: var(--nh-surface);
+    color: var(--nh-text);
+    border: 1px solid var(--nh-border);
+    border-radius: 0.5rem;
     font: inherit;
-    padding: 0.25rem 0.875rem;
-    cursor: pointer;
+    font-size: 0.74rem;
+    padding: 0.25rem 0.4rem;
   }
 
-  .wireless-viewer__view.is-active {
-    background: var(--nh-accent);
-    color: #04121f;
-  }
-
-  .wireless-viewer__view:focus-visible {
-    outline: 2px solid var(--nh-accent);
-    outline-offset: -2px;
-  }
-
-  /*
-   * One column by default: the list view owns its own full-width layout, and the radar stands
-   * alone here. Only an isolated device adds a second column for its detail.
-   */
   .wireless-viewer__layout {
     display: grid;
-    gap: 1.5rem;
     grid-template-columns: minmax(0, 1fr);
+    gap: 0.9rem;
     align-items: start;
   }
 
   .wireless-viewer__layout.is-split {
-    grid-template-columns: minmax(0, 1fr) minmax(18rem, 24rem);
+    grid-template-columns: minmax(0, 1fr) minmax(280px, 340px);
   }
 
-  .wireless-viewer__radar-pane {
-    display: flex;
-    flex-direction: column;
-    gap: 0.5rem;
-    min-width: 0;
-    /* Bound the radar by the column, so it can never push the detail panel out of view. */
-    max-width: min(100%, 68vh);
-  }
-
-  .wireless-viewer__scale {
-    display: flex;
-    align-items: center;
-    gap: 0.25rem;
-    justify-content: center;
-    flex-wrap: wrap;
-  }
-
-  .wireless-viewer__zoom {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    width: 2rem;
-    height: 2rem;
+  .wireless-viewer__list-pane {
     border: 1px solid var(--nh-border);
-    border-radius: 50%;
+    border-radius: var(--nh-radius-m);
     background: var(--nh-surface);
+    overflow: hidden;
+    min-width: 0;
+  }
+
+  .wireless-viewer__list-head {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 0.5rem;
+    padding: 0.6rem 0.75rem;
+    border-bottom: 1px solid var(--nh-border);
+  }
+
+  .wireless-viewer__list-head h2 {
+    margin: 0;
+    font-size: 0.82rem;
+  }
+
+  .wireless-viewer__list-head span {
     color: var(--nh-text-muted);
-    font-size: 1rem;
+    font-size: 0.68rem;
+  }
+
+  .wireless-viewer__hidden-line {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0.55rem 0.75rem;
+    border-top: 1px solid var(--nh-border);
+    color: var(--nh-text-muted);
+    font-size: 0.72rem;
+  }
+
+  .wireless-viewer__anon {
+    padding: 0.55rem 0.75rem;
+    border-top: 1px solid var(--nh-border);
+    color: var(--nh-text-muted);
+    font-size: 0.72rem;
+  }
+
+  .wireless-viewer__anon summary {
+    color: var(--nh-text);
     font-weight: 600;
-    line-height: 1;
     cursor: pointer;
   }
 
-  .wireless-viewer__zoom:hover:not(:disabled) {
-    border-color: var(--nh-accent);
-    color: var(--nh-accent);
+  .wireless-viewer__anon-groups {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
+    margin-top: 0.45rem;
   }
 
-  .wireless-viewer__zoom:disabled {
-    opacity: 0.4;
-    cursor: not-allowed;
-  }
-
-  /* The range readout is the anchor between the two buttons, so "in" and "out" are unambiguous. */
-  .wireless-viewer__range {
-    min-width: 3.5rem;
-    text-align: center;
-    font-size: 0.8rem;
-    font-variant-numeric: tabular-nums;
-    color: var(--nh-text-muted);
-  }
-
-  .wireless-viewer__scale-option {
-    background: transparent;
-    border: 1px solid var(--nh-border);
-    color: inherit;
-    font: inherit;
-    font-size: 0.8125rem;
-    padding: 0.2rem 0.6rem;
+  .wireless-viewer__anon-groups span {
+    border: 1px dashed var(--nh-border-strong);
     border-radius: 999px;
-    cursor: pointer;
-  }
-
-  .wireless-viewer__scale-option.is-active {
-    background: var(--nh-accent);
-    border-color: var(--nh-accent);
-    color: #04121f;
-  }
-
-  .wireless-viewer__scale-option:focus-visible {
-    outline: 2px solid var(--nh-accent);
-    outline-offset: 2px;
+    padding: 0.12rem 0.45rem;
+    font-size: 0.66rem;
   }
 
   .wireless-viewer__detail {
-    display: flex;
-    flex-direction: column;
-    gap: 1rem;
     min-width: 0;
   }
 
-  /* Stack the radar above the table on narrow screens rather than shrinking both. */
-  /* Below 1200px the table would squeeze the radar, so stack with the radar first. */
-  @media (max-width: 1199px) {
-    .wireless-viewer__layout,
+  @media (max-width: 1099px) {
     .wireless-viewer__layout.is-split {
-      grid-template-columns: 1fr;
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .wireless-viewer__source-details {
+      grid-template-columns: minmax(0, 1fr);
     }
   }
 
   @media (max-width: 899px) {
     .wireless-viewer {
       padding: 0.75rem;
-      gap: 1rem;
+      gap: 0.65rem;
     }
 
-    .wireless-viewer__layout,
-    .wireless-viewer__layout.is-split {
-      grid-template-columns: 1fr;
-      gap: 1rem;
-    }
-
-    /* The view switch owns its row on a phone instead of sitting stranded beside the count. */
-    .wireless-viewer__views {
-      width: 100%;
+    .wireless-viewer__sort {
       margin-left: 0;
+      width: 100%;
     }
 
-    .wireless-viewer__view {
+    .wireless-viewer__sort select {
       flex: 1;
-      text-align: center;
-    }
-
-    /* On a phone the radar is the whole point of the view, so it gets the full column. */
-    .wireless-viewer__toolbar {
-      gap: 0.5rem;
     }
   }
 </style>

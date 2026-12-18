@@ -77,7 +77,10 @@ function parseDiagnostics(raw: unknown): ObservationSourceDiagnostics | undefine
       ? null
       : boundedString(raw.lastAdvertisement, 64);
   if (raw.lastAdvertisement !== undefined && raw.lastAdvertisement !== null && lastAdvertisement === null) return null;
-  return { advertisements, decoded, dropped, lastAdvertisement };
+  const diagnostic =
+    raw.diagnostic === undefined || raw.diagnostic === null ? undefined : boundedString(raw.diagnostic, 64);
+  if (raw.diagnostic !== undefined && raw.diagnostic !== null && diagnostic === null) return null;
+  return { advertisements, decoded, dropped, lastAdvertisement, ...(diagnostic ? { diagnostic } : {}) };
 }
 
 /** Parse one source descriptor, or null when it is unusable. */
@@ -147,6 +150,8 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
   // firstSeen is optional so a payload from an earlier backend still parses; callers fall back
   // to lastSeen rather than inventing a timestamp.
   const firstSeen = raw.firstSeen === undefined || raw.firstSeen === null ? null : boundedString(raw.firstSeen, 64);
+  const lastSignalAt =
+    raw.lastSignalAt === undefined || raw.lastSignalAt === null ? null : boundedString(raw.lastSignalAt, 64);
   const decision = parseDecision(raw.decision);
   const sources = parseReadings(raw.sources);
   const packets = finiteNumber(raw.packets);
@@ -154,6 +159,9 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
   if (typeof raw.stable !== 'boolean' || Number.isNaN(Date.parse(lastSeen))) return null;
   if (raw.firstSeen !== undefined && raw.firstSeen !== null) {
     if (firstSeen === null || Number.isNaN(Date.parse(firstSeen))) return null;
+  }
+  if (raw.lastSignalAt !== undefined && raw.lastSignalAt !== null) {
+    if (lastSignalAt === null || Number.isNaN(Date.parse(lastSignalAt))) return null;
   }
   const vendor = raw.vendor === undefined ? undefined : finiteNumber(raw.vendor);
   if (raw.vendor !== undefined && vendor === null) return null;
@@ -203,6 +211,7 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
     decision,
     firstSeen: firstSeen ?? lastSeen,
     lastSeen,
+    ...(lastSignalAt ? { lastSignalAt } : {}),
     packets,
     rssi,
     rssiSmoothed,

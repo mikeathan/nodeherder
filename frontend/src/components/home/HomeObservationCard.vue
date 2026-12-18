@@ -2,12 +2,12 @@
   /*
    * Home shortcut for wireless observation.
    *
-   * A compact summary rather than a live radar: a canvas inside a tile grid is cramped, and the
-   * radar needs room to be readable. This says how many sensors are reporting and how many devices
-   * have been heard, and opens the real view.
+   * A compact summary rather than the full device list: a live list inside a tile grid is cramped.
+   * This says how many sensors are reporting and how many devices have been heard, and opens the
+   * real view.
    *
-   * It exists because the radar is no longer a nav item. Without a shortcut the feature would be
-   * reachable only through Integrations, which is a place you visit to configure things, not to
+   * It exists because wireless observation is not a nav item. Without a shortcut the feature would
+   * be reachable only through Integrations, which is a place you visit to configure things, not to
    * glance at them.
    *
    * The tile assumes the integration has been added. Adding it is a separate action, which is what
@@ -38,7 +38,7 @@
   const snapshot = computed(() => store.getters['observations/snapshot']);
 
   /**
-   * What the radar is currently seeing, or why it is not seeing anything.
+   * What wireless observation is currently seeing, or why it is not seeing anything.
    *
    * The two states need different wording: "no devices heard" is normal early on, while "no sensor"
    * means nothing is enrolled and the card should not pretend otherwise. Not observing is a third
@@ -80,7 +80,7 @@
     </p>
 
     <div v-if="editing" class="nh-observation-actions">
-      <UiButton size="sm" variant="ghost" :disabled="props.busy" @click="open">View radar</UiButton>
+      <UiButton size="sm" variant="ghost" :disabled="props.busy" @click="open">View wireless</UiButton>
       <UiButton size="sm" variant="ghost" :disabled="props.busy" @click="emit('remove')">Remove</UiButton>
     </div>
   </article>

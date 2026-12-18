@@ -4,8 +4,8 @@
    *
    * Sections are behaviour classes in a fixed order, not vendors sorted by size. Class is the
    * question the operator is asking ("what is mine, what is outside"), and a fixed order means a
-   * changing count cannot reshuffle the headings. Rows use the same component as the radar side
-   * panel so a device looks identical in both surfaces.
+   * changing count cannot reshuffle the headings. Rows share the same component as the detail list
+   * so a device looks identical in both surfaces.
    */
   import { ref } from 'vue';
   import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
@@ -25,8 +25,6 @@
     selectedKey?: string | null;
     /** Current time in milliseconds, shared by every row's relative label. */
     now: number;
-    /** Source id to display name, so rows can say which receiver heard them. */
-    sourceNames: ReadonlyMap<string, string>;
     /** Explanation shown when filters leave nothing to render. */
     emptyMessage: string;
   }>();
@@ -75,7 +73,6 @@
           :pending="props.pending.has(identityDecisionKey(identity))"
           :selected="props.selectedKey === identity.key"
           :now="props.now"
-          :source-names="props.sourceNames"
           @decide="(key, decision) => emit('decide', key, decision)"
           @select="(key) => emit('select', key)"
         />
