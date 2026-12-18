@@ -1,0 +1,694 @@
+<!doctype html>
+<html lang="en" data-theme="fleece" data-mode="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>NodeHerder — Wireless observation one-proxy mock</title>
+<style>
+  /* Fleece palette copied from frontend/src/assets/styles/themes.css. */
+  :root, [data-theme='fleece'][data-mode='dark'] {
+    --bg: #0e2230;
+    --surface: #14303f;
+    --surface-2: #1b3d50;
+    --border: #23495e;
+    --border-strong: #33657f;
+    --text: #eef4f2;
+    --muted: #a4c3d1;
+    --accent: #5cc4ec;
+    --accent-ink: #072030;
+    --nav-bg: #112836;
+    --header-bg: #0e2230;
+    --ok: #2e9e5b;
+    --warn: #d98a00;
+    --danger: #d93a3a;
+    --info: #2f7fd6;
+    --shadow: 0 18px 50px rgb(0 0 0 / .35);
+  }
+  [data-theme='fleece'][data-mode='light'] {
+    --bg: #eef6fa;
+    --surface: #ffffff;
+    --surface-2: #e2f0f7;
+    --border: #cfe4ee;
+    --border-strong: #9cc6da;
+    --text: #0f2a38;
+    --muted: #4b6878;
+    --accent: #1b7fb0;
+    --accent-ink: #ffffff;
+    --nav-bg: #f6fbfd;
+    --header-bg: #eef6fa;
+    --ok: #2e9e5b;
+    --warn: #b57300;
+    --danger: #c72f2f;
+    --info: #266fc2;
+    --shadow: 0 18px 50px rgb(30 50 60 / .16);
+  }
+  :root {
+    --accent-soft: color-mix(in srgb, var(--accent) 16%, transparent);
+    --ok-soft: color-mix(in srgb, var(--ok) 16%, transparent);
+    --warn-soft: color-mix(in srgb, var(--warn) 18%, transparent);
+    --danger-soft: color-mix(in srgb, var(--danger) 16%, transparent);
+    --info-soft: color-mix(in srgb, var(--info) 16%, transparent);
+    --accent-strong: color-mix(in srgb, var(--accent) 75%, var(--text));
+    --ok-strong: color-mix(in srgb, var(--ok) 65%, var(--text));
+    --warn-strong: color-mix(in srgb, var(--warn) 65%, var(--text));
+    --danger-strong: color-mix(in srgb, var(--danger) 60%, var(--text));
+    --info-strong: color-mix(in srgb, var(--info) 65%, var(--text));
+    --radius-s: 7px;
+    --radius-m: 14px;
+    --radius-l: 20px;
+    --font: 'Figtree', 'Segoe UI', Roboto, system-ui, -apple-system, sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: color-mix(in srgb, var(--bg) 82%, #000 18%);
+    color: var(--text);
+    font: 14px/1.45 var(--font);
+    -webkit-font-smoothing: antialiased;
+  }
+  [data-mode='light'] body { background: #dce8ee; }
+  h1, h2, h3, p { margin: 0; }
+  button, select, input { font: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  /* Mock controls */
+  .mock-bar {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px 16px;
+    padding: 10px 20px;
+    background: color-mix(in srgb, var(--surface) 94%, transparent);
+    border-bottom: 1px solid var(--border);
+    backdrop-filter: blur(12px);
+  }
+  .mock-brand { display: flex; align-items: center; gap: 9px; margin-right: 4px; }
+  .mock-brand .mark {
+    width: 28px; height: 28px; border-radius: 9px; display: grid; place-items: center;
+    background: var(--accent); color: var(--accent-ink); font-weight: 800; font-size: 12px;
+  }
+  .mock-brand strong { display: block; font-size: 12.5px; }
+  .mock-brand span { display: block; font-size: 10.5px; color: var(--muted); }
+  .mock-group { display: flex; flex-wrap: wrap; gap: 4px; padding: 3px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg); }
+  .mock-group button {
+    border: 0; background: transparent; color: var(--muted);
+    padding: 5px 10px; border-radius: 999px; font-size: 11px; font-weight: 650;
+  }
+  .mock-group button:hover { color: var(--text); }
+  .mock-group button[aria-pressed='true'] {
+    background: var(--accent-soft); color: var(--text);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 42%, transparent);
+  }
+  .mock-spacer { flex: 1; }
+  .mock-hint { color: var(--muted); font-size: 11px; }
+
+  /* App shell approximation */
+  .shell-wrap { padding: 20px; display: flex; justify-content: center; }
+  .frame {
+    width: min(1240px, 100%);
+    transition: width .2s ease;
+    border: 1px solid var(--border);
+    border-radius: var(--radius-l);
+    background: var(--bg);
+    box-shadow: var(--shadow);
+    overflow: hidden;
+  }
+  .frame.phone { width: 390px; }
+  .app { display: grid; grid-template-columns: 204px minmax(0, 1fr); min-height: 760px; }
+  .frame.phone .app { grid-template-columns: 1fr; min-height: auto; }
+  .side {
+    background: var(--nav-bg);
+    border-right: 1px solid var(--border);
+    padding: 14px 10px;
+    display: flex; flex-direction: column; gap: 3px;
+  }
+  .frame.phone .side { display: none; }
+  .side-logo { display: flex; align-items: center; gap: 8px; padding: 4px 8px 14px; font-weight: 750; font-size: 13px; }
+  .side-logo .dot { width: 25px; height: 25px; border-radius: 8px; background: var(--accent); color: var(--accent-ink); display: grid; place-items: center; font-size: 11px; }
+  .nav-item {
+    display: flex; align-items: center; gap: 9px; padding: 8px 9px;
+    border-radius: 9px; color: var(--muted); font-size: 12px; font-weight: 600;
+  }
+  .nav-item.active { background: var(--accent-soft); color: var(--text); }
+  .nav-item svg { width: 15px; height: 15px; }
+  .main { min-width: 0; padding: 20px 22px 26px; display: flex; flex-direction: column; gap: 12px; }
+  .frame.phone .main { padding: 14px 12px 20px; }
+
+  .page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+  .title-row { display: flex; align-items: center; gap: 10px; }
+  .kicker { font: 700 10px/1 var(--mono); letter-spacing: .12em; text-transform: uppercase; color: var(--accent); }
+  h1 { font-size: 21px; letter-spacing: -.02em; line-height: 1.2; margin-top: 4px; }
+  .subtitle { color: var(--muted); font-size: 12.5px; margin-top: 3px; }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    min-height: 34px; padding: 0 12px; border-radius: 10px;
+    border: 1px solid var(--border); background: var(--surface); color: var(--text);
+    font-size: 12px; font-weight: 650; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--border-strong); }
+  .btn.primary { background: var(--accent); color: var(--accent-ink); border-color: transparent; font-weight: 750; }
+  .btn.ghost { background: transparent; color: var(--muted); }
+  .btn.ghost:hover { color: var(--text); background: var(--surface); }
+  .btn.sm { min-height: 29px; padding: 0 9px; font-size: 11px; border-radius: 8px; }
+  .btn.danger { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 38%, transparent); color: var(--danger-strong); }
+  .btn svg { width: 14px; height: 14px; }
+
+  /* Notices */
+  .notice {
+    display: flex; align-items: flex-start; gap: 10px;
+    padding: 10px 12px; border-radius: 11px;
+    border: 1px solid color-mix(in srgb, var(--info) 38%, transparent);
+    background: var(--info-soft);
+    font-size: 12.5px;
+  }
+  .notice.warn { border-color: color-mix(in srgb, var(--warn) 42%, transparent); background: var(--warn-soft); }
+  .notice.danger { border-color: color-mix(in srgb, var(--danger) 42%, transparent); background: var(--danger-soft); }
+  .notice.neutral { border-color: var(--border); background: var(--surface); }
+  .notice .n-icon { width: 22px; height: 22px; border-radius: 7px; display: grid; place-items: center; flex: none; background: color-mix(in srgb, currentColor 12%, transparent); }
+  .notice svg { width: 14px; height: 14px; }
+  .notice strong { display: block; font-size: 12.5px; margin-bottom: 2px; }
+  .notice p { color: var(--text); opacity: .9; line-height: 1.45; }
+  .notice .actions { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; }
+  .notice .link { border: 0; background: transparent; padding: 0; color: var(--accent); font-weight: 700; font-size: 12px; text-decoration: underline; }
+
+  /* Source strip */
+  .source {
+    border: 1px solid var(--border); border-radius: 13px; background: var(--surface);
+  }
+  .source-main {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+    padding: 10px 12px;
+  }
+  .source-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--ok); flex: none; box-shadow: 0 0 0 3px var(--ok-soft); }
+  .source-dot.warn { background: var(--warn); box-shadow: 0 0 0 3px var(--warn-soft); }
+  .source-dot.danger { background: var(--danger); box-shadow: 0 0 0 3px var(--danger-soft); }
+  .source-dot.off { background: var(--muted); box-shadow: none; }
+  .source-name { font-weight: 700; font-size: 12.5px; }
+  .source-meta { display: flex; flex-wrap: wrap; gap: 5px 10px; color: var(--muted); font-size: 11.5px; align-items: center; }
+  .source-meta b { color: var(--text); font-weight: 650; }
+  .source-spacer { flex: 1; }
+  .source-details {
+    border-top: 1px solid var(--border); padding: 11px 12px; display: none;
+    grid-template-columns: minmax(0, 1fr) minmax(220px, .8fr); gap: 14px;
+  }
+  .source-details.open { display: grid; }
+  .frame.phone .source-details.open { grid-template-columns: 1fr; }
+  .mini-title { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; color: var(--muted); margin-bottom: 6px; }
+  .counter-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(105px, 1fr)); gap: 6px; }
+  .counter { border: 1px solid var(--border); border-radius: 9px; background: var(--bg); padding: 7px 8px; }
+  .counter b { display: block; font: 700 15px/1.2 var(--mono); font-variant-numeric: tabular-nums; }
+  .counter span { color: var(--muted); font-size: 10.5px; }
+  .calib-list { display: grid; gap: 5px; font-size: 11.5px; }
+  .calib-list div { display: flex; justify-content: space-between; gap: 10px; border-bottom: 1px dashed var(--border); padding-bottom: 4px; }
+  .calib-list span:first-child { color: var(--muted); }
+  .calib-list span:last-child { font-family: var(--mono); }
+
+  /* Toolbar */
+  .toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 7px; }
+  .field {
+    display: flex; align-items: center; gap: 6px; min-height: 34px;
+    border: 1px solid var(--border); border-radius: 10px; background: var(--surface); padding: 0 9px;
+    color: var(--muted); font-size: 12px;
+  }
+  .field input { border: 0; outline: 0; background: transparent; width: 150px; color: var(--text); }
+  .field svg { width: 14px; height: 14px; flex: none; }
+  .field select { border: 0; outline: 0; background: transparent; color: var(--text); font-size: 12px; }
+  .frame.phone .field.grow { flex: 1 1 100%; }
+  .frame.phone .field input { width: 100%; }
+  .toolbar-toggle { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); font-size: 12px; padding: 0 4px; border: 0; background: transparent; }
+  .checkbox { width: 14px; height: 14px; border: 1px solid var(--border-strong); border-radius: 4px; display: inline-block; background: var(--surface); }
+  .results-line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; color: var(--muted); font-size: 11.5px; align-items: center; }
+  .results-line button { border: 0; background: transparent; color: var(--accent); font-size: 11.5px; font-weight: 700; text-decoration: underline; padding: 0; }
+
+  /* Content */
+  .content { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 14px; align-items: start; }
+  .frame.phone .content { grid-template-columns: 1fr; }
+  .card { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); overflow: hidden; }
+  .card-head { display: flex; justify-content: space-between; align-items: center; gap: 10px; padding: 10px 12px; border-bottom: 1px solid var(--border); }
+  .card-head h2 { font-size: 12.5px; font-weight: 750; }
+  .card-head span { color: var(--muted); font-size: 11px; }
+  .rows { display: flex; flex-direction: column; }
+  .row {
+    display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 14px;
+    padding: 11px 12px; border: 0; border-bottom: 1px solid var(--border);
+    background: transparent; text-align: left; width: 100%;
+  }
+  .row:last-child { border-bottom: 0; }
+  .row:hover { background: color-mix(in srgb, var(--surface-2) 55%, transparent); }
+  .row.selected { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+  .row-top { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+  .row-title { font-weight: 700; font-size: 13px; }
+  .row-sub { color: var(--muted); font-size: 11px; }
+  .row-main { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+  .row-readout { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; font-size: 11.5px; color: var(--muted); }
+  .pill {
+    display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--muted); font-size: 10.5px; font-weight: 700; white-space: nowrap;
+  }
+  .pill.near { color: var(--ok-strong); border-color: color-mix(in srgb, var(--ok) 35%, transparent); background: var(--ok-soft); }
+  .pill.mid { color: var(--info-strong); border-color: color-mix(in srgb, var(--info) 35%, transparent); background: var(--info-soft); }
+  .pill.far { color: var(--warn-strong); border-color: color-mix(in srgb, var(--warn) 35%, transparent); background: var(--warn-soft); }
+  .pill.unknown { color: var(--muted); background: var(--surface-2); }
+  .pill.known { color: var(--ok-strong); border-color: color-mix(in srgb, var(--ok) 35%, transparent); }
+  .pill.untriaged { color: var(--warn-strong); border-color: color-mix(in srgb, var(--warn) 35%, transparent); }
+  .pill.installed { color: var(--muted); }
+  .mono { font-family: var(--mono); font-variant-numeric: tabular-nums; }
+  .row-side { text-align: right; color: var(--muted); font-size: 11px; display: flex; flex-direction: column; align-items: flex-end; gap: 5px; }
+  .signal-bars { display: inline-flex; align-items: flex-end; gap: 2px; height: 14px; }
+  .signal-bars i { width: 3px; border-radius: 2px; background: var(--border-strong); display: block; }
+  .signal-bars i:nth-child(1) { height: 4px; } .signal-bars i:nth-child(2) { height: 7px; } .signal-bars i:nth-child(3) { height: 10px; } .signal-bars i:nth-child(4) { height: 13px; }
+  .signal-bars.near i:nth-child(-n+4), .signal-bars.mid i:nth-child(-n+3), .signal-bars.far i:nth-child(-n+2) { background: var(--accent); }
+  .hidden-line { padding: 10px 12px; display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; align-items: center; }
+  .hidden-line button { border: 0; background: transparent; color: var(--accent); font-weight: 700; font-size: 11.5px; text-decoration: underline; padding: 0; }
+  .anon-disclosure { padding: 10px 12px; border-top: 1px solid var(--border); color: var(--muted); font-size: 11.5px; }
+  .anon-disclosure summary { cursor: pointer; color: var(--text); font-weight: 600; }
+  .anon-chips { display: flex; flex-wrap: wrap; gap: 5px; margin-top: 8px; }
+  .anon-chip { border: 1px dashed var(--border-strong); border-radius: 999px; padding: 2px 7px; font-size: 10.5px; }
+
+  /* Detail */
+  .detail { padding: 12px; display: flex; flex-direction: column; gap: 12px; }
+  .frame.phone .detail { border-top: 1px solid var(--border); }
+  .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .detail-head h2 { font-size: 14px; font-weight: 760; }
+  .detail-key { color: var(--muted); font-size: 10.5px; font-family: var(--mono); word-break: break-all; margin-top: 2px; }
+  .section-label { font-size: 10px; font-weight: 750; text-transform: uppercase; letter-spacing: .09em; color: var(--muted); }
+  .gauge-wrap { border: 1px solid var(--border); border-radius: 11px; padding: 10px; background: var(--bg); }
+  .gauge-labels { display: flex; justify-content: space-between; color: var(--muted); font-size: 10px; margin-bottom: 5px; }
+  .gauge { position: relative; height: 16px; border-radius: 999px; overflow: visible; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 2px; }
+  .gauge span { border-radius: 999px; display: block; opacity: .55; }
+  .gauge .near { background: linear-gradient(90deg, var(--ok), color-mix(in srgb, var(--ok) 60%, var(--text))); }
+  .gauge .mid { background: linear-gradient(90deg, var(--info), color-mix(in srgb, var(--info) 55%, var(--text))); }
+  .gauge .far { background: linear-gradient(90deg, var(--warn), color-mix(in srgb, var(--warn) 55%, var(--text))); }
+  .gauge-band {
+    position: absolute; top: -3px; bottom: -3px;
+    border: 1.5px solid var(--text); border-radius: 999px; background: color-mix(in srgb, var(--text) 16%, transparent);
+  }
+  .gauge-marker {
+    position: absolute; top: 100%; transform: translateX(-50%);
+    border-left: 5px solid transparent; border-right: 5px solid transparent; border-bottom: 6px solid var(--text);
+    margin-top: 3px;
+  }
+  .gauge-readout { margin-top: 12px; display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+  .gauge-readout strong { font-size: 14px; }
+  .gauge-readout span { color: var(--muted); font-size: 10.5px; }
+  .caption { color: var(--muted); font-size: 11px; line-height: 1.45; }
+  .spark { border: 1px solid var(--border); border-radius: 11px; padding: 9px 10px; background: var(--bg); }
+  .spark svg { display: block; width: 100%; height: 48px; }
+  .spark-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 10.5px; margin-top: 4px; }
+  .stats { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .stat { border: 1px solid var(--border); border-radius: 9px; padding: 7px 8px; background: var(--bg); }
+  .stat span { display: block; color: var(--muted); font-size: 10px; }
+  .stat b { font: 650 11.5px/1.35 var(--mono); }
+  .evidence { border-left: 3px solid var(--info); background: var(--info-soft); border-radius: 0 9px 9px 0; padding: 8px 9px; font-size: 11px; line-height: 1.45; }
+  .evidence strong { display: block; margin-bottom: 2px; }
+  .detail-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .detail-actions .push { margin-left: auto; }
+  .link-btn { border: 0; background: transparent; color: var(--accent); font-size: 11.5px; font-weight: 700; text-decoration: underline; padding: 2px; }
+  .off-panel { border: 1px solid var(--border); border-radius: 14px; background: var(--surface); padding: 32px 18px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 8px; }
+  .off-panel .big-icon { width: 42px; height: 42px; border-radius: 13px; display: grid; place-items: center; background: var(--surface-2); color: var(--accent); }
+  .off-panel h2 { font-size: 15px; }
+  .off-panel p { color: var(--muted); font-size: 12px; max-width: 46ch; line-height: 1.5; }
+  .hidden { display: none !important; }
+  @media (max-width: 760px) {
+    .shell-wrap { padding: 10px; }
+    .frame:not(.phone) .app { grid-template-columns: 1fr; }
+    .frame:not(.phone) .side { display: none; }
+    .frame:not(.phone) .content { grid-template-columns: 1fr; }
+    .frame:not(.phone) .main { padding: 14px 12px 20px; }
+  }
+</style>
+</head>
+<body>
+<header class="mock-bar">
+  <div class="mock-brand">
+    <div class="mark" aria-hidden="true">NH</div>
+    <div><strong>Wireless observation mock</strong><span>One-proxy scope · range/list/diagnostics</span></div>
+  </div>
+  <div class="mock-group" id="state-tabs" role="group" aria-label="Mock state">
+    <button type="button" data-state="receiving" aria-pressed="true">Receiving</button>
+    <button type="button" data-state="conflict" aria-pressed="false">Possible conflict</button>
+    <button type="button" data-state="rejected" aria-pressed="false">Subscription rejected</button>
+    <button type="button" data-state="off" aria-pressed="false">Observation off</button>
+    <button type="button" data-state="quiet" aria-pressed="false">Listening, no devices</button>
+    <button type="button" data-state="stale" aria-pressed="false">Disconnected / stale</button>
+  </div>
+  <div class="mock-group" id="viewport-tabs" role="group" aria-label="Viewport">
+    <button type="button" data-view="desktop" aria-pressed="true">Desktop 1240</button>
+    <button type="button" data-view="phone" aria-pressed="false">Phone 390</button>
+  </div>
+  <div class="mock-spacer"></div>
+  <span class="mock-hint">No radar · no map · honest range only</span>
+  <button type="button" class="btn sm" id="theme-toggle">Light mode</button>
+</header>
+
+<div class="shell-wrap">
+  <div class="frame" id="frame">
+    <div class="app">
+      <aside class="side" aria-label="Application navigation">
+        <div class="side-logo"><span class="dot">N</span> NodeHerder</div>
+        <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 11l9-8 9 8"/><path d="M5 10v10h14V10"/></svg>Home</div>
+        <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Devices</div>
+        <div class="nav-item active"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/><circle cx="18" cy="17" r="2.5"/></svg>Integrations</div>
+        <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 6h16M4 12h16M4 18h16"/><circle cx="8" cy="6" r="1.5" fill="currentColor"/></svg>Automations</div>
+        <div class="nav-item"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.1 2.1-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-3v-.7a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L5.9 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 4.7 14H4v-3h.7a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L5.9 8l2.1-2.1.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V4h3v.7a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19 8.1l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.7v3h-.7a1.7 1.7 0 0 0-1.6 1z"/></svg>Settings</div>
+      </aside>
+
+      <main class="main">
+        <div class="page-head">
+          <div>
+            <div class="kicker">Integration · Local source</div>
+            <h1>Wireless observation</h1>
+            <p class="subtitle" id="subtitle">5 devices · 1 source · last update 2 s ago</p>
+          </div>
+          <button type="button" class="btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1-2.1 2.1-.1-.1a1.7 1.7 0 0 0-1.9-.3 1.7 1.7 0 0 0-1 1.6V21h-3v-.7a1.7 1.7 0 0 0-1-1.6 1.7 1.7 0 0 0-1.9.3l-.1.1L5.9 17l.1-.1a1.7 1.7 0 0 0 .3-1.9A1.7 1.7 0 0 0 4.7 14H4v-3h.7a1.7 1.7 0 0 0 1.6-1 1.7 1.7 0 0 0-.3-1.9L5.9 8l2.1-2.1.1.1a1.7 1.7 0 0 0 1.9.3 1.7 1.7 0 0 0 1-1.6V4h3v.7a1.7 1.7 0 0 0 1 1.6 1.7 1.7 0 0 0 1.9-.3l.1-.1L19 8.1l-.1.1a1.7 1.7 0 0 0-.3 1.9 1.7 1.7 0 0 0 1.6 1h.7v3h-.7a1.7 1.7 0 0 0-1.6 1z"/></svg>
+            Integration settings
+          </button>
+        </div>
+
+        <div id="banner-host"></div>
+
+        <section class="source" id="source-card" aria-label="Observing source">
+          <div class="source-main">
+            <span class="source-dot" id="source-dot"></span>
+            <span class="source-name">Hallway proxy</span>
+            <span class="source-meta" id="source-meta">
+              <span><b>Connected</b></span><span>Scanning</span><span><b>18</b> packets/s</span>
+              <span><b>742</b> decoded</span><span>last ad <b>2 s</b> ago</span>
+            </span>
+            <span class="source-spacer"></span>
+            <button type="button" class="btn sm ghost" id="details-toggle" aria-expanded="false">Details ▾</button>
+          </div>
+          <div class="source-details" id="source-details">
+            <div>
+              <div class="mini-title">Delivery counters · current run</div>
+              <div class="counter-grid">
+                <div class="counter"><b>1,284</b><span>Raw advertisements</span></div>
+                <div class="counter"><b>742</b><span>Decoded identities</span></div>
+                <div class="counter"><b>8</b><span>Accepted</span></div>
+                <div class="counter"><b>731</b><span>Coalesced in windows</span></div>
+                <div class="counter"><b>3</b><span>Dropped</span></div>
+                <div class="counter"><b>1</b><span>Source</span></div>
+              </div>
+              <p class="caption" style="margin-top:8px">Counters are lifetime totals for this hub run and reset on restart. Raw advertisement payloads are never stored.</p>
+            </div>
+            <div>
+              <div class="mini-title">Signal model · shared calibration</div>
+              <div class="calib-list">
+                <div><span>TX power @ 1 m</span><span>-59 dBm</span></div>
+                <div><span>Path-loss exponent</span><span>2.5</span></div>
+                <div><span>Receiver offset</span><span>0 dB</span></div>
+                <div><span>Scanner mode</span><span>active</span></div>
+                <div><span>Firmware API</span><span>supported</span></div>
+              </div>
+              <p class="caption" style="margin-top:7px">Defaults are visible and editable in Integration settings. Calibration changes update range bands after the next reading.</p>
+            </div>
+          </div>
+        </section>
+
+        <div id="content-host">
+          <div class="toolbar">
+            <button type="button" class="btn sm" id="pause-btn">Pause updates</button>
+            <label class="field grow">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>
+              <input type="search" placeholder="Search devices…" aria-label="Search devices" />
+            </label>
+            <label class="field">Class
+              <select aria-label="Class filter"><option>Any class</option><option>Yours</option><option>Passing</option><option>Outside</option><option>Installed</option><option>Learning</option></select>
+            </label>
+            <label class="field">Range
+              <select aria-label="Range filter"><option>Any range</option><option>Near</option><option>Mid</option><option>Far</option><option>Unknown</option></select>
+            </label>
+            <button type="button" class="toolbar-toggle"><span class="checkbox" aria-hidden="true"></span>Only new</button>
+          </div>
+
+          <div class="results-line" style="margin:8px 0 10px">
+            <span><b id="shown-count">4</b> of <b>5</b> devices shown · 4 installed hidden</span>
+            <button type="button">Show hidden 4</button>
+          </div>
+
+          <div class="content">
+            <section class="card" aria-label="Devices">
+              <div class="card-head"><h2>Devices</h2><span>Stable identities only</span></div>
+              <div class="rows" id="device-rows"></div>
+              <div class="hidden-line"><span>4 installed devices hidden by class filter</span><button type="button">Show them</button></div>
+              <details class="anon-disclosure">
+                <summary>9 unidentified advertisers nearby (rotating addresses)</summary>
+                <p style="margin-top:6px;line-height:1.45">Counts by coarse hint only. They are not devices, have no history or decisions, and never share a room or range target.</p>
+                <div class="anon-chips">
+                  <span class="anon-chip">Apple · phone hint × 4</span>
+                  <span class="anon-chip">Apple · audio hint × 2</span>
+                  <span class="anon-chip">No metadata × 3</span>
+                </div>
+              </details>
+            </section>
+
+            <aside class="card" id="detail-card" aria-label="Device detail"></aside>
+          </div>
+        </div>
+
+        <div id="off-panel-host"></div>
+      </main>
+    </div>
+  </div>
+</div>
+
+<script>
+const stateTabs = document.querySelector('#state-tabs');
+const viewportTabs = document.querySelector('#viewport-tabs');
+const bannerHost = document.querySelector('#banner-host');
+const contentHost = document.querySelector('#content-host');
+const offHost = document.querySelector('#off-panel-host');
+const sourceCard = document.querySelector('#source-card');
+const sourceDot = document.querySelector('#source-dot');
+const sourceMeta = document.querySelector('#source-meta');
+const subtitle = document.querySelector('#subtitle');
+const detailCard = document.querySelector('#detail-card');
+const deviceRows = document.querySelector('#device-rows');
+
+const devices = [
+  { id: 'front-door', title: 'Front door tag', meta: 'iBeacon · Home · stable', decision: 'known', band: 'near', bandLabel: 'Near · 0.5–2 m', rssi: -61, smoothed: -63, trend: '↓ approaching', trendWord: 'Approaching', trendDelta: '+4.2 dB', samples: 14, fresh: 'just now', type: 'iBeacon', classLabel: 'Yours', classHint: 'Comes and goes and its signal changes, like a phone or a watch.', evidence: 'Present for part of the day with a changing signal, which suggests a device someone carries.', confidence: '0.74', range: 'about 1–3 m', bandPos: 26, bandWidth: 24, marker: 34, signal: [-69,-67,-66,-64,-65,-62,-61,-63,-60,-62,-61,-59,-61,-63] },
+  { id: 'phone', title: 'Apple · Phone / tablet', meta: 'Apple · static address · stable', decision: 'untriaged', band: 'mid', bandLabel: 'Mid · 2–6 m', rssi: -72, smoothed: -73, trend: '→ steady', trendWord: 'Steady', trendDelta: '+0.4 dB', samples: 22, fresh: '2 min ago', type: 'Static address', classLabel: 'Learning', classHint: 'Not enough history yet to say what this is.', evidence: 'Heard clearly, but not enough history yet to determine a class. Advisory guess only.', confidence: '0.31', range: 'about 2–6 m', bandPos: 48, bandWidth: 28, marker: 60, signal: [-72,-74,-73,-71,-72,-73,-74,-72,-72,-73,-71,-73,-72,-73] },
+  { id: 'sensor', title: 'Living room climate sensor', meta: 'Xiaomi · sensor hint · stable', decision: 'known', band: 'far', bandLabel: 'Far · ≥ 6 m', rssi: -86, smoothed: -86, trend: 'No trend yet', trendWord: 'No trend yet', trendDelta: '', samples: 6, fresh: '1 min ago', type: 'Sensor', classLabel: 'Installed', classHint: 'Always here and never moves, like a hub or a TV on standby.', evidence: 'Present almost all day and barely moved. Advisory classification; your triage overrules it.', confidence: '0.58', range: '≥ 6 m', bandPos: 76, bandWidth: 22, marker: 89, signal: [-85,-87,-86,-84,-86,-87,-86] },
+  { id: 'unknown', title: 'Bluetooth device', meta: 'static address · vendor unknown', decision: 'untriaged', band: 'unknown', bandLabel: 'Range unknown', rssi: -79, smoothed: null, trend: 'No trend yet', trendWord: 'No trend yet', trendDelta: '', samples: 2, fresh: 'just now', type: 'Static address', classLabel: 'Learning', classHint: 'Needs a few more readings before any range or class is shown.', evidence: 'Only 2 readings in the recent window; a range band needs at least 3 fresh readings.', confidence: '—', range: 'Unknown', bandPos: null, bandWidth: null, marker: null, signal: [-79,-79] }
+];
+
+let selectedId = 'front-door';
+let currentState = 'receiving';
+let paused = false;
+
+const banners = {
+  receiving: null,
+  conflict: `
+    <div class="notice warn" role="status">
+      <span class="n-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 9v4M12 17h.01"/><path d="M10.3 3.9L2.6 17.2A1.5 1.5 0 0 0 3.9 19.5h16.2a1.5 1.5 0 0 0 1.3-2.3L13.7 3.9a2 2 0 0 0-3.4 0z"/></svg></span>
+      <div>
+        <strong>No advertisements received for 4 minutes while connected.</strong>
+        <p>ESPHome proxies stream raw advertisements to one API client at a time. Another client (for example Home Assistant) may have claimed the subscription. Check that only NodeHerder is subscribed, or use a proxy dedicated to NodeHerder.</p>
+        <div class="actions"><button type="button" class="btn sm">View setup steps</button><button type="button" class="link">Reconnect source</button></div>
+      </div>
+    </div>`,
+  rejected: `
+    <div class="notice danger" role="status">
+      <span class="n-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M15 9l-6 6M9 9l6 6"/></svg></span>
+      <div>
+        <strong>ESPHome rejected the advertisement subscription.</strong>
+        <p>Hallway proxy is connected, but its firmware did not accept the raw advertisement subscription. Confirm the device configuration includes <code>bluetooth_proxy</code> and is on a supported ESPHome firmware version.</p>
+        <div class="actions"><button type="button" class="btn sm">Subscription help</button></div>
+      </div>
+    </div>`,
+  off: null,
+  quiet: null,
+  stale: `
+    <div class="notice neutral" role="status">
+      <span class="n-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M12 8v5l3 2"/><circle cx="12" cy="12" r="9"/></svg></span>
+      <div><strong>Disconnected. Showing the last received data.</strong><p>Range bands are as of 4 minutes ago and are marked stale until updates resume.</p></div>
+    </div>`
+};
+
+const sourceStates = {
+  receiving: { dot: '', meta: '<span><b>Connected</b></span><span>Scanning</span><span><b>18</b> packets/s</span><span><b>742</b> decoded</span><span>last ad <b>2 s</b> ago</span>', subtitle: '5 devices · 1 source · last update 2 s ago' },
+  conflict: { dot: 'warn', meta: '<span><b>Connected</b></span><span>Subscribed</span><span><b>0</b> packets/s</span><span><b>1,284</b> decoded</span><span>last ad <b>4 min</b> ago</span>', subtitle: '5 devices · 1 source · last update 4 min ago' },
+  rejected: { dot: 'danger', meta: '<span><b>Connected</b></span><span>Subscription rejected</span><span>no raw advertisements</span>', subtitle: '5 devices · 1 source · last update 4 min ago' },
+  off: { dot: 'off', meta: '<span><b>Connected</b></span><span>Observation off</span><span>not receiving</span>', subtitle: 'Nothing is being recorded' },
+  quiet: { dot: '', meta: '<span><b>Connected</b></span><span>Scanning</span><span><b>0</b> packets/s</span><span>listening · no devices advertising</span>', subtitle: '0 devices · 1 source · listening' },
+  stale: { dot: 'warn', meta: '<span><b>Disconnected</b></span><span>last ad <b>4 min</b> ago</span><span>showing last received data</span>', subtitle: '5 devices · 1 source · last update 4 min ago' }
+};
+
+function signalBars(band) {
+  return `<span class="signal-bars ${band}" aria-hidden="true"><i></i><i></i><i></i><i></i></span>`;
+}
+
+function renderRows() {
+  const list = currentState === 'quiet' ? [] : devices;
+  deviceRows.innerHTML = list.map((d) => `
+    <button type="button" class="row ${d.id === selectedId ? 'selected' : ''}" data-id="${d.id}">
+      <span class="row-main">
+        <span class="row-top">
+          <span class="row-title">${d.title}</span>
+          <span class="pill ${d.decision === 'known' ? 'known' : 'untriaged'}">${d.decision === 'known' ? '✓ known' : '? untriaged'}</span>
+          <span class="pill ${d.band === 'near' ? 'installed' : 'installed'}">${d.type}</span>
+        </span>
+        <span class="row-sub">${d.meta}</span>
+        <span class="row-readout">
+          <span class="pill ${d.band}">${d.bandLabel}</span>
+          <span>${d.trend}${d.trendDelta ? ' · ' + d.trendDelta : ''}</span>
+          <span class="mono">${d.smoothed ?? d.rssi} dBm</span>
+          <span>${currentState === 'stale' ? 'stale · ' + d.fresh : d.fresh}</span>
+        </span>
+      </span>
+      <span class="row-side">
+        ${signalBars(d.band)}
+        <span class="mono">${d.samples} samples</span>
+      </span>
+    </button>
+  `).join('');
+  const count = list.length;
+  document.querySelector('#shown-count').textContent = count;
+  const results = document.querySelector('.results-line span');
+  if (results) results.innerHTML = currentState === 'quiet'
+    ? 'Listening — no devices are advertising right now'
+    : `<b id="shown-count">${count}</b> of <b>5</b> devices shown · 4 installed hidden`;
+}
+
+function renderDetail() {
+  const d = devices.find((x) => x.id === selectedId) || devices[0];
+  const quiet = currentState === 'quiet';
+  const stale = currentState === 'stale';
+  if (quiet) {
+    detailCard.innerHTML = `<div class="detail"><div class="minor-title section-label">Detail</div><p class="caption">Select a device when one is heard. Nothing is currently advertising near the proxy.</p></div>`;
+    return;
+  }
+  const hasBand = d.band !== 'unknown';
+  const gauge = hasBand ? `
+    <div class="gauge-wrap">
+      <div class="gauge-labels"><span>Near · 0.5–2 m</span><span>Mid · 2–6 m</span><span>Far · ≥ 6 m</span></div>
+      <div class="gauge" role="img" aria-label="Estimated range ${d.range}; single receiver, no direction">
+        <span class="near"></span><span class="mid"></span><span class="far"></span>
+        <span class="gauge-band" style="left:${d.bandPos}%;width:${d.bandWidth}%"></span>
+        <span class="gauge-marker" style="left:${d.marker}%"></span>
+      </div>
+      <div class="gauge-readout"><strong>${d.range}</strong><span>${stale ? 'stale · not current' : 'signal-based estimate'}</span></div>
+      <p class="caption">One receiver estimates range from signal strength only — no direction or 2D position. ${stale ? 'Stale reading.' : 'Fresh · ' + d.samples + ' samples.'}</p>
+    </div>` : `
+    <div class="gauge-wrap">
+      <div class="section-label" style="margin-bottom:5px">Range</div>
+      <strong style="font-size:14px">Range unknown</strong>
+      <p class="caption" style="margin-top:5px">Only ${d.samples} readings in the recent window. A range band needs at least 3 fresh readings.</p>
+    </div>`;
+  const points = d.signal;
+  const min = Math.min(...points), max = Math.max(...points), span = Math.max(1, max - min);
+  const spark = points.map((v, i) => `${(i / Math.max(1, points.length - 1)) * 100},${46 - ((v - min) / span) * 36}`).join(' ');
+  detailCard.innerHTML = `
+    <div class="card-head"><h2>Device detail</h2><span>Single proxy</span></div>
+    <div class="detail">
+      <div class="detail-head">
+        <div><h2>${d.title}</h2><div class="detail-key">${d.meta}</div></div>
+        <span class="pill ${d.decision === 'known' ? 'known' : 'untriaged'}">${d.decision === 'known' ? '✓ known' : '? untriaged'}</span>
+      </div>
+      <div>
+        <div class="section-label" style="margin-bottom:5px">Range band</div>
+        ${gauge}
+      </div>
+      <div>
+        <div class="section-label" style="margin-bottom:5px">Signal · last 2 minutes</div>
+        <div class="spark">
+          <svg viewBox="0 0 100 50" preserveAspectRatio="none" role="img" aria-label="Recent signal strength">
+            <polyline points="${spark}" fill="none" stroke="var(--accent)" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" />
+          </svg>
+          <div class="spark-meta"><span>${d.rssi} dBm raw</span><span>${d.smoothed ?? '—'} dBm smoothed</span></div>
+        </div>
+      </div>
+      <div class="stats">
+        <div class="stat"><span>Samples</span><b>${d.samples}</b></div>
+        <div class="stat"><span>Freshness</span><b>${d.fresh}</b></div>
+        <div class="stat"><span>Source</span><b>Hallway proxy</b></div>
+        <div class="stat"><span>Calibration</span><b>-59 dBm · n 2.5</b></div>
+      </div>
+      <div class="evidence">
+        <strong>${d.classLabel} · advisory</strong>
+        ${d.evidence}
+      </div>
+      <div class="detail-actions">
+        <button type="button" class="btn sm primary">Mark known</button>
+        <button type="button" class="btn sm">Ignore</button>
+        <button type="button" class="link-btn push">Source &amp; calibration →</button>
+      </div>
+    </div>`;
+}
+
+function render() {
+  bannerHost.innerHTML = banners[currentState] || '';
+  offHost.innerHTML = currentState === 'off' ? `
+    <div class="off-panel">
+      <div class="big-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h16M4 12h16M4 17h10"/></svg></div>
+      <h2>Wireless observation is off</h2>
+      <p>Nothing is being recorded from the connected proxy. Turn observation on in the integration settings to receive advertisements and build device ranges.</p>
+      <button type="button" class="btn primary">Turn observation on</button>
+    </div>` : '';
+  sourceCard.classList.toggle('hidden', currentState === 'off');
+  contentHost.classList.toggle('hidden', currentState === 'off');
+  if (currentState === 'quiet') {
+    sourceDot.className = 'source-dot';
+  } else {
+    sourceDot.className = 'source-dot ' + (sourceStates[currentState].dot || '');
+  }
+  sourceMeta.innerHTML = sourceStates[currentState].meta;
+  subtitle.textContent = sourceStates[currentState].subtitle;
+  if (currentState === 'off') {
+    document.querySelector('#subtitle').textContent = 'Nothing is being recorded';
+  }
+  renderRows();
+  renderDetail();
+  if (currentState === 'quiet') {
+    deviceRows.innerHTML = `<div style="padding:26px 16px;text-align:center;color:var(--muted);font-size:12px;line-height:1.5"><strong style="display:block;color:var(--text);margin-bottom:3px">Listening for advertisements</strong>No Bluetooth devices are advertising near Hallway proxy right now.<br>Devices appear here as soon as they are heard.</div>`;
+    detailCard.innerHTML = `<div class="detail"><div class="caption">Nothing selected. When a device is heard, select it to see its range band and signal history.</div></div>`;
+  }
+}
+
+document.addEventListener('click', (event) => {
+  const stateBtn = event.target.closest('#state-tabs button');
+  if (stateBtn) {
+    currentState = stateBtn.dataset.state;
+    stateTabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === stateBtn)));
+    render();
+    return;
+  }
+  const viewBtn = event.target.closest('#viewport-tabs button');
+  if (viewBtn) {
+    viewportTabs.querySelectorAll('button').forEach((b) => b.setAttribute('aria-pressed', String(b === viewBtn)));
+    document.querySelector('#frame').classList.toggle('phone', viewBtn.dataset.view === 'phone');
+    return;
+  }
+  const row = event.target.closest('.row');
+  if (row) {
+    selectedId = row.dataset.id;
+    renderRows();
+    renderDetail();
+    return;
+  }
+  const details = event.target.closest('#details-toggle');
+  if (details) {
+    const open = document.querySelector('#source-details').classList.toggle('open');
+    details.setAttribute('aria-expanded', String(open));
+    details.textContent = open ? 'Details ▴' : 'Details ▾';
+    return;
+  }
+  if (event.target.closest('#theme-toggle')) {
+    const root = document.documentElement;
+    const light = root.dataset.mode === 'light';
+    root.dataset.mode = light ? 'dark' : 'light';
+    event.target.closest('#theme-toggle').textContent = light ? 'Light mode' : 'Dark mode';
+  }
+});
+
+// Pause toggle demo
+document.querySelector('#pause-btn').addEventListener('click', (e) => {
+  paused = !paused;
+  e.target.textContent = paused ? 'Resume updates' : 'Pause updates';
+});
+
+render();
+</script>
+</body>
+</html>

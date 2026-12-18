@@ -4,6 +4,7 @@ package observations
 // logic, not transport logic: any BLE source (ESPHome proxy, USB dongle) reuses it by
 // supplying the raw address, address type and AD structures.
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -35,7 +36,10 @@ const (
 	adFlags             uint8 = 0x01
 	adCompleteLocalName uint8 = 0x09
 	adShortLocalName    uint8 = 0x08
+	adTxPowerLevel      uint8 = 0x0A
 	adServiceData16     uint8 = 0x16
+	adServiceData32     uint8 = 0x20
+	adServiceData128    uint8 = 0x21
 	adManufacturerData  uint8 = 0xFF
 	adIncompleteUUID16  uint8 = 0x02
 	adCompleteUUID16    uint8 = 0x03
@@ -73,10 +77,62 @@ const (
 
 // iBeacon frame layout: company id, then 0x02 0x15, then the proximity payload.
 const (
-	ibeaconType     uint8 = 0x02
-	ibeaconLength   uint8 = 0x15
-	ibeaconMinBytes       = 2 + 16 + 2 + 2
+	ibeaconType                  uint8 = 0x02
+	ibeaconLength                uint8 = 0x15
+	ibeaconMinBytes                    = 2 + 16 + 2 + 2
+	ibeaconMeasuredPowerMinBytes       = ibeaconMinBytes + 1
 )
+
+// eddystoneUIDMinBytes is the UID frame length after the 16-bit service UUID:
+// frame type, calibrated TX power, 10-byte namespace and 6-byte instance.
+const eddystoneUIDMinBytes = 18
+
+// EddystoneTxPowerAtZeroMeterOffsetDB converts Eddystone's calibrated TX power (reported
+// at 0 m) to an approximate 1 m reference: P1m = P0 + this offset. This is the documented
+// ESPresense convention (-41 dB), not a universal physical constant.
+const EddystoneTxPowerAtZeroMeterOffsetDB = -41.0
+
+// EddystoneTxPowerAtOneMetre converts a calibrated Eddystone TX power at 0 m to a 1 m
+// reference in dBm.
+func EddystoneTxPowerAtOneMetre(powerAtZeroMetres int) float64 {
+	return float64(powerAtZeroMetres) + EddystoneTxPowerAtZeroMeterOffsetDB
+}
+
+// manufacturerRecord is one manufacturer-specific AD structure's extracted metadata.
+// It retains no raw payload bytes; only the primary company/type hint needed by the
+// legacy family signature is copied into adMetadata.companyPrefix.
+type manufacturerRecord struct {
+	companyID              uint16
+	appleType              uint8
+	hasAppleType           bool
+	hasBeaconPower         bool
+	beaconMeasuredPowerDBm int
+}
+
+// adMetadata is the non-identifying, presentation-relevant summary of one advertisement's
+// AD structures. It deliberately holds no raw address or dynamic payload stream; the
+// two-byte primary company prefix is a coarse legacy family hint, never a full payload.
+type adMetadata struct {
+	flags             uint8
+	hasFlags          bool
+	appearance        uint16
+	hasAppearance     bool
+	companyID         uint16
+	hasCompany        bool
+	companyPrefix     []byte
+	appleType         uint8
+	hasAppleType      bool
+	serviceUUIDs      []string
+	manufacturers     []manufacturerRecord
+	txPowerDBm        int
+	hasTxPower        bool
+	ibeaconPowerDBm   int
+	hasIBeaconPower   bool
+	eddystonePowerDBm int
+	hasEddystonePower bool
+	localName         string
+	signature         string
+}
 
 // maxFingerprintBytes bounds how much of a rotating address feeds the fingerprint, so the
 // key stays short and the hash input is unambiguous.
@@ -98,16 +154,16 @@ type Advertisement struct {
 // ResolveIdentity derives an identity from an advertisement. Payload identities take
 // precedence over the address because they survive address rotation; a rotating random
 // address yields a Stable false fingerprint so consumers cannot mistake it for an arrival.
-// The returned name is the advertised local name, empty when absent.
+// The returned name is the sanitized advertised local name (bounded display text), empty
+// when absent. AD structures are walked once; raw payload bytes are never returned.
 func ResolveIdentity(adv Advertisement) (model.Identity, string, bool) {
 	if len(adv.Address) != 6 || isZeroAddress(adv.Address) {
 		return model.Identity{}, "", false
 	}
-	name := localName(adv.Data)
 	meta := parseMetadata(adv.Data)
 	if identity, ok := beaconIdentity(adv.Data); ok {
 		applyMetadata(&identity, meta)
-		return identity, name, true
+		return identity, meta.localName, true
 	}
 	stable := addressStable(adv.AddressType, adv.Address)
 	key := "addr:" + adv.Address.String()
@@ -116,23 +172,7 @@ func ResolveIdentity(adv Advertisement) (model.Identity, string, bool) {
 	}
 	identity := model.Identity{Key: key, Kind: model.KindAdvertisement, Stable: stable}
 	applyMetadata(&identity, meta)
-	return identity, name, true
-}
-
-// adMetadata is the non-identifying, presentation-relevant summary of one advertisement's
-// AD structures. It deliberately holds no raw address or dynamic payload stream.
-type adMetadata struct {
-	flags         uint8
-	hasFlags      bool
-	appearance    uint16
-	hasAppearance bool
-	companyID     uint16
-	hasCompany    bool
-	companyPrefix []byte
-	appleType     uint8
-	hasAppleType  bool
-	serviceUUIDs  []string
-	signature     string
+	return identity, meta.localName, true
 }
 
 // parseMetadata walks AD structures once and extracts vendor, service, appearance and the
@@ -140,7 +180,7 @@ type adMetadata struct {
 // walkAD's tolerant parsing so a stranger's packet cannot break identity resolution.
 func parseMetadata(data []byte) adMetadata {
 	name := localName(data)
-	meta := adMetadata{serviceUUIDs: make([]string, 0, 4)}
+	meta := adMetadata{serviceUUIDs: make([]string, 0, 4), localName: name}
 	adTypes := make([]string, 0, 8)
 	walkAD(data, func(adType uint8, payload []byte) {
 		// Local names are excluded from the family signature: a device can include its
@@ -160,53 +200,136 @@ func parseMetadata(data []byte) adMetadata {
 				meta.appearance = uint16(payload[0]) | uint16(payload[1])<<8
 				meta.hasAppearance = true
 			}
+		case adTxPowerLevel:
+			if len(payload) >= 1 {
+				meta.txPowerDBm = signedByte(payload[0])
+				meta.hasTxPower = true
+			}
 		case adManufacturerData:
 			if len(payload) >= 2 {
-				meta.companyID = uint16(payload[0]) | uint16(payload[1])<<8
-				meta.hasCompany = true
+				companyID := uint16(payload[0]) | uint16(payload[1])<<8
 				body := payload[2:]
-				// Keep only a two-byte prefix for coarse family/time hints. Dynamic
-				// continuity payloads (sequence numbers, counters) are never stored.
-				if len(body) > 2 {
-					body = body[:2]
+				record := manufacturerRecord{companyID: companyID}
+				if companyID == companyApple && len(payload) > 2 {
+					record.appleType = payload[2]
+					record.hasAppleType = true
 				}
-				meta.companyPrefix = append([]byte(nil), body...)
-				if meta.companyID == companyApple && len(payload) > 2 {
-					meta.appleType = payload[2]
-					meta.hasAppleType = true
+				if companyID == companyApple && len(body) >= int(ibeaconMeasuredPowerMinBytes) &&
+					body[0] == ibeaconType && body[1] == ibeaconLength {
+					record.hasBeaconPower = true
+					record.beaconMeasuredPowerDBm = signedByte(body[22])
+					meta.ibeaconPowerDBm = record.beaconMeasuredPowerDBm
+					meta.hasIBeaconPower = true
+				}
+				meta.manufacturers = append(meta.manufacturers, record)
+				// Preserve the first manufacturer as the display/family hint while keeping
+				// every record above for extraction correctness. The two-byte prefix feeds
+				// the legacy family signature only; no full payload is retained.
+				if !meta.hasCompany {
+					prefix := body
+					if len(prefix) > 2 {
+						prefix = prefix[:2]
+					}
+					meta.companyID = companyID
+					meta.hasCompany = true
+					meta.companyPrefix = append([]byte(nil), prefix...)
+					meta.appleType = record.appleType
+					meta.hasAppleType = record.hasAppleType
 				}
 			}
 		case adIncompleteUUID16, adCompleteUUID16:
 			for offset := 0; offset+1 < len(payload); offset += 2 {
-				meta.serviceUUIDs = append(meta.serviceUUIDs,
-					fmt.Sprintf("%04X", uint16(payload[offset])|uint16(payload[offset+1])<<8))
+				meta.serviceUUIDs = append(meta.serviceUUIDs, formatUUID16(payload[offset:]))
 			}
 		case adServiceData16:
-			// Service Data - 16-bit UUID (e.g. Fast Pair 0xFE2C) carries the UUID
-			// before its payload; it is a service hint just like a UUID list entry.
+			// Service Data - 16-bit UUID (e.g. Fast Pair 0xFE2C or Eddystone 0xFEAA)
+			// carries the UUID before its payload; it is a service hint like a UUID list.
 			if len(payload) >= 2 {
-				meta.serviceUUIDs = append(meta.serviceUUIDs,
-					fmt.Sprintf("%04X", uint16(payload[0])|uint16(payload[1])<<8))
+				uuid := formatUUID16(payload[:2])
+				meta.serviceUUIDs = append(meta.serviceUUIDs, uuid)
+				if uuid == "FEAA" {
+					parseEddystoneTxPower(&meta, payload[2:])
+				}
+			}
+		case adServiceData32:
+			if len(payload) >= 4 {
+				meta.serviceUUIDs = append(meta.serviceUUIDs, formatUUID32(payload[:4]))
+			}
+		case adServiceData128:
+			if len(payload) >= 16 {
+				meta.serviceUUIDs = append(meta.serviceUUIDs, formatUUID128LE(payload[:16]))
 			}
 		case adIncompleteUUID32, adCompleteUUID32:
 			for offset := 0; offset+3 < len(payload); offset += 4 {
-				value := uint32(payload[offset]) | uint32(payload[offset+1])<<8 |
-					uint32(payload[offset+2])<<16 | uint32(payload[offset+3])<<24
-				meta.serviceUUIDs = append(meta.serviceUUIDs, fmt.Sprintf("%08X", value))
+				meta.serviceUUIDs = append(meta.serviceUUIDs, formatUUID32(payload[offset:]))
 			}
 		case adIncompleteUUID128, adCompleteUUID128:
 			for offset := 0; offset+15 < len(payload); offset += 16 {
-				meta.serviceUUIDs = append(meta.serviceUUIDs,
-					fmt.Sprintf("%x-%x-%x-%x-%x",
-						payload[offset:offset+4], payload[offset+4:offset+6],
-						payload[offset+6:offset+8], payload[offset+8:offset+10],
-						payload[offset+10:offset+16]))
+				meta.serviceUUIDs = append(meta.serviceUUIDs, formatUUID128LE(payload[offset:]))
 			}
 		}
 	})
 	sort.Strings(meta.serviceUUIDs)
+	meta.serviceUUIDs = dedupeStrings(meta.serviceUUIDs)
 	meta.signature = metadataSignature(meta, adTypes, name)
 	return meta
+}
+
+// formatUUID16 formats a little-endian 16-bit service UUID.
+func formatUUID16(value []byte) string {
+	return fmt.Sprintf("%04X", uint16(value[0])|uint16(value[1])<<8)
+}
+
+// formatUUID32 formats a little-endian 32-bit service UUID.
+func formatUUID32(value []byte) string {
+	assembled := uint32(value[0]) | uint32(value[1])<<8 |
+		uint32(value[2])<<16 | uint32(value[3])<<24
+	return fmt.Sprintf("%08X", assembled)
+}
+
+// formatUUID128LE formats a little-endian 128-bit service UUID in canonical text order.
+func formatUUID128LE(value []byte) string {
+	if len(value) != 16 {
+		return ""
+	}
+	reversed := make([]byte, 16)
+	for index := range value {
+		reversed[15-index] = value[index]
+	}
+	return formatUUID(reversed)
+}
+
+// parseEddystoneTxPower extracts the UID frame's calibrated TX power (dBm at 0 m).
+// Other Eddystone frames are left as non-identifying service hints.
+func parseEddystoneTxPower(meta *adMetadata, body []byte) {
+	if len(body) < eddystoneUIDMinBytes || body[0] != 0x00 {
+		return
+	}
+	meta.eddystonePowerDBm = signedByte(body[1])
+	meta.hasEddystonePower = true
+}
+
+// signedByte decodes a one-byte two's-complement field (BLE TX power) as an int.
+func signedByte(value byte) int {
+	if value&0x80 != 0 {
+		return int(value) - 256
+	}
+	return int(value)
+}
+
+// dedupeStrings removes adjacent duplicates from a sorted slice in place.
+func dedupeStrings(values []string) []string {
+	if len(values) < 2 {
+		return values
+	}
+	write := 1
+	for read := 1; read < len(values); read++ {
+		if values[read] != values[write-1] {
+			values[write] = values[read]
+			write++
+		}
+	}
+	return values[:write]
 }
 
 // metadataSignature builds a stable, privacy-preserving family input from the coarse
@@ -482,11 +605,11 @@ func localName(data []byte) string {
 		switch adType {
 		case adCompleteLocalName:
 			if complete == "" {
-				complete = string(payload)
+				complete = cleanLocalName(payload)
 			}
 		case adShortLocalName:
 			if short == "" {
-				short = string(payload)
+				short = cleanLocalName(payload)
 			}
 		}
 	})
@@ -494,6 +617,22 @@ func localName(data []byte) string {
 		return complete
 	}
 	return short
+}
+
+// cleanLocalName converts a raw advertised-name field into bounded display text:
+// it stops at an embedded NUL, drops invalid/control runes and trims surrounding space.
+func cleanLocalName(payload []byte) string {
+	if nul := bytes.IndexByte(payload, 0); nul >= 0 {
+		payload = payload[:nul]
+	}
+	valid := strings.ToValidUTF8(string(payload), "")
+	cleaned := strings.Map(func(r rune) rune {
+		if r < 0x20 || r == 0x7f {
+			return -1
+		}
+		return r
+	}, valid)
+	return strings.TrimSpace(cleaned)
 }
 
 // walkAD iterates BLE AD structures. It stops at the first malformed length so a truncated

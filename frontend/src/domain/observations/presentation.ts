@@ -7,17 +7,19 @@
  */
 import type {
   ObservationClassification,
-  ObservationDecision,
   ObservationIdentityView,
   ObservationSnapshot,
   ObservationSourceDescriptor,
   ObservationTrend,
 } from '@/types/observations.type';
+import { ObservationClasses, ObservationTrends } from '@/types/observations.type';
 import {
-  ObservationClasses,
-  ObservationDecisions,
-  ObservationTrends,
-} from '@/types/observations.type';
+  DEFAULT_PATH_LOSS_EXPONENT,
+  DEFAULT_TX_POWER_AT_1M,
+  estimateDistanceMetres,
+} from './range';
+
+export { DEFAULT_PATH_LOSS_EXPONENT, DEFAULT_TX_POWER_AT_1M, estimateDistanceMetres };
 
 /**
  * Number of range rings drawn, including the outer edge.
@@ -274,27 +276,11 @@ function roundRing(metres: number): number {
   return metres < 10 ? Math.round(scaled * 100) / 100 : Math.round(scaled);
 }
 
-/** Calibrated transmit power at one metre, in dBm, used for the range estimate. */
-export const DEFAULT_TX_POWER_AT_1M = -59;
-
-/** Indoor path-loss exponent. 2 is free space; 2.5-3.5 is typical indoors. */
-export const DEFAULT_PATH_LOSS_EXPONENT = 2.5;
-
-/**
- * Estimate distance from RSSI using log-distance path loss.
- *
- * Returns null when the reading is absent, because "not observed" must never render as zero
- * metres. The result is a coarse range band, not a measurement: indoor error is metres.
+/*
+ * DEFAULT_TX_POWER_AT_1M, DEFAULT_PATH_LOSS_EXPONENT and estimateDistanceMetres are
+ * re-exported from ./range so existing presentation consumers keep their API while using
+ * the shared, fixture-tested validation/formula.
  */
-export function estimateDistanceMetres(
-  rssi: number | null | undefined,
-  txPowerAt1m: number = DEFAULT_TX_POWER_AT_1M,
-  pathLossExponent: number = DEFAULT_PATH_LOSS_EXPONENT,
-): number | null {
-  if (typeof rssi !== 'number' || !Number.isFinite(rssi)) return null;
-  if (!Number.isFinite(txPowerAt1m) || !Number.isFinite(pathLossExponent) || pathLossExponent <= 0) return null;
-  return 10 ** ((txPowerAt1m - rssi) / (10 * pathLossExponent));
-}
 
 /**
  * Place an identity on a fixed spoke derived from its key.

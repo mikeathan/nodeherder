@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 121 spec directories on 2026-12-16.
+Generated from 125 spec directories on 2026-12-17.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -133,6 +133,7 @@ Generated from 121 spec directories on 2026-12-16.
 | 123 | [Device automation editor usability (sentence builder)](123-device-automation-editor-usability/spec.md) | Implemented (local checks; maintainer review pending) |
 | 124 | [Integrations inventory layout and two-step setup](124-integrations-inventory-layout/spec.md) | Implemented (local checks passed; maintainer review pending) |
 | 126 | [Usable BLE observation classification, tracking and visualisation](126-wireless-observations-usability/spec.md) | Draft — implemented locally; verification recorded; maintainer review pending |
+| 127 | [Working one-proxy BLE detection, identity and range](127-wireless-ble-positioning/spec.md) | Draft — Phase 0 extraction/range implemented locally; remaining phases not authorized; 3x ESP32-S3 map deferred |
 
 ## Notes
 

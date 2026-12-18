@@ -5,7 +5,7 @@ package observations
 // and "unknown" are as trustworthy as "approaching".
 
 import (
-	"slices"
+	"math"
 	"time"
 
 	model "node-herder/models/observations"
@@ -85,12 +85,11 @@ func medianRSSI(readings []rssiReading) *int {
 	if len(readings) == 0 {
 		return nil
 	}
-	values := make([]int, len(readings))
+	values := make([]float64, len(readings))
 	for i, reading := range readings {
-		values[i] = reading.RSSI
+		values[i] = float64(reading.RSSI)
 	}
-	slices.Sort(values)
-	median := values[len(values)/2]
+	median := int(math.Round(medianFloat(values)))
 	return &median
 }
 

@@ -309,4 +309,255 @@ func TestResolveIdentityParsesEddystoneUID(t *testing.T) {
 	if identity.Key != want || identity.Kind != model.KindEddystone || !identity.Stable {
 		t.Fatalf("identity = %+v, want key %q", identity, want)
 	}
+	meta := parseMetadata(data)
+	if !meta.hasEddystonePower || meta.eddystonePowerDBm != -20 {
+		t.Fatalf("eddystone tx power = %v/%v, want true/-20", meta.hasEddystonePower, meta.eddystonePowerDBm)
+	}
+}
+
+func TestParseMetadataDecodesTxPowerLevelAsSigned(t *testing.T) {
+	for _, test := range []struct {
+		byte    byte
+		wantDBm int
+	}{
+		{0x00, 0}, {0x04, 4}, {0xF4, -12}, {0x80, -128},
+	} {
+		meta := parseMetadata(buildAD([2][]byte{{adTxPowerLevel}, []byte{test.byte}}))
+		if !meta.hasTxPower || meta.txPowerDBm != test.wantDBm {
+			t.Fatalf("tx power byte %#x = %v/%d, want true/%d",
+				test.byte, meta.hasTxPower, meta.txPowerDBm, test.wantDBm)
+		}
+	}
+}
+
+func TestParseMetadataDecodes128BitServiceUUIDsInCanonicalOrder(t *testing.T) {
+	// 0000180f-0000-1000-8000-00805f9b34fb transmitted little-endian.
+	wire, err := hex.DecodeString("fb349b5f80000080001000000f180000")
+	if err != nil {
+		t.Fatalf("decode uuid fixture: %v", err)
+	}
+	const canonical = "0000180f-0000-1000-8000-00805f9b34fb"
+	listMeta := parseMetadata(buildAD([2][]byte{{adCompleteUUID128}, wire}))
+	if len(listMeta.serviceUUIDs) != 1 || listMeta.serviceUUIDs[0] != canonical {
+		t.Fatalf("128-bit list UUID = %v, want [%s]", listMeta.serviceUUIDs, canonical)
+	}
+	serviceData := append(append([]byte(nil), wire...), 0x01, 0x02)
+	dataMeta := parseMetadata(buildAD([2][]byte{{adServiceData128}, serviceData}))
+	if len(dataMeta.serviceUUIDs) != 1 || dataMeta.serviceUUIDs[0] != canonical {
+		t.Fatalf("128-bit service data UUID = %v, want [%s]", dataMeta.serviceUUIDs, canonical)
+	}
+}
+
+func TestParseMetadataDecodes32BitServiceDataAndDedupesUUIDs(t *testing.T) {
+	data := buildAD(
+		[2][]byte{{adServiceData32}, []byte{0x0F, 0x18, 0x00, 0x00, 0xAA}},
+		[2][]byte{{adCompleteUUID32}, []byte{0x0F, 0x18, 0x00, 0x00}},
+		[2][]byte{{adCompleteUUID16}, []byte{0x0D, 0x18, 0x0D, 0x18}},
+	)
+	meta := parseMetadata(data)
+	want := []string{"0000180F", "180D"}
+	if len(meta.serviceUUIDs) != len(want) {
+		t.Fatalf("service UUIDs = %v, want %v", meta.serviceUUIDs, want)
+	}
+	for i := range want {
+		if meta.serviceUUIDs[i] != want[i] {
+			t.Fatalf("service UUIDs = %v, want %v", meta.serviceUUIDs, want)
+		}
+	}
+}
+
+func TestParseMetadataExtractsIBeaconMeasuredPower(t *testing.T) {
+	raw, err := hex.DecodeString(removeUUIDDashes("2f234454-cf6d-4a0f-adf2-f4911ba9ffa6"))
+	if err != nil {
+		t.Fatalf("decode uuid: %v", err)
+	}
+	body := append([]byte{ibeaconType, ibeaconLength}, raw...)
+	body = append(body, 0x00, 0x01, 0x00, 0x02, 0xC4) // major 1, minor 2, measured power -60
+	payload := append([]byte{byte(companyApple), byte(companyApple >> 8)}, body...)
+	meta := parseMetadata(buildAD([2][]byte{{adManufacturerData}, payload}))
+	if !meta.hasIBeaconPower || meta.ibeaconPowerDBm != -60 {
+		t.Fatalf("ibeacon measured power = %v/%d, want true/-60", meta.hasIBeaconPower, meta.ibeaconPowerDBm)
+	}
+	if len(meta.manufacturers) != 1 || !meta.manufacturers[0].hasBeaconPower ||
+		meta.manufacturers[0].beaconMeasuredPowerDBm != -60 {
+		t.Fatalf("manufacturer record = %+v", meta.manufacturers)
+	}
+}
+
+func TestParseMetadataKeepsEveryManufacturerEntry(t *testing.T) {
+	apple := buildAD([2][]byte{{adManufacturerData}, []byte{0x4C, 0x00, appleContinuityNearby, 0x02, 0x11}})
+	microsoft := buildAD([2][]byte{{adManufacturerData}, []byte{0x06, 0x00, 0xAA, 0xBB}})
+	meta := parseMetadata(append(apple, microsoft...))
+	if len(meta.manufacturers) != 2 {
+		t.Fatalf("manufacturers = %d, want 2", len(meta.manufacturers))
+	}
+	if meta.manufacturers[0].companyID != companyApple || meta.manufacturers[1].companyID != 0x0006 {
+		t.Fatalf("manufacturer companies = %#x/%#x", meta.manufacturers[0].companyID, meta.manufacturers[1].companyID)
+	}
+	if meta.companyID != companyApple || !meta.hasCompany {
+		t.Fatalf("primary company = %#x/%v, want Apple", meta.companyID, meta.hasCompany)
+	}
+}
+
+func TestResolveIdentityMergesMergedAdvertisementAndScanResponse(t *testing.T) {
+	applePayload := []byte{byte(companyApple), byte(companyApple >> 8), appleContinuityNearby, 0x02, 0x11}
+	adv := buildAD([2][]byte{{adFlags}, []byte{0x06}}, [2][]byte{{adManufacturerData}, applePayload})
+	scanResponse := buildAD(
+		[2][]byte{{adCompleteLocalName}, []byte("Merged Name")},
+		[2][]byte{{adCompleteUUID16}, []byte{0x0D, 0x18}},
+	)
+	merged := append(append([]byte(nil), adv...), scanResponse...)
+	identity, name, ok := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "aa:bb:cc:dd:ee:20"), AddressType: AddressTypePublic, Data: merged,
+	})
+	if !ok || name != "Merged Name" || identity.Key != "addr:aa:bb:cc:dd:ee:20" {
+		t.Fatalf("merged identity/name = %+v/%q (ok=%v)", identity, name, ok)
+	}
+	meta := parseMetadata(merged)
+	if !meta.hasCompany || meta.companyID != companyApple {
+		t.Fatalf("merged metadata lost manufacturer: %+v", meta)
+	}
+	if len(meta.serviceUUIDs) != 1 || meta.serviceUUIDs[0] != "180D" {
+		t.Fatalf("merged service UUIDs = %v, want [180D]", meta.serviceUUIDs)
+	}
+	scanOnly, scanName, scanOK := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "aa:bb:cc:dd:ee:20"), AddressType: AddressTypePublic, Data: scanResponse,
+	})
+	if !scanOK || scanName != "Merged Name" || scanOnly.Key != identity.Key {
+		t.Fatalf("scan-response identity/name = %+v/%q (ok=%v)", scanOnly, scanName, scanOK)
+	}
+	scanMeta := parseMetadata(scanResponse)
+	if scanMeta.hasCompany || len(scanMeta.serviceUUIDs) != 1 || scanMeta.serviceUUIDs[0] != "180D" {
+		t.Fatalf("scan-response metadata = %+v", scanMeta)
+	}
+}
+
+func TestResolveIdentitySanitizesAdvertisedName(t *testing.T) {
+	data := buildAD([2][]byte{{adCompleteLocalName}, []byte("  Kit\x00\x01\xff  ")})
+	_, name, ok := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "aa:bb:cc:dd:ee:21"), AddressType: AddressTypePublic, Data: data,
+	})
+	if !ok || name != "Kit" {
+		t.Fatalf("sanitized name = %q (ok=%v), want Kit", name, ok)
+	}
+}
+
+func TestParseMetadataDecodesAppearanceAndDeviceTypeHints(t *testing.T) {
+	for _, test := range []struct {
+		payload  []byte
+		want     uint16
+		wantType string
+	}{
+		{[]byte{0x40, 0x00}, 0x0040, model.DeviceTypePhone},
+		{[]byte{0xC0, 0x00}, 0x00C0, model.DeviceTypeWatch},
+		{[]byte{0x34, 0x12}, 0x1234, model.DeviceTypeDevice},
+	} {
+		data := buildAD([2][]byte{{adAppearance}, test.payload})
+		meta := parseMetadata(data)
+		if !meta.hasAppearance || meta.appearance != test.want {
+			t.Fatalf("appearance %v = %v/%#x, want true/%#x", test.payload, meta.hasAppearance, meta.appearance, test.want)
+		}
+		identity, _, ok := ResolveIdentity(Advertisement{
+			Address:     mustAddress(t, "aa:bb:cc:dd:ee:30"),
+			AddressType: AddressTypePublic,
+			Data:        data,
+		})
+		if !ok || identity.DeviceType != test.wantType {
+			t.Fatalf("appearance %#x device type = %q (ok=%v), want %q", test.want, identity.DeviceType, ok, test.wantType)
+		}
+	}
+}
+
+func TestParseMetadataIgnoresTruncatedBeaconBodies(t *testing.T) {
+	ibeaconTruncated := buildAD([2][]byte{{adManufacturerData}, []byte{
+		byte(companyApple), byte(companyApple >> 8), ibeaconType, ibeaconLength,
+		// UUID truncated before the 16-byte boundary.
+		0xAA, 0xBB, 0xCC,
+	}})
+	meta := parseMetadata(ibeaconTruncated)
+	if meta.hasIBeaconPower || len(meta.manufacturers) != 1 || meta.manufacturers[0].hasBeaconPower {
+		t.Fatalf("truncated iBeacon leaked power: %+v", meta)
+	}
+	eddystoneTruncated := buildAD([2][]byte{{adServiceData16}, []byte{
+		byte(serviceEddystone & 0xFF), byte(serviceEddystone >> 8), 0x00, 0xEC, 0x01, 0x02,
+	}})
+	meta = parseMetadata(eddystoneTruncated)
+	if meta.hasEddystonePower {
+		t.Fatalf("truncated Eddystone leaked power: %+v", meta)
+	}
+}
+
+func TestResolveIdentityIgnoresEddystoneNonUIDFrames(t *testing.T) {
+	// Eddystone URL frame type 0x10: a service hint, not a stable identity or UID power.
+	payload := []byte{byte(serviceEddystone & 0xFF), byte(serviceEddystone >> 8), 0x10, 0xEC, 0x00}
+	identity, _, ok := ResolveIdentity(Advertisement{
+		Address:     mustAddress(t, "40:aa:bb:cc:dd:f0"),
+		AddressType: AddressTypeRandom,
+		Data:        buildAD([2][]byte{{adServiceData16}, payload}),
+	})
+	if !ok {
+		t.Fatal("eddystone URL advertisement produced no identity")
+	}
+	if identity.Kind != model.KindAdvertisement || identity.Key == "" || identity.Stable {
+		t.Fatalf("eddystone URL identity = %+v, want unidentified rotating advertisement", identity)
+	}
+	if meta := parseMetadata(buildAD([2][]byte{{adServiceData16}, payload})); meta.hasEddystonePower {
+		t.Fatalf("non-UID Eddystone frame set UID power: %+v", meta)
+	}
+}
+
+func TestResolveIdentityStopsAtZeroPaddingAfterValidFrame(t *testing.T) {
+	frame := buildAD([2][]byte{{adCompleteLocalName}, []byte("Padded")})
+	padded := append(append([]byte(nil), frame...), 0x00, 0x00, 0xAA, 0xBB)
+	identity, name, ok := ResolveIdentity(Advertisement{
+		Address: mustAddress(t, "aa:bb:cc:dd:ee:23"), AddressType: AddressTypePublic, Data: padded,
+	})
+	if !ok || identity.Key != "addr:aa:bb:cc:dd:ee:23" || name != "Padded" {
+		t.Fatalf("padded frame identity/name = %+v/%q (ok=%v)", identity, name, ok)
+	}
+}
+
+func TestEddystoneTxPowerAtOneMetreConvention(t *testing.T) {
+	if got := EddystoneTxPowerAtOneMetre(-20); got != -61 {
+		t.Fatalf("Eddystone 1 m power = %v, want -61", got)
+	}
+}
+
+func TestResolveIdentityHandlesEveryTruncationSafely(t *testing.T) {
+	raw, _ := hex.DecodeString("fb349b5f80000080001000000f180000")
+	frame := buildAD(
+		[2][]byte{{adFlags}, []byte{0x06}},
+		[2][]byte{{adCompleteLocalName}, []byte("Truncation")},
+		[2][]byte{{adTxPowerLevel}, []byte{0xF4}},
+		[2][]byte{{adCompleteUUID128}, raw},
+		[2][]byte{{adManufacturerData}, []byte{0x4C, 0x00, 0x10, 0x02, 0x11}},
+	)
+	for length := 0; length <= len(frame); length++ {
+		truncated := frame[:length]
+		_, _, _ = ResolveIdentity(Advertisement{
+			Address: mustAddress(t, "aa:bb:cc:dd:ee:22"), AddressType: AddressTypePublic, Data: truncated,
+		})
+		_ = parseMetadata(truncated)
+		_ = localName(truncated)
+	}
+}
+
+func FuzzResolveIdentity(f *testing.F) {
+	f.Add([]byte{})
+	f.Add(buildAD([2][]byte{{adFlags}, []byte{0x06}}))
+	f.Add(buildAD([2][]byte{{adCompleteLocalName}, []byte("Fuzz")}))
+	f.Add(buildAD([2][]byte{{adManufacturerData}, []byte{0x4C, 0x00, 0x10, 0x02, 0x11}}))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		identity, name, ok := ResolveIdentity(Advertisement{
+			Address:     net.HardwareAddr{0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF},
+			AddressType: AddressTypePublic,
+			Data:        data,
+		})
+		_ = name
+		if ok && identity.Key == "" {
+			t.Fatal("accepted identity has empty key")
+		}
+		_ = parseMetadata(data)
+		_ = localName(data)
+	})
 }
