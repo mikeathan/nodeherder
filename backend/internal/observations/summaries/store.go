@@ -26,7 +26,7 @@ import (
 	"node-herder/utils"
 	"node-herder/utils/storage"
 
-	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 const (
@@ -167,7 +167,7 @@ func (s *Store) Summaries(key string, limit int) ([]model.DailySummary, error) {
 		rows = append(rows, summary)
 		return nil
 	}); err != nil {
-		if errors.Is(err, bolt.ErrBucketNotFound) {
+		if errors.Is(err, berrors.ErrBucketNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -192,7 +192,7 @@ func (s *Store) Transitions(key string, limit int) ([]model.Transition, error) {
 		rows = append(rows, transition)
 		return nil
 	}); err != nil {
-		if errors.Is(err, bolt.ErrBucketNotFound) {
+		if errors.Is(err, berrors.ErrBucketNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -215,7 +215,7 @@ func (s *Store) Prune(before time.Time) error {
 		}
 		return day < cutoff, nil
 	})
-	if errors.Is(err, bolt.ErrBucketNotFound) {
+	if errors.Is(err, berrors.ErrBucketNotFound) {
 		return nil
 	}
 	return err
@@ -228,7 +228,7 @@ func (s *Store) PruneLegacyFamilies() error {
 	err := s.kv.Prune(func(key []byte) (bool, error) {
 		return bytes.HasPrefix(key, []byte("fam:")), nil
 	})
-	if errors.Is(err, bolt.ErrBucketNotFound) {
+	if errors.Is(err, berrors.ErrBucketNotFound) {
 		return nil
 	}
 	return err

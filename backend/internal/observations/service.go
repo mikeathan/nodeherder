@@ -20,8 +20,8 @@ package observations
 
 import (
 	"context"
-	"math"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -1415,6 +1415,7 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 	// Calibration affects displayed range bands, so a saved/reset setting must publish even
 	// when no observation arrived. Unidentified summaries change on rotating traffic alone.
 	signature = appendCalibrationSignature(signature, snapshot.Calibration)
+	// #nosec G115 -- Unidentified.Count is a bounded non-negative map length.
 	signature = appendUint64(signature, uint64(snapshot.Unidentified.Count))
 	for _, group := range snapshot.Unidentified.Groups {
 		signature = appendUint64(signature, uint64(group.Vendor))
@@ -1422,6 +1423,7 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 		signature = append(signature, 0)
 		signature = append(signature, group.DeviceType...)
 		signature = append(signature, 0)
+		// #nosec G115 -- group.Count is a bounded non-negative count.
 		signature = appendUint64(signature, uint64(group.Count))
 	}
 	if !telemetry {
@@ -1518,18 +1520,22 @@ func (s *Service) classificationProgressLocked(now time.Time) model.Classificati
 	return progress
 }
 
-// appendCalibrationSignature encodes the active range calibration deterministically. It uses
-// fixed-precision decimal components so NaN/Inf cannot alias and float formatting is stable.
+// appendCalibrationSignature encodes the active range calibration deterministically using
+// NUL-delimited decimal strings, avoiding lossy float-to-integer conversion.
 func appendCalibrationSignature(signature []byte, calibration model.RangeCalibrationConfig) []byte {
-	signature = appendUint64(signature, uint64(int64(math.Round(calibration.TxPowerAt1m*1000))+100000))
-	signature = appendUint64(signature, uint64(int64(math.Round(calibration.PathLossExponent*1000))+100000))
+	appendDecimal := func(value float64) {
+		signature = append(signature, strconv.FormatFloat(value, 'g', -1, 64)...)
+		signature = append(signature, 0)
+	}
+	appendDecimal(calibration.TxPowerAt1m)
+	appendDecimal(calibration.PathLossExponent)
 	ids := calibration.SourceIDs()
-	signature = appendUint64(signature, uint64(len(ids)))
+	signature = append(signature, strconv.Itoa(len(ids))...)
+	signature = append(signature, 0)
 	for _, id := range ids {
 		signature = append(signature, id...)
 		signature = append(signature, 0)
-		offset := calibration.ReceiverOffsets[id]
-		signature = appendUint64(signature, uint64(int64(math.Round(offset*1000))+100000))
+		appendDecimal(calibration.ReceiverOffsets[id])
 	}
 	return signature
 }
