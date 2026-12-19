@@ -16,6 +16,7 @@ async function revealFilters(page: Page): Promise<void> {
  */
 test.describe('wireless viewer', () => {
   test.afterEach(async ({ page }) => {
+    await page.request.post(`${HUB_API}/__test/reset`).catch(() => undefined);
     await page.request.post(`${HUB_API}/__test/observation`, { data: { enabled: true } }).catch(() => undefined);
   });
 
@@ -248,6 +249,52 @@ test.describe('wireless viewer', () => {
     await expect(page.getByText(/Connected, but no advertisements received/)).toBeVisible();
     await page.getByRole('button', { name: 'Details', exact: true }).first().click();
     await expect(page.getByText(/Counters are lifetime totals for this hub run and reset on restart/)).toBeVisible();
+  });
+
+  test('range calibration saves, updates range bands and resets to defaults', async ({ page }) => {
+    await resetMockState(page);
+    await signIn(page, '/wireless');
+    const editor = page.locator('.wireless-viewer__calibration-editor');
+    await editor.getByText('Range calibration', { exact: true }).click();
+    const txPower = editor.getByLabel('TX power at 1 m (dBm)');
+    const exponent = editor.getByLabel('Path-loss exponent');
+    await expect(txPower).toHaveValue('-59');
+    await expect(exponent).toHaveValue('2.5');
+    await txPower.fill('-45');
+    await editor.getByRole('button', { name: 'Save calibration', exact: true }).click();
+
+    const list = page.locator('.observation-groups');
+    const tagRow = list.locator('.observation-row').filter({ hasText: 'Front door tag' });
+    await expect(tagRow.locator('.observation-row__band')).toHaveText('Far · ≥ 6 m');
+
+    await tagRow.locator('.observation-row__main').click();
+    await expect(page.locator('.observation-focus__facts')).toContainText('-45 dBm · n 2.5 · offset 0 dB');
+    await page.getByRole('button', { name: 'Back to devices', exact: true }).click();
+
+    const reopened = page.locator('.wireless-viewer__calibration-editor');
+    if (!(await reopened.evaluate((element) => element.hasAttribute('open')))) {
+      await reopened.getByText('Range calibration', { exact: true }).click();
+    }
+    await reopened.getByRole('button', { name: 'Reset to defaults', exact: true }).click();
+    await expect(tagRow.locator('.observation-row__band')).toHaveText('Near · < 2 m');
+    await expect(reopened.getByLabel('TX power at 1 m (dBm)')).toHaveValue('-59');
+  });
+
+  test('calibration derivation previews before applying explicitly', async ({ page }) => {
+    await resetMockState(page);
+    await signIn(page, '/wireless');
+    const editor = page.locator('.wireless-viewer__calibration-editor');
+    await editor.getByText('Range calibration', { exact: true }).click();
+    await editor.locator('.calibration-editor__derive > summary').click();
+    await editor.getByLabel('RSSI at 1 m (dBm)').fill('-59');
+    await editor.getByLabel('RSSI at second distance (dBm)').fill('-79');
+    await editor.getByLabel('Second distance (m)').fill('10');
+    await editor.getByRole('button', { name: 'Preview exponent', exact: true }).click();
+    await expect(editor.getByText('Preview: n 2', { exact: false })).toBeVisible();
+    const exponent = editor.getByLabel('Path-loss exponent');
+    await expect(exponent).toHaveValue('2.5');
+    await editor.getByRole('button', { name: 'Apply exponent', exact: true }).click();
+    await expect(exponent).toHaveValue('2');
   });
 
   test('Escape while editing the operator label does not close the detail panel', async ({ page }) => {

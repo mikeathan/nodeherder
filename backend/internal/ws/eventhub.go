@@ -63,13 +63,16 @@ const (
 	// envelope rather than introducing a second acknowledgement channel.
 	SaveObservationIdentity   = "saveObservationIdentity"
 	DeleteObservationIdentity = "deleteObservationIdentity"
-	SaveDeviceConfigDefaults  = "saveDeviceConfigDefaults"
-	SaveDashboardGroup        = "saveDashboardGroup"
-	RenameDashboardGroup      = "renameDashboardGroup"
-	DeleteDashboardGroup      = "deleteDashboardGroup"
-	ImportDashboardGroups     = "importDashboardGroups"
-	LoadDashboardGroups       = "loadDashboardGroups"
-	LoadAppconfig             = "loadAppConfig"
+	// Observation range calibration uses the same correlated ack channel.
+	SaveObservationCalibration  = "saveObservationCalibration"
+	ResetObservationCalibration = "resetObservationCalibration"
+	SaveDeviceConfigDefaults    = "saveDeviceConfigDefaults"
+	SaveDashboardGroup          = "saveDashboardGroup"
+	RenameDashboardGroup        = "renameDashboardGroup"
+	DeleteDashboardGroup        = "deleteDashboardGroup"
+	ImportDashboardGroups       = "importDashboardGroups"
+	LoadDashboardGroups         = "loadDashboardGroups"
+	LoadAppconfig               = "loadAppConfig"
 
 	LoadMetrics = "loadMetrics"
 
@@ -145,6 +148,8 @@ type EventHub interface {
 	OnDeleteDeviceConfigOverride(func(payload interface{}) error)
 	OnSaveObservationIdentity(func(payload interface{}) error)
 	OnDeleteObservationIdentity(func(payload interface{}) error)
+	OnSaveObservationCalibration(func(payload interface{}) error)
+	OnResetObservationCalibration(func() error)
 	OnSaveDeviceConfigDefaults(func(payload interface{}) error)
 	OnSaveHistoryConfig(func(payload interface{}) error)
 	// OnSaveHubSettings persists the timezone and MQTT base topic and returns the
@@ -167,88 +172,92 @@ type EventHub interface {
 }
 
 type eventHubImpl struct {
-	server                       WebSocket
-	onLoadAutomations            func() interface{}
-	onLoadDevices                func() interface{}
-	onLoadDeviceList             (func([]string) interface{})
-	onLoadDevice                 func(id string) (interface{}, error)
-	onLoadMetrics                func(interface{}) (interface{}, error)
-	onSaveAutomation             func(interface{}) (interface{}, error)
-	onDeviceSetValue             func(interface{}) error
-	onDeviceRename               func(interface{}) error
-	onDeviceRemove               func(interface{}) error
-	onDeviceInterview            func(interface{}) error
-	onBridgePermitJoin           func(interface{}) error
-	onDeleteAutomation           func(interface{}) (interface{}, error)
-	onDeleteAutomationTrigger    func(interface{}) (interface{}, error)
-	onLoadAutomationHistory      func(interface{}) (interface{}, error)
-	onClearAutomationHistory     func(interface{}) (interface{}, error)
-	onRetargetAutomation         func(interface{}) (interface{}, error)
-	onLoadAppConfig              func() (interface{}, error)
-	onLoadBridgeConfig           func() (interface{}, error)
-	onSaveDeviceConfigOverride   func(interface{}) error
-	onDeleteDeviceConfigOverride func(interface{}) error
-	onSaveObservationIdentity    func(interface{}) error
-	onDeleteObservationIdentity  func(interface{}) error
-	onSaveDeviceConfigDefaults   func(interface{}) error
-	onSaveHistoryConfig          func(interface{}) error
-	onSaveHubSettings            func(interface{}) (interface{}, error)
-	onSaveLoggerConfig           func(interface{}) error
-	onSaveAssistantConfig        func(interface{}) error
-	onSaveDashboardGroup         func(interface{}) error
-	onRenameDashboardGroup       func(interface{}) (interface{}, error)
-	onDeleteDashboardGroup       func(payload interface{}) error
-	onImportDashboardGroups      func(payload interface{}) error
-	onLoadDashboardGroups        func() (interface{}, error)
-	onLoadMCPStatus              func() (interface{}, error)
-	onLoadSystemHealth           func() (interface{}, error)
-	onRestartMCP                 func() (interface{}, error)
-	onStopMCP                    func() (interface{}, error)
-	onStartMCP                   func() (interface{}, error)
-	requestContext               hub.Context
+	server                        WebSocket
+	onLoadAutomations             func() interface{}
+	onLoadDevices                 func() interface{}
+	onLoadDeviceList              (func([]string) interface{})
+	onLoadDevice                  func(id string) (interface{}, error)
+	onLoadMetrics                 func(interface{}) (interface{}, error)
+	onSaveAutomation              func(interface{}) (interface{}, error)
+	onDeviceSetValue              func(interface{}) error
+	onDeviceRename                func(interface{}) error
+	onDeviceRemove                func(interface{}) error
+	onDeviceInterview             func(interface{}) error
+	onBridgePermitJoin            func(interface{}) error
+	onDeleteAutomation            func(interface{}) (interface{}, error)
+	onDeleteAutomationTrigger     func(interface{}) (interface{}, error)
+	onLoadAutomationHistory       func(interface{}) (interface{}, error)
+	onClearAutomationHistory      func(interface{}) (interface{}, error)
+	onRetargetAutomation          func(interface{}) (interface{}, error)
+	onLoadAppConfig               func() (interface{}, error)
+	onLoadBridgeConfig            func() (interface{}, error)
+	onSaveDeviceConfigOverride    func(interface{}) error
+	onDeleteDeviceConfigOverride  func(interface{}) error
+	onSaveObservationIdentity     func(interface{}) error
+	onDeleteObservationIdentity   func(interface{}) error
+	onSaveObservationCalibration  func(interface{}) error
+	onResetObservationCalibration func() error
+	onSaveDeviceConfigDefaults    func(interface{}) error
+	onSaveHistoryConfig           func(interface{}) error
+	onSaveHubSettings             func(interface{}) (interface{}, error)
+	onSaveLoggerConfig            func(interface{}) error
+	onSaveAssistantConfig         func(interface{}) error
+	onSaveDashboardGroup          func(interface{}) error
+	onRenameDashboardGroup        func(interface{}) (interface{}, error)
+	onDeleteDashboardGroup        func(payload interface{}) error
+	onImportDashboardGroups       func(payload interface{}) error
+	onLoadDashboardGroups         func() (interface{}, error)
+	onLoadMCPStatus               func() (interface{}, error)
+	onLoadSystemHealth            func() (interface{}, error)
+	onRestartMCP                  func() (interface{}, error)
+	onStopMCP                     func() (interface{}, error)
+	onStartMCP                    func() (interface{}, error)
+	requestContext                hub.Context
 }
 
 func NewWsHub() EventHub {
 	return &eventHubImpl{
-		server:                       NewWebSocket(),
-		onSaveAutomation:             func(payload interface{}) (interface{}, error) { return nil, nil },
-		onLoadMetrics:                func(interface{}) (interface{}, error) { return nil, nil },
-		onDeleteAutomation:           func(payload interface{}) (interface{}, error) { return nil, nil },
-		onDeleteAutomationTrigger:    func(payload interface{}) (interface{}, error) { return nil, nil },
-		onLoadAutomationHistory:      func(interface{}) (interface{}, error) { return nil, nil },
-		onClearAutomationHistory:     func(interface{}) (interface{}, error) { return nil, nil },
-		onRetargetAutomation:         func(interface{}) (interface{}, error) { return nil, nil },
-		onDeviceSetValue:             func(payload interface{}) error { return nil },
-		onDeviceRename:               func(payload interface{}) error { return nil },
-		onDeviceRemove:               func(payload interface{}) error { return nil },
-		onDeviceInterview:            func(payload interface{}) error { return nil },
-		onBridgePermitJoin:           func(payload interface{}) error { return nil },
-		onLoadDevice:                 func(id string) (interface{}, error) { return nil, nil },
-		onLoadDeviceList:             func(ids []string) interface{} { return nil },
-		onLoadDevices:                func() interface{} { return nil },
-		onLoadAutomations:            func() interface{} { return nil },
-		onLoadAppConfig:              func() (interface{}, error) { return nil, nil },
-		onLoadBridgeConfig:           func() (interface{}, error) { return nil, nil },
-		onSaveDeviceConfigOverride:   func(payload interface{}) error { return nil },
-		onDeleteDeviceConfigOverride: func(payload interface{}) error { return nil },
-		onSaveObservationIdentity:    func(payload interface{}) error { return nil },
-		onDeleteObservationIdentity:  func(payload interface{}) error { return nil },
-		onSaveDeviceConfigDefaults:   func(payload interface{}) error { return nil },
-		onSaveHistoryConfig:          func(payload interface{}) error { return nil },
-		onSaveHubSettings:            func(payload interface{}) (interface{}, error) { return nil, nil },
-		onSaveLoggerConfig:           func(payload interface{}) error { return nil },
-		onSaveAssistantConfig:        func(payload interface{}) error { return nil },
-		onSaveDashboardGroup:         func(payload interface{}) error { return nil },
-		onDeleteDashboardGroup:       func(payload interface{}) error { return nil },
-		onRenameDashboardGroup:       func(payload interface{}) (interface{}, error) { return nil, nil },
-		onImportDashboardGroups:      func(payload interface{}) error { return nil },
-		onLoadDashboardGroups:        func() (interface{}, error) { return nil, nil },
-		onLoadMCPStatus:              func() (interface{}, error) { return nil, nil },
-		onLoadSystemHealth:           func() (interface{}, error) { return nil, nil },
-		onRestartMCP:                 func() (interface{}, error) { return nil, nil },
-		onStopMCP:                    func() (interface{}, error) { return nil, nil },
-		onStartMCP:                   func() (interface{}, error) { return nil, nil },
-		requestContext:               NewRequestContext(),
+		server:                        NewWebSocket(),
+		onSaveAutomation:              func(payload interface{}) (interface{}, error) { return nil, nil },
+		onLoadMetrics:                 func(interface{}) (interface{}, error) { return nil, nil },
+		onDeleteAutomation:            func(payload interface{}) (interface{}, error) { return nil, nil },
+		onDeleteAutomationTrigger:     func(payload interface{}) (interface{}, error) { return nil, nil },
+		onLoadAutomationHistory:       func(interface{}) (interface{}, error) { return nil, nil },
+		onClearAutomationHistory:      func(interface{}) (interface{}, error) { return nil, nil },
+		onRetargetAutomation:          func(interface{}) (interface{}, error) { return nil, nil },
+		onDeviceSetValue:              func(payload interface{}) error { return nil },
+		onDeviceRename:                func(payload interface{}) error { return nil },
+		onDeviceRemove:                func(payload interface{}) error { return nil },
+		onDeviceInterview:             func(payload interface{}) error { return nil },
+		onBridgePermitJoin:            func(payload interface{}) error { return nil },
+		onLoadDevice:                  func(id string) (interface{}, error) { return nil, nil },
+		onLoadDeviceList:              func(ids []string) interface{} { return nil },
+		onLoadDevices:                 func() interface{} { return nil },
+		onLoadAutomations:             func() interface{} { return nil },
+		onLoadAppConfig:               func() (interface{}, error) { return nil, nil },
+		onLoadBridgeConfig:            func() (interface{}, error) { return nil, nil },
+		onSaveDeviceConfigOverride:    func(payload interface{}) error { return nil },
+		onDeleteDeviceConfigOverride:  func(payload interface{}) error { return nil },
+		onSaveObservationIdentity:     func(payload interface{}) error { return nil },
+		onDeleteObservationIdentity:   func(payload interface{}) error { return nil },
+		onSaveObservationCalibration:  func(payload interface{}) error { return nil },
+		onResetObservationCalibration: func() error { return nil },
+		onSaveDeviceConfigDefaults:    func(payload interface{}) error { return nil },
+		onSaveHistoryConfig:           func(payload interface{}) error { return nil },
+		onSaveHubSettings:             func(payload interface{}) (interface{}, error) { return nil, nil },
+		onSaveLoggerConfig:            func(payload interface{}) error { return nil },
+		onSaveAssistantConfig:         func(payload interface{}) error { return nil },
+		onSaveDashboardGroup:          func(payload interface{}) error { return nil },
+		onDeleteDashboardGroup:        func(payload interface{}) error { return nil },
+		onRenameDashboardGroup:        func(payload interface{}) (interface{}, error) { return nil, nil },
+		onImportDashboardGroups:       func(payload interface{}) error { return nil },
+		onLoadDashboardGroups:         func() (interface{}, error) { return nil, nil },
+		onLoadMCPStatus:               func() (interface{}, error) { return nil, nil },
+		onLoadSystemHealth:            func() (interface{}, error) { return nil, nil },
+		onRestartMCP:                  func() (interface{}, error) { return nil, nil },
+		onStopMCP:                     func() (interface{}, error) { return nil, nil },
+		onStartMCP:                    func() (interface{}, error) { return nil, nil },
+		requestContext:                NewRequestContext(),
 	}
 }
 
@@ -312,6 +321,16 @@ func (h *eventHubImpl) OnSaveObservationIdentity(action func(payload interface{}
 // OnDeleteObservationIdentity registers the handler that reverts one triage decision.
 func (h *eventHubImpl) OnDeleteObservationIdentity(action func(payload interface{}) error) {
 	h.onDeleteObservationIdentity = action
+}
+
+// OnSaveObservationCalibration registers the handler that persists validated range calibration.
+func (h *eventHubImpl) OnSaveObservationCalibration(action func(payload interface{}) error) {
+	h.onSaveObservationCalibration = action
+}
+
+// OnResetObservationCalibration registers the handler that restores default range calibration.
+func (h *eventHubImpl) OnResetObservationCalibration(action func() error) {
+	h.onResetObservationCalibration = action
 }
 
 func (h *eventHubImpl) OnSaveDeviceConfigDefaults(action func(payload interface{}) error) {
@@ -507,6 +526,14 @@ func (c *eventHubImpl) handleHubEvents(request wsRequest, message []byte) {
 
 	case DeleteObservationIdentity:
 		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onDeleteObservationIdentity)))
+
+	case SaveObservationCalibration:
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveObservationCalibration)))
+
+	case ResetObservationCalibration:
+		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(func(interface{}) error {
+			return c.onResetObservationCalibration()
+		})))
 
 	case SaveDeviceConfigDefaults:
 		c.execute(request, eventExecutorOptionsWithSuccess(eventMsg.Payload, wrapPayloadNoResult(c.onSaveDeviceConfigDefaults)))

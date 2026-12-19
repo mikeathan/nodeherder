@@ -34,6 +34,35 @@ func TestParseObservationIdentityRequestLabelPresence(t *testing.T) {
 	}
 }
 
+func TestParseObservationCalibrationValidatesPayload(t *testing.T) {
+	valid, err := parseObservationCalibration(map[string]interface{}{
+		"txPowerAt1m":      -62.0,
+		"pathLossExponent": 2.7,
+		"receiverOffsets":  map[string]interface{}{"hall": 2.5},
+	})
+	if err != nil {
+		t.Fatalf("valid payload rejected: %v", err)
+	}
+	if valid.TxPowerAt1m != -62 || valid.PathLossExponent != 2.7 || valid.ReceiverOffsets["hall"] != 2.5 {
+		t.Fatalf("parsed = %+v", valid)
+	}
+
+	for _, payload := range []interface{}{
+		nil,
+		"text",
+		map[string]interface{}{"txPowerAt1m": "-62", "pathLossExponent": 2.5},
+		map[string]interface{}{"txPowerAt1m": -62},
+		map[string]interface{}{"txPowerAt1m": 0.0, "pathLossExponent": 2.5},
+		map[string]interface{}{"txPowerAt1m": -62.0, "pathLossExponent": 2.5, "receiverOffsets": []interface{}{}},
+		map[string]interface{}{"txPowerAt1m": -62.0, "pathLossExponent": 2.5, "receiverOffsets": map[string]interface{}{"hall": "weak"}},
+		map[string]interface{}{"txPowerAt1m": -62.0, "pathLossExponent": 2.5, "receiverOffsets": map[string]interface{}{"hall": 99.0}},
+	} {
+		if _, err := parseObservationCalibration(payload); err == nil {
+			t.Fatalf("payload %#v was accepted", payload)
+		}
+	}
+}
+
 func TestResolveObservationLabelPreservesExistingLabel(t *testing.T) {
 	existing := &settings.ObservationIdentity{Decision: settings.DecisionKnown, Label: "Saved name"}
 	if got := resolveObservationLabel(nil, existing); got != "Saved name" {

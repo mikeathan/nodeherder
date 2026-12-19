@@ -5,6 +5,7 @@ import (
 	"maps"
 	"node-herder/models/bridge"
 	"node-herder/models/devices"
+	observationsmodel "node-herder/models/observations"
 	"node-herder/utils"
 	"node-herder/utils/storage"
 	"strings"
@@ -301,6 +302,16 @@ func NewAppConfigCache(store Repository, task []Task) (*AppConfigCache, error) {
 		utils.LogWarnf("saved notify config is invalid (%v); disabling notifications", err)
 		config.Hub.Notify = DefaultNotifyConfig()
 	}
+	// Observation calibration backfills shared defaults for legacy records. A manually
+	// broken record falls back to defaults with a warning rather than failing startup.
+	if config.Hub.Observation == nil {
+		observation := observationsmodel.DefaultRangeCalibrationConfig()
+		config.Hub.Observation = &observation
+	} else if err := config.Hub.Observation.Validate(); err != nil {
+		utils.LogWarnf("saved observation calibration is invalid (%v); using defaults", err)
+		observation := observationsmodel.DefaultRangeCalibrationConfig()
+		config.Hub.Observation = &observation
+	}
 	// Location stays nil for legacy records (unset); a manually broken one
 	// clears instead of failing startup or arming timers on garbage.
 	if config.Hub.Location != nil {
@@ -441,6 +452,10 @@ func cloneHubConfig(hub *HubConfig) *HubConfig {
 	copy.Assistant = clonePointer(hub.Assistant)
 	copy.Backup = clonePointer(hub.Backup)
 	copy.Notify = clonePointer(hub.Notify)
+	if hub.Observation != nil {
+		observation := hub.Observation.Clone()
+		copy.Observation = &observation
+	}
 	copy.Location = clonePointer(hub.Location)
 	return &copy
 }

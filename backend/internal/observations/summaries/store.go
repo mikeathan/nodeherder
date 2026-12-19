@@ -15,6 +15,7 @@
 package summaries
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -213,6 +214,19 @@ func (s *Store) Prune(before time.Time) error {
 			return false, nil
 		}
 		return day < cutoff, nil
+	})
+	if errors.Is(err, bolt.ErrBucketNotFound) {
+		return nil
+	}
+	return err
+}
+
+// PruneLegacyFamilies deletes summary and transition rows whose identity key used the retired
+// spec-126 family prefix ("fam:"). Stable identity rows are untouched, and an empty or failed
+// prune is non-fatal for callers that invoke it at startup.
+func (s *Store) PruneLegacyFamilies() error {
+	err := s.kv.Prune(func(key []byte) (bool, error) {
+		return bytes.HasPrefix(key, []byte("fam:")), nil
 	})
 	if errors.Is(err, bolt.ErrBucketNotFound) {
 		return nil

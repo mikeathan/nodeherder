@@ -223,7 +223,7 @@ func TestResolveIdentityNamesKnownCompanyIdentifiers(t *testing.T) {
 	}
 }
 
-func TestResolveIdentityParsesMetadataAndFamily(t *testing.T) {
+func TestResolveIdentityParsesMetadataWithoutFamilies(t *testing.T) {
 	appleNearby := func(name string) []byte {
 		// Apple company ID + Continuity type 0x10 (Nearby Info), length 2, minimal payload.
 		payload := []byte{byte(companyApple), byte(companyApple >> 8), appleContinuityNearby, 0x02, 0x11, 0x22}
@@ -249,17 +249,22 @@ func TestResolveIdentityParsesMetadataAndFamily(t *testing.T) {
 	if first.AppleType != appleContinuityNearby {
 		t.Fatalf("appleType = %#x, want %#x", first.AppleType, appleContinuityNearby)
 	}
-	if first.Family == "" {
-		t.Fatal("Family is empty for named Apple continuity advertisement")
+	if first.Stable || first.Key[:3] != "fp:" {
+		t.Fatalf("rotating identity key/stable = %q/%v, want fp: key and stable=false", first.Key, first.Stable)
+	}
+	if first.Family != "" {
+		t.Fatalf("Family = %q, want empty: rotating advertisers are never grouped", first.Family)
 	}
 
-	// A rotated address with the same advertisement shape must share the family even when a
-	// scan response includes a name and a later packet omits it.
-	named, _, _ := ResolveIdentity(Advertisement{
+	// A later packet for the same address never turns into a family grouping for another rotation.
+	named, namedLabel, _ := ResolveIdentity(Advertisement{
 		Address: mustAddress(t, "40:11:22:33:44:02"), AddressType: AddressTypeRandom, Data: appleNearby("Maya's iPhone"),
 	})
-	if named.Family != first.Family {
-		t.Fatalf("family changed across rotation/name presence: %q != %q", named.Family, first.Family)
+	if namedLabel != "Maya's iPhone" {
+		t.Fatalf("label = %q, want advertised local name", namedLabel)
+	}
+	if named.Family != "" {
+		t.Fatalf("Family = %q, want empty", named.Family)
 	}
 
 	watchPayload := []byte{byte(companyApple), byte(companyApple >> 8), appleContinuityWatch, 0x02, 0x33, 0x44}
@@ -270,8 +275,8 @@ func TestResolveIdentityParsesMetadataAndFamily(t *testing.T) {
 	if watch.DeviceType != model.DeviceTypeWatch {
 		t.Fatalf("watch deviceType = %q, want watch", watch.DeviceType)
 	}
-	if watch.Family == first.Family {
-		t.Fatal("different Apple continuity type shared a family")
+	if watch.Family != first.Family {
+		t.Fatalf("Family = %q, want both empty", watch.Family)
 	}
 }
 
@@ -297,8 +302,8 @@ func TestResolveIdentityParsesServiceUUIDAndAppearanceHints(t *testing.T) {
 	if identity.Appearance != 0x00C0 {
 		t.Fatalf("appearance = %#x, want 0x00C0", identity.Appearance)
 	}
-	if identity.Family == "" {
-		t.Fatal("Family is empty")
+	if identity.Family != "" {
+		t.Fatalf("Family = %q, want empty", identity.Family)
 	}
 }
 
@@ -309,17 +314,20 @@ func TestResolveIdentityDistinguishesNamedGenericAdvertisers(t *testing.T) {
 			[2][]byte{{adCompleteLocalName}, []byte(name)},
 		)
 	}
-	first, _, _ := ResolveIdentity(Advertisement{
+	first, firstLabel, _ := ResolveIdentity(Advertisement{
 		Address: mustAddress(t, "40:11:22:33:55:01"), AddressType: AddressTypeRandom, Data: generic("Sensor A"),
 	})
-	second, _, _ := ResolveIdentity(Advertisement{
+	second, secondLabel, _ := ResolveIdentity(Advertisement{
 		Address: mustAddress(t, "40:11:22:33:55:02"), AddressType: AddressTypeRandom, Data: generic("Sensor B"),
 	})
-	if first.Family == "" || second.Family == "" {
-		t.Fatal("generic named advertisement has no family")
+	if firstLabel != "Sensor A" || secondLabel != "Sensor B" {
+		t.Fatalf("labels = %q/%q, want advertised names", firstLabel, secondLabel)
 	}
-	if first.Family == second.Family {
-		t.Fatalf("generic named advertisers shared family %q", first.Family)
+	if first.Key == second.Key {
+		t.Fatalf("distinct rotating addresses shared key %q", first.Key)
+	}
+	if first.Family != "" || second.Family != "" {
+		t.Fatalf("families = %q/%q, want empty because rotating advertisers are not grouped", first.Family, second.Family)
 	}
 }
 

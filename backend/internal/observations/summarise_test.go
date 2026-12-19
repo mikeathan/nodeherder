@@ -178,73 +178,68 @@ func TestRecorderSplitsDaysAtMidnight(t *testing.T) {
 	}
 }
 
-func TestRecorderKnowsItsFamily(t *testing.T) {
-	// Rotating addresses from one device must share a family, or a phone becomes dozens of
-	// separately-classified transient identities.
+func TestRecorderIgnoresRotatingAdvertisers(t *testing.T) {
+	// Rotating advertisers never own evidence or summaries; they are counted anonymously in the
+	// live snapshot only (spec 127 ADR-001).
 	start := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
 	recorder, repo, _ := newTestRecorder(t, start)
 	recorder.Start()
 
-	labelled := model.Observation{
-		Medium: model.MediumBLEAdvertisement,
-		Identity: model.Identity{
-			Key: "fp:1111", Kind: model.KindAdvertisement, Stable: false,
-			Vendor: 0x004c, Label: "Mike's iPhone",
-		},
-		RSSI: -60, ObservedAt: start,
+	for hour := 9; hour <= 10; hour++ {
+		for i := 0; i < 12; i++ {
+			recorder.Observe(model.Observation{
+				Medium: model.MediumBLEAdvertisement,
+				Identity: model.Identity{
+					Key: "fp:1111", Kind: model.KindAdvertisement, Stable: false,
+					Vendor: 0x004c, Label: "Mike's iPhone",
+				},
+				RSSI: -60, ObservedAt: start.Add(time.Duration(hour-9)*time.Hour + time.Duration(i)*time.Minute),
+			})
+		}
 	}
-	unlabelled := labelled
-	unlabelled.Identity = model.Identity{Key: "fp:2222", Kind: model.KindAdvertisement, Stable: false, Vendor: 0x004c}
-
-	recorder.Observe(labelled)
-	recorder.Observe(unlabelled)
 	recorder.Close()
 
-	saved := repo.saved()
-	if len(saved) == 0 {
-		t.Fatal("nothing was saved")
+	if saved := repo.saved(); len(saved) != 0 {
+		t.Fatalf("saved %d summaries for rotating advertisers, want 0", len(saved))
 	}
-	families := map[string]string{}
-	for _, summary := range saved {
-		families[summary.Key] = summary.Family
-	}
-	if families["fp:1111"] != "004c:Mike's iPhone" {
-		t.Errorf("family = %q, want the vendor and label", families["fp:1111"])
-	}
-	// With no label the vendor alone is the family: coarser, but still groups the rotations.
-	if families["fp:2222"] != "004c" {
-		t.Errorf("family = %q, want the vendor alone", families["fp:2222"])
+	if got := recorder.Dropped(); got != 0 {
+		t.Errorf("Dropped = %d, want 0: ignored rotating observations are not drops", got)
 	}
 }
 
-func TestRecorderMergesRotatingAddressesByFamily(t *testing.T) {
+func TestRecorderKeepsStableIdentityKeysAndCoalescedEvidence(t *testing.T) {
 	start := time.Date(2026, 11, 13, 9, 0, 0, 0, time.UTC)
 	recorder, repo, _ := newTestRecorder(t, start)
 	recorder.Start()
 
-	// Two rotating addresses from one family, observed across two hours with enough packets.
 	for i := 0; i < 10; i++ {
-		first := model.Observation{
+		sampleAt := start.Add(time.Duration(i) * time.Minute)
+		recorder.Observe(model.Observation{
 			Medium: model.MediumBLEAdvertisement,
 			Identity: model.Identity{
-				Key: "fp:1111", Kind: model.KindAdvertisement, Stable: false, Family: "family-a",
+				Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true,
 			},
-			RSSI: -60, ObservedAt: start.Add(time.Duration(i) * time.Minute),
-		}
-		second := first
-		second.Identity.Key = "fp:2222"
-		second.ObservedAt = start.Add(2*time.Hour + time.Duration(i)*time.Minute)
-		recorder.Observe(first)
-		recorder.Observe(second)
+			RSSI:            -60,
+			ObservedAt:      start.Add(2*time.Hour + time.Duration(i)*time.Minute),
+			Count:           2,
+			FirstObservedAt: sampleAt,
+			Samples: []model.SignalSample{
+				{RSSI: -60, At: start.Add(time.Duration(i) * time.Minute)},
+				{RSSI: -60, At: sampleAt},
+			},
+		})
 	}
 	recorder.Close()
 
 	saved := repo.saved()
 	if len(saved) != 1 {
-		t.Fatalf("saved %d summaries, want 1 family row", len(saved))
+		t.Fatalf("saved %d summaries, want 1 stable row", len(saved))
 	}
-	if saved[0].Key != "fam:family-a" {
-		t.Errorf("Key = %q, want fam:family-a", saved[0].Key)
+	if saved[0].Key != "addr:aa:bb:cc:dd:ee:01" {
+		t.Errorf("Key = %q, want the stable identity key", saved[0].Key)
+	}
+	if saved[0].Family != "" {
+		t.Errorf("Family = %q, want empty", saved[0].Family)
 	}
 	if saved[0].Packets != 20 || saved[0].ActiveHours != 2 {
 		t.Errorf("packets/hours = %d/%d, want 20/2", saved[0].Packets, saved[0].ActiveHours)

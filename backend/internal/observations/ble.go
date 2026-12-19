@@ -101,8 +101,7 @@ func EddystoneTxPowerAtOneMetre(powerAtZeroMetres int) float64 {
 }
 
 // manufacturerRecord is one manufacturer-specific AD structure's extracted metadata.
-// It retains no raw payload bytes; only the primary company/type hint needed by the
-// legacy family signature is copied into adMetadata.companyPrefix.
+// It retains no raw payload bytes, only the identifying company/type and beacon power facts.
 type manufacturerRecord struct {
 	companyID              uint16
 	appleType              uint8
@@ -115,13 +114,10 @@ type manufacturerRecord struct {
 // AD structures. It deliberately holds no raw address or dynamic payload stream; the
 // two-byte primary company prefix is a coarse legacy family hint, never a full payload.
 type adMetadata struct {
-	flags             uint8
-	hasFlags          bool
 	appearance        uint16
 	hasAppearance     bool
 	companyID         uint16
 	hasCompany        bool
-	companyPrefix     []byte
 	appleType         uint8
 	hasAppleType      bool
 	serviceUUIDs      []string
@@ -134,7 +130,6 @@ type adMetadata struct {
 	hasEddystonePower bool
 	localName         string
 	nameComplete      bool
-	signature         string
 }
 
 // maxFingerprintBytes bounds how much of a rotating address feeds the fingerprint, so the
@@ -181,26 +176,14 @@ func ResolveIdentity(adv Advertisement) (model.Identity, string, bool) {
 	return identity, meta.localName, true
 }
 
-// parseMetadata walks AD structures once and extracts vendor, service, appearance and the
-// normalised signature used for family grouping. Malformed structures are ignored, matching
-// walkAD's tolerant parsing so a stranger's packet cannot break identity resolution.
+// parseMetadata walks AD structures once and extracts vendor, service, appearance and beacon
+// hints. Malformed structures are ignored, matching walkAD's tolerant parsing so a stranger's
+// packet cannot break identity resolution.
 func parseMetadata(data []byte) adMetadata {
 	name, complete := localNameQuality(data)
 	meta := adMetadata{serviceUUIDs: make([]string, 0, 4), localName: name, nameComplete: complete}
-	adTypes := make([]string, 0, 8)
 	walkAD(data, func(adType uint8, payload []byte) {
-		// Local names are excluded from the family signature: a device can include its
-		// name in a scan response but omit it from ordinary advertisements, and that must
-		// not split one device into two families.
-		if adType != adCompleteLocalName && adType != adShortLocalName {
-			adTypes = append(adTypes, fmt.Sprintf("%02x", adType))
-		}
 		switch adType {
-		case adFlags:
-			if len(payload) > 0 {
-				meta.flags = payload[0]
-				meta.hasFlags = true
-			}
 		case adAppearance:
 			if len(payload) >= 2 {
 				meta.appearance = uint16(payload[0]) | uint16(payload[1])<<8
@@ -234,17 +217,11 @@ func parseMetadata(data []byte) adMetadata {
 					meta.appleType = record.appleType
 					meta.hasAppleType = true
 				}
-				// Preserve the first manufacturer as the display/family hint while keeping
-				// every record above for extraction correctness. The two-byte prefix feeds
-				// the legacy family signature only; no full payload is retained.
+				// Preserve the first manufacturer as the display hint while keeping every
+				// record above for extraction correctness; no full payload is retained.
 				if !meta.hasCompany {
-					prefix := body
-					if len(prefix) > 2 {
-						prefix = prefix[:2]
-					}
 					meta.companyID = companyID
 					meta.hasCompany = true
-					meta.companyPrefix = append([]byte(nil), prefix...)
 				}
 			}
 		case adIncompleteUUID16, adCompleteUUID16:
@@ -281,7 +258,6 @@ func parseMetadata(data []byte) adMetadata {
 	})
 	sort.Strings(meta.serviceUUIDs)
 	meta.serviceUUIDs = dedupeStrings(meta.serviceUUIDs)
-	meta.signature = metadataSignature(meta, adTypes, name)
 	return meta
 }
 
@@ -342,45 +318,7 @@ func dedupeStrings(values []string) []string {
 	return values[:write]
 }
 
-// metadataSignature builds a stable, privacy-preserving family input from the coarse
-// advertisement shape: AD type order, flags, company/type prefix, service UUIDs and
-// appearance. Local names are excluded so scan-response timing cannot split one device.
-func metadataSignature(meta adMetadata, adTypes []string, name string) string {
-	var builder strings.Builder
-	builder.WriteString("types=")
-	builder.WriteString(strings.Join(adTypes, ","))
-	builder.WriteString("|flags=")
-	if meta.hasFlags {
-		fmt.Fprintf(&builder, "%02x", meta.flags)
-	}
-	builder.WriteString("|mfr=")
-	if meta.hasCompany {
-		fmt.Fprintf(&builder, "%04x:", meta.companyID)
-		if meta.hasAppleType {
-			// Apple Continuity payloads start with type+length; the length varies with
-			// optional content, so only the message type is part of the family shape.
-			fmt.Fprintf(&builder, "%02x", meta.appleType)
-		} else {
-			builder.WriteString(hex.EncodeToString(meta.companyPrefix))
-		}
-	}
-	builder.WriteString("|uuid=")
-	builder.WriteString(strings.Join(meta.serviceUUIDs, ","))
-	builder.WriteString("|appearance=")
-	if meta.hasAppearance {
-		fmt.Fprintf(&builder, "%04x", meta.appearance)
-	}
-	// Without vendor/service/appearance metadata, a stable advertised name is the only
-	// useful discriminator; otherwise unrelated generic advertisers would all share one
-	// family and be classified together.
-	if !meta.hasCompany && len(meta.serviceUUIDs) == 0 && !meta.hasAppearance {
-		builder.WriteString("|name=")
-		builder.WriteString(strings.ToLower(strings.TrimSpace(name)))
-	}
-	return builder.String()
-}
-
-// applyMetadata fills identity vendor/type/family fields from parsed advertisement metadata.
+// applyMetadata fills identity vendor/type fields from parsed advertisement metadata.
 func applyMetadata(identity *model.Identity, meta adMetadata) {
 	if identity.Vendor == 0 && meta.hasCompany {
 		identity.Vendor = meta.companyID
@@ -405,13 +343,6 @@ func applyMetadata(identity *model.Identity, meta adMetadata) {
 	}
 	if identity.AppleType == 0 && meta.hasAppleType {
 		identity.AppleType = meta.appleType
-	}
-	if identity.Family == "" {
-		if identity.Kind == model.KindIBeacon || identity.Kind == model.KindEddystone {
-			identity.Family = familyToken(identity.Kind + ":" + identity.Key)
-		} else {
-			identity.Family = familyToken(meta.signature)
-		}
 	}
 }
 
@@ -458,16 +389,6 @@ func inferDeviceType(kind string, meta adMetadata) string {
 	return model.DeviceTypeDevice
 }
 
-// familyToken turns a signature into a short opaque token. It is not a password or
-// reversible identifier; it exists only to group rotating advertisements locally.
-func familyToken(signature string) string {
-	if signature == "" {
-		return ""
-	}
-	sum := sha256.Sum256([]byte(signature))
-	return hex.EncodeToString(sum[:])[:fingerprintHexLength]
-}
-
 // isZeroAddress reports whether an address is unset. Some sources report an all-zero address
 // when they cannot resolve one, and treating it as an identity would merge unrelated devices.
 func isZeroAddress(address net.HardwareAddr) bool {
@@ -509,35 +430,10 @@ func fingerprint(address net.HardwareAddr) string {
 	return hex.EncodeToString(sum[:])[:fingerprintHexLength]
 }
 
-// fingerprintFamily groups rotating addresses that belong to the same device family.
-//
-// A phone advertising a rotating address becomes a new identity every few minutes, so classifying
-// each one separately would produce dozens of rows that each look transient. The family is the
-// vendor plus the advertised label, which survives rotation for devices that keep a stable name —
-// the common case for a phone advertising as its owner's name. A device that rotates both address
-// and label falls back to the vendor alone: coarser, but still better than calling every rotation a
-// new arrival.
-//
-// Deliberately not the address: grouping by address would reproduce the identity, not group it.
-// Deliberately not derived from a stored field either, because a family is a property of what was
-// observed rather than something the store should recompute.
-func fingerprintFamily(identity model.Identity) string {
-	if identity.Family != "" {
-		return identity.Family
-	}
-	if identity.Label == "" {
-		return fmt.Sprintf("%04x", identity.Vendor)
-	}
-	return fmt.Sprintf("%04x:%s", identity.Vendor, identity.Label)
-}
-
-// summaryKeyFor is the stable key used for evidence storage and family-level decisions.
-// Rotating addresses share one family key so their evidence and triage survive rotation;
-// stable identities keep their own key so existing history and decisions remain valid.
+// summaryKeyFor returns the stable identity key used for evidence storage and decisions.
+// Rotating addresses never own evidence or decisions; stable identities keep their own key so
+// existing history remains valid.
 func summaryKeyFor(identity model.Identity) string {
-	if !identity.Stable && identity.Family != "" {
-		return "fam:" + identity.Family
-	}
 	return identity.Key
 }
 

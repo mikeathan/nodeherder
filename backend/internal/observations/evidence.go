@@ -142,43 +142,74 @@ func (m *mobilityState) observe(smoothed float64) {
 	m.anchor = smoothed
 }
 
-// observe folds one observation into the accumulator.
+// observe folds one observation (or one coalesced pending entry) into the accumulator.
 //
-// A reading of RSSI 0 is skipped: it means the source could not measure the signal, not that
-// the device is at zero dB. Counting it would pull the mean upward and present a distant device
-// as extremely close, which is worse than having no reading at all.
+// Invalid RSSI (0, -127, outside shared bounds) is skipped as a signal reading: it means the
+// source could not measure the signal, not that the device is at zero dB. The packet still
+// counts for presence and packet totals.
 func (e *evidence) observe(observation model.Observation) {
-	at := observation.ObservedAt
-	if e.firstSeen.IsZero() {
-		e.firstSeen = at
+	count := observation.Count
+	if count == 0 {
+		count = 1
 	}
-	e.lastSeen = at
+	first := observation.ObservedAt
+	if !observation.FirstObservedAt.IsZero() && observation.FirstObservedAt.Before(first) {
+		first = observation.FirstObservedAt
+	}
+	if e.firstSeen.IsZero() || first.Before(e.firstSeen) {
+		e.firstSeen = first
+	}
+	if observation.ObservedAt.After(e.lastSeen) {
+		e.lastSeen = observation.ObservedAt
+	}
+	e.markHour(first)
+	e.markHour(observation.ObservedAt)
 
+	e.packets += count
+	e.lifetimePackets += count
+
+	if len(observation.Samples) > 0 {
+		for _, sample := range observation.Samples {
+			if !sample.At.IsZero() {
+				e.markHour(sample.At)
+				if sample.At.After(e.lastSeen) {
+					e.lastSeen = sample.At
+				}
+			}
+			if ValidRSSI(float64(sample.RSSI)) {
+				e.observeReading(sample.RSSI)
+			}
+		}
+		return
+	}
+	if ValidRSSI(float64(observation.RSSI)) {
+		e.observeReading(observation.RSSI)
+	}
+}
+
+// markHour sets the hour bit for one UTC timestamp.
+func (e *evidence) markHour(at time.Time) {
 	hour := at.UTC().Hour()
 	if hour >= 0 && hour <= maxHourly {
 		e.hours |= 1 << uint(hour)
 	}
+}
 
-	e.packets++
-	e.lifetimePackets++
-
-	if observation.RSSI == 0 {
-		return
-	}
+// observeReading folds one measurable RSSI value into signal statistics.
+func (e *evidence) observeReading(rssi int) {
 	if !e.hasRSSI {
-		e.strongest = observation.RSSI
-		e.weakest = observation.RSSI
+		e.strongest = rssi
+		e.weakest = rssi
 		e.hasRSSI = true
 	}
-	if observation.RSSI > e.strongest {
-		e.strongest = observation.RSSI
+	if rssi > e.strongest {
+		e.strongest = rssi
 	}
-	if observation.RSSI < e.weakest {
-		e.weakest = observation.RSSI
+	if rssi < e.weakest {
+		e.weakest = rssi
 	}
-
-	e.rssi.observe(float64(observation.RSSI))
-	e.mobility.observe(float64(observation.RSSI))
+	e.rssi.observe(float64(rssi))
+	e.mobility.observe(float64(rssi))
 }
 
 // hourMask returns the hours of day with at least one observation.
@@ -213,9 +244,9 @@ func (e *evidence) resetDaily() {
 
 // summary renders the current day as a storable row.
 //
-// The identity key and family are passed in rather than held on the accumulator so that an
-// accumulator belonging to an identity that aged out carries no identifier of its own.
-func (e *evidence) summary(key, day, family string) model.DailySummary {
+// The identity key is passed in rather than held on the accumulator so that an accumulator
+// belonging to an identity that aged out carries no identifier of its own.
+func (e *evidence) summary(key, day string) model.DailySummary {
 	return model.DailySummary{
 		Key:         key,
 		Day:         day,
@@ -227,6 +258,5 @@ func (e *evidence) summary(key, day, family string) model.DailySummary {
 		Strongest:   e.strongest,
 		Weakest:     e.weakest,
 		Crossings:   e.mobility.crossings,
-		Family:      family,
 	}
 }

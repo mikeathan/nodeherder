@@ -5,9 +5,11 @@ package hub
 
 import (
 	"errors"
+	"math"
 	"strings"
 
 	"node-herder/internal/ws"
+	model "node-herder/models/observations"
 	"node-herder/models/settings"
 )
 
@@ -49,6 +51,63 @@ func registerObservationHandlers(hub ws.EventHub, cache *settings.AppConfigCache
 		}
 		return cache.DeleteObservationIdentity(key)
 	})
+	hub.OnSaveObservationCalibration(func(payload interface{}) error {
+		calibration, err := parseObservationCalibration(payload)
+		if err != nil {
+			return err
+		}
+		_, err = cache.SaveObservationCalibration(calibration)
+		return err
+	})
+	hub.OnResetObservationCalibration(func() error {
+		_, err := cache.ResetObservationCalibration()
+		return err
+	})
+}
+
+// parseObservationCalibration validates the browser calibration payload before persistence.
+// Required numeric fields must be present and finite; receiver offsets are an optional object
+// of source-id strings to finite numbers. Bounds are enforced by the model validator so the
+// handler boundary and persisted record share one contract.
+func parseObservationCalibration(payload interface{}) (model.RangeCalibrationConfig, error) {
+	fields, ok := payload.(map[string]interface{})
+	if !ok {
+		return model.RangeCalibrationConfig{}, errors.New("invalid observation calibration payload")
+	}
+	txPower, ok := fields["txPowerAt1m"].(float64)
+	if !ok || math.IsNaN(txPower) || math.IsInf(txPower, 0) {
+		return model.RangeCalibrationConfig{}, errors.New("txPowerAt1m must be a number")
+	}
+	pathLoss, ok := fields["pathLossExponent"].(float64)
+	if !ok || math.IsNaN(pathLoss) || math.IsInf(pathLoss, 0) {
+		return model.RangeCalibrationConfig{}, errors.New("pathLossExponent must be a number")
+	}
+	calibration := model.RangeCalibrationConfig{
+		TxPowerAt1m:      txPower,
+		PathLossExponent: pathLoss,
+	}
+	rawOffsets, present := fields["receiverOffsets"]
+	if present && rawOffsets != nil {
+		offsets, ok := rawOffsets.(map[string]interface{})
+		if !ok {
+			return model.RangeCalibrationConfig{}, errors.New("receiverOffsets must be an object")
+		}
+		if len(offsets) > model.MaxCalibrationSources {
+			return model.RangeCalibrationConfig{}, errors.New("too many receiver offsets")
+		}
+		calibration.ReceiverOffsets = make(map[string]float64, len(offsets))
+		for id, raw := range offsets {
+			offset, ok := raw.(float64)
+			if !ok || math.IsNaN(offset) || math.IsInf(offset, 0) {
+				return model.RangeCalibrationConfig{}, errors.New("receiver offset must be a number")
+			}
+			calibration.ReceiverOffsets[id] = offset
+		}
+	}
+	if err := calibration.Validate(); err != nil {
+		return model.RangeCalibrationConfig{}, err
+	}
+	return calibration, nil
 }
 
 // parseObservationIdentityRequest validates one save payload. An absent decision is rejected

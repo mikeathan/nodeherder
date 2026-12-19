@@ -122,8 +122,8 @@ describe('identityTitle', () => {
     expect(title).toContain('…');
   });
 
-  test('family decision key survives rotating identity changes', () => {
-    expect(identityDecisionKey(identity({ key: 'fp:abc', summaryKey: 'fam:family1' }))).toBe('fam:family1');
+  test('decision key is always the stable identity key, never a legacy family key', () => {
+    expect(identityDecisionKey(identity({ key: 'addr:01', summaryKey: 'fam:family1' }))).toBe('addr:01');
     expect(identityDecisionKey(identity({ key: 'addr:01' }))).toBe('addr:01');
   });
 

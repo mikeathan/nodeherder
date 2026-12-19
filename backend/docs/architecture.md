@@ -176,12 +176,21 @@ therefore use `utils.LogLocal*` (hook-free); session failures are counted in
 `BroadcastDiagnostics` with a bounded local warning. See
 [spec 069](../../specs/069-websocket-broadcast-resilience/spec.md).
 
-The `observations` event is a complete snapshot, not a delta. Its change key has two cadences:
-structural changes (identity membership, decisions, labels, classes, source IDs, gate,
-classification progress) publish at `publishGap`; telemetry-only churn (RSSI, signal windows,
-packet and diagnostic counters) publishes at the slower `telemetryGap`. Source names/media/facets
-and identity kind/vendor/stable are payload-only, as in the original key. Payload values stay
-exact, so a consumer that misses a snapshot still reconverges on the next one.
+The `observations` event is a complete snapshot, not a delta. Ingest folds batches into a
+capacity-bounded pending map keyed by `(source, identity)` (newest metadata, exact packet count and
+a bounded RSSI window) and drains on the publish cadence and at shutdown; a full map drops new keys
+and exposes per-source accepted/coalesced/dropped counters. Only re-identifiable stable identities
+own aggregates, evidence, classification and decisions; rotating advertisers appear only in the
+bounded anonymous `unidentified` summary, and legacy `fam:` rows are not applied (spec 127 ADR-001).
+The snapshot carries the active validated range calibration so list, detail, filters and sort
+apply per-source receiver offsets consistently.
+
+Its change key has two cadences: structural changes (identity membership, decisions, labels,
+classes, source IDs, gate, classification progress, calibration, unidentified summary) publish at
+`publishGap`; telemetry-only churn (RSSI, signal windows, packet and diagnostic counters) publishes
+at the slower `telemetryGap`. Source names/media/facets and identity kind/vendor/stable are
+payload-only, as in the original key. Payload values stay exact, so a consumer that misses a
+snapshot still reconverges on the next one.
 
 ### System health
 

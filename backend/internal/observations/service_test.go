@@ -2,7 +2,9 @@ package observations
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -41,16 +43,17 @@ func stableObservation(source, key string, rssi int, at time.Time) model.Observa
 	}
 }
 
-func TestObserveDropsOldestAndCountsWhenSaturated(t *testing.T) {
+func TestObserveCoalescesAndDropsNewKeysWhenPendingIsFull(t *testing.T) {
 	clock := newFakeClock()
 	dropped := 0
 	service := NewService(Deps{
 		Store:   &recordingStore{},
 		Clock:   clock,
-		Queue:   2,
+		Queue:   1,
 		Dropped: func() { dropped++ },
 	})
-	// The worker is not started, so the queue stays full.
+	service.RegisterSource("a", "Hall", []model.Medium{model.MediumBLEAdvertisement}, nil)
+	// The worker is not started, so nothing drains the pending map.
 	for i := 0; i < 2; i++ {
 		if err := service.ObserveAdvertisements(context.Background(), []model.Observation{stableObservation("a", "addr:01", -60, clock.Now())}); err != nil {
 			t.Fatalf("observe: %v", err)
@@ -60,10 +63,247 @@ func TestObserveDropsOldestAndCountsWhenSaturated(t *testing.T) {
 		t.Fatalf("observe: %v", err)
 	}
 	if dropped != 1 {
-		t.Fatalf("dropped = %d, want 1", dropped)
+		t.Fatalf("dropped callback = %d, want 1", dropped)
 	}
-	if len(service.queue) != 2 {
-		t.Fatalf("queue length = %d, want the bounded capacity 2", len(service.queue))
+	service.mutex.Lock()
+	pending := len(service.pending)
+	entry := service.pending[pendingKey{day: clock.Now().UTC().Format(dayLayout), source: "a", identity: "addr:01"}]
+	diagnostics := service.sources["a"].diagnostics
+	service.mutex.Unlock()
+	if pending != 1 {
+		t.Fatalf("pending entries = %d, want bounded capacity 1 with coalesced key", pending)
+	}
+	if entry == nil || entry.count != 2 || !entry.hasRSSI || entry.latestRSSI != -60 {
+		t.Fatalf("pending entry = %+v, want count 2 and newest RSSI -60", entry)
+	}
+	if diagnostics.Accepted != 2 || diagnostics.Coalesced != 1 || diagnostics.Dropped != 1 {
+		t.Fatalf("diagnostics = %+v, want accepted 2, coalesced 1, dropped 1", diagnostics)
+	}
+}
+
+func TestCoalescedPendingMergesMetadataAndPreservesInvalidPresence(t *testing.T) {
+	clock := newFakeClock()
+	service := NewService(Deps{Store: &recordingStore{}, Clock: clock})
+	service.RegisterSource("a", "Hall", []model.Medium{model.MediumBLEAdvertisement}, nil)
+	now := clock.Now()
+	_ = service.ObserveAdvertisements(context.Background(), []model.Observation{
+		{
+			Source: "a", Medium: model.MediumBLEAdvertisement, RSSI: -62, ObservedAt: now,
+			Identity: model.Identity{
+				Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true, Label: "Short",
+			},
+		},
+		{
+			Source: "a", Medium: model.MediumBLEAdvertisement, RSSI: -127, ObservedAt: now.Add(time.Second),
+			Identity: model.Identity{
+				Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true,
+				Vendor: 0x004C, VendorName: "Apple", DeviceType: model.DeviceTypePhone,
+				ServiceUUIDs: []string{"180D"}, Label: "Complete Name", LabelComplete: true,
+			},
+		},
+		{
+			Source: "a", Medium: model.MediumBLEAdvertisement, RSSI: -63, ObservedAt: now.Add(2 * time.Second),
+			Identity: model.Identity{
+				Key: "addr:aa:bb:cc:dd:ee:01", Kind: model.KindAdvertisement, Stable: true,
+				ServiceUUIDs: []string{"180F"}, Appearance: 0x00C0,
+			},
+		},
+	})
+	service.drainPending()
+	snapshot := service.Snapshot()
+	if len(snapshot.Identities) != 1 {
+		t.Fatalf("identities = %d, want 1", len(snapshot.Identities))
+	}
+	identity := snapshot.Identities[0]
+	if identity.Packets != 3 {
+		t.Fatalf("packets = %d, want 3 (including invalid-RSSI presence packet)", identity.Packets)
+	}
+	if identity.Label != "Complete Name" || identity.VendorName != "Apple" || identity.DeviceType != model.DeviceTypePhone {
+		t.Fatalf("metadata = %+v, want merged complete label/vendor/type", identity)
+	}
+	if len(identity.ServiceUUIDs) != 2 || identity.ServiceUUIDs[0] != "180D" || identity.ServiceUUIDs[1] != "180F" {
+		t.Fatalf("serviceUUIDs = %v, want merged [180D 180F]", identity.ServiceUUIDs)
+	}
+	if identity.Appearance != 0x00C0 {
+		t.Fatalf("appearance = %#x, want 0x00C0", identity.Appearance)
+	}
+	if identity.LastSeen != now.Add(2*time.Second) {
+		t.Fatalf("lastSeen = %v, want newest presence %v", identity.LastSeen, now.Add(2*time.Second))
+	}
+	if identity.RSSI == nil || *identity.RSSI != -63 {
+		t.Fatalf("RSSI = %v, want the newest valid reading -63", identity.RSSI)
+	}
+	if identity.PrimarySource != "a" {
+		t.Fatalf("primarySource = %q, want a", identity.PrimarySource)
+	}
+}
+
+func TestSnapshotCalibrationUpdatesAndPublishes(t *testing.T) {
+	clock := newFakeClock()
+	calibration := model.RangeCalibrationConfig{
+		TxPowerAt1m: -59, PathLossExponent: 2.5,
+	}
+	var published []model.Snapshot
+	service := NewService(Deps{
+		Store:       &recordingStore{},
+		Clock:       clock,
+		Calibration: func() model.RangeCalibrationConfig { return calibration.Clone() },
+		Publish:     func(snapshot model.Snapshot) { published = append(published, snapshot) },
+	})
+	service.record(stableObservation("a", "addr:aa", -60, clock.Now()))
+	clock.Advance(time.Second)
+	service.flush()
+	if len(published) != 1 {
+		t.Fatalf("published = %d, want 1", len(published))
+	}
+	if got := published[0].Calibration; got.TxPowerAt1m != -59 || got.PathLossExponent != 2.5 {
+		t.Fatalf("calibration = %+v, want defaults", got)
+	}
+
+	calibration = model.RangeCalibrationConfig{
+		TxPowerAt1m: -64, PathLossExponent: 2.8,
+		ReceiverOffsets: map[string]float64{"a": 3},
+	}
+	clock.Advance(time.Second)
+	service.flush()
+	if len(published) != 2 {
+		t.Fatalf("published = %d, want calibration change to publish a new snapshot", len(published))
+	}
+	got := published[1].Calibration
+	if got.TxPowerAt1m != -64 || got.PathLossExponent != 2.8 || got.ReceiverOffsets["a"] != 3 {
+		t.Fatalf("published calibration = %+v, want saved values", got)
+	}
+	// Invalid calibration supplied by a broken store falls back to defaults rather than poisoning the view.
+	service.calibration = func() model.RangeCalibrationConfig {
+		return model.RangeCalibrationConfig{TxPowerAt1m: 0, PathLossExponent: 0}
+	}
+	if got := service.Snapshot().Calibration; got.TxPowerAt1m != model.DefaultTxPowerAt1m {
+		t.Fatalf("invalid calibration = %+v, want defaults", got)
+	}
+}
+
+func TestObserveDrainsCoalescedPendingIntoSnapshot(t *testing.T) {
+	clock := newFakeClock()
+	var published []model.Snapshot
+	service := NewService(Deps{
+		Store:      &recordingStore{},
+		Clock:      clock,
+		PublishGap: time.Millisecond,
+		Publish:    func(s model.Snapshot) { published = append(published, s) },
+	})
+	service.RegisterSource("a", "Hall", []model.Medium{model.MediumBLEAdvertisement}, nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	service.Start(ctx)
+	base := clock.Now()
+	batch := []model.Observation{
+		stableObservation("a", "addr:aa", -62, base),
+		stableObservation("a", "addr:aa", -60, base.Add(time.Second)),
+		stableObservation("a", "addr:aa", -61, base.Add(2*time.Second)),
+	}
+	if err := service.ObserveAdvertisements(ctx, batch); err != nil {
+		t.Fatalf("observe: %v", err)
+	}
+	deadline := time.Now().Add(2 * time.Second)
+	for time.Now().Before(deadline) {
+		service.mutex.Lock()
+		snapshot := service.snapshotLocked(clock.Now())
+		service.mutex.Unlock()
+		if len(snapshot.Identities) == 1 && snapshot.Identities[0].Packets == 3 {
+			cancel()
+			service.Wait()
+			if snapshot.Identities[0].RSSI == nil || *snapshot.Identities[0].RSSI != -61 {
+				t.Fatalf("RSSI = %v, want newest -61", snapshot.Identities[0].RSSI)
+			}
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	cancel()
+	service.Wait()
+	t.Fatal("coalesced pending observations never reached the snapshot")
+}
+
+func TestPendingDrainsOnShutdown(t *testing.T) {
+	clock := newFakeClock()
+	recorder := &recorderStub{}
+	service := NewService(Deps{
+		Store:      &recordingStore{},
+		Clock:      clock,
+		Recorder:   recorder,
+		PublishGap: time.Hour,
+	})
+	ctx, cancel := context.WithCancel(context.Background())
+	service.Start(ctx)
+	if err := service.ObserveAdvertisements(ctx, []model.Observation{
+		stableObservation("a", "addr:aa", -60, clock.Now()),
+		stableObservation("a", "addr:aa", -61, clock.Now().Add(time.Second)),
+	}); err != nil {
+		t.Fatalf("observe: %v", err)
+	}
+	cancel()
+	if !service.WaitContext(context.Background()) {
+		t.Fatal("worker did not stop on cancel")
+	}
+	service.mutex.Lock()
+	aggregates := len(service.aggregates)
+	pending := len(service.pending)
+	packets := 0
+	if current := service.aggregates["addr:aa"]; current != nil {
+		packets = int(current.packets)
+	}
+	service.mutex.Unlock()
+	if pending != 0 {
+		t.Fatalf("pending = %d after shutdown drain, want 0", pending)
+	}
+	if aggregates != 1 || packets != 2 {
+		t.Fatalf("aggregates/packets = %d/%d after shutdown drain, want 1/2", aggregates, packets)
+	}
+	observations := recorder.observations
+	if len(observations) != 1 || observations[0].Count != 2 {
+		t.Fatalf("recorder observations = %+v, want one coalesced observation with Count 2", observations)
+	}
+}
+
+func TestCoalescedPendingSplitsAcrossUTCMidnight(t *testing.T) {
+	clock := newFakeClock()
+	recorder := &recorderStub{}
+	service := NewService(Deps{
+		Store:    &recordingStore{},
+		Clock:    clock,
+		Recorder: recorder,
+	})
+	service.RegisterSource("a", "Hall", []model.Medium{model.MediumBLEAdvertisement}, nil)
+	base := time.Date(2026, 11, 13, 23, 59, 59, 900_000_000, time.UTC)
+	_ = service.ObserveAdvertisements(context.Background(), []model.Observation{
+		stableObservation("a", "addr:aa", -60, base),
+		stableObservation("a", "addr:aa", -61, base.Add(200_000_000)),
+	})
+	service.drainPending()
+
+	observations := recorder.observations
+	if len(observations) != 2 {
+		t.Fatalf("recorder observations = %d, want 2 split at UTC midnight", len(observations))
+	}
+	if got := observations[0].ObservedAt.UTC().Format(dayLayout); got != "2026-11-13" || observations[0].Count != 1 {
+		t.Fatalf("first observation = %s count %d, want 2026-11-13 count 1", got, observations[0].Count)
+	}
+	if got := observations[1].ObservedAt.UTC().Format(dayLayout); got != "2026-11-14" || observations[1].Count != 1 {
+		t.Fatalf("second observation = %s count %d, want 2026-11-14 count 1", got, observations[1].Count)
+	}
+	if snapshot := service.Snapshot(); len(snapshot.Identities) != 1 || snapshot.Identities[0].Packets != 2 {
+		t.Fatalf("snapshot identities = %+v, want one identity with 2 packets", snapshot.Identities)
+	}
+}
+
+func TestEmptySnapshotSerializesUnidentifiedGroupsAsArray(t *testing.T) {
+	clock := newFakeClock()
+	service := NewService(Deps{Store: &recordingStore{}, Clock: clock})
+	encoded, err := json.Marshal(service.Snapshot())
+	if err != nil {
+		t.Fatalf("marshal snapshot: %v", err)
+	}
+	if !strings.Contains(string(encoded), `"unidentified":{"count":0,"groups":[]}`) {
+		t.Fatalf("empty snapshot JSON = %s, want unidentified groups as []", encoded)
 	}
 }
 
@@ -589,7 +829,7 @@ func TestDropsAreAttributedToTheirSource(t *testing.T) {
 		Queue: 1,
 	})
 	service.RegisterSource("a", "Hall", []model.Medium{model.MediumBLEAdvertisement}, nil)
-	// Fill the queue without a worker, then overflow it.
+	// Fill the pending map without a worker, then overflow it with a new key.
 	_ = service.ObserveAdvertisements(context.Background(), []model.Observation{stableObservation("a", "addr:01", -60, clock.Now())})
 	_ = service.ObserveAdvertisements(context.Background(), []model.Observation{stableObservation("a", "addr:02", -61, clock.Now())})
 
@@ -678,16 +918,22 @@ func TestDisabledGateDiscardsAdvertisements(t *testing.T) {
 	if err := service.ObserveAdvertisements(context.Background(), observation); err != nil {
 		t.Fatalf("observe while disabled: %v", err)
 	}
-	if len(service.queue) != 0 {
-		t.Fatalf("queue length = %d, want 0 while observation is disabled", len(service.queue))
+	service.mutex.Lock()
+	pendingWhileDisabled := len(service.pending)
+	service.mutex.Unlock()
+	if pendingWhileDisabled != 0 {
+		t.Fatalf("pending entries = %d, want 0 while observation is disabled", pendingWhileDisabled)
 	}
 
 	enabled = true
 	if err := service.ObserveAdvertisements(context.Background(), observation); err != nil {
 		t.Fatalf("observe while enabled: %v", err)
 	}
-	if len(service.queue) != 1 {
-		t.Fatalf("queue length = %d, want 1 once observation is enabled", len(service.queue))
+	service.mutex.Lock()
+	pendingWhileEnabled := len(service.pending)
+	service.mutex.Unlock()
+	if pendingWhileEnabled != 1 {
+		t.Fatalf("pending entries = %d, want 1 once observation is enabled", pendingWhileEnabled)
 	}
 }
 
@@ -699,8 +945,11 @@ func TestNilGateObservesAlways(t *testing.T) {
 	if err := service.ObserveAdvertisements(context.Background(), []model.Observation{stableObservation("a", "addr:01", -60, clock.Now())}); err != nil {
 		t.Fatalf("observe: %v", err)
 	}
-	if len(service.queue) != 1 {
-		t.Fatalf("queue length = %d, want 1 with no gate", len(service.queue))
+	service.mutex.Lock()
+	pending := len(service.pending)
+	service.mutex.Unlock()
+	if pending != 1 {
+		t.Fatalf("pending entries = %d, want 1 with no gate", pending)
 	}
 	if !service.Snapshot().Observing {
 		t.Fatal("a nil gate must report observing")
@@ -898,7 +1147,7 @@ func TestSplitFrameMetadataEnrichesExistingIdentity(t *testing.T) {
 	}
 	identity := snapshot.Identities[0]
 	if identity.VendorName != "Apple" || identity.DeviceType != model.DeviceTypePhone ||
-		identity.Family != "fam-1" || identity.Label != "Complete Later Name" {
+		identity.Family != "" || identity.Label != "Complete Later Name" {
 		t.Fatalf("enriched identity = %+v", identity)
 	}
 	if len(identity.ServiceUUIDs) != 2 || identity.ServiceUUIDs[0] != "180D" || identity.ServiceUUIDs[1] != "180F" {

@@ -30,11 +30,37 @@ export type ObservationDecision = (typeof ObservationDecisions)[keyof typeof Obs
 export type ObservationSourceDiagnostics = {
   advertisements: number;
   decoded: number;
+  /** Observations admitted into the bounded coalescing ingest buffer. Optional for older hubs. */
+  accepted?: number;
+  /** Accepted observations merged into an existing pending identity/source slot. */
+  coalesced?: number;
   dropped: number;
   /** Absent when the source has never delivered an advertisement. */
   lastAdvertisement?: string | null;
   /** Safe transport state code, e.g. subscription_rejected; never a raw error. */
   diagnostic?: string;
+};
+
+/** Persisted single-receiver range calibration. */
+export type ObservationCalibrationView = {
+  txPowerAt1m: number;
+  pathLossExponent: number;
+  /** Optional additive per-source correction in dB; positive means that receiver reads weak. */
+  receiverOffsets?: Record<string, number>;
+};
+
+/** One coarse group of anonymous nearby rotating advertisers. */
+export type ObservationUnidentifiedGroup = {
+  vendor?: number;
+  vendorName?: string;
+  deviceType?: string;
+  count: number;
+};
+
+/** Bounded anonymous nearby rotating-advertiser summary (no identity keys/history). */
+export type ObservationUnidentifiedSummary = {
+  count: number;
+  groups: ObservationUnidentifiedGroup[];
 };
 
 /** One observing device and the filter dimensions it can populate. */
@@ -77,9 +103,9 @@ export type ObservationIdentityView = {
   appearance?: number;
   /** Apple Continuity message type byte, or absent/zero when not an Apple advert. */
   appleType?: number;
-  /** Opaque family token grouping rotating addresses with the same advertisement shape. */
+  /** Retired legacy family token; new hubs leave it absent (spec 127 ADR-001). */
   family?: string;
-  /** Backend evidence key (family key for rotating identities, otherwise the identity key). */
+  /** Backend evidence key for this stable identity (its own key). */
   summaryKey?: string;
   stable: boolean;
   label?: string;
@@ -93,6 +119,8 @@ export type ObservationIdentityView = {
   rssiSmoothed?: number | null;
   /** Newest valid signal timestamp; absent on older backends where lastSeen is the fallback. */
   lastSignalAt?: string | null;
+  /** Source whose reading/window currently describes this identity, used for receiver offset. */
+  primarySource?: string;
   sources: ObservationSourceReading[];
   /** Direction of change over the recent window; unknown is never shown as steady. */
   trend?: ObservationTrend;
@@ -190,6 +218,10 @@ export type ObservationSnapshot = {
   observing?: boolean;
   /** Optional so a snapshot from an older backend still parses. */
   classification?: ObservationClassificationProgress;
+  /** Optional anonymous rotating-advertiser summary; older backends list identities instead. */
+  unidentified?: ObservationUnidentifiedSummary;
+  /** Active range calibration; absent means shared defaults (older backend). */
+  calibration?: ObservationCalibrationView;
 };
 
 /** Facet identifiers the viewer understands. Unknown facets are ignored, not rejected. */

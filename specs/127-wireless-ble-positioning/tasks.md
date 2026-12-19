@@ -1,10 +1,10 @@
 # Tasks: Working one-proxy BLE detection, identity and range
 
-Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: Phase 0 + one-proxy detection/range UI implemented locally; map deferred
+Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: Phase 0 + one-proxy detection/range UI + T011 backend cleanup/calibration/coalescing implemented locally; map deferred
 
-Each task maps to requirement/acceptance IDs or a constitutional gate. Phase 0 and the
-one-proxy detection/range/UI increment are implemented locally; deferred backend cleanup and the
-future multi-anchor map are listed under Deferred phases.
+Each task maps to requirement/acceptance IDs or a constitutional gate. Phase 0, the
+one-proxy detection/range/UI increment, and T011 (calibration, stable-only cleanup and coalescing
+ingest) are implemented locally; the future multi-anchor map remains under Deferred phases.
 
 ## Preparation
 
@@ -58,15 +58,28 @@ future multi-anchor map are listed under Deferred phases.
   targeted race/vet/gofmt; frontend targeted Jest, lint (0 errors), build, type-check:e2e,
   wireless Playwright desktop/mobile; no routine real-device tests run. Exact numbers recorded in
   `plan.md` after the final run.
-- [ ] T011 — Deferred: bounded coalescing ingest replacement, persisted calibration settings
-  action/UI, backend stable-only summary/classification cleanup, future multi-anchor map.
+- [x] T011a — Persisted range calibration: validated `txPowerAt1m`/`pathLossExponent`/per-source
+  receiver offsets in settings with backup/restore, authenticated WS save/reset actions, snapshot
+  calibration + primary source, calibration editor UI with derivation preview/apply, and calibrated
+  range use in list/detail/filter/sort; IDs: FR-05/07/10, AC-12..16, AC-21, AC-28/29; done:
+  backend settings/handler/service tests, frontend contract/domain tests, browser save/reset and
+  derivation-preview cases pass.
+- [x] T011b — Stable-only backend cleanup: remove family identity/summary/decision/classification
+  semantics, keep bounded anonymous rotating-advertiser summaries in the snapshot, persist evidence
+  and classifications only for stable identities, ignore legacy `fam:` decisions and prune legacy
+  `fam:` summary/transition rows; IDs: FR-03, AC-07..11, AC-21..23; done: observations/recorder/
+  summaries tests and contract parser tests pass.
+- [x] T011c — Bounded coalescing ingest: replace the per-packet queue with a bounded pending map
+  keyed by `(source, identity)`, retaining newest metadata/signals, exposing accepted/coalesced/drop
+  counters, flushing on the worker cadence and draining on shutdown; IDs: FR-02/04, AC-01..05,
+  NFR-01..02; done: service race/unit tests for coalescing, metadata merge, capacity, counters and
+  shutdown drain pass.
+- [x] T011d — Frontend band hysteresis so single jitter readings do not flip range labels; IDs:
+  FR-05, AC-12..13/15; done: domain/composable tests and browser calibration reset check pass;
+  calibration changes clear session hysteresis immediately.
 
 ## Deferred phases (not authorized by Phase 0)
 
-- Bounded coalescing ingest refactor and backend stable-only summary/classification/evidence cleanup
-  (including legacy `fam:` migration/pruning); UI currently filters stable identities and counts
-  rotating advertisers, but the backend still emits all identities/family evidence.
-- Persisted/editable calibration settings action/UI and band hysteresis; current UI displays shared
-  defaults and shared range math.
 - Manual authorized ESPHome proxy verification (no routine tests against household devices).
+- Future IRK/RPA enrollment for rotating phones/watches (security review required; ADR-001).
 - Future multi-anchor map positioning (requires >=3 positioned/calibrated proxies; ADR-002/004).

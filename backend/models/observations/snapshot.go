@@ -28,7 +28,12 @@ type SourceDiagnostics struct {
 	Advertisements uint64 `json:"advertisements"`
 	// Decoded counts entries that produced a usable identity.
 	Decoded uint64 `json:"decoded"`
-	// Dropped counts observations discarded because the aggregation queue was full.
+	// Accepted counts observations admitted into the bounded coalescing ingest buffer.
+	Accepted uint64 `json:"accepted"`
+	// Coalesced counts accepted observations merged into an existing pending identity/source
+	// entry rather than creating a new entry.
+	Coalesced uint64 `json:"coalesced"`
+	// Dropped counts observations discarded because the pending ingest buffer was full.
 	Dropped uint64 `json:"dropped"`
 	// LastAdvertisement is when the most recent advertisement arrived; nil means never.
 	LastAdvertisement *time.Time `json:"lastAdvertisement,omitempty"`
@@ -73,11 +78,11 @@ type IdentityView struct {
 	Appearance uint16 `json:"appearance,omitempty"`
 	// AppleType is the first Apple Continuity message type byte, or zero when unknown.
 	AppleType uint8 `json:"appleType,omitempty"`
-	// Family groups rotating addresses with the same normalised advertisement signature.
+	// Family is retired legacy grouping metadata (spec 126) and is always empty; rotating
+	// advertisers appear only in the anonymous Unidentified summary.
 	Family string `json:"family,omitempty"`
-	// SummaryKey is the stored-evidence key for this identity: the family key for rotating
-	// identities with a family, otherwise the identity key. Clients may use it to fetch
-	// history for a member without knowing the backend's family scheme.
+	// SummaryKey is the stored-evidence key for this stable identity (its Key). Clients may
+	// use it to fetch history without assuming the backend's key scheme.
 	SummaryKey string `json:"summaryKey,omitempty"`
 	Stable     bool   `json:"stable"`
 	Label      string `json:"label,omitempty"`
@@ -98,8 +103,11 @@ type IdentityView struct {
 	// LastSignalAt is when the newest valid RSSI reading arrived. It is separate from LastSeen
 	// because a device can keep advertising unmeasurable RSSI readings while its signal window is
 	// stale; absent means an older backend without signal timing.
-	LastSignalAt *time.Time      `json:"lastSignalAt,omitempty"`
-	Sources      []SourceReading `json:"sources"`
+	LastSignalAt *time.Time `json:"lastSignalAt,omitempty"`
+	// PrimarySource is the source whose reading/window currently describes this identity. It
+	// lets the browser apply that receiver's configured offset consistently.
+	PrimarySource string          `json:"primarySource,omitempty"`
+	Sources       []SourceReading `json:"sources"`
 	// Trend describes the direction of change over the recent window: approaching, receding,
 	// steady or unknown. Unknown is never presented as steady.
 	Trend string `json:"trend"`
@@ -151,6 +159,22 @@ type ClassificationView struct {
 	Advisory bool `json:"advisory"`
 }
 
+// UnidentifiedGroup counts nearby rotating/unidentifiable advertisers by coarse hints. It is
+// presentation context only: no key, decision, evidence or range belongs to these signals.
+type UnidentifiedGroup struct {
+	Vendor     uint16 `json:"vendor,omitempty"`
+	VendorName string `json:"vendorName,omitempty"`
+	DeviceType string `json:"deviceType,omitempty"`
+	Count      int    `json:"count"`
+}
+
+// UnidentifiedSummary is the bounded anonymous count of rotating advertisers heard in the
+// current stale window. Count is distinct active rotating keys; Groups is bounded and ordered.
+type UnidentifiedSummary struct {
+	Count  int                 `json:"count"`
+	Groups []UnidentifiedGroup `json:"groups"`
+}
+
 // Snapshot is one complete, self-contained broadcast. It is never a delta: a consumer that
 // misses one snapshot reconverges on the next.
 type Snapshot struct {
@@ -158,6 +182,11 @@ type Snapshot struct {
 	Truncated  bool               `json:"truncated"`
 	Sources    []SourceDescriptor `json:"sources"`
 	Identities []IdentityView     `json:"identities"`
+	// Unidentified summarizes rotating/unresolvable advertisers anonymously instead of
+	// listing them as stable devices.
+	Unidentified UnidentifiedSummary `json:"unidentified"`
+	// Calibration is the active validated range model used for single-receiver bands.
+	Calibration RangeCalibrationConfig `json:"calibration"`
 	// Arrivals counts stable identities first seen in this process, which is what an
 	// operator means by "new".
 	Arrivals int `json:"arrivals"`

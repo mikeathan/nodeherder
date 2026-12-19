@@ -202,6 +202,16 @@ func (w *MockEventHub) OnDeleteObservationIdentity(action func(p interface{}) er
 	fmt.Println("MockEventHub: OnDeleteObservationIdentity")
 }
 
+// OnSaveObservationCalibration records that the hub registered the calibration save handler.
+func (w *MockEventHub) OnSaveObservationCalibration(action func(p interface{}) error) {
+	fmt.Println("MockEventHub: OnSaveObservationCalibration")
+}
+
+// OnResetObservationCalibration records that the hub registered the calibration reset handler.
+func (w *MockEventHub) OnResetObservationCalibration(action func() error) {
+	fmt.Println("MockEventHub: OnResetObservationCalibration")
+}
+
 func (w *MockEventHub) OnSaveHistoryConfig(func(payload interface{}) error) {
 	fmt.Println("MockEventHub: OnSaveHistoryConfig")
 }
@@ -557,6 +567,16 @@ func (w *NopWsServer) OnSaveObservationIdentity(action func(payload interface{})
 // OnDeleteObservationIdentity is a no-op triage delete handler.
 func (w *NopWsServer) OnDeleteObservationIdentity(action func(payload interface{}) error) {
 	fmt.Println("WsServer: Mocked OnDeleteObservationIdentity")
+}
+
+// OnSaveObservationCalibration is a no-op calibration save handler.
+func (w *NopWsServer) OnSaveObservationCalibration(action func(payload interface{}) error) {
+	fmt.Println("WsServer: Mocked OnSaveObservationCalibration")
+}
+
+// OnResetObservationCalibration is a no-op calibration reset handler.
+func (w *NopWsServer) OnResetObservationCalibration(action func() error) {
+	fmt.Println("WsServer: Mocked OnResetObservationCalibration")
 }
 func (w NopWsServer) OnSaveLoggerConfig(action func(payload interface{}) error) {
 	fmt.Println("WsServer: Mocked OnSaveLoggerConfig")

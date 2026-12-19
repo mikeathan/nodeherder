@@ -20,6 +20,7 @@ package observations
 
 import (
 	"context"
+	"math"
 	"sort"
 	"sync"
 	"time"
@@ -32,8 +33,16 @@ import (
 // Aggregation limits. The publish gap bounds broadcast rate independently of inbound rate;
 // the identity cap bounds one snapshot; the source cap bounds descriptors.
 const (
-	defaultQueueSize  = 64
-	defaultPublishGap = 250 * time.Millisecond
+	// defaultPendingCapacity bounds coalescing slots per flush window. It matches the snapshot
+	// identity bound so a busy household's stable devices and nearby rotating traffic fit one
+	// cadence without dropping new keys.
+	defaultPendingCapacity = 256
+	defaultPublishGap      = 250 * time.Millisecond
+	// maxUnidentifiedIdentities bounds the anonymous rotating-advertiser map. Counts are
+	// presentation context only; hitting the cap ignores new rotating keys rather than growing.
+	maxUnidentifiedIdentities = 256
+	// maxUnidentifiedGroups bounds the coarse vendor/type groups carried in one snapshot.
+	maxUnidentifiedGroups = 16
 	// defaultTelemetryGap bounds snapshots caused only by per-packet telemetry (RSSI,
 	// signal windows, packet and diagnostic counters). Those change on every BLE batch,
 	// so publishing them at defaultPublishGap broadcasts a full snapshot four times a
@@ -92,8 +101,10 @@ type Deps struct {
 	// Publish receives each changed snapshot. Nil discards snapshots, which lets a hub
 	// without a browser still aggregate for other consumers.
 	Publish func(model.Snapshot)
-	// Queue overrides the queue depth; 0 uses defaultQueueSize.
+	// Queue overrides the pending coalescing map capacity; 0 uses defaultPendingCapacity.
 	Queue int
+	// Calibration returns the active validated range calibration. Nil uses shared defaults.
+	Calibration func() model.RangeCalibrationConfig
 	// PublishGap overrides the structural broadcast interval; 0 uses defaultPublishGap.
 	PublishGap time.Duration
 	// TelemetryGap overrides the interval for snapshots that changed only by telemetry;
@@ -127,12 +138,46 @@ type ObservationRecorder interface {
 	Observe(observation model.Observation)
 }
 
+// pendingKey identifies one coalescing slot per source, identity and UTC day. Identity keys are
+// opaque and source ids are transport-assigned, so a struct key avoids separator collisions; the
+// day keeps an entry from spanning midnight, where evidence is stored per UTC day.
+type pendingKey struct {
+	day      string
+	source   string
+	identity string
+}
+
+// pendingObservation is one bounded coalescing entry. It keeps the newest metadata, exact
+// packet count and at most one RSSI window of valid samples; no raw advertisement data is held.
+type pendingObservation struct {
+	key        pendingKey
+	medium     model.Medium
+	identity   model.Identity
+	firstAt    time.Time
+	lastAt     time.Time
+	count      uint64
+	samples    []rssiReading
+	hasRSSI    bool
+	latestRSSI int
+	latestAt   time.Time
+}
+
+// unidentifiedIdentity is one rotating advertiser in the anonymous current-window summary.
+type unidentifiedIdentity struct {
+	vendor     uint16
+	vendorName string
+	deviceType string
+	lastSeen   time.Time
+}
+
 // Service aggregates observations from every observing source into one snapshot stream.
 type Service struct {
 	store         IdentityStore
 	clock         utils.Clock
 	publish       func(model.Snapshot)
-	queue         chan model.Observation
+	pending       map[pendingKey]*pendingObservation
+	pendingCap    int
+	calibration   func() model.RangeCalibrationConfig
 	dropped       func()
 	publishGap    time.Duration
 	telemetryGap  time.Duration
@@ -148,6 +193,7 @@ type Service struct {
 	mutex          sync.Mutex
 	sources        map[string]*sourceState
 	aggregates     map[string]*aggregate
+	unidentified   map[string]unidentifiedIdentity
 	arrivals       int
 	lastState      string
 	lastStructural string
@@ -204,7 +250,7 @@ type rssiReading struct {
 func NewService(deps Deps) *Service {
 	queue := deps.Queue
 	if queue <= 0 {
-		queue = defaultQueueSize
+		queue = defaultPendingCapacity
 	}
 	publishGap := deps.PublishGap
 	if publishGap <= 0 {
@@ -229,7 +275,9 @@ func NewService(deps Deps) *Service {
 		store:         deps.Store,
 		clock:         deps.Clock,
 		publish:       deps.Publish,
-		queue:         make(chan model.Observation, queue),
+		pending:       map[pendingKey]*pendingObservation{},
+		pendingCap:    queue,
+		calibration:   deps.Calibration,
 		dropped:       deps.Dropped,
 		publishGap:    publishGap,
 		telemetryGap:  telemetryGap,
@@ -243,10 +291,23 @@ func NewService(deps Deps) *Service {
 		// means "always observing", matching isActive.
 		observing: deps.Active == nil || deps.Active(),
 
-		sources:    map[string]*sourceState{},
-		aggregates: map[string]*aggregate{},
-		classified: map[string]model.ClassificationView{},
+		sources:      map[string]*sourceState{},
+		aggregates:   map[string]*aggregate{},
+		unidentified: map[string]unidentifiedIdentity{},
+		classified:   map[string]model.ClassificationView{},
 	}
+}
+
+// activeCalibration returns the validated range calibration to publish with the snapshot.
+func (s *Service) activeCalibration() model.RangeCalibrationConfig {
+	if s.calibration == nil {
+		return model.DefaultRangeCalibrationConfig()
+	}
+	calibration := s.calibration().Clone()
+	if err := calibration.Validate(); err != nil {
+		return model.DefaultRangeCalibrationConfig()
+	}
+	return calibration
 }
 
 // RegisterSource declares an observing device and the facets it can populate. Re-registering
@@ -347,31 +408,143 @@ func (s *Service) UnregisterSource(id string) {
 	}
 }
 
-// ObserveAdvertisements enqueues a batch of observations without blocking. When the queue is
-// full the batch is dropped and counted rather than stalling the source's session. The name
-// avoids colliding with the ESPHome sink's Observe, which carries a different payload.
-//
-// Drops are counted once per rejected batch rather than once per packet: the purpose is to make
-// a saturated queue visible, and taking the service mutex per packet on a hot path would make
-// saturation worse. The loop stops at the first rejection, so a burst cannot thrash it.
+// ObserveAdvertisements folds a batch into the bounded coalescing buffer without blocking. Each
+// (source, identity) slot keeps the newest metadata, exact packet count and at most one bounded
+// RSSI window; the worker drains slots on the publish cadence. When the pending map is full a new
+// key is dropped and counted instead of stalling the source or growing memory (NH-06).
 func (s *Service) ObserveAdvertisements(_ context.Context, batch []model.Observation) error {
 	// Read once per batch rather than per observation: a batch is one device's delivery, so the
 	// answer cannot change meaningfully within it, and the check stays cheap on the hot path.
 	if !s.isActive() {
 		return nil
 	}
+	drops := 0
+	s.mutex.Lock()
+	now := s.clock.Now()
 	for _, observation := range batch {
-		select {
-		case s.queue <- observation:
-		default:
-			s.noteDroppedBatch(observation.Source)
-			if s.dropped != nil {
-				s.dropped()
+		if observation.Identity.Key == "" {
+			continue
+		}
+		at := observation.ObservedAt
+		if at.IsZero() {
+			at = now
+		}
+		key := pendingKey{
+			day:      at.UTC().Format(dayLayout),
+			source:   observation.Source,
+			identity: observation.Identity.Key,
+		}
+		entry, exists := s.pending[key]
+		if !exists && len(s.pending) >= s.pendingCap {
+			if state, ok := s.sources[observation.Source]; ok {
+				state.diagnostics.Dropped++
 			}
-			return nil
+			drops++
+			continue
+		}
+		if state, ok := s.sources[observation.Source]; ok {
+			state.diagnostics.Accepted++
+			if exists {
+				state.diagnostics.Coalesced++
+			}
+		}
+		if !exists {
+			entry = &pendingObservation{
+				key:      key,
+				medium:   observation.Medium,
+				identity: cloneIdentity(observation.Identity),
+				firstAt:  at,
+				lastAt:   at,
+			}
+			s.pending[key] = entry
+		} else {
+			enrichIdentity(&entry.identity, observation.Identity)
+			if at.Before(entry.firstAt) {
+				entry.firstAt = at
+			}
+			if at.After(entry.lastAt) {
+				entry.lastAt = at
+			}
+		}
+		entry.count++
+		if !ValidRSSI(float64(observation.RSSI)) {
+			continue
+		}
+		rssi := observation.RSSI
+		entry.samples = appendReading(entry.samples, rssi, at)
+		if !entry.hasRSSI || !at.Before(entry.latestAt) {
+			entry.latestRSSI = rssi
+			entry.latestAt = at
+			entry.hasRSSI = true
 		}
 	}
+	s.mutex.Unlock()
+	if drops > 0 && s.dropped != nil {
+		s.dropped()
+	}
 	return nil
+}
+
+// cloneIdentity returns an owned identity copy so pending entries cannot alias caller slices.
+func cloneIdentity(identity model.Identity) model.Identity {
+	copy := identity
+	if identity.ServiceUUIDs != nil {
+		copy.ServiceUUIDs = append([]string(nil), identity.ServiceUUIDs...)
+	}
+	return copy
+}
+
+// drainPending moves the current coalescing buffer out under the service lock and folds each
+// entry into aggregate state. Sorting keys keeps shutdown/test output deterministic.
+func (s *Service) drainPending() {
+	s.mutex.Lock()
+	if len(s.pending) == 0 {
+		s.mutex.Unlock()
+		return
+	}
+	entries := make([]*pendingObservation, 0, len(s.pending))
+	for _, entry := range s.pending {
+		entries = append(entries, entry)
+	}
+	s.pending = map[pendingKey]*pendingObservation{}
+	s.mutex.Unlock()
+	sort.Slice(entries, func(i, j int) bool {
+		if entries[i].key.day != entries[j].key.day {
+			return entries[i].key.day < entries[j].key.day
+		}
+		if entries[i].key.source != entries[j].key.source {
+			return entries[i].key.source < entries[j].key.source
+		}
+		return entries[i].key.identity < entries[j].key.identity
+	})
+	for _, entry := range entries {
+		s.recordPending(entry)
+	}
+}
+
+// recordPending converts one coalesced entry into the aggregate/evidence path.
+func (s *Service) recordPending(entry *pendingObservation) {
+	if entry == nil || entry.identity.Key == "" {
+		return
+	}
+	observation := model.Observation{
+		Source:          entry.key.source,
+		Medium:          entry.medium,
+		Identity:        entry.identity,
+		ObservedAt:      entry.lastAt,
+		Count:           entry.count,
+		FirstObservedAt: entry.firstAt,
+	}
+	if entry.hasRSSI {
+		observation.RSSI = entry.latestRSSI
+	}
+	if len(entry.samples) > 0 {
+		observation.Samples = make([]model.SignalSample, len(entry.samples))
+		for index, sample := range entry.samples {
+			observation.Samples[index] = model.SignalSample{RSSI: sample.RSSI, At: sample.At}
+		}
+	}
+	s.record(observation)
 }
 
 // Snapshot returns the current live view.
@@ -394,19 +567,6 @@ func (s *Service) Snapshot() model.Snapshot {
 // disabling observation must take effect on the next batch, not on the next publish tick.
 func (s *Service) isActive() bool {
 	return s.active == nil || s.active()
-}
-
-// noteDroppedBatch increments the drop counter for one source once. Attribution keeps a
-// saturated queue visible per device instead of as an unattributed global number.
-func (s *Service) noteDroppedBatch(source string) {
-	if source == "" {
-		return
-	}
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	if state, ok := s.sources[source]; ok {
-		state.diagnostics.Dropped++
-	}
 }
 
 // Start launches the aggregation worker. It returns immediately; call Wait to observe shutdown.
@@ -460,49 +620,71 @@ func (s *Service) run(ctx context.Context) {
 	for {
 		select {
 		case <-ctx.Done():
+			// Preserve observations already accepted into the coalescing buffer before shutdown;
+			// the pending map is bounded so this drain cannot spin.
+			s.drainPending()
 			return
-		case observation := <-s.queue:
-			s.record(observation)
 		case <-ticker.C:
+			s.drainPending()
 			s.flush()
 		}
 	}
 }
 
-// record folds one observation into the aggregate state.
+// record folds one observation into the aggregate state (or the anonymous rotating summary).
 func (s *Service) record(observation model.Observation) {
 	if observation.Identity.Key == "" {
 		return
 	}
-	// Accumulate evidence for later classification. Done on this worker so accumulation is
-	// serialised with aggregation, and before the mutex because the recorder has its own queue and
-	// must never be reached while holding this lock.
-	if s.recorder != nil {
+	// Accumulate evidence only for re-identifiable stable devices and only on the worker, before
+	// taking the service mutex: the recorder has its own queue and must not be called under it.
+	if observation.Identity.Stable && s.recorder != nil {
 		s.recorder.Observe(observation)
 	}
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
+	s.applyObservationLocked(observation)
+}
 
+// applyObservationLocked folds one stable or rotating observation into service state. Caller
+// holds the service mutex.
+func (s *Service) applyObservationLocked(observation model.Observation) {
+	if observation.Identity.Key == "" {
+		return
+	}
 	seenAt := observation.ObservedAt
 	if seenAt.IsZero() {
 		seenAt = s.clock.Now()
 	}
+	if !observation.Identity.Stable {
+		s.recordUnidentifiedLocked(observation.Identity, seenAt)
+		return
+	}
+	firstAt := seenAt
+	if !observation.FirstObservedAt.IsZero() && observation.FirstObservedAt.Before(firstAt) {
+		firstAt = observation.FirstObservedAt
+	}
 	current, ok := s.aggregates[observation.Identity.Key]
 	if !ok {
 		current = &aggregate{
-			identity:  observation.Identity,
-			firstSeen: seenAt,
+			identity:  cloneIdentity(observation.Identity),
+			firstSeen: firstAt,
 			sources:   map[string]*int{},
 			readings:  map[string][]rssiReading{},
 		}
 		s.aggregates[observation.Identity.Key] = current
-		if observation.Identity.Stable {
-			s.arrivals++
-		}
+		s.arrivals++
 	} else {
 		enrichIdentity(&current.identity, observation.Identity)
+		if firstAt.Before(current.firstSeen) {
+			current.firstSeen = firstAt
+		}
 	}
-	current.packets++
+	count := observation.Count
+	if count == 0 {
+		count = 1
+	}
+	current.packets += count
 	if seenAt.After(current.lastSeen) {
 		current.lastSeen = seenAt
 	}
@@ -516,36 +698,78 @@ func (s *Service) record(observation model.Observation) {
 			current.identity.LabelComplete = observation.Identity.LabelComplete
 		}
 	}
-	// A distinct allocation per source reading. Assigning `&observation.RSSI` would alias the
-	// observation, which the caller may reuse for its next entry — a genuine hazard with batch
-	// decoders that decode into a reused struct.
-	rssi := observation.RSSI
 
+	samples := observation.Samples
+	if len(samples) == 0 && ValidRSSI(float64(observation.RSSI)) {
+		samples = []model.SignalSample{{RSSI: observation.RSSI, At: seenAt}}
+	}
 	// Missing/out-of-range RSSI (0, -127, outside the shared bounds) means the source could not
 	// measure the signal, not "zero dBm". The packet still counts for presence, but no source
 	// reading or signal window is updated.
-	if !ValidRSSI(float64(observation.RSSI)) {
+	if len(samples) == 0 {
 		current.primary = s.strongestSource(current.sources, current.readings, current.primary, s.clock.Now())
 		return
 	}
-	timestamp := seenAt
-	if current.lastSignalAt == nil || timestamp.After(*current.lastSignalAt) {
-		current.lastSignalAt = &timestamp
-	}
-	current.sources[observation.Source] = &rssi
+	for _, sample := range samples {
+		if !ValidRSSI(float64(sample.RSSI)) {
+			continue
+		}
+		at := sample.At
+		if at.IsZero() {
+			at = seenAt
+		}
+		// A distinct allocation per source reading. Aliasing an observation/caller value would
+		// make later decoding reuse silently rewrite this reading.
+		rssi := sample.RSSI
+		timestamp := at
+		if current.lastSignalAt == nil || timestamp.After(*current.lastSignalAt) {
+			current.lastSignalAt = &timestamp
+		}
+		current.sources[observation.Source] = &rssi
 
-	// Feed this source's own window, then re-decide which source describes the device.
-	//
-	// "Strongest wins" rather than averaging: with two proxies at different distances the nearer one
-	// hears the device better and gives the truer distance. Averaging would produce a number matching
-	// neither antenna, and a device moving towards one proxy would appear to move half as much.
-	current.readings[observation.Source] = appendReading(current.readings[observation.Source], rssi, seenAt)
-	current.primary = s.strongestSource(current.sources, current.readings, current.primary, s.clock.Now())
-	if current.primary == observation.Source {
-		// RSSI tracks the most recent reading, not a lifetime maximum: a device that moves away must
-		// appear further, and a high-water mark would freeze its distance at its closest point.
-		current.rssi = &rssi
+		// Feed this source's own window, then re-decide which source describes the device.
+		//
+		// "Strongest wins" rather than averaging: with two proxies at different distances the nearer one
+		// hears the device better and gives the truer distance. Averaging would produce a number matching
+		// neither antenna, and a device moving towards one proxy would appear to move half as much.
+		current.readings[observation.Source] = appendReading(current.readings[observation.Source], rssi, at)
+		current.primary = s.strongestSource(current.sources, current.readings, current.primary, s.clock.Now())
+		if current.primary == observation.Source {
+			// RSSI tracks the most recent reading, not a lifetime maximum: a device that moves away must
+			// appear further, and a high-water mark would freeze its distance at its closest point.
+			latest := rssi
+			current.rssi = &latest
+		}
 	}
+}
+
+// recordUnidentifiedLocked updates the bounded anonymous rotating-advertiser window. Caller
+// holds the service mutex. No decision, evidence, classification, range or persisted state is
+// keyed by these identities; only the count/groups and expiry are retained for the session.
+func (s *Service) recordUnidentifiedLocked(identity model.Identity, seenAt time.Time) {
+	if s.unidentified == nil {
+		s.unidentified = map[string]unidentifiedIdentity{}
+	}
+	existing, ok := s.unidentified[identity.Key]
+	if !ok && len(s.unidentified) >= maxUnidentifiedIdentities {
+		return
+	}
+	if !ok {
+		existing = unidentifiedIdentity{vendor: identity.Vendor, vendorName: identity.VendorName, deviceType: identity.DeviceType}
+	}
+	if existing.vendorName == "" {
+		existing.vendorName = identity.VendorName
+	}
+	if existing.deviceType == "" {
+		existing.deviceType = identity.DeviceType
+	}
+	if existing.vendor == 0 {
+		existing.vendor = identity.Vendor
+	}
+	if seenAt.After(existing.lastSeen) {
+		existing.lastSeen = seenAt
+	}
+	s.unidentified[identity.Key] = existing
 }
 
 // enrichIdentity fills missing metadata on an existing aggregate from a later packet.
@@ -560,9 +784,6 @@ func enrichIdentity(current *model.Identity, incoming model.Identity) {
 	}
 	if current.DeviceType == "" && incoming.DeviceType != "" {
 		current.DeviceType = incoming.DeviceType
-	}
-	if current.Family == "" && incoming.Family != "" {
-		current.Family = incoming.Family
 	}
 	// A later complete-name packet upgrades an earlier shortened split-frame name. The operator's
 	// saved label lives in settings and overrides this advertised label at render time.
@@ -668,6 +889,11 @@ func (s *Service) flush() {
 	closed := s.observing && !observing
 	s.observing = observing
 	if closed {
+		// Accepted but not yet drained observations belong to the closed stream; drop them with
+		// the rest of the live state instead of folding them into a cleared snapshot.
+		if len(s.pending) > 0 {
+			s.pending = map[pendingKey]*pendingObservation{}
+		}
 		// Nobody wants this data any more. Keeping the observation itself would let the last census
 		// be republished — or re-read by a stale consumer — as if a radio that is no longer being
 		// read were still describing the room. Clearing is the difference between "not observing"
@@ -681,12 +907,18 @@ func (s *Service) flush() {
 		// never resumed, and a silent source became indistinguishable from an absent one. Their
 		// counters freeze on their own, because RecordSourceActivity honours the same gate.
 		s.aggregates = map[string]*aggregate{}
+		s.unidentified = map[string]unidentifiedIdentity{}
 		s.classified = map[string]model.ClassificationView{}
 		s.arrivals = 0
 	}
 	for key, current := range s.aggregates {
 		if now.Sub(current.lastSeen) > s.staleAfter {
 			delete(s.aggregates, key)
+		}
+	}
+	for key, count := range s.unidentified {
+		if now.Sub(count.lastSeen) > s.staleAfter {
+			delete(s.unidentified, key)
 		}
 	}
 	// Collect the identities whose evidence is stale in the cache, then release the lock before
@@ -696,12 +928,8 @@ func (s *Service) flush() {
 	var pending []classificationTarget
 	if due {
 		pending = make([]classificationTarget, 0, len(s.aggregates))
-		for key, current := range s.aggregates {
-			pending = append(pending, classificationTarget{
-				key:        key,
-				summaryKey: summaryKeyFor(current.identity),
-				stable:     current.identity.Stable,
-			})
+		for key := range s.aggregates {
+			pending = append(pending, classificationTarget{key: key, summaryKey: key, stable: true})
 		}
 	}
 	s.mutex.Unlock()
@@ -756,10 +984,12 @@ func (s *Service) rebuild(now time.Time) (model.Snapshot, string) {
 // snapshotLocked builds the renderable snapshot. The caller holds the mutex.
 func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 	snapshot := model.Snapshot{
-		At:        now,
-		Arrivals:  s.arrivals,
-		Observing: s.observing,
-		Sources:   make([]model.SourceDescriptor, 0, len(s.sources)),
+		At:           now,
+		Arrivals:     s.arrivals,
+		Observing:    s.observing,
+		Sources:      make([]model.SourceDescriptor, 0, len(s.sources)),
+		Unidentified: s.unidentifiedSummaryLocked(),
+		Calibration:  s.activeCalibration(),
 	}
 	sourceIDs := make([]string, 0, len(s.sources))
 	for id := range s.sources {
@@ -784,6 +1014,9 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 
 	visible := make([]*aggregate, 0, len(s.aggregates))
 	for _, current := range s.aggregates {
+		if !current.identity.Stable {
+			continue
+		}
 		if decisionFor(current.identity, decisions).Decision == settings.DecisionIgnored {
 			continue
 		}
@@ -815,24 +1048,24 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 		}
 		summaryKey := summaryKeyFor(current.identity)
 		view := model.IdentityView{
-			Key:          current.identity.Key,
-			Kind:         current.identity.Kind,
-			Vendor:       current.identity.Vendor,
-			VendorName:   current.identity.VendorName,
-			DeviceType:   current.identity.DeviceType,
-			ServiceUUIDs: append([]string(nil), current.identity.ServiceUUIDs...),
-			Appearance:   current.identity.Appearance,
-			AppleType:    current.identity.AppleType,
-			Family:       current.identity.Family,
-			SummaryKey:   summaryKey,
-			Stable:       current.identity.Stable,
-			Decision:     string(decision),
-			FirstSeen:    current.firstSeen,
-			LastSeen:     current.lastSeen,
-			Packets:      current.packets,
-			RSSI:         current.rssi,
-			LastSignalAt: current.lastSignalAt,
-			Sources:      sourceReadings(current.sources),
+			Key:           current.identity.Key,
+			Kind:          current.identity.Kind,
+			Vendor:        current.identity.Vendor,
+			VendorName:    current.identity.VendorName,
+			DeviceType:    current.identity.DeviceType,
+			ServiceUUIDs:  append([]string(nil), current.identity.ServiceUUIDs...),
+			Appearance:    current.identity.Appearance,
+			AppleType:     current.identity.AppleType,
+			SummaryKey:    summaryKey,
+			Stable:        current.identity.Stable,
+			Decision:      string(decision),
+			FirstSeen:     current.firstSeen,
+			LastSeen:      current.lastSeen,
+			Packets:       current.packets,
+			RSSI:          current.rssi,
+			LastSignalAt:  current.lastSignalAt,
+			PrimarySource: current.primary,
+			Sources:       sourceReadings(current.sources),
 		}
 		// The trend describes the primary source's window, so the arrow and the distance agree: both
 		// answer "how is this device moving relative to the antenna that hears it best".
@@ -859,14 +1092,54 @@ func (s *Service) snapshotLocked(now time.Time) model.Snapshot {
 	return snapshot
 }
 
-// decisionFor resolves the operator decision for an identity. Rotating identities use their
-// family decision key first so a triage decision survives address rotation; stable identities
-// and older per-key decisions fall back to the identity key.
+// decisionFor resolves the operator decision for a stable identity by its own key only. Legacy
+// family-scoped decisions are never applied to unrelated devices.
 func decisionFor(identity model.Identity, decisions map[string]settings.ObservationIdentity) settings.ObservationIdentity {
-	if decision, ok := decisions[summaryKeyFor(identity)]; ok {
-		return decision
-	}
 	return decisions[identity.Key]
+}
+
+// unidentifiedSummaryLocked renders the bounded anonymous rotating-advertiser summary. Caller
+// holds the service mutex.
+func (s *Service) unidentifiedSummaryLocked() model.UnidentifiedSummary {
+	summary := model.UnidentifiedSummary{
+		Count:  len(s.unidentified),
+		Groups: make([]model.UnidentifiedGroup, 0),
+	}
+	if len(s.unidentified) == 0 {
+		return summary
+	}
+	type groupKey struct {
+		vendor     uint16
+		vendorName string
+		deviceType string
+	}
+	counts := make(map[groupKey]int)
+	for _, identity := range s.unidentified {
+		counts[groupKey{vendor: identity.vendor, vendorName: identity.vendorName, deviceType: identity.deviceType}]++
+	}
+	groups := make([]model.UnidentifiedGroup, 0, len(counts))
+	for key, count := range counts {
+		groups = append(groups, model.UnidentifiedGroup{
+			Vendor: key.vendor, VendorName: key.vendorName, DeviceType: key.deviceType, Count: count,
+		})
+	}
+	sort.Slice(groups, func(i, j int) bool {
+		if groups[i].Count != groups[j].Count {
+			return groups[i].Count > groups[j].Count
+		}
+		if groups[i].VendorName != groups[j].VendorName {
+			return groups[i].VendorName < groups[j].VendorName
+		}
+		if groups[i].DeviceType != groups[j].DeviceType {
+			return groups[i].DeviceType < groups[j].DeviceType
+		}
+		return groups[i].Vendor < groups[j].Vendor
+	})
+	if len(groups) > maxUnidentifiedGroups {
+		groups = groups[:maxUnidentifiedGroups]
+	}
+	summary.Groups = groups
+	return summary
 }
 
 // provisionalLocked renders the first-packet pre-filter for one identity. Caller holds the mutex.
@@ -912,8 +1185,7 @@ func (s *Service) strongestRSSILocked() int {
 	return strongest
 }
 
-// classificationTarget is one live identity that needs its stored evidence re-read.
-// summaryKey is the family key for rotating identities and the identity key for stable ones.
+// classificationTarget is one live stable identity that needs its stored evidence re-read.
 type classificationTarget struct {
 	key        string
 	summaryKey string
@@ -927,6 +1199,20 @@ type classificationTarget struct {
 // which is the one thing this service must never do.
 func (s *Service) refreshClassifications(targets []classificationTarget) {
 	if s.history == nil {
+		return
+	}
+	stableTargets := make([]classificationTarget, 0, len(targets))
+	for _, target := range targets {
+		if target.stable {
+			stableTargets = append(stableTargets, target)
+		}
+	}
+	targets = stableTargets
+	if len(targets) == 0 {
+		s.mutex.Lock()
+		s.classified = map[string]model.ClassificationView{}
+		s.lastClassify = s.clock.Now()
+		s.mutex.Unlock()
 		return
 	}
 
@@ -944,8 +1230,6 @@ func (s *Service) refreshClassifications(targets []classificationTarget) {
 	seen := make(map[string]struct{}, len(targets))
 	for _, target := range targets {
 		if _, duplicate := seen[target.summaryKey]; duplicate {
-			// Several rotating addresses can be live for one family at once. Evidence,
-			// hysteresis and transitions belong to the family key, so process it once.
 			continue
 		}
 		seen[target.summaryKey] = struct{}{}
@@ -980,7 +1264,7 @@ func (s *Service) refreshClassifications(targets []classificationTarget) {
 		}
 		result := classifyWithPreviousAndReference(summaries, now, referenceRSSI, previousClassified)
 		if cached, ok := previous[target.summaryKey]; ok && cached.Class != result.Class &&
-			shouldRecordTransition(cached.Class, result.Class) {
+			shouldRecordTransition(cached.Class, result.Class) && target.stable {
 			changes = append(changes, model.Transition{
 				Key:    target.summaryKey,
 				Day:    now.UTC().Format(dayLayout),
@@ -1123,8 +1407,22 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 		if telemetry {
 			signature = appendUint64(signature, source.Diagnostics.Advertisements)
 			signature = appendUint64(signature, source.Diagnostics.Decoded)
+			signature = appendUint64(signature, source.Diagnostics.Accepted)
+			signature = appendUint64(signature, source.Diagnostics.Coalesced)
 			signature = appendUint64(signature, source.Diagnostics.Dropped)
 		}
+	}
+	// Calibration affects displayed range bands, so a saved/reset setting must publish even
+	// when no observation arrived. Unidentified summaries change on rotating traffic alone.
+	signature = appendCalibrationSignature(signature, snapshot.Calibration)
+	signature = appendUint64(signature, uint64(snapshot.Unidentified.Count))
+	for _, group := range snapshot.Unidentified.Groups {
+		signature = appendUint64(signature, uint64(group.Vendor))
+		signature = append(signature, group.VendorName...)
+		signature = append(signature, 0)
+		signature = append(signature, group.DeviceType...)
+		signature = append(signature, 0)
+		signature = appendUint64(signature, uint64(group.Count))
 	}
 	if !telemetry {
 		// Without counter bytes, separate the source IDs from the identity keys so two
@@ -1147,9 +1445,7 @@ func snapshotSignature(snapshot model.Snapshot, telemetry bool) string {
 		signature = append(signature, 0)
 		signature = appendUint64(signature, uint64(identity.Appearance))
 		signature = append(signature, identity.AppleType)
-		signature = append(signature, identity.Family...)
-		signature = append(signature, 0)
-		signature = append(signature, identity.SummaryKey...)
+		signature = append(signature, identity.PrimarySource...)
 		signature = append(signature, 0)
 		if telemetry {
 			signature = appendUint64(signature, identity.Packets)
@@ -1220,6 +1516,22 @@ func (s *Service) classificationProgressLocked(now time.Time) model.Classificati
 		}
 	}
 	return progress
+}
+
+// appendCalibrationSignature encodes the active range calibration deterministically. It uses
+// fixed-precision decimal components so NaN/Inf cannot alias and float formatting is stable.
+func appendCalibrationSignature(signature []byte, calibration model.RangeCalibrationConfig) []byte {
+	signature = appendUint64(signature, uint64(int64(math.Round(calibration.TxPowerAt1m*1000))+100000))
+	signature = appendUint64(signature, uint64(int64(math.Round(calibration.PathLossExponent*1000))+100000))
+	ids := calibration.SourceIDs()
+	signature = appendUint64(signature, uint64(len(ids)))
+	for _, id := range ids {
+		signature = append(signature, id...)
+		signature = append(signature, 0)
+		offset := calibration.ReceiverOffsets[id]
+		signature = appendUint64(signature, uint64(int64(math.Round(offset*1000))+100000))
+	}
+	return signature
 }
 
 // appendClassification adds a classification to a render signature.
