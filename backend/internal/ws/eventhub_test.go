@@ -913,6 +913,70 @@ func TestSaveAssistantConfigMessage(t *testing.T) {
 	}
 }
 
+func TestObservationCalibrationMessagesDispatchAndReject(t *testing.T) {
+	wsHub := ws.NewWsHub()
+	wsHub.Start()
+	defer func() { _ = wsHub.Close() }()
+
+	saved := 0
+	reset := 0
+	wsHub.OnSaveObservationCalibration(func(payload interface{}) error {
+		fields, ok := payload.(map[string]interface{})
+		if !ok {
+			return errors.New("invalid calibration payload")
+		}
+		if fields["pathLossExponent"] == float64(0) {
+			return errors.New("invalid calibration")
+		}
+		saved++
+		return nil
+	})
+	wsHub.OnResetObservationCalibration(func() error {
+		reset++
+		return nil
+	})
+
+	h := api.NewWsHandler(wsHub)
+	s, wsConn := NewTestWsServer(t, h)
+	defer s.Close()
+	defer func() { _ = wsConn.Close() }()
+
+	send := func(eventType string, payload map[string]interface{}) string {
+		t.Helper()
+		message, err := (&ws.EventMessage{Type: eventType, Payload: payload}).MarshalJSON()
+		if err != nil {
+			t.Fatal(err)
+		}
+		SendMessage(t, wsConn, message)
+		var reply ws.EventMessage
+		_, raw, err := wsConn.ReadMessage()
+		if err != nil {
+			t.Fatalf("read reply: %v", err)
+		}
+		if err := json.Unmarshal(raw, &reply); err != nil {
+			t.Fatalf("decode reply: %v", err)
+		}
+		return reply.Type
+	}
+
+	if got := send(ws.SaveObservationCalibration, map[string]interface{}{
+		"txPowerAt1m": -60.0, "pathLossExponent": 2.6,
+	}); got != ws.OperationSuccess {
+		t.Fatalf("save reply = %q, want %q", got, ws.OperationSuccess)
+	}
+	if got := send(ws.ResetObservationCalibration, map[string]interface{}{}); got != ws.OperationSuccess {
+		t.Fatalf("reset reply = %q, want %q", got, ws.OperationSuccess)
+	}
+	if got := send(ws.SaveObservationCalibration, map[string]interface{}{
+		"txPowerAt1m": -60.0, "pathLossExponent": 0.0,
+	}); got != ws.OperationFailed {
+		t.Fatalf("invalid save reply = %q, want %q", got, ws.OperationFailed)
+	}
+	if saved != 1 || reset != 1 {
+		t.Fatalf("saved/reset calls = %d/%d, want 1/1", saved, reset)
+	}
+}
+
 func TestSaveDeviceConfigOverridesMessage(t *testing.T) {
 
 	inputAppConfig := createAppconfig()

@@ -1,6 +1,6 @@
 # Spec: Working one-proxy BLE detection, identity and range
 
-ID: 127 | Status: Draft — Phase 0 + one-proxy detection/range/UI implemented locally; map deferred | Owner: agent draft for maintainer review | Updated: 2026-12-18
+ID: 127 | Status: Draft — Phase 0 + one-proxy detection/range/UI + T011 calibration/stable-only/coalescing implemented locally; map deferred | Owner: agent draft for maintainer review | Updated: 2026-12-19
 Constitution: 1.0.0 (Proposed) | Components: both (backend + frontend)
 Follows: [064](../064-wireless-observations/spec.md),
 [065](../065-observation-classification/spec.md),

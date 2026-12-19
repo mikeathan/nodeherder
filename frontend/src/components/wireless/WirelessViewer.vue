@@ -2,6 +2,7 @@
   import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
   import { store } from '@/store';
   import type {
+    ObservationCalibrationView,
     ObservationDecision,
     ObservationSourceDescriptor,
   } from '@/types/observations.type';
@@ -28,8 +29,10 @@
   import ObservationFilters from './ObservationFilters.vue';
   import ObservationGroupList from './ObservationGroupList.vue';
   import ObservationFocus from './ObservationFocus.vue';
+  import ObservationCalibrationEditor from './ObservationCalibrationEditor.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import { OBSERVATION_PROVIDER_KEY } from '@/domain/integrations/observation';
+  import { formatWithUnit } from '@/utils/units';
   import { RouteName } from '@/types/router';
 
   const snapshot = computed(() => store.getters['observations/snapshot']);
@@ -55,6 +58,9 @@
     sortMode,
     stableIdentities,
     unidentified,
+    calibration,
+    ranges,
+    rangeFor,
     now,
     paused,
     togglePause,
@@ -79,6 +85,58 @@
   const observing = computed(() => snapshot.value?.observing !== false);
   const truncated = computed(() => snapshot.value?.truncated === true);
   const sources = computed<ObservationSourceDescriptor[]>(() => snapshot.value?.sources ?? []);
+  const calibrationPending = ref(false);
+  const activeCalibration = computed(() => ({
+    txPowerAt1m: calibration.value?.txPowerAt1m ?? DEFAULT_TX_POWER_AT_1M,
+    pathLossExponent: calibration.value?.pathLossExponent ?? DEFAULT_PATH_LOSS_EXPONENT,
+    receiverOffsets: calibration.value?.receiverOffsets ?? {},
+  }));
+  const selectedRange = computed(() => {
+    const identity = selected.value;
+    if (!identity) return null;
+    return (
+      rangeFor(identity) ?? {
+        band: 'unknown' as const,
+        label: RANGE_BAND_LABELS.unknown,
+        interval: null,
+        centerMetres: null,
+        samples: 0,
+        stale: false,
+        usable: false,
+        explanation: '',
+      }
+    );
+  });
+
+  function sourceOffset(id: string): number {
+    return activeCalibration.value.receiverOffsets[id] ?? DEFAULT_RX_OFFSET_DB;
+  }
+
+  const txPowerText = computed(() =>
+    formatWithUnit(activeCalibration.value.txPowerAt1m, 'dBm', { digits: 1 }),
+  );
+
+  function sourceOffsetText(id: string): string {
+    return formatWithUnit(sourceOffset(id), 'dB', { digits: 1 });
+  }
+
+  function saveCalibration(payload: ObservationCalibrationView): void {
+    calibrationPending.value = true;
+    void store
+      .dispatch('ws/request', { event: 'saveObservationCalibration', message: payload })
+      .finally(() => {
+        calibrationPending.value = false;
+      });
+  }
+
+  function resetCalibration(): void {
+    calibrationPending.value = true;
+    void store
+      .dispatch('ws/request', { event: 'resetObservationCalibration', message: {} })
+      .finally(() => {
+        calibrationPending.value = false;
+      });
+  }
   const silentSources = computed(() => sources.value.filter(sourceIsSilent));
   const rejectedSources = computed(() =>
     sources.value.filter((source) => sourceDiagnostic(source) === 'subscription_rejected'),
@@ -244,6 +302,8 @@
               <div class="wireless-viewer__counters">
                 <div><b>{{ source.diagnostics?.advertisements ?? 0 }}</b><span>Raw advertisements</span></div>
                 <div><b>{{ source.diagnostics?.decoded ?? 0 }}</b><span>Decoded identities</span></div>
+                <div><b>{{ source.diagnostics?.accepted ?? 0 }}</b><span>Accepted</span></div>
+                <div><b>{{ source.diagnostics?.coalesced ?? 0 }}</b><span>Coalesced</span></div>
                 <div><b>{{ source.diagnostics?.dropped ?? 0 }}</b><span>Dropped</span></div>
               </div>
               <p class="wireless-viewer__caption">
@@ -256,17 +316,28 @@
               </p>
             </div>
             <div>
-              <span class="wireless-viewer__detail-label">Signal model · shared calibration</span>
+              <span class="wireless-viewer__detail-label">Signal model · saved calibration</span>
               <dl class="wireless-viewer__calibration">
-                <div><dt>TX power @ 1 m</dt><dd>{{ DEFAULT_TX_POWER_AT_1M }} dBm</dd></div>
-                <div><dt>Path-loss exponent</dt><dd>{{ DEFAULT_PATH_LOSS_EXPONENT }}</dd></div>
-                <div><dt>Receiver offset</dt><dd>{{ DEFAULT_RX_OFFSET_DB }} dB</dd></div>
+                <div><dt>TX power @ 1 m</dt><dd>{{ txPowerText }}</dd></div>
+                <div><dt>Path-loss exponent</dt><dd>{{ activeCalibration.pathLossExponent }}</dd></div>
+                <div><dt>Receiver offset</dt><dd>{{ sourceOffsetText(source.id) }}</dd></div>
                 <div><dt>Range mapping</dt><dd>{{ RANGE_BAND_LABELS.near }} · {{ RANGE_BAND_LABELS.mid }} · {{ RANGE_BAND_LABELS.far }}</dd></div>
               </dl>
             </div>
           </div>
         </div>
       </section>
+
+      <details class="wireless-viewer__calibration-editor">
+        <summary>Range calibration</summary>
+        <ObservationCalibrationEditor
+          :calibration="calibration"
+          :sources="sources"
+          :pending="calibrationPending"
+          @save="saveCalibration"
+          @reset="resetCalibration"
+        />
+      </details>
 
       <p v-if="rejectedSources.length > 0" class="wireless-viewer__notice is-danger" role="status">
         ESPHome rejected the advertisement subscription for
@@ -297,7 +368,7 @@
       </p>
 
       <section
-        v-if="selected"
+        v-if="selected && selectedRange"
         ref="detailPane"
         class="wireless-viewer__detail"
         aria-label="Device detail"
@@ -305,7 +376,9 @@
       >
         <ObservationFocus
           :identity="selected"
-          :pending="pending.has(selected.summaryKey || selected.key)"
+          :range="selectedRange"
+          :calibration="calibration"
+          :pending="pending.has(selected.key)"
           :now="now"
           @decide="decide"
           @label="saveLabel"
@@ -374,6 +447,7 @@
           </div>
           <ObservationGroupList
             :groups="grouped"
+            :ranges="ranges"
             :pending="pending"
             :now="now"
             :empty-message="emptyMessage"
@@ -475,6 +549,19 @@
     display: flex;
     flex-direction: column;
     gap: 0.4rem;
+  }
+
+  .wireless-viewer__calibration-editor {
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-m);
+    background: var(--nh-surface);
+  }
+
+  .wireless-viewer__calibration-editor > summary {
+    cursor: pointer;
+    padding: 0.55rem 0.7rem;
+    font-size: 0.78rem;
+    font-weight: 600;
   }
 
   .wireless-viewer__source {

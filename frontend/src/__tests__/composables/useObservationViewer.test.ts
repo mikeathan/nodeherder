@@ -183,6 +183,73 @@ describe('useObservationViewer', () => {
     ]);
   });
 
+  test('prefers the backend anonymous unidentified summary over listing rotating identities', () => {
+    const state = ref({
+      ...snapshot([identity('addr:stable')]),
+      unidentified: {
+        count: 5,
+        groups: [{ vendor: 0x004c, vendorName: 'Apple', deviceType: 'phone', count: 5 }],
+      },
+    });
+    const viewer = createViewer(() => state.value);
+
+    expect(viewer.unidentified.value).toEqual({
+      count: 5,
+      groups: [{ label: 'Apple · Phone / tablet', count: 5 }],
+    });
+  });
+
+  test('applies saved calibration and resets hysteresis memory when calibration changes', () => {
+    const key = 'addr:aa:bb:cc:dd:ee:01';
+    const fresh = () => new Date().toISOString();
+    const build = (calibration: ObservationSnapshot['calibration']) => ({
+      ...snapshot([
+        identity(key, {
+          primarySource: 'hall',
+          sources: [{ id: 'hall', rssi: -68 }],
+          rssiSmoothed: -68,
+          signal: [-68, -68, -68],
+          lastSeen: fresh(),
+        }),
+      ]),
+      calibration,
+    });
+    const state = ref<ObservationSnapshot>(build({ txPowerAt1m: -59, pathLossExponent: 2.5, receiverOffsets: { hall: 5 } }));
+    const viewer = createViewer(() => state.value);
+    // Offset +5 turns -68 into -63 normalized, close enough for the near band.
+    expect(viewer.rangeFor(viewer.visible.value[0]!)?.band).toBe('near');
+
+    // A calibration change is applied immediately: without the +5 offset -68 dBm is ~2.29 m (mid).
+    state.value = build({ txPowerAt1m: -59, pathLossExponent: 2.5 });
+    expect(viewer.rangeFor(viewer.visible.value[0]!)?.band).toBe('mid');
+  });
+
+  test('holds the incumbent band inside the hysteresis margin and switches beyond it', () => {
+    const key = 'addr:aa:bb:cc:dd:ee:01';
+    const fresh = () => new Date().toISOString();
+    const build = (rssi: number) =>
+      snapshot([
+        identity(key, {
+          primarySource: 'hall',
+          sources: [{ id: 'hall', rssi }],
+          rssiSmoothed: rssi,
+          signal: [rssi, rssi, rssi],
+          lastSeen: fresh(),
+        }),
+      ]);
+    const state = ref<ObservationSnapshot>(build(-63));
+    const viewer = createViewer(() => state.value);
+    expect(viewer.rangeFor(viewer.visible.value[0]!)?.band).toBe('near');
+
+    // -68 dBm at defaults is ~2.04 m (raw mid) but inside the near hysteresis margin.
+    state.value = build(-68);
+    expect(viewer.rangeFor(viewer.visible.value[0]!)?.band).toBe('near');
+
+    // -72 dBm clears the boundary margin and switches the band.
+    state.value = build(-72);
+    expect(viewer.rangeFor(viewer.visible.value[0]!)?.band).toBe('mid');
+  });
+
   test('range-band filter uses coarse single-receiver bands', () => {
     const state = ref(
       snapshot([

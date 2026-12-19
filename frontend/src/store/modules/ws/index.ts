@@ -47,6 +47,8 @@ const replyTypes: Readonly<Record<string, readonly string[]>> = {
   deleteDeviceConfigOverride: operationAck,
   saveObservationIdentity: operationAck,
   deleteObservationIdentity: operationAck,
+  saveObservationCalibration: operationAck,
+  resetObservationCalibration: operationAck,
   saveDeviceConfigDefaults: operationAck,
   saveHistoryConfig: operationAck,
   saveHubSettings: ['appConfig', 'operationFailed'],
@@ -63,7 +65,13 @@ const requestTimeoutMs = 30_000;
 /** Bounds untrusted-reply memory; the oldest pending request is evicted first. */
 const maxPendingRequests = 128;
 
-type PendingRequest = { expected: readonly string[]; timer: Timer; event: string; automationId?: string };
+type PendingRequest = {
+  expected: readonly string[];
+  timer: Timer;
+  event: string;
+  automationId?: string;
+  resolve?: (success: boolean) => void;
+};
 // Pending replies are transport bookkeeping, so they follow the module instance like the
 // reconnect resources and never enter Vuex state.
 const pendingByState = new WeakMap<WSClientState, Map<string, PendingRequest>>();
@@ -77,11 +85,19 @@ function pendingRequests(state: WSClientState): Map<string, PendingRequest> {
   return current;
 }
 
-function releaseRequest(pending: Map<string, PendingRequest>, id: string) {
+function resolveRequest(entry: PendingRequest, success: boolean) {
+  const resolve = entry.resolve;
+  if (!resolve) return;
+  entry.resolve = undefined;
+  resolve(success);
+}
+
+function releaseRequest(pending: Map<string, PendingRequest>, id: string, success = false) {
   const entry = pending.get(id);
   if (!entry) return;
   clearTimeout(entry.timer);
   pending.delete(id);
+  resolveRequest(entry, success);
 }
 
 /**
@@ -89,12 +105,18 @@ function releaseRequest(pending: Map<string, PendingRequest>, id: string) {
  * still reports connected raises one error after 30 s (spec 076 AC-09); a request lost to a
  * disconnect is released silently because the reconnect snapshot reloads the state.
  */
-function trackRequest(context: Context, id: string, event: string, message: unknown) {
+function trackRequest(
+  context: Context,
+  id: string,
+  event: string,
+  message: unknown,
+  resolve?: (success: boolean) => void,
+) {
   if (!trackedRequests.has(event)) return;
   const pending = pendingRequests(context.state);
   if (pending.size >= maxPendingRequests) {
     const oldest = pending.keys().next().value;
-    if (oldest !== undefined) releaseRequest(pending, oldest);
+    if (oldest !== undefined) releaseRequest(pending, oldest, false);
   }
   const automationId =
     message && typeof message === 'object' && 'automationId' in message && typeof (message as { automationId?: unknown }).automationId === 'string'
@@ -103,6 +125,7 @@ function trackRequest(context: Context, id: string, event: string, message: unkn
   const timer = setTimeout(() => {
     const entry = pending.get(id);
     if (!entry || !pending.delete(id)) return;
+    resolveRequest(entry, false);
     if (entry.event === 'loadAutomationHistory' && entry.automationId) {
       const text = context.state.connectionStatus === 'connected'
         ? 'The hub did not answer the history request in time. Try again.'
@@ -113,7 +136,7 @@ function trackRequest(context: Context, id: string, event: string, message: unkn
       context.dispatch('alerts/showError', `The hub did not answer the ${event} request in time. Try again.`, { root: true });
     }
   }, requestTimeoutMs);
-  pending.set(id, { expected: replyTypes[event] ?? [], timer, event, automationId });
+  pending.set(id, { expected: replyTypes[event] ?? [], timer, event, automationId, resolve });
 }
 
 /** Releases the matching pending request; an older hub that omits `replyTo` releases the
@@ -121,8 +144,9 @@ function trackRequest(context: Context, id: string, event: string, message: unkn
  * frame (a clear snapshot must not cancel an in-flight load timeout). */
 function settleRequest(context: Context, message: HubMessage) {
   const pending = pendingRequests(context.state);
+  const success = message.type !== 'operationFailed';
   if (message.replyTo) {
-    releaseRequest(pending, message.replyTo);
+    releaseRequest(pending, message.replyTo, success);
     return;
   }
   const candidates = [...pending.entries()].filter(([, entry]) => entry.expected.includes(message.type));
@@ -132,7 +156,7 @@ function settleRequest(context: Context, message: HubMessage) {
       : 'loadAutomationHistory')
     : undefined;
   const match = candidates.find(([, entry]) => entry.event === preferred) ?? candidates[0];
-  if (match) releaseRequest(pending, match[0]);
+  if (match) releaseRequest(pending, match[0], success);
 }
 
 /** Drop cached history and show the offline state for open dialogs on a lost hub. */
@@ -153,7 +177,7 @@ function clearPendingRequests(context: Context) {
       );
     }
   }
-  for (const id of [...pending.keys()]) releaseRequest(pending, id);
+  for (const id of [...pending.keys()]) releaseRequest(pending, id, false);
 }
 
 /** Maps a correlated failed history request to its bounded per-automation error state.
@@ -456,6 +480,31 @@ export const WSClientModule: Module<WSClientState, RootState> = {
         dispatch('alerts/showError', 'Not connected to the hub — the change was not sent. Try again once it reconnects.', { root: true });
       }
       return open;
+    },
+    /**
+     * Sends one tracked request and resolves when the hub answers its correlated envelope.
+     * Resolves false when the socket is closed, the hub reports `operationFailed`, the request
+     * times out, or the connection drops before an answer arrives. Callers use this when controls
+     * must stay pending until persistence is acknowledged rather than merely sent.
+     */
+    request(context, { event, message }): Promise<boolean> {
+      const { commit, dispatch, state } = context;
+      const open = state.socket?.readyState === WebSocket.OPEN;
+      const id = createUUID();
+      commit('sendMessage', { event, message, id });
+      if (!open) {
+        if (!isSilentWhenOffline(event)) {
+          dispatch('alerts/showError', 'Not connected to the hub — the change was not sent. Try again once it reconnects.', { root: true });
+        }
+        return Promise.resolve(false);
+      }
+      if (!trackedRequests.has(event)) {
+        trackRequest(context, id, event, message);
+        return Promise.resolve(true);
+      }
+      return new Promise<boolean>((resolve) => {
+        trackRequest(context, id, event, message, resolve);
+      });
     },
   },
 };

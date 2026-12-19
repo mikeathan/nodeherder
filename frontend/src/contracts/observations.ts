@@ -11,6 +11,7 @@ import {
   ObservationMedia,
   ObservationTrends,
   ObservationClasses,
+  type ObservationCalibrationView,
   type ObservationClassification,
   type ObservationClassificationProgress,
   type ObservationDecision,
@@ -21,7 +22,9 @@ import {
   type ObservationSourceDiagnostics,
   type ObservationSourceReading,
   type ObservationTrend,
+  type ObservationUnidentifiedSummary,
 } from '@/types/observations.type';
+import { isValidRangeCalibration, MIN_RX_OFFSET_DB, MAX_RX_OFFSET_DB } from '@/domain/observations/range';
 
 const maxima: Record<
   'sources' | 'identities' | 'readings' | 'media' | 'facets' | 'text' | 'signal' | 'reason',
@@ -72,6 +75,10 @@ function parseDiagnostics(raw: unknown): ObservationSourceDiagnostics | undefine
   const dropped = finiteNumber(raw.dropped);
   if (advertisements === null || decoded === null || dropped === null) return null;
   if (advertisements < 0 || decoded < 0 || dropped < 0) return null;
+  const accepted = raw.accepted === undefined || raw.accepted === null ? undefined : finiteNumber(raw.accepted);
+  const coalesced = raw.coalesced === undefined || raw.coalesced === null ? undefined : finiteNumber(raw.coalesced);
+  if (accepted === null || coalesced === null) return null;
+  if ((accepted !== undefined && accepted < 0) || (coalesced !== undefined && coalesced < 0)) return null;
   const lastAdvertisement =
     raw.lastAdvertisement === undefined || raw.lastAdvertisement === null
       ? null
@@ -80,7 +87,15 @@ function parseDiagnostics(raw: unknown): ObservationSourceDiagnostics | undefine
   const diagnostic =
     raw.diagnostic === undefined || raw.diagnostic === null ? undefined : boundedString(raw.diagnostic, 64);
   if (raw.diagnostic !== undefined && raw.diagnostic !== null && diagnostic === null) return null;
-  return { advertisements, decoded, dropped, lastAdvertisement, ...(diagnostic ? { diagnostic } : {}) };
+  return {
+    advertisements,
+    decoded,
+    dropped,
+    ...(accepted === undefined ? {} : { accepted }),
+    ...(coalesced === undefined ? {} : { coalesced }),
+    lastAdvertisement,
+    ...(diagnostic ? { diagnostic } : {}),
+  };
 }
 
 /** Parse one source descriptor, or null when it is unusable. */
@@ -202,7 +217,16 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
   if (appearance === null || appleType === null) return null;
   const family = optionalText('family', 64);
   const summaryKey = optionalText('summaryKey', 256);
-  if (vendorName === null || deviceType === null || family === null || summaryKey === null) return null;
+  const primarySource = optionalText('primarySource', 128);
+  if (
+    vendorName === null ||
+    deviceType === null ||
+    family === null ||
+    summaryKey === null ||
+    primarySource === null
+  ) {
+    return null;
+  }
   return {
     key,
     kind,
@@ -220,6 +244,7 @@ function parseIdentity(raw: unknown): ObservationIdentityView | null {
     firstSeen: firstSeen ?? lastSeen,
     lastSeen,
     ...(lastSignalAt ? { lastSignalAt } : {}),
+    ...(primarySource ? { primarySource } : {}),
     packets,
     rssi,
     rssiSmoothed,
@@ -313,6 +338,63 @@ function parseSignal(raw: unknown): number[] | undefined | null {
   return samples;
 }
 
+/** Parse optional range calibration; absent stays undefined for older hubs, malformed rejects. */
+function parseCalibration(raw: unknown): ObservationCalibrationView | undefined | null {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isRecord(raw)) return null;
+  const txPowerAt1m = finiteNumber(raw.txPowerAt1m);
+  const pathLossExponent = finiteNumber(raw.pathLossExponent);
+  if (txPowerAt1m === null || pathLossExponent === null) return null;
+  if (!isValidRangeCalibration(txPowerAt1m, pathLossExponent, 0)) return null;
+  let receiverOffsets: Record<string, number> | undefined;
+  if (raw.receiverOffsets !== undefined && raw.receiverOffsets !== null) {
+    if (!isRecord(raw.receiverOffsets)) return null;
+    const entries = Object.entries(raw.receiverOffsets);
+    if (entries.length > 64) return null;
+    receiverOffsets = {};
+    for (const [id, value] of entries) {
+      if (!id || id.length > 128 || id.includes('\0')) return null;
+      const offset = finiteNumber(value);
+      if (offset === null || offset < MIN_RX_OFFSET_DB || offset > MAX_RX_OFFSET_DB) return null;
+      receiverOffsets[id] = offset;
+    }
+  }
+  return {
+    txPowerAt1m,
+    pathLossExponent,
+    ...(receiverOffsets ? { receiverOffsets } : {}),
+  };
+}
+
+/** Parse optional anonymous rotating-advertiser summary; malformed rejects the whole snapshot. */
+function parseUnidentified(raw: unknown): ObservationUnidentifiedSummary | undefined | null {
+  if (raw === undefined || raw === null) return undefined;
+  if (!isRecord(raw)) return null;
+  const count = finiteNumber(raw.count);
+  if (count === null || !Number.isInteger(count) || count < 0) return null;
+  // Go's legacy nil slice encodes as null; treat that as the same empty list as [].
+  const rawGroups = raw.groups === null ? [] : raw.groups;
+  if (!Array.isArray(rawGroups) || rawGroups.length > 16) return null;
+  const groups = [];
+  for (const entry of rawGroups) {
+    if (!isRecord(entry)) return null;
+    const groupCount = finiteNumber(entry.count);
+    if (groupCount === null || !Number.isInteger(groupCount) || groupCount < 0) return null;
+    const vendor = parseOptionalBoundedInteger(entry.vendor, 0, 0xffff);
+    if (vendor === null) return null;
+    const vendorName = entry.vendorName === undefined || entry.vendorName === null ? undefined : boundedString(entry.vendorName, 80);
+    const deviceType = entry.deviceType === undefined || entry.deviceType === null ? undefined : boundedString(entry.deviceType, 40);
+    if (vendorName === null || deviceType === null) return null;
+    groups.push({
+      ...(vendor === undefined ? {} : { vendor }),
+      ...(vendorName ? { vendorName } : {}),
+      ...(deviceType ? { deviceType } : {}),
+      count: groupCount,
+    });
+  }
+  return { count, groups };
+}
+
 /**
  * Validate one `observations` payload.
  *
@@ -349,6 +431,10 @@ export function parseObservationSnapshot(payload: unknown): ObservationSnapshot 
   // observing rather than as absent, because that backend had no gate flag and the gate then always
   // meant "on" for any installation that received this event at all.
   if (payload.observing !== undefined && typeof payload.observing !== 'boolean') return null;
+  const unidentified = parseUnidentified(payload.unidentified);
+  if (unidentified === null) return null;
+  const calibration = parseCalibration(payload.calibration);
+  if (calibration === null) return null;
   return {
     at,
     truncated: payload.truncated,
@@ -357,6 +443,8 @@ export function parseObservationSnapshot(payload: unknown): ObservationSnapshot 
     arrivals,
     observing: payload.observing !== false,
     ...(progress ? { classification: progress } : {}),
+    ...(unidentified ? { unidentified } : {}),
+    ...(calibration ? { calibration } : {}),
   };
 }
 

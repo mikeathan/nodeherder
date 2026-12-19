@@ -186,7 +186,7 @@ func TestEvidenceDaySummaryCarriesOnlyAggregates(t *testing.T) {
 	observe(&e, -80, at(9, 30))
 	observe(&e, -60, at(15, 0))
 
-	summary := e.summary("addr:aa:bb:cc:dd:ee:01", "2026-11-13", "0x004c:0215")
+	summary := e.summary("addr:aa:bb:cc:dd:ee:01", "2026-11-13")
 
 	if summary.Key != "addr:aa:bb:cc:dd:ee:01" {
 		t.Errorf("Key = %q", summary.Key)
@@ -206,15 +206,15 @@ func TestEvidenceDaySummaryCarriesOnlyAggregates(t *testing.T) {
 	if summary.Strongest != -60 || summary.Weakest != -80 {
 		t.Errorf("Strongest/Weakest = %d/%d, want -60/-80", summary.Strongest, summary.Weakest)
 	}
-	if summary.Family != "0x004c:0215" {
-		t.Errorf("Family = %q", summary.Family)
+	if summary.Family != "" {
+		t.Errorf("Family = %q, want empty for stable evidence", summary.Family)
 	}
 }
 
 func TestEvidenceResetsForANewDay(t *testing.T) {
 	var e evidence
 	observe(&e, -70, at(23, 0))
-	before := e.summary("k", "2026-11-13", "")
+	before := e.summary("k", "2026-11-13")
 	firstSeen := e.firstSeen
 
 	e.resetDaily()

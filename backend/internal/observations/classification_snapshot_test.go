@@ -144,9 +144,9 @@ func TestSnapshotFallsBackToThePreFilterWithoutEvidence(t *testing.T) {
 	history := &historyStub{byKey: map[string][]model.DailySummary{}}
 	service, capture := classifyService(t, clock, history, &recorderStub{})
 
-	// A rotating address: the pre-filter must answer immediately, because there is no history yet.
+	// A first-day stable device: the pre-filter answers immediately and remains visible.
 	service.record(model.Observation{
-		Source: "esp-1", Identity: model.Identity{Key: "fp:9a3c1f", Stable: false},
+		Source: "esp-1", Identity: model.Identity{Key: "addr:aa:bb:cc:dd:ee:01", Stable: true},
 		RSSI: -70, ObservedAt: clock.Now(),
 	})
 	service.flush()
@@ -159,11 +159,52 @@ func TestSnapshotFallsBackToThePreFilterWithoutEvidence(t *testing.T) {
 	if classification == nil {
 		t.Fatal("Classification = nil, want a pre-filter result")
 	}
-	if classification.Class != ProvisionalMobile {
-		t.Errorf("class = %q, want %q", classification.Class, ProvisionalMobile)
+	if classification.Class != ClassLearning {
+		t.Errorf("class = %q, want %q with no reference/history", classification.Class, ClassLearning)
 	}
-	if !classification.Provisional {
-		t.Errorf("Provisional = false, want true so the UI cannot present it as settled")
+	if !classification.ShowByDefault {
+		t.Errorf("ShowByDefault = false, want true so a first-day device stays visible")
+	}
+}
+
+func TestSnapshotCountsRotatingAdvertisersAnonymously(t *testing.T) {
+	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
+	history := &historyStub{byKey: map[string][]model.DailySummary{}}
+	recorder := &recorderStub{}
+	service, capture := classifyService(t, clock, history, recorder)
+
+	service.record(model.Observation{
+		Source: "esp-1",
+		Identity: model.Identity{
+			Key: "fp:9a3c1f", Stable: false, Vendor: 0x004c, VendorName: "Apple", DeviceType: model.DeviceTypePhone,
+		},
+		RSSI: -70, ObservedAt: clock.Now(),
+	})
+	service.record(model.Observation{
+		Source: "esp-1",
+		Identity: model.Identity{
+			Key: "fp:9a3c1e", Stable: false, Vendor: 0x004c, VendorName: "Apple", DeviceType: model.DeviceTypePhone,
+		},
+		RSSI: -72, ObservedAt: clock.Now(),
+	})
+	service.flush()
+
+	snapshot := capture.last()
+	if snapshot == nil {
+		t.Fatal("no snapshot was published")
+	}
+	if len(snapshot.Identities) != 0 {
+		t.Fatalf("snapshot listed %d rotating identities, want none as devices", len(snapshot.Identities))
+	}
+	if snapshot.Unidentified.Count != 2 || len(snapshot.Unidentified.Groups) != 1 {
+		t.Fatalf("unidentified = %+v, want 2 anonymous rotating advertisers in one group", snapshot.Unidentified)
+	}
+	group := snapshot.Unidentified.Groups[0]
+	if group.VendorName != "Apple" || group.DeviceType != model.DeviceTypePhone || group.Count != 2 {
+		t.Fatalf("group = %+v, want Apple phone count 2", group)
+	}
+	if got := recorder.count(); got != 0 {
+		t.Errorf("recorder received %d rotating observations, want 0", got)
 	}
 }
 
@@ -745,7 +786,7 @@ func TestServicePersistsAClassTransition(t *testing.T) {
 	}
 }
 
-func TestFamilyTransitionIsRecordedOnceForMultipleMembers(t *testing.T) {
+func TestRotatingAdvertisersDoNotPersistTransitions(t *testing.T) {
 	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
 	familyKey := "fam:family-b"
 	history := &historyStub{byKey: map[string][]model.DailySummary{familyKey: {
@@ -756,13 +797,11 @@ func TestFamilyTransitionIsRecordedOnceForMultipleMembers(t *testing.T) {
 		}),
 	}}}
 	transitions := &transitionStub{}
-	capture := &publishedCapture{}
 	service := NewService(Deps{
 		Store:            decisionsStub{},
 		Clock:            clock,
 		History:          history,
 		Transitions:      transitions,
-		Publish:          capture.publish,
 		ClassifyInterval: time.Nanosecond,
 	})
 	for _, key := range []string{"fp:member-1", "fp:member-2"} {
@@ -775,28 +814,14 @@ func TestFamilyTransitionIsRecordedOnceForMultipleMembers(t *testing.T) {
 		})
 	}
 	service.flush()
-
-	var personal []model.DailySummary
-	for age := 0; age < 3; age++ {
-		personal = append(personal, summaryOn(age, func(s *model.DailySummary) {
-			s.Key = familyKey
-			s.ActiveHours = 16
-			s.HourMask = hoursOf(7, 8, 9, 12, 13, 17, 18, 19, 20, 21, 22)
-			s.Crossings = 8
-		}))
-	}
-	history.mutex.Lock()
-	history.byKey[familyKey] = personal
-	history.mutex.Unlock()
 	clock.Advance(time.Second)
 	service.flush()
 
-	saved := transitions.saved()
-	if len(saved) != 1 {
-		t.Fatalf("saved %d transitions for two live family members, want 1", len(saved))
+	if saved := transitions.saved(); len(saved) != 0 {
+		t.Fatalf("saved %d transitions for rotating advertisers, want 0", len(saved))
 	}
-	if saved[0].Key != familyKey || saved[0].From != ClassInfrastructure || saved[0].To != ClassPersonal {
-		t.Errorf("transition = %+v", saved[0])
+	if reads := history.readCount(); reads != 0 {
+		t.Fatalf("history read %d times for rotating advertisers, want 0", reads)
 	}
 }
 
@@ -839,42 +864,41 @@ func TestServiceUsesLiveReferenceForNeighbourClassification(t *testing.T) {
 	t.Fatal("weak identity missing from snapshot")
 }
 
-func TestServiceAttachesFamilyClassificationToRotatingIdentity(t *testing.T) {
+func TestServiceAttachesClassificationByStableIdentityKey(t *testing.T) {
 	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
-	familyKey := "fam:family-a"
+	key := "addr:aa:bb:cc:dd:ee:01"
 	var days []model.DailySummary
 	for age := 0; age < 3; age++ {
 		days = append(days, summaryOn(age, func(s *model.DailySummary) {
-			s.Key = familyKey
+			s.Key = key
 			s.ActiveHours = 24
 			s.HourMask = allDay()
-			s.Family = "family-a"
 		}))
 	}
-	history := &historyStub{byKey: map[string][]model.DailySummary{familyKey: days}}
+	history := &historyStub{byKey: map[string][]model.DailySummary{key: days}}
 	service, capture := classifyService(t, clock, history, &recorderStub{})
 	service.record(model.Observation{
 		Source: "esp-1",
 		Identity: model.Identity{
-			Key: "fp:aabbccddeeff", Stable: false, Family: "family-a", VendorName: "Apple", DeviceType: model.DeviceTypePhone,
+			Key: key, Stable: true, VendorName: "Apple", DeviceType: model.DeviceTypePhone,
 		},
 		RSSI: -58, ObservedAt: clock.Now(),
 	})
 	service.flush()
 
 	identity := capture.last().Identities[0]
-	if identity.SummaryKey != familyKey {
-		t.Errorf("SummaryKey = %q, want %q", identity.SummaryKey, familyKey)
+	if identity.SummaryKey != key {
+		t.Errorf("SummaryKey = %q, want identity key %q", identity.SummaryKey, key)
 	}
-	if identity.Family != "family-a" || identity.VendorName != "Apple" || identity.DeviceType != model.DeviceTypePhone {
-		t.Errorf("metadata lost: %+v", identity)
+	if identity.Family != "" || identity.VendorName != "Apple" || identity.DeviceType != model.DeviceTypePhone {
+		t.Errorf("identity metadata = %+v, want empty family and preserved vendor/type", identity)
 	}
 	if identity.Classification == nil || identity.Classification.Class != ClassInfrastructure {
-		t.Errorf("classification = %+v, want family infrastructure class", identity.Classification)
+		t.Errorf("classification = %+v, want stable infrastructure class", identity.Classification)
 	}
 }
 
-func TestServiceResolvesFamilyTriageAcrossRotations(t *testing.T) {
+func TestLegacyFamilyDecisionDoesNotApplyToStableOrRotatingIdentity(t *testing.T) {
 	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
 	service := NewService(Deps{
 		Store: decisionsStub{decisions: map[string]settings.ObservationIdentity{
@@ -894,7 +918,25 @@ func TestServiceResolvesFamilyTriageAcrossRotations(t *testing.T) {
 	snapshot := service.snapshotLocked(clock.Now())
 	service.mutex.Unlock()
 	if len(snapshot.Identities) != 0 {
-		t.Fatalf("snapshot contains %d identities, want ignored family hidden across rotation", len(snapshot.Identities))
+		t.Fatalf("snapshot contains %d identities, want rotating identities never listed", len(snapshot.Identities))
+	}
+	if snapshot.Unidentified.Count != 1 {
+		t.Fatalf("unidentified count = %d, want 1: a legacy family decision must not hide rotating traffic", snapshot.Unidentified.Count)
+	}
+}
+
+func TestServiceIgnoresRotatingObservationsForEvidence(t *testing.T) {
+	clock := mocks.NewMockClock(func() time.Time { return at(9, 0) })
+	recorder := &recorderStub{}
+	service, _ := classifyService(t, clock, &historyStub{}, recorder)
+	for i := 0; i < 3; i++ {
+		service.record(model.Observation{
+			Source: "esp-1", Identity: model.Identity{Key: "fp:rotating", Stable: false},
+			RSSI: -60, ObservedAt: clock.Now(),
+		})
+	}
+	if got := recorder.count(); got != 0 {
+		t.Fatalf("recorder received %d rotating observations, want 0", got)
 	}
 }
 

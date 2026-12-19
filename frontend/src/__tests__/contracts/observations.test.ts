@@ -255,11 +255,13 @@ describe('parseObservationSnapshot', () => {
     expect(parsed?.sources[0].diagnostics).toBeUndefined();
   });
 
-  test('parses delivery counters when present', () => {
+  test('parses delivery counters when present, including optional accepted/coalesced', () => {
     const payload = validSnapshot();
     (payload.sources as Record<string, unknown>[])[0].diagnostics = {
       advertisements: 120,
       decoded: 96,
+      accepted: 96,
+      coalesced: 30,
       dropped: 3,
       lastAdvertisement: '2026-11-11T10:15:21.000Z',
     };
@@ -267,9 +269,71 @@ describe('parseObservationSnapshot', () => {
     expect(parsed?.sources[0].diagnostics).toEqual({
       advertisements: 120,
       decoded: 96,
+      accepted: 96,
+      coalesced: 30,
       dropped: 3,
       lastAdvertisement: '2026-11-11T10:15:21.000Z',
     });
+    for (const field of ['accepted', 'coalesced']) {
+      const invalid = validSnapshot();
+      (invalid.sources as Record<string, unknown>[])[0].diagnostics = {
+        advertisements: 1,
+        decoded: 1,
+        dropped: 0,
+        [field]: -1,
+      };
+      expect(parseObservationSnapshot(invalid)).toBeNull();
+    }
+  });
+
+  test('parses optional calibration, primarySource and anonymous unidentified summary', () => {
+    const payload = validSnapshot();
+    Object.assign((payload.identities as Record<string, unknown>[])[0], { primarySource: 'hall' });
+    Object.assign(payload, {
+      calibration: { txPowerAt1m: -62, pathLossExponent: 2.8, receiverOffsets: { hall: 3 } },
+      unidentified: {
+        count: 4,
+        groups: [
+          { vendor: 76, vendorName: 'Apple', deviceType: 'phone', count: 3 },
+          { count: 1 },
+        ],
+      },
+    });
+    const parsed = parseObservationSnapshot(payload);
+    expect(parsed?.identities[0].primarySource).toBe('hall');
+    expect(parsed?.calibration).toEqual({ txPowerAt1m: -62, pathLossExponent: 2.8, receiverOffsets: { hall: 3 } });
+    expect(parsed?.unidentified).toEqual({
+      count: 4,
+      groups: [
+        { vendor: 76, vendorName: 'Apple', deviceType: 'phone', count: 3 },
+        { count: 1 },
+      ],
+    });
+    // Go nil slices historically encode as null; an empty unidentified summary must parse.
+    const empty = parseObservationSnapshot({ ...validSnapshot(), unidentified: { count: 0, groups: null } });
+    expect(empty?.unidentified).toEqual({ count: 0, groups: [] });
+  });
+
+  test('rejects malformed calibration or unidentified summaries while keeping old payloads valid', () => {
+    expect(parseObservationSnapshot(validSnapshot())?.calibration).toBeUndefined();
+    expect(parseObservationSnapshot(validSnapshot())?.unidentified).toBeUndefined();
+    for (const calibration of [
+      { txPowerAt1m: 0, pathLossExponent: 2.5 },
+      { txPowerAt1m: -59, pathLossExponent: 2.5, receiverOffsets: [] },
+      { txPowerAt1m: -59, pathLossExponent: 2.5, receiverOffsets: { hall: 99 } },
+      { txPowerAt1m: '-59', pathLossExponent: 2.5 },
+    ]) {
+      expect(parseObservationSnapshot({ ...validSnapshot(), calibration })).toBeNull();
+    }
+    for (const unidentified of [
+      { count: -1, groups: [] },
+      { count: 1, groups: 'many' },
+      { count: 1, groups: [{ count: -2 }] },
+      { count: 1, groups: [{ count: 1, vendor: -1 }] },
+      { count: 1, groups: Array.from({ length: 17 }, () => ({ count: 1 })) },
+    ]) {
+      expect(parseObservationSnapshot({ ...validSnapshot(), unidentified })).toBeNull();
+    }
   });
 
   test('rejects negative or non-numeric counters', () => {

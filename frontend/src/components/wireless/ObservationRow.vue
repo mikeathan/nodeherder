@@ -18,13 +18,15 @@
     vendorLabel,
   } from '@/domain/observations/presentation';
   import { isValidRSSI } from '@/domain/observations/range';
-  import { summarizeIdentityRange } from '@/domain/observations/rangeView';
+  import type { ObservationRangeSummary } from '@/domain/observations/rangeView';
   import ClassBadge from './ClassBadge.vue';
   import SignalSparkline from './SignalSparkline.vue';
   import UiButton from '@/components/ui/UiButton.vue';
 
   const props = defineProps<{
     identity: ObservationIdentityView;
+    /** Calibrated, hysteresis-applied range summary shared with filters/detail. */
+    range: ObservationRangeSummary;
     pending: boolean;
     now: number;
   }>();
@@ -33,8 +35,6 @@
     (event: 'decide', key: string, decision: ObservationDecision): void;
     (event: 'select', key: string): void;
   }>();
-
-  const range = computed(() => summarizeIdentityRange(props.identity, props.now));
   const cleanSignal = computed(() =>
     (props.identity.signal ?? []).filter((value): value is number => isValidRSSI(value)),
   );
@@ -59,7 +59,7 @@
       vendor: vendorLabel(props.identity),
       seen: seenLabel(props.identity.lastSeen, props.now),
       signal: reading,
-      accessibleName: `Open details for ${identityTitle(props.identity)}, ${identifier.label} ${identifier.value}, ${range.value.label}`,
+      accessibleName: `Open details for ${identityTitle(props.identity)}, ${identifier.label} ${identifier.value}, ${props.range.label}`,
     };
   });
 
@@ -91,7 +91,7 @@
       </span>
       <span v-if="view.hints" class="observation-row__hints">{{ view.hints }}</span>
       <span class="observation-row__meta">
-        <span class="observation-row__band" :class="`is-${range.band}`">{{ range.label }}</span>
+        <span class="observation-row__band" :class="`is-${props.range.band}`">{{ props.range.label }}</span>
         <span class="observation-row__trend">
           <span v-if="view.trend.arrow" aria-hidden="true">{{ view.trend.arrow }}</span>
           {{ view.trend.label }}
@@ -106,7 +106,7 @@
       <SignalSparkline :signal="cleanSignal" :width="56" :height="18" />
     </span>
     <span class="observation-row__samples">
-      {{ range.samples }} {{ range.samples === 1 ? 'sample' : 'samples' }}
+      {{ props.range.samples }} {{ props.range.samples === 1 ? 'sample' : 'samples' }}
     </span>
 
     <span class="observation-row__actions" role="group" :aria-label="`Triage for ${view.title}`">

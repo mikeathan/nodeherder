@@ -5,17 +5,16 @@
    * as a bearing or 2D position.
    */
   import { computed, ref, useId, watch } from 'vue';
-  import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
+  import type {
+    ObservationCalibrationView,
+    ObservationDecision,
+    ObservationIdentityView,
+  } from '@/types/observations.type';
   import { ObservationDecisions } from '@/types/observations.type';
   import { useHubTimezone } from '@/composables/useHubTimezone';
   import { zonedFormatter } from '@/utils/display-time';
-  import { formatDistance } from '@/utils/units';
-  import {
-    DEFAULT_PATH_LOSS_EXPONENT,
-    DEFAULT_RX_OFFSET_DB,
-    DEFAULT_TX_POWER_AT_1M,
-    isValidRSSI,
-  } from '@/domain/observations/range';
+  import { formatDistance, formatWithUnit } from '@/utils/units';
+  import { isValidRSSI } from '@/domain/observations/range';
   import {
     appearanceLabel,
     appleContinuityLabel,
@@ -32,13 +31,18 @@
     trendPresentation,
     vendorLabel,
   } from '@/domain/observations/presentation';
-  import { summarizeIdentityRange } from '@/domain/observations/rangeView';
+  import type { ObservationRangeSummary } from '@/domain/observations/rangeView';
+  import { calibrationForIdentity } from '@/domain/observations/rangeView';
   import ClassBadge from './ClassBadge.vue';
   import EvidenceTimeline from './EvidenceTimeline.vue';
   import UiButton from '@/components/ui/UiButton.vue';
 
   const props = defineProps<{
     identity: ObservationIdentityView;
+    /** Calibrated, hysteresis-applied range summary shared with the list/filters. */
+    range: ObservationRangeSummary;
+    /** Active saved calibration (defaults are applied by calibrationForIdentity). */
+    calibration?: ObservationCalibrationView;
     pending: boolean;
     now: number;
   }>();
@@ -50,7 +54,10 @@
     (event: 'clear'): void;
   }>();
 
-  const range = computed(() => summarizeIdentityRange(props.identity, props.now));
+  const calibrationText = computed(() => {
+    const effective = calibrationForIdentity(props.identity, props.calibration);
+    return `${formatWithUnit(effective.txPowerAt1m, 'dBm', { digits: 1 })} · n ${effective.pathLossExponent} · offset ${formatWithUnit(effective.rxOffsetDb, 'dB', { digits: 1 })}`;
+  });
   const identifier = computed(() => identityIdentifier(props.identity));
   const services = computed(() =>
     (props.identity.serviceUUIDs ?? []).map(serviceUUIDLabel).filter(Boolean).join(' · '),
@@ -67,18 +74,18 @@
   const isUntriaged = computed(() => props.identity.decision === ObservationDecisions.Unknown);
 
   const gaugeBand = computed(() => {
-    const interval = range.value.interval;
+    const interval = props.range.interval;
     if (!interval) return null;
     const scale = (metres: number) => Math.min(100, Math.max(0, (metres / 10) * 100));
     const left = scale(interval.minMetres);
     const right = scale(interval.maxMetres);
-    const center = scale(range.value.centerMetres ?? interval.minMetres);
+    const center = scale(props.range.centerMetres ?? interval.minMetres);
     const width = Math.min(100, Math.max(1, right - left));
     return { left: Math.min(left, 100 - width), width, center };
   });
 
   const intervalText = computed(() => {
-    const interval = range.value.interval;
+    const interval = props.range.interval;
     if (!interval) return '';
     const fmt = (metres: number) => formatDistance(metres, { digits: metres < 10 ? 1 : 0 });
     return `about ${fmt(interval.minMetres)}–${fmt(interval.maxMetres)}`;
@@ -259,7 +266,7 @@
       <div v-if="services" class="observation-focus__fact--wide"><dt>Services</dt><dd>{{ services }}</dd></div>
       <div>
         <dt>Range calibration</dt>
-        <dd>{{ DEFAULT_TX_POWER_AT_1M }} dBm · n {{ DEFAULT_PATH_LOSS_EXPONENT }} · offset {{ DEFAULT_RX_OFFSET_DB }} dB</dd>
+        <dd>{{ calibrationText }}</dd>
       </div>
       <div class="observation-focus__fact--wide"><dt>Technical ID</dt><dd>{{ props.identity.key }}</dd></div>
       <div v-for="reading in props.identity.sources" :key="reading.id">
@@ -283,7 +290,7 @@
       </div>
     </section>
 
-    <EvidenceTimeline :identity-key="props.identity.summaryKey || props.identity.key" />
+    <EvidenceTimeline :identity-key="props.identity.key" />
 
     <div class="observation-focus__actions">
       <UiButton

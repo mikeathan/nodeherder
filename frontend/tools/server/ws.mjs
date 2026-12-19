@@ -412,6 +412,23 @@ export function registerWebsocket(app, server) {
           if (connected) sendMessage(ws, 'observations', buildObservationSnapshot());
           break;
         }
+        case 'saveObservationCalibration': {
+          const payload = obj.payload || {};
+          observationCalibration = {
+            txPowerAt1m: Number(payload.txPowerAt1m),
+            pathLossExponent: Number(payload.pathLossExponent),
+            receiverOffsets: { ...(payload.receiverOffsets || {}) },
+          };
+          sendOperationSuccess(ws, obj);
+          if (connected) sendMessage(ws, 'observations', buildObservationSnapshot());
+          break;
+        }
+        case 'resetObservationCalibration': {
+          observationCalibration = defaultObservationCalibration();
+          sendOperationSuccess(ws, obj);
+          if (connected) sendMessage(ws, 'observations', buildObservationSnapshot());
+          break;
+        }
         default:
           console.log('ws unhandled type:', msg);
           break;
@@ -471,6 +488,13 @@ function safeParse(message) {
 const observationDecisions = new Map();
 
 /**
+ * Persisted range calibration for the mock fixture. Starts at the shared defaults; save/reset
+ * browser actions update it and rebroadcast the snapshot, mirroring the real hub.
+ */
+const defaultObservationCalibration = () => ({ txPowerAt1m: -59, pathLossExponent: 2.5, receiverOffsets: {} });
+let observationCalibration = defaultObservationCalibration();
+
+/**
  * Whether the mock reports observation as running.
  *
  * The radar page has to distinguish "the integration is off" from "the radio hears nothing", and a
@@ -500,6 +524,7 @@ export function observationIsEnabled() {
 export function resetObservationDecisions() {
   observationDecisions.clear();
   observationEnabled = true;
+  observationCalibration = defaultObservationCalibration();
 }
 
 /** Apply a triage decision/label to the fixture, so a rebroadcast reflects it. */
@@ -517,26 +542,43 @@ function buildObservationSnapshot() {
   // gate closes. Returning the populated fixture with a false flag would let a page render a stale
   // census beside a "not observing" notice and still pass.
   if (!observationEnabled) {
-    return { at: at(0), truncated: false, observing: false, sources: [], identities: [], arrivals: 0 };
+    return {
+      at: at(0),
+      truncated: false,
+      observing: false,
+      sources: [],
+      identities: [],
+      unidentified: { count: 0, groups: [] },
+      calibration: observationCalibration,
+      arrivals: 0,
+    };
   }
   return {
     at: at(0),
     truncated: false,
     observing: true,
+    calibration: observationCalibration,
     sources: [
       {
         id: 'mock-proxy-1',
         name: 'Mock hall proxy',
         media: ['ble.adv'],
         facets: ['kind', 'vendor'],
-        diagnostics: { advertisements: 128, decoded: 96, dropped: 0, lastAdvertisement: at(1) },
+        diagnostics: {
+          advertisements: 128,
+          decoded: 96,
+          accepted: 96,
+          coalesced: 32,
+          dropped: 0,
+          lastAdvertisement: at(1),
+        },
       },
       {
         id: 'mock-proxy-2',
         name: 'Mock landing proxy',
         media: ['ble.adv'],
         facets: ['kind'],
-        diagnostics: { advertisements: 0, decoded: 0, dropped: 0, lastAdvertisement: null },
+        diagnostics: { advertisements: 0, decoded: 0, accepted: 0, coalesced: 0, dropped: 0, lastAdvertisement: null },
       },
       {
         id: 'mock-proxy-3',
@@ -546,12 +588,23 @@ function buildObservationSnapshot() {
         diagnostics: {
           advertisements: 0,
           decoded: 0,
+          accepted: 0,
+          coalesced: 0,
           dropped: 0,
           lastAdvertisement: null,
           diagnostic: 'subscription_rejected',
         },
       },
     ],
+    // Rotating advertisers are summarized anonymously by the real backend rather than listed
+    // as devices; this fixture mirrors that shape.
+    unidentified: {
+      count: 15,
+      groups: [
+        { vendor: 76, vendorName: 'Apple', deviceType: 'phone', count: 11 },
+        { vendor: 76, vendorName: 'Apple', deviceType: 'audio', count: 4 },
+      ],
+    },
     identities: [
       {
         key: 'ibeacon:2f234454-cf6d-4a0f-adf2-f4911ba9ffa6:1:2',
@@ -611,62 +664,6 @@ function buildObservationSnapshot() {
           advisory: true,
         },
       },
-      {
-        key: 'fp:9c02ab41',
-        kind: 'adv',
-        stable: false,
-        decision: 'unknown',
-        firstSeen: at(900),
-        lastSeen: at(20),
-        packets: 3,
-        rssi: null,
-        sources: [{ id: 'mock-proxy-1', rssi: null }],
-        // A provisional pre-filter result: shown, but marked as a guess rather than a verdict.
-        classification: {
-          class: 'mobile-unidentifiable',
-          provisional: true,
-          showByDefault: true,
-          confidence: 0,
-          hoursObserved: 0,
-          reason: 'Address rotates, so this is a person\'s device rather than household equipment.',
-          advisory: true,
-        },
-      },
-      // A busy household: 14 rotating addresses, alongside the identifiable devices below, which
-      // matches the proportions of the reported install (about half rotating) rather than an
-      // extreme case.
-      ...Array.from({ length: 14 }, (_, index) => {
-        // Spread across the full range rather than a tight cluster: the report was one identifiable
-        // device near the antenna and a dozen rotating ones far away, which collapsed the scale.
-        const rssi = -62 - index * 1.6;
-        return {
-          key: `fp:crowd${String(index).padStart(2, '0')}`,
-          kind: 'adv',
-          vendor: 76,
-          vendorName: 'Apple',
-          deviceType: index % 4 === 0 ? 'audio' : 'phone',
-          stable: false,
-          decision: 'unknown',
-          firstSeen: at(120 + index * 7),
-          lastSeen: at(2 + index),
-          packets: 3 + index,
-          rssi,
-          rssiSmoothed: rssi,
-          trend: index % 3 === 0 ? 'approaching' : 'steady',
-          trendDeltaDb: index % 3 === 0 ? 3.5 : 0,
-          signal: [rssi - 4, rssi - 2, rssi],
-          sources: [{ id: 'mock-proxy-1', rssi }],
-          classification: {
-            class: 'mobile-unidentifiable',
-            provisional: true,
-            showByDefault: true,
-            confidence: 0,
-            hoursObserved: 0,
-            reason: 'Address rotates, so this is a person\'s device rather than household equipment.',
-            advisory: true,
-          },
-        };
-      }),
       // Weak but stable devices: far from the antenna, so the pre-filter classes them as probably
       // outside. These are the ones the default filter used to hide, leaving the radar almost empty.
       ...Array.from({ length: 8 }, (_, index) => {
@@ -741,13 +738,16 @@ function buildObservationSnapshot() {
       },
     ].map((identity) => {
       const decided = observationDecisions.get(identity.key);
-      return decided
-        ? {
-            ...identity,
-            decision: decided.decision,
-            ...(decided.label !== undefined ? { label: decided.label } : {}),
-          }
-        : identity;
+      return {
+        ...identity,
+        primarySource: identity.primarySource ?? 'mock-proxy-1',
+        ...(decided
+          ? {
+              decision: decided.decision,
+              ...(decided.label !== undefined ? { label: decided.label } : {}),
+            }
+          : {}),
+      };
     }),
     arrivals: 1,
   };

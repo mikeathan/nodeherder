@@ -213,6 +213,43 @@ describe('ws inbound routing', () => {
     expect(FakeSocket.last!.sent.some((raw) => raw.includes('saveAutomation'))).toBe(false);
   });
 
+  test('request resolves on correlated success, failure, timeout and disconnect', async () => {
+    const socket = FakeSocket.last!;
+    const offline = store.dispatch('ws/request', { event: 'saveObservationCalibration', message: {} });
+    await expect(offline).resolves.toBe(false);
+
+    socket.open();
+    const pending = store.dispatch('ws/request', {
+      event: 'saveObservationCalibration',
+      message: { txPowerAt1m: -59, pathLossExponent: 2.5 },
+    });
+    const frame = JSON.parse(socket.sent.at(-1)!);
+    expect(frame.type).toBe('saveObservationCalibration');
+    expect(typeof frame.id).toBe('string');
+    socket.receive('operationSuccess', null, frame.id);
+    await expect(pending).resolves.toBe(true);
+
+    const failed = store.dispatch('ws/request', { event: 'resetObservationCalibration', message: {} });
+    const failedFrame = JSON.parse(socket.sent.at(-1)!);
+    socket.receive('operationFailed', 'rejected', failedFrame.id);
+    await expect(failed).resolves.toBe(false);
+
+    const timedOut = store.dispatch('ws/request', {
+      event: 'saveObservationCalibration',
+      message: { txPowerAt1m: -59, pathLossExponent: 2.5 },
+    });
+    jest.advanceTimersByTime(30_000);
+    await expect(timedOut).resolves.toBe(false);
+
+    socket.open();
+    const disconnected = store.dispatch('ws/request', {
+      event: 'saveObservationCalibration',
+      message: { txPowerAt1m: -59, pathLossExponent: 2.5 },
+    });
+    store.dispatch('ws/disconnect');
+    await expect(disconnected).resolves.toBe(false);
+  });
+
   test.each(['loadMetrics', 'loadAutomations', 'enableRemoteLogger'])('%s fails silently while offline', async (event) => {
     const before = store.getters['alerts/messages']().length;
     await expect(store.dispatch('ws/emit', { event, message: {} })).resolves.toBe(false);

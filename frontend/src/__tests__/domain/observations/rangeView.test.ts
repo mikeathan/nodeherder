@@ -1,9 +1,12 @@
 import { describe, expect, test } from '@jest/globals';
 import {
   ANY_RANGE_BAND,
+  RANGE_BAND_HYSTERESIS_RATIO,
   RANGE_BAND_LABELS,
   RANGE_FRESHNESS_SECONDS,
+  applyRangeBandHysteresis,
   matchesRangeBand,
+  rangeForIdentity,
   summarizeIdentityRange,
 } from '@/domain/observations/rangeView';
 import type { ObservationIdentityView } from '@/types/observations.type';
@@ -94,5 +97,51 @@ describe('summarizeIdentityRange', () => {
     expect(matchesRangeBand({ band: 'near' }, 'near')).toBe(true);
     expect(matchesRangeBand({ band: 'near' }, 'mid')).toBe(false);
     expect(matchesRangeBand({ band: 'unknown' }, ANY_RANGE_BAND)).toBe(true);
+  });
+});
+
+describe('rangeForIdentity calibration', () => {
+  test('uses the saved tx power/exponent and the primary source offset', () => {
+    const identity = sample({
+      primarySource: 'hall',
+      sources: [{ id: 'hall', rssi: -63 }, { id: 'landing', rssi: -80 }],
+      rssiSmoothed: -68,
+      signal: [-68, -68, -68],
+    });
+    const calibrated = rangeForIdentity(identity, now, {
+      txPowerAt1m: -59,
+      pathLossExponent: 2.5,
+      receiverOffsets: { hall: 5 },
+    });
+    // -68 + 5 = -63 normalized, one metre from -59 at n=2.5 gives ~1.445 m.
+    expect(calibrated.centerMetres).toBeCloseTo(1.4454, 3);
+  });
+
+  test('falls back to defaults when calibration is absent', () => {
+    const summary = rangeForIdentity(sample(), now);
+    expect(summary.band).toBe(summarizeIdentityRange(sample(), now).band);
+  });
+});
+
+describe('applyRangeBandHysteresis', () => {
+  test('holds the incumbent band inside the boundary margin', () => {
+    // -68 dBm at defaults is ~2.04 m, just over the 2 m near boundary but inside the 15% margin.
+    const raw = summarizeIdentityRange(sample({ rssiSmoothed: -68, signal: [-68, -68, -68] }), now);
+    expect(raw.band).toBe('mid');
+    const held = applyRangeBandHysteresis(raw, 'near');
+    expect(held.band).toBe('near');
+    expect(held.label).toBe(RANGE_BAND_LABELS.near);
+  });
+
+  test('switches once the distance clears the boundary margin', () => {
+    const raw = summarizeIdentityRange(sample({ rssiSmoothed: -72, signal: [-72, -72, -72] }), now);
+    const switched = applyRangeBandHysteresis(raw, 'near');
+    expect(raw.centerMetres!).toBeGreaterThan(2 * RANGE_BAND_HYSTERESIS_RATIO);
+    expect(switched.band).toBe('mid');
+  });
+
+  test('passes unknown/stale summaries through immediately', () => {
+    const stale = summarizeIdentityRange(sample(), now + (RANGE_FRESHNESS_SECONDS + 1) * 1000);
+    expect(applyRangeBandHysteresis(stale, 'near').band).toBe('unknown');
   });
 });

@@ -46,8 +46,10 @@ Source of truth: `backend/internal/ws/eventhub.go` and `frontend/src/store/modul
 | `saveAssistantConfig` | `{ url }` | `operationSuccess` or `operationFailed` | |
 | `saveDeviceConfigOverride` | Device config object, optionally with `requestId` | `deviceConfigSaveResult` (correlated) or `operationSuccess` | With `requestId`, the result is targeted to the requesting tab and carries `requestId`/`deviceId` |
 | `deleteDeviceConfigOverride` | `{ id }` | `operationSuccess` or `operationFailed` | |
-| `saveObservationIdentity` | `{ key, decision }` | `operationSuccess` or `operationFailed` | Reuses the settings ack channel |
+| `saveObservationIdentity` | `{ key, decision }` | `operationSuccess` or `operationFailed` | Reuses the settings ack channel; stable identity keys only |
 | `deleteObservationIdentity` | `{ key }` | `operationSuccess` or `operationFailed` | Supported by the hub; the current UI does not emit it |
+| `saveObservationCalibration` | `{ txPowerAt1m, pathLossExponent, receiverOffsets? }` | `operationSuccess` or `operationFailed` | Validated against shared bounds; the next `observations` snapshot carries the active calibration (`resetObservationCalibration` restores defaults) |
+| `resetObservationCalibration` | `{}` | `operationSuccess` or `operationFailed` | Restores the default range model and broadcasts it in the next snapshot |
 | `saveDeviceConfigDefaults` | Device config object | `operationSuccess` or `operationFailed` | Shared defaults |
 | `saveDashboardGroup` | Dashboard group object | `operationSuccess` or `operationFailed` | |
 | `renameDashboardGroup` | `{ oldName, newName }` | `operationSuccess` or `operationFailed` | |

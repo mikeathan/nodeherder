@@ -572,11 +572,11 @@ export function identityMetadataHints(
 }
 
 /**
- * Key used for triage decisions. Rotating identities share a family summary key so a
- * known/ignored decision survives address rotation; stable identities use their own key.
+ * Key used for triage decisions and evidence history. Stable identities own their own key;
+ * rotating advertisers never receive decisions or history (spec 127 ADR-001).
  */
-export function identityDecisionKey(identity: Pick<ObservationIdentityView, 'key' | 'summaryKey'>): string {
-  return identity.summaryKey || identity.key;
+export function identityDecisionKey(identity: Pick<ObservationIdentityView, 'key'>): string {
+  return identity.key;
 }
 
 /** Safe transport diagnostic code reported by a source, or an empty string. */

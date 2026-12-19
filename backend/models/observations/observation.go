@@ -72,14 +72,22 @@ type Identity struct {
 	Appearance uint16 `json:"appearance,omitempty"`
 	// AppleType is the first Apple Continuity message type byte, or zero when unknown.
 	AppleType uint8 `json:"appleType,omitempty"`
-	// Family is an opaque token grouping rotating addresses that share a normalised
-	// advertisement signature. It is never a raw payload and is empty when unknown.
+	// Family is retired legacy metadata from spec 126 (family-scoped grouping). It is kept
+	// optional in the wire model for compatibility and is always empty for new observations:
+	// rotating advertisers are anonymous summaries, never grouped devices (spec 127 ADR-001).
 	Family string `json:"family,omitempty"`
 	Stable bool   `json:"stable"`
 	Label  string `json:"label,omitempty"`
 	// LabelComplete is true when Label came from a complete local-name AD rather than a
 	// shortened name. It is internal merge metadata and is never serialized.
 	LabelComplete bool `json:"-"`
+}
+
+// SignalSample is one coalesced signal reading with its hub receipt time. It is internal
+// transport-to-recorder data and is never serialized to the browser or persisted.
+type SignalSample struct {
+	RSSI int
+	At   time.Time
 }
 
 // Observation is one sensed transmission, normalised away from its transport.
@@ -89,4 +97,11 @@ type Observation struct {
 	Identity   Identity  `json:"identity"`
 	RSSI       int       `json:"rssi"`
 	ObservedAt time.Time `json:"observedAt"`
+
+	// Count is the number of coalesced packets represented by this internal record; zero or
+	// one means a single observation. FirstObservedAt and Samples are only set for coalesced
+	// records so evidence recording keeps exact packet counts and retained signal readings.
+	Count           uint64         `json:"-"`
+	FirstObservedAt time.Time      `json:"-"`
+	Samples         []SignalSample `json:"-"`
 }

@@ -99,10 +99,9 @@ type SummarisingRecorder struct {
 // merge it with the current process's evidence and overwrite the row, so checkpoints are
 // idempotent rather than additive on each save.
 type dayAccumulator struct {
-	day    string
-	family string
-	base   *model.DailySummary
-	state  evidence
+	day   string
+	base  *model.DailySummary
+	state evidence
 }
 
 // NewSummarisingRecorder builds a recorder. The caller must call Start and Close.
@@ -122,13 +121,24 @@ func NewSummarisingRecorder(repo summaries.Repository, clock Now) *SummarisingRe
 func (r *SummarisingRecorder) Start() {
 	r.started.Do(func() {
 		r.wg.Add(1)
-		go r.worker()
+		go func() {
+			// Legacy family-scoped rows from spec 126 are not applied anywhere; prune them once
+			// at startup without touching stable identity rows. Stores that do not support the
+			// optional prune simply keep them to age out under retention.
+			if pruner, ok := r.repo.(interface{ PruneLegacyFamilies() error }); ok {
+				if err := pruner.PruneLegacyFamilies(); err != nil {
+					utils.LogErrorf("observation summaries: prune legacy families: %v", err)
+				}
+			}
+			r.worker()
+		}()
 	})
 }
 
-// Observe queues one observation without blocking.
+// Observe queues one observation without blocking. Only stable identities own evidence;
+// rotating advertisers are deliberately excluded (spec 127 ADR-001).
 func (r *SummarisingRecorder) Observe(observation model.Observation) {
-	if r.ctx.Err() != nil || observation.Identity.Key == "" {
+	if r.ctx.Err() != nil || observation.Identity.Key == "" || !observation.Identity.Stable {
 		return
 	}
 	select {
@@ -194,9 +204,11 @@ func (r *SummarisingRecorder) drain() {
 
 // handle folds one observation into its accumulator, promoting a previous day if midnight passed.
 func (r *SummarisingRecorder) handle(observation model.Observation) {
+	if !observation.Identity.Stable {
+		return
+	}
 	key := summaryKeyFor(observation.Identity)
 	day := observation.ObservedAt.UTC().Format(dayLayout)
-	family := fingerprintFamily(observation.Identity)
 
 	r.mutex.Lock()
 	accumulator, found := r.accumulate[key]
@@ -208,7 +220,7 @@ func (r *SummarisingRecorder) handle(observation model.Observation) {
 			r.mutex.Unlock()
 			return
 		}
-		accumulator = &dayAccumulator{day: day, family: family, base: r.loadSameDay(key, day)}
+		accumulator = &dayAccumulator{day: day, base: r.loadSameDay(key, day)}
 		r.accumulate[key] = accumulator
 	}
 
@@ -217,7 +229,7 @@ func (r *SummarisingRecorder) handle(observation model.Observation) {
 		// The observation belongs to a new day, so the previous one is complete. Store it and start
 		// the new day with this observation rather than discarding it.
 		previous := accumulator.snapshot(key)
-		accumulator.start(day, family, r.loadSameDay(key, day))
+		accumulator.start(day, r.loadSameDay(key, day))
 		completed = &previous
 	}
 
@@ -309,7 +321,7 @@ func (r *SummarisingRecorder) save(summary model.DailySummary) {
 // snapshot renders the accumulator's current day as a storable row, merged with any
 // same-day evidence that predates this process restart.
 func (a *dayAccumulator) snapshot(key string) model.DailySummary {
-	summary := a.state.summary(key, a.day, a.family)
+	summary := a.state.summary(key, a.day)
 	if a.base != nil && a.base.Day == summary.Day {
 		summary = mergeDailySummary(*a.base, summary)
 	}
@@ -317,9 +329,8 @@ func (a *dayAccumulator) snapshot(key string) model.DailySummary {
 }
 
 // start resets the accumulator for a new day, keeping lifetime fields.
-func (a *dayAccumulator) start(day, family string, base *model.DailySummary) {
+func (a *dayAccumulator) start(day string, base *model.DailySummary) {
 	a.day = day
-	a.family = family
 	a.base = base
 	a.state.resetDaily()
 }
@@ -368,9 +379,8 @@ func mergeDailySummary(existing, incoming model.DailySummary) model.DailySummary
 	merged.Crossings = existing.Crossings + incoming.Crossings
 	merged.HourMask = existing.HourMask | incoming.HourMask
 	merged.ActiveHours = countActiveHours(merged.HourMask)
-	if incoming.Family != "" {
-		merged.Family = incoming.Family
-	}
+	// Family is legacy metadata from spec 126; stable rows do not carry it.
+	merged.Family = ""
 	merged.RSSIMean, merged.RSSIM2 = combineRSSI(existing, incoming)
 	merged.Strongest = mergeStrongest(existing.Strongest, incoming.Strongest)
 	merged.Weakest = mergeWeakest(existing.Weakest, incoming.Weakest)

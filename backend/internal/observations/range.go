@@ -1,38 +1,29 @@
 package observations
 
-import "math"
+import (
+	"math"
+
+	model "node-herder/models/observations"
+)
 
 // Range model defaults and validation bounds are shared with the browser by
-// specs/127-wireless-ble-positioning/contracts/range-vectors.json.
+// specs/127-wireless-ble-positioning/contracts/range-vectors.json and owned by
+// models/observations so settings and the range service cannot drift.
 const (
-	// DefaultTxPowerAt1m is the default calibrated RSSI at one metre, in dBm.
-	DefaultTxPowerAt1m = -59.0
-	// DefaultPathLossExponent is the default indoor path-loss exponent (dimensionless).
-	DefaultPathLossExponent = 2.5
-	// DefaultRxOffsetDB is the default per-receiver RSSI correction, in dB.
-	DefaultRxOffsetDB = 0.0
-
-	// MinValidRSSI and MaxValidRSSI bound an accepted RSSI reading, in dBm.
-	// Zero is excluded because existing sources use it to mean "not measured".
-	MinValidRSSI = -120.0
-	MaxValidRSSI = -1.0
-
-	// MinTxPowerAt1m and MaxTxPowerAt1m bound configurable 1 m reference power, in dBm.
-	MinTxPowerAt1m = -90.0
-	MaxTxPowerAt1m = -30.0
-	// MinPathLossExponent and MaxPathLossExponent bound the configurable indoor exponent.
-	MinPathLossExponent = 1.5
-	MaxPathLossExponent = 5.0
-	// MinRxOffsetDB and MaxRxOffsetDB bound the configurable per-receiver offset, in dB.
-	MinRxOffsetDB = -30.0
-	MaxRxOffsetDB = 30.0
-
-	// RSSIJitterFloorDB is the minimum effective RSSI uncertainty, in dB.
-	RSSIJitterFloorDB = 3.0
-	// RSSIMaxEffectiveSigmaDB caps an outlier-heavy sample error, in dB.
-	RSSIMaxEffectiveSigmaDB = 20.0
-	// RangeUncertaintyK is the multiplier applied to effective RSSI sigma for an interval.
-	RangeUncertaintyK = 1.5
+	DefaultTxPowerAt1m      = model.DefaultTxPowerAt1m
+	DefaultPathLossExponent = model.DefaultPathLossExponent
+	DefaultRxOffsetDB       = model.DefaultRxOffsetDB
+	MinValidRSSI            = model.MinValidRSSI
+	MaxValidRSSI            = model.MaxValidRSSI
+	MinTxPowerAt1m          = model.MinTxPowerAt1m
+	MaxTxPowerAt1m          = model.MaxTxPowerAt1m
+	MinPathLossExponent     = model.MinPathLossExponent
+	MaxPathLossExponent     = model.MaxPathLossExponent
+	MinRxOffsetDB           = model.MinRxOffsetDB
+	MaxRxOffsetDB           = model.MaxRxOffsetDB
+	RSSIJitterFloorDB       = model.RSSIJitterFloorDB
+	RSSIMaxEffectiveSigmaDB = model.RSSIMaxEffectiveSigmaDB
+	RangeUncertaintyK       = model.RangeUncertaintyK
 )
 
 // RangeCalibration is the validated input to the log-distance range model.

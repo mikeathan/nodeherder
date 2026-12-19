@@ -276,8 +276,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	// Daily evidence is the exception: it is stored so classification can reason across days,
 	// which is the whole point of spec 065.
 	observationDeps := observations.Deps{
-		Store: store.AppConfig(),
-		Clock: utils.NewRealClock(),
+		Store:       store.AppConfig(),
+		Calibration: store.AppConfig().ObservationCalibration,
+		Clock:       utils.NewRealClock(),
 		// A saturated queue must be observable rather than silent: the counter reaches the
 		// per-source diagnostics the viewer renders (NH-06).
 		Dropped: func() { utils.LogLocalDebug("Observations queue full; a batch was dropped") },

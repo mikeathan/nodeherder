@@ -15,6 +15,7 @@
 package summaries
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"path/filepath"
@@ -25,7 +26,7 @@ import (
 	"node-herder/utils"
 	"node-herder/utils/storage"
 
-	bolt "go.etcd.io/bbolt"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 const (
@@ -166,7 +167,7 @@ func (s *Store) Summaries(key string, limit int) ([]model.DailySummary, error) {
 		rows = append(rows, summary)
 		return nil
 	}); err != nil {
-		if errors.Is(err, bolt.ErrBucketNotFound) {
+		if errors.Is(err, berrors.ErrBucketNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -191,7 +192,7 @@ func (s *Store) Transitions(key string, limit int) ([]model.Transition, error) {
 		rows = append(rows, transition)
 		return nil
 	}); err != nil {
-		if errors.Is(err, bolt.ErrBucketNotFound) {
+		if errors.Is(err, berrors.ErrBucketNotFound) {
 			return nil, nil
 		}
 		return nil, err
@@ -214,7 +215,20 @@ func (s *Store) Prune(before time.Time) error {
 		}
 		return day < cutoff, nil
 	})
-	if errors.Is(err, bolt.ErrBucketNotFound) {
+	if errors.Is(err, berrors.ErrBucketNotFound) {
+		return nil
+	}
+	return err
+}
+
+// PruneLegacyFamilies deletes summary and transition rows whose identity key used the retired
+// spec-126 family prefix ("fam:"). Stable identity rows are untouched, and an empty or failed
+// prune is non-fatal for callers that invoke it at startup.
+func (s *Store) PruneLegacyFamilies() error {
+	err := s.kv.Prune(func(key []byte) (bool, error) {
+		return bytes.HasPrefix(key, []byte("fam:")), nil
+	})
+	if errors.Is(err, berrors.ErrBucketNotFound) {
 		return nil
 	}
 	return err

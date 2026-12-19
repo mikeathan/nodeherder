@@ -11,7 +11,20 @@
   import type { ObservationDecision, ObservationIdentityView } from '@/types/observations.type';
   import type { ObservationClassGroup } from '@/domain/observations/classes';
   import { identityDecisionKey } from '@/domain/observations/presentation';
+  import { RANGE_BAND_LABELS, type ObservationRangeSummary } from '@/domain/observations/rangeView';
   import ObservationRow from './ObservationRow.vue';
+
+  /** Fallback only while the composable's range map is being populated for a brand-new key. */
+  const fallbackRange: ObservationRangeSummary = {
+    band: 'unknown',
+    label: RANGE_BAND_LABELS.unknown,
+    interval: null,
+    centerMetres: null,
+    samples: 0,
+    stale: false,
+    usable: false,
+    explanation: '',
+  };
 
   const props = defineProps<{
     groups: readonly {
@@ -19,6 +32,8 @@
       groupId: ObservationClassGroup;
       identities: ObservationIdentityView[];
     }[];
+    /** Calibrated/hysteresis range summaries keyed by stable identity key. */
+    ranges: ReadonlyMap<string, ObservationRangeSummary>;
     /** Identity keys with a save in flight, so their controls report progress. */
     pending: ReadonlySet<string>;
     /** Current time in milliseconds, shared by every row's relative label. */
@@ -68,6 +83,7 @@
           v-for="identity in group.identities"
           :key="identity.key"
           :identity="identity"
+          :range="props.ranges.get(identity.key) ?? fallbackRange"
           :pending="props.pending.has(identityDecisionKey(identity))"
           :now="props.now"
           @decide="(key, decision) => emit('decide', key, decision)"

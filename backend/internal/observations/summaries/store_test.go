@@ -224,6 +224,37 @@ func TestStorePrunesBeyondRetention(t *testing.T) {
 
 // TestStorePrunesTransitionsWithSummaries is the consistency rule: a transition must never outlive
 // the evidence that justified it, or the UI could show a change it cannot explain.
+func TestStorePrunesLegacyFamilyRowsOnly(t *testing.T) {
+	store := storeAt(t)
+	for _, key := range []string{"fam:legacy", "addr:aa:bb:cc:dd:ee:01"} {
+		if err := store.SaveSummary(summary(key, 0)); err != nil {
+			t.Fatalf("SaveSummary %s: %v", key, err)
+		}
+		if err := store.SaveTransition(model.Transition{
+			Key: key, Day: dayString(0), At: referenceDay.Format(time.RFC3339),
+			From: "infrastructure", To: "personal", Reason: "test",
+		}); err != nil {
+			t.Fatalf("SaveTransition %s: %v", key, err)
+		}
+	}
+
+	if err := store.PruneLegacyFamilies(); err != nil {
+		t.Fatalf("PruneLegacyFamilies: %v", err)
+	}
+	if got, err := store.Summaries("fam:legacy", 30); err != nil || len(got) != 0 {
+		t.Fatalf("legacy summaries = %v, err=%v; want pruned", got, err)
+	}
+	if got, err := store.Transitions("fam:legacy", 30); err != nil || len(got) != 0 {
+		t.Fatalf("legacy transitions = %v, err=%v; want pruned", got, err)
+	}
+	if got, err := store.Summaries("addr:aa:bb:cc:dd:ee:01", 30); err != nil || len(got) != 1 {
+		t.Fatalf("stable summaries = %v, err=%v; want retained", got, err)
+	}
+	if got, err := store.Transitions("addr:aa:bb:cc:dd:ee:01", 30); err != nil || len(got) != 1 {
+		t.Fatalf("stable transitions = %v, err=%v; want retained", got, err)
+	}
+}
+
 func TestStorePrunesTransitionsWithSummaries(t *testing.T) {
 	store := storeAt(t)
 

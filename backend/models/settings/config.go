@@ -5,6 +5,7 @@ import (
 	"math"
 	"net/url"
 	"node-herder/models/bridge"
+	observationsmodel "node-herder/models/observations"
 	"node-herder/utils"
 	"os"
 	"regexp"
@@ -324,16 +325,17 @@ func ValidateNotifyConfig(config *NotifyConfig) error {
 // IANA zone name used for schedules and display; an empty value resolves through
 // DefaultHubTimezone for records saved before the field existed.
 type HubConfig struct {
-	Devices         *DeviceSettings            `json:"devices"`
-	History         *HistoryConfig             `json:"history"`
-	Logger          *LoggerConfig              `json:"logger"`
-	MCP             *MCPConfig                 `json:"mcp"`
-	Assistant       *AssistantConfig           `json:"assistant"`
-	Backup          *BackupConfig              `json:"backup,omitempty"`
-	Notify          *NotifyConfig              `json:"notify,omitempty"`
-	Location        *HubLocationConfig         `json:"location,omitempty"`
-	DashboardGroups map[string]*DashboardGroup `json:"dashboardGroups"`
-	Timezone        string                     `json:"timezone,omitempty"`
+	Devices         *DeviceSettings                           `json:"devices"`
+	History         *HistoryConfig                            `json:"history"`
+	Logger          *LoggerConfig                             `json:"logger"`
+	MCP             *MCPConfig                                `json:"mcp"`
+	Assistant       *AssistantConfig                          `json:"assistant"`
+	Backup          *BackupConfig                             `json:"backup,omitempty"`
+	Notify          *NotifyConfig                             `json:"notify,omitempty"`
+	Observation     *observationsmodel.RangeCalibrationConfig `json:"observation,omitempty"`
+	Location        *HubLocationConfig                        `json:"location,omitempty"`
+	DashboardGroups map[string]*DashboardGroup                `json:"dashboardGroups"`
+	Timezone        string                                    `json:"timezone,omitempty"`
 }
 
 // MQTTConfig is the persisted broker-topology setting. BaseTopic is the Zigbee2MQTT
@@ -427,6 +429,7 @@ func NewBridgeConfig() *BridgeConfig {
 }
 
 func NewHubConfig() *HubConfig {
+	observation := observationsmodel.DefaultRangeCalibrationConfig()
 	return &HubConfig{
 		Devices:         NewDeviceSettings(),
 		History:         DefaultHistoryConfig(),
@@ -435,6 +438,7 @@ func NewHubConfig() *HubConfig {
 		Assistant:       DefaultAssistantConfig(),
 		Backup:          DefaultBackupConfig(),
 		Notify:          DefaultNotifyConfig(),
+		Observation:     &observation,
 		DashboardGroups: map[string]*DashboardGroup{},
 		Timezone:        DefaultHubTimezone(),
 	}

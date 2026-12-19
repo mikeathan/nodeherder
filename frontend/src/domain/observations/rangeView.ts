@@ -5,7 +5,7 @@
  * never invents a bearing or 2D position. Freshness, sample count and signal validity are checked
  * here so list rows and detail panels agree about when range is unknown.
  */
-import type { ObservationIdentityView } from '@/types/observations.type';
+import type { ObservationCalibrationView, ObservationIdentityView } from '@/types/observations.type';
 import {
   DEFAULT_PATH_LOSS_EXPONENT,
   DEFAULT_RX_OFFSET_DB,
@@ -56,6 +56,59 @@ export const RANGE_BAND_LABELS: Readonly<Record<ObservationRangeBand, string>> =
   unknown: 'Range unknown',
 };
 
+/**
+ * Distance hysteresis factor around each band boundary. Keeping the incumbent band until the
+ * smoothed distance clears its boundary by 15% prevents single jitter snapshots from flipping
+ * labels while still allowing genuine movement to change bands promptly.
+ */
+export const RANGE_BAND_HYSTERESIS_RATIO = 1.15;
+
+/** Source id whose offset applies to an identity; older payloads may expose one source only. */
+export function primarySourceFor(identity: Pick<ObservationIdentityView, 'primarySource' | 'sources'>): string | null {
+  if (identity.primarySource) return identity.primarySource;
+  const sources = identity.sources ?? [];
+  if (sources.length === 1) return sources[0]?.id ?? null;
+  return null;
+}
+
+/** Effective calibration for one identity, including its primary source's receiver offset. */
+export function calibrationForIdentity(
+  identity: Pick<ObservationIdentityView, 'primarySource' | 'sources'>,
+  calibration?: ObservationCalibrationView,
+): { txPowerAt1m: number; pathLossExponent: number; rxOffsetDb: number } {
+  const source = primarySourceFor(identity);
+  const rxOffsetDb = source ? (calibration?.receiverOffsets?.[source] ?? DEFAULT_RX_OFFSET_DB) : DEFAULT_RX_OFFSET_DB;
+  return {
+    txPowerAt1m: calibration?.txPowerAt1m ?? DEFAULT_TX_POWER_AT_1M,
+    pathLossExponent: calibration?.pathLossExponent ?? DEFAULT_PATH_LOSS_EXPONENT,
+    rxOffsetDb,
+  };
+}
+
+/**
+ * Summarize one identity using persisted calibration and the source that describes it.
+ *
+ * This is the component/composable entry point; summarizeIdentityRange remains the shared
+ * positional helper for direct calibration tests.
+ */
+export function rangeForIdentity(
+  identity: Pick<
+    ObservationIdentityView,
+    'rssi' | 'rssiSmoothed' | 'signal' | 'lastSeen' | 'lastSignalAt' | 'primarySource' | 'sources'
+  >,
+  now: number,
+  calibration?: ObservationCalibrationView,
+): ObservationRangeSummary {
+  const effective = calibrationForIdentity(identity, calibration);
+  return summarizeIdentityRange(
+    identity,
+    now,
+    effective.txPowerAt1m,
+    effective.pathLossExponent,
+    effective.rxOffsetDb,
+  );
+}
+
 /** Parse an ISO timestamp into epoch milliseconds, or null when invalid. */
 function parsedTime(value: string | undefined): number | null {
   if (!value) return null;
@@ -83,6 +136,42 @@ function bandForDistance(metres: number): ObservationRangeBand {
   if (metres < 2) return 'near';
   if (metres < 6) return 'mid';
   return 'far';
+}
+
+/**
+ * Apply session band hysteresis to a usable summary. Unknown/stale summaries pass through so a
+ * lost signal is reported immediately; a usable summary keeps its previous band until the
+ * smoothed distance clears the relevant boundary by RANGE_BAND_HYSTERESIS_RATIO.
+ */
+export function applyRangeBandHysteresis(
+  summary: ObservationRangeSummary,
+  previousBand: ObservationRangeBand | undefined,
+): ObservationRangeSummary {
+  if (!summary.usable || summary.centerMetres === null || !previousBand || previousBand === 'unknown') {
+    return summary;
+  }
+  if (previousBand === summary.band) return summary;
+  const metres = summary.centerMetres;
+  const nearLimit = 2;
+  const farLimit = 6;
+  let next: ObservationRangeBand;
+  if (previousBand === 'near') {
+    next = metres < nearLimit * RANGE_BAND_HYSTERESIS_RATIO ? 'near' : bandForDistance(metres);
+  } else if (previousBand === 'mid') {
+    if (metres <= nearLimit / RANGE_BAND_HYSTERESIS_RATIO) next = 'near';
+    else if (metres >= farLimit * RANGE_BAND_HYSTERESIS_RATIO) next = 'far';
+    else next = 'mid';
+  } else {
+    if (metres >= farLimit / RANGE_BAND_HYSTERESIS_RATIO) next = 'far';
+    else if (metres <= nearLimit / RANGE_BAND_HYSTERESIS_RATIO) next = 'near';
+    else next = 'mid';
+  }
+  if (next === summary.band) return summary;
+  return {
+    ...summary,
+    band: next,
+    label: RANGE_BAND_LABELS[next],
+  };
 }
 
 /**
