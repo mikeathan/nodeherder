@@ -48,7 +48,7 @@
       : zoneOffDelayPlan(props.zone, props.device.exposes, delaySeconds.value)
   );
   watch(
-    () => [props.zone.entities?.[ZONE_OFF_DELAY_ROLE], delayEntity.value?.data] as const,
+    [() => props.zone.entities?.[ZONE_OFF_DELAY_ROLE], () => delayEntity.value?.data],
     () => {
       if (typeof delayEntity.value?.data === 'number') delaySeconds.value = delayEntity.value.data;
     },

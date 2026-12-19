@@ -333,6 +333,18 @@ test.describe('devices', () => {
       device.exposes.target3_x = entity('target3_x', 'numeric', 'mm', 300);
       device.exposes.target_active = entity('target_active', 'binary', '', true);
       device.exposes.target3_active = entity('target3_active', 'binary', '', true);
+      device.exposes.installation_angle = {
+        ...entity('installation_angle', 'numeric', '°', 0),
+        access_mode: 'readwrite',
+        category: 'config',
+        attributes: { label: 'Installation angle', min: -180, max: 180, step: 1 },
+      };
+      device.exposes.occupancy_off_delay = {
+        ...entity('occupancy_off_delay', 'numeric', 's', 30),
+        access_mode: 'readwrite',
+        category: 'config',
+        attributes: { label: 'Occupancy off delay', min: 0, max: 3600, step: 1 },
+      };
       for (const name of ['beginX','beginY','endX','endY']) device.exposes[name]={...entity(name,'numeric','mm',0),access_mode:'readwrite',category:'config',attributes:{label:name,min:-6000,max:6000,step:10}};
       device.exposes.target_x.attributes.label = 'Target 1 X';
       device.exposes.target_y.attributes.label = 'Target 1 Y';
@@ -349,7 +361,14 @@ test.describe('devices', () => {
         id: MOCK.livingRoomLight.id,
         disabled: false,
         metricsEnabled: false,
-        spatial: { mappings: [{x:'',y:'',active:''},{x:'target2_x',y:'target2_y',active:'target2_active'},{x:'',y:'',active:''}], scale: 6000, orientation: 0 },
+        spatial: {
+          mappings: [{x:'',y:'',active:''},{x:'target2_x',y:'target2_y',active:'target2_active'},{x:'',y:'',active:''}],
+          scale: 6000,
+          orientation: 0,
+          workspace: {
+            firmwareEntities: { installationAngle: 'installation_angle', occupancyOffDelay: 'occupancy_off_delay' },
+          },
+        },
       };
       // A hub-derived presence device (spec 041): the tab must show its values as the
       // authority instead of pretending the geometric overlay is the server truth.
@@ -550,8 +569,20 @@ test.describe('devices', () => {
     await distance.uncheck();
     await expect(page.locator('text.nh-target-label').first()).toHaveText('Track 1');
 
-    // A captured slot survives ageing (the 250 ms tick must not reset the selection).
+    // A drafted firmware setting survives an unrelated live report, while an actual
+    // reported change still seeds the field.
     await page.getByRole('button', { name: 'Setup', exact: true }).click();
+    await page.getByRole('button', { name: 'Firmware', exact: true }).click();
+    const firmware = page.getByRole('region', { name: 'Firmware settings' });
+    const angleInput = firmware.getByRole('spinbutton', { name: 'Value (\u00b0)' });
+    await expect(angleInput).toHaveValue('0');
+    await angleInput.fill('45');
+    sendUpdate!({ id: MOCK.livingRoomLight.id, data: { target_x: 103 } });
+    await expect(angleInput).toHaveValue('45');
+    sendUpdate!({ id: MOCK.livingRoomLight.id, data: { installation_angle: 15 } });
+    await expect(angleInput).toHaveValue('15');
+
+    // A captured slot survives ageing (the 250 ms tick must not reset the selection).
     await page.getByRole('button', { name: 'Calibration', exact: true }).click();
     const liveSlot = page.getByRole('combobox', { name: 'Firmware slot (measured)' }).first();
     // Configured slots are always selectable, even before a target has reported, and their

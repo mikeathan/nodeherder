@@ -35,9 +35,16 @@
   const rows = computed(() => zoneCommandRows(plan.value.commands, props.device.exposes));
   const busy = computed(() => plan.value.commands.some((command) => isPending(props.device.id, command.entity)));
 
+  // A fresh nested array would deep-trigger on every device replacement and overwrite a
+  // draft while the operator types; compare mapped role/entity/reported-value text instead.
+  const reportedSignature = computed(() =>
+    JSON.stringify(
+      mapped.value.map((setting) => [setting.role, setting.entity?.name, setting.entity?.data]),
+    ),
+  );
   // Seed inputs from what the device reports whenever a mapping or reading changes.
   watch(
-    () => mapped.value.map((setting) => [setting.role, setting.entity?.name, setting.entity?.data]),
+    reportedSignature,
     () => {
       for (const setting of mapped.value) {
         if (!setting.entity) continue;
@@ -45,7 +52,7 @@
         if (setting.kind === 'number' && typeof setting.entity.data === 'number') values[setting.role] = setting.entity.data;
       }
     },
-    { immediate: true, deep: true }
+    { immediate: true }
   );
   watch(plan, () => { notice.value = ''; });
 

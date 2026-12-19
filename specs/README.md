@@ -136,6 +136,7 @@ Generated from 125 spec directories on 2026-12-17.
 | 127 | [Working one-proxy BLE detection, identity and range](127-wireless-ble-positioning/spec.md) | Draft — one-proxy detection/range/UI + T011 calibration/stable-only/coalescing implemented locally; 3x ESP32-S3 map deferred |
 | 128 | [Wireless device detail page and distinguishing identifiers](128-wireless-device-detail-and-identifiers/spec.md) | Draft — implemented locally; checks recorded; review pending |
 | 129 | [Wireless operator-label draft survives live snapshots](129-wireless-label-draft-stability/spec.md) | Draft — implemented locally; checks recorded; review pending |
+| 130 | [Spatial firmware drafts survive live device updates](130-spatial-firmware-draft-stability/spec.md) | Draft — implemented locally; checks recorded; review pending |
 
 ## Notes
 
