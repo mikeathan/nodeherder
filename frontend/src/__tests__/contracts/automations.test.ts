@@ -1,6 +1,7 @@
 import {
   automationPayload,
   createActionFromType,
+  createConditionFromType,
   EditableAutomationTrigger,
   isNotifyAction,
   isValid,
@@ -75,5 +76,27 @@ describe('notify actions and sun triggers (specs 104–105)', () => {
     expect(editable.type).toBe('sun');
     expect(editable.event).toBe('dusk');
     expect(editable.offsetMinutes).toBe(-20);
+  });
+
+  it('creates and round-trips integration recipe fields without altering existing recipes', () => {
+    expect(createConditionFromType('integration')).toEqual({
+      type: 'integration', instanceId: '', signal: '', equality: '=', value: null,
+    });
+    const integration: AutomationTrigger = {
+      name: 'inst-air/category',
+      type: 'integration',
+      instanceId: 'inst-air',
+      signal: 'category',
+      conditions: [{ type: 'integration', instanceId: 'inst-air', signal: 'category', equality: '=', value: 'poor' }],
+      actions: [{ ...createActionFromType('notify'), title: 'Air', message: 'Air is {{integration:inst-air:category}}' }],
+    };
+    const editable = EditableAutomationTrigger.createFrom(integration);
+    expect(editable).toMatchObject({ type: 'integration', instanceId: 'inst-air', signal: 'category' });
+    const base: Automation = {
+      id: 'host', friendlyname: 'Hall', type: 'device', description: '', enabled: true, schedules: [],
+      triggers: [integration],
+    };
+    expect(automationPayload(base).triggers[0]).toEqual(integration);
+    expect(isValid(integration)).toBe(true);
   });
 });

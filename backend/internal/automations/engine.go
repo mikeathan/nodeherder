@@ -7,6 +7,7 @@ import (
 	"node-herder/internal/mqtt"
 	"node-herder/internal/services"
 	"node-herder/models/devices"
+	integrationmodel "node-herder/models/integrations"
 	"node-herder/utils"
 	"node-herder/utils/storage"
 	"sort"
@@ -19,6 +20,8 @@ var ErrAutomationUpdateInProgress = errors.New("automation update already in pro
 
 type Engine interface { // TODO: might need to move it to Models????
 	HandleDevice(device *devices.Device, payload map[string]interface{})
+	HandleIntegrationPublication(event IntegrationPublication)
+	RevalidateIntegrationReferences(instanceID string, removed bool)
 	HandleManual(automationID string, triggerName string) error
 	Add(automation Automation) error
 	Delete(id string) error
@@ -50,6 +53,13 @@ func WithNotifier(sender NotificationSender) EngineOption {
 	return func(e *AutomationEngine) { e.notifier = sender }
 }
 
+// WithIntegrationSignals injects the runtime reader used by integration triggers, conditions
+// and notification placeholders. Without it, recipes containing integration references fail
+// publish validation loudly while existing device/sun/notify recipes keep working.
+func WithIntegrationSignals(source IntegrationSignalSource) EngineOption {
+	return func(e *AutomationEngine) { e.integrationSignals = source }
+}
+
 // WithRunHistory replaces the engine's default recorder. The controller uses
 // this to install a recorder whose observer broadcasts live run events.
 func WithRunHistory(history *RunHistory) EngineOption {
@@ -66,6 +76,12 @@ type AutomationEngine struct {
 	storage    storage.Storage[Automation]
 	handlers   []AutomationHandler
 	notifier   NotificationSender
+	// integrationSignals resolves fresh capability signals for integration recipe features.
+	integrationSignals IntegrationSignalSource
+	// integrationBaselineMu guards the bounded in-memory first-observation baselines keyed by
+	// automation, trigger index, instance and signal. They are never persisted.
+	integrationBaselineMu sync.Mutex
+	integrationBaselines  map[integrationBaselineKey]integrationmodel.SignalValue
 	// Storage owns recipes; ready is the single source for published runtime reads.
 	// rejected records stored recipes that failed to configure; it is guarded by
 	// readyMu so inventory reads see one consistent generation.
@@ -88,13 +104,14 @@ func NewEngine(handlerFactory []AutomationHandler, registrar services.DeviceRegi
 	storage := storage.NewJsonDiskStorage(AutomationsDir(), nil, serializer.Unmarshal)
 
 	engine := &AutomationEngine{
-		mqttClient: mqtt,
-		registrar:  registrar,
-		storage:    storage,
-		handlers:   handlerFactory,
-		ready:      make(map[string]Automation),
-		rejected:   make(map[string]automationRejection),
-		runHistory: NewRunHistory(),
+		mqttClient:           mqtt,
+		registrar:            registrar,
+		storage:              storage,
+		handlers:             handlerFactory,
+		ready:                make(map[string]Automation),
+		rejected:             make(map[string]automationRejection),
+		runHistory:           NewRunHistory(),
+		integrationBaselines: make(map[integrationBaselineKey]integrationmodel.SignalValue),
 	}
 	for _, opt := range opts {
 		opt(engine)
@@ -422,14 +439,20 @@ func (a *AutomationEngine) publishAutomation(automation Automation, persist bool
 		}
 		return err
 	}
+	// Integration references and notify placeholders are validated against capability-owned
+	// descriptors before publication; recipes without them are unaffected when no source exists.
+	if err := validateAutomationIntegrations(automation, a.integrationSignals); err != nil {
+		return err
+	}
 	// Bind outbound notifications onto this exact generation (post-clone,
 	// post-Configure): notify actions carry no sender through JSON.
 	bindNotifier(automation, a.notifier)
+	bindIntegrationSignals(automation, a.integrationSignals)
 	// Bind the run recorder onto the published generation. Recording is
 	// observational and happens after execution returns.
 	bindRunObserver(automation, a.runHistory)
 	id := automation.GetId()
-	return a.changeHandlers(automation, func() error {
+	if err := a.changeHandlers(automation, func() error {
 		if persist {
 			if err := a.storage.Store(id, automation); err != nil {
 				return fmt.Errorf("save automation: %w", err)
@@ -440,12 +463,16 @@ func (a *AutomationEngine) publishAutomation(automation Automation, persist bool
 		delete(a.rejected, id)
 		a.readyMu.Unlock()
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	a.resetIntegrationBaselines(id)
+	return nil
 }
 
 func (a *AutomationEngine) removeAutomation(id string, persist bool) error {
 	// An empty recipe prepares removal of this ID's handler resources.
-	return a.changeHandlers(NewDevice(id), func() error {
+	if err := a.changeHandlers(NewDevice(id), func() error {
 		if persist {
 			if err := a.storage.Delete(id); err != nil {
 				return fmt.Errorf("delete automation: %w", err)
@@ -456,7 +483,11 @@ func (a *AutomationEngine) removeAutomation(id string, persist bool) error {
 		delete(a.rejected, id)
 		a.readyMu.Unlock()
 		return nil
-	})
+	}); err != nil {
+		return err
+	}
+	a.resetIntegrationBaselines(id)
+	return nil
 }
 
 // bindRunObserver attaches the engine recorder to the published generation.
@@ -603,11 +634,15 @@ func validateRecipeHost(device *devices.Device, automation Automation) error {
 		if trigger == nil {
 			return fmt.Errorf("trigger %d is empty", i+1)
 		}
+		// Sun and integration triggers have no device-property primary input; only their
+		// expose conditions map to host exposes (integration conditions own their references).
 		if _, sun := trigger.(*SunTrigger); !sun {
-			if _, ok := device.GetExpose(trigger.GetName()); !ok {
-				add(trigger.GetName())
-				if trigger.GetName() == "" {
-					add(fmt.Sprintf("trigger %d property", i+1))
+			if _, integration := trigger.(*IntegrationTrigger); !integration {
+				if _, ok := device.GetExpose(trigger.GetName()); !ok {
+					add(trigger.GetName())
+					if trigger.GetName() == "" {
+						add(fmt.Sprintf("trigger %d property", i+1))
+					}
 				}
 			}
 		}

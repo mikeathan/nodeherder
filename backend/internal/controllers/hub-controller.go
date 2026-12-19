@@ -82,6 +82,8 @@ func automationIDFromPayload(p interface{}) (string, error) {
 }
 
 const (
+	// integrationLaneCapacity bounds queued publication evaluations per integration instance.
+	integrationLaneCapacity = 64
 	// ingressKey is the single lane that receives every message in arrival order.
 	ingressKey = "ingress"
 	// bridgeKey is the lane shared by all bridge/* topics, preserving their order.
@@ -117,11 +119,15 @@ type HubController struct {
 	getDeviceProcessor                       func() *services.DeviceProcessor
 	automationHandlers                       []automations.AutomationHandler
 	automationNotifier                       automations.NotificationSender
-	mcpServer                                mcpserver.MCPStatusProvider
-	presenceEngine                           atomic.Pointer[spatial.Engine]
-	spatialRecorder                          atomic.Pointer[spatialhistory.Recorder]
-	shutdownOnce                             sync.Once
-	shutdownDone                             chan struct{}
+	automationIntegrationSignals             automations.IntegrationSignalSource
+	// integrationLanes serializes committed publication evaluation per integration instance and
+	// bounds backlog away from provider workers and device/MQTT lanes.
+	integrationLanes *lanes.Executor
+	mcpServer        mcpserver.MCPStatusProvider
+	presenceEngine   atomic.Pointer[spatial.Engine]
+	spatialRecorder  atomic.Pointer[spatialhistory.Recorder]
+	shutdownOnce     sync.Once
+	shutdownDone     chan struct{}
 }
 type HubControllerOption func(*HubController)
 
@@ -141,6 +147,14 @@ func WithAutomationHandlers(handlers []automations.AutomationHandler) HubControl
 func WithAutomationNotifier(sender automations.NotificationSender) HubControllerOption {
 	return func(h *HubController) {
 		h.automationNotifier = sender
+	}
+}
+
+// WithAutomationIntegrationSignals injects the runtime signal reader used by automation
+// integration triggers, conditions and notification placeholders (spec 131).
+func WithAutomationIntegrationSignals(source automations.IntegrationSignalSource) HubControllerOption {
+	return func(h *HubController) {
+		h.automationIntegrationSignals = source
 	}
 }
 
@@ -217,13 +231,15 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 		h.runHistory = automations.NewRunHistory(historyOpts...)
 	}
 	h.automationEngine = automations.NewEngine(h.automationHandlers, h.registrar, mqtt,
-		automations.WithNotifier(h.automationNotifier), automations.WithRunHistory(h.runHistory))
+		automations.WithNotifier(h.automationNotifier), automations.WithRunHistory(h.runHistory),
+		automations.WithIntegrationSignals(h.automationIntegrationSignals))
 
 	// Messages are routed on one ordered ingress lane, then handled on a lane per
 	// device topic (all bridge topics share one), so each device's messages are
 	// processed one at a time in arrival order while devices run concurrently.
 	h.ingress = lanes.New(lanes.WithName("ingress"), lanes.WithCapacity(ingressCapacity))
 	h.deviceLanes = lanes.New(lanes.WithName("device lanes"))
+	h.integrationLanes = lanes.New(lanes.WithName("integration automations"), lanes.WithCapacity(integrationLaneCapacity))
 	context.AfterFunc(h.ctx, h.shutdownLanes)
 
 	h.registerEventHubEvents()
@@ -1072,21 +1088,52 @@ func (m *HubController) PurgeSpatialHistory(before time.Time) error {
 	return recorder.PurgeBefore(before)
 }
 
-// LaneStats combines the ingress and device executors for health reporting.
-// Capacity is the larger per-lane bound across both executors (an upper bound,
-// not the capacity of every lane); busy, queued and rejected are summed.
+// HandleIntegrationSignalChange reconciles automation integration references after an
+// integration instance is updated/removed or a provider definition changes. The service calls
+// this outside its own lock; affected recipes become unready or recover readiness immediately.
+func (h *HubController) HandleIntegrationSignalChange(instanceID string, removed bool) {
+	if h == nil || h.automationEngine == nil {
+		return
+	}
+	h.automationEngine.RevalidateIntegrationReferences(instanceID, removed)
+}
+
+// HandleIntegrationPublication enqueues one committed integration snapshot for per-instance
+// FIFO automation evaluation. It returns immediately so provider workers never wait on
+// automation actions; a full or closed lane is rejected and counted by the executor.
+func (h *HubController) HandleIntegrationPublication(event automations.IntegrationPublication) {
+	if h == nil || h.integrationLanes == nil || event.InstanceID == "" {
+		return
+	}
+	if err := h.integrationLanes.Submit(event.InstanceID, func() {
+		h.automationEngine.HandleIntegrationPublication(event)
+	}); err != nil {
+		utils.LogWarnf("integration automation publication rejected: %v", err)
+	}
+}
+
+// LaneStats combines the ingress, device and integration automation executors for health
+// reporting. Capacity is the larger per-lane bound across executors (an upper bound, not the
+// capacity of every lane); busy, queued and rejected are summed.
 func (m *HubController) LaneStats() lanes.Stats {
 	ingress := m.ingress.Stats()
 	devices := m.deviceLanes.Stats()
+	integration := lanes.Stats{}
+	if m.integrationLanes != nil {
+		integration = m.integrationLanes.Stats()
+	}
 	capacity := ingress.Capacity
 	if devices.Capacity > capacity {
 		capacity = devices.Capacity
 	}
+	if integration.Capacity > capacity {
+		capacity = integration.Capacity
+	}
 	return lanes.Stats{
-		Busy:     ingress.Busy + devices.Busy,
-		Queued:   ingress.Queued + devices.Queued,
+		Busy:     ingress.Busy + devices.Busy + integration.Busy,
+		Queued:   ingress.Queued + devices.Queued + integration.Queued,
 		Capacity: capacity,
-		Rejected: ingress.Rejected + devices.Rejected,
+		Rejected: ingress.Rejected + devices.Rejected + integration.Rejected,
 	}
 }
 
@@ -1112,7 +1159,12 @@ func (m *HubController) shutdownLanes() {
 		if err := m.deviceLanes.Shutdown(ctx); err != nil {
 			utils.LogErrorf("device lanes shutdown: %v", err)
 		}
-		// Device lanes are drained: no new automation runs can arrive, so flush pending
+		if m.integrationLanes != nil {
+			if err := m.integrationLanes.Shutdown(ctx); err != nil {
+				utils.LogErrorf("integration automation lane shutdown: %v", err)
+			}
+		}
+		// Device and integration lanes are drained: no new automation runs can arrive, so flush pending
 		// history and release its database.
 		if m.runHistory != nil {
 			if err := m.runHistory.Close(); err != nil {

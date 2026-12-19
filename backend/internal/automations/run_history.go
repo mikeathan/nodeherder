@@ -37,6 +37,8 @@ const (
 	AutomationOriginManual AutomationOrigin = "manual"
 	// AutomationOriginSun is a computed sun timer.
 	AutomationOriginSun AutomationOrigin = "sun"
+	// AutomationOriginIntegration is a committed integration snapshot publication.
+	AutomationOriginIntegration AutomationOrigin = "integration"
 )
 
 // AutomationOutcome identifies whether a trigger completed without an error.
@@ -306,7 +308,8 @@ func (h *RunHistory) applyLoaded(entries map[string]storedAutomationHistory, nex
 }
 
 func validAutomationOrigin(origin AutomationOrigin) bool {
-	return origin == AutomationOriginDevice || origin == AutomationOriginManual || origin == AutomationOriginSun
+	return origin == AutomationOriginDevice || origin == AutomationOriginManual ||
+		origin == AutomationOriginSun || origin == AutomationOriginIntegration
 }
 
 func validAutomationOutcome(outcome AutomationOutcome) bool {

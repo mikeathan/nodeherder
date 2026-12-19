@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 125 spec directories on 2026-12-17.
+Generated from 129 spec directories on 2026-12-19.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -137,6 +137,7 @@ Generated from 125 spec directories on 2026-12-17.
 | 128 | [Wireless device detail page and distinguishing identifiers](128-wireless-device-detail-and-identifiers/spec.md) | Draft — implemented locally; checks recorded; review pending |
 | 129 | [Wireless operator-label draft survives live snapshots](129-wireless-label-draft-stability/spec.md) | Draft — implemented locally; checks recorded; review pending |
 | 130 | [Spatial firmware drafts survive live device updates](130-spatial-firmware-draft-stability/spec.md) | Draft — implemented locally; checks recorded; review pending |
+| 131 | [Integration signals in automation triggers, conditions and notifications](131-integration-signals-in-automations/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 
 ## Notes
 

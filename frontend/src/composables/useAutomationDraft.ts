@@ -7,6 +7,7 @@
 import { computed, ref, watch } from 'vue';
 import { store } from '@/store';
 import { Automation, AutomationStatus } from '@/types/automation.type';
+import type { AutomationSignalCatalog } from '@/types/automation-signals.type';
 import { cloneAutomation, newAutomation, sameAutomation, validateAutomation } from '@/domain/automation';
 import { findDevice } from './useHub';
 import { useAutomations } from './useAutomations';
@@ -35,10 +36,15 @@ function waitForInventoryMove(fromId: string, toId: string, timeoutMs = 10_000):
  * Builds the editable draft for one automation route id.
  *
  * @param id Getter for the route id; may be a device id for a new automation.
+ * @param integrationCatalog Getter for the loaded integration signal catalog; absent keeps
+ * only structural validation while the backend enforces references at save.
  * @returns Draft/baseline state and save/discard/remove actions. Saving a changed
  * source id dispatches the guarded re-target move (spec 107) instead of a normal save.
  */
-export function useAutomationDraft(id: () => string) {
+export function useAutomationDraft(
+  id: () => string,
+  integrationCatalog?: () => AutomationSignalCatalog | null
+) {
   const { find, save: saveAutomation, retarget, remove: removeAutomation, loaded, automations } = useAutomations();
 
   const stored = computed(() => find(id()) as Automation | undefined);
@@ -74,6 +80,7 @@ export function useAutomationDraft(id: () => string) {
           requireSource: status.value === 'missing-device',
           checkSourceProperties: status.value === 'missing-device' || status.value === 'unavailable' || sourceChanged.value,
           occupiedIds: occupiedIds.value,
+          integrationCatalog: integrationCatalog?.() ?? null,
         })
       : { errors: [], warnings: [] }
   );

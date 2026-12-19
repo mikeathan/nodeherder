@@ -16,6 +16,7 @@ func TestConditionDeviceDependencies(t *testing.T) {
 		{"different expose is unrelated", &automations.ExposeCondition{Name: "illuminance"}, "presence", false},
 		{"base has no device input", &automations.BaseCondition{}, "illuminance", false},
 		{"time does not depend on a device field", &automations.TimeCondition{}, "illuminance", false},
+		{"integration condition owns no device dependency", &automations.IntegrationCondition{InstanceID: "inst", Signal: "category"}, "category", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			if got := tc.condition.DependsOn(tc.property); got != tc.want {

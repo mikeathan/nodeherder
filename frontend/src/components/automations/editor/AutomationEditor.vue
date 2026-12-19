@@ -14,6 +14,7 @@
   import { moveItem } from '@/domain/dashboard';
   import { useAutomationDraft } from '@/composables/useAutomationDraft';
   import { useAutomations } from '@/composables/useAutomations';
+  import { provideIntegrationSignals } from '@/composables/useIntegrationSignals';
   import { findDevice, useHub } from '@/composables/useHub';
   import { confirm } from '@/composables/useConfirm';
   import { deviceIcon, ICONS } from '@/components/ui/icons';
@@ -34,7 +35,11 @@
   const router = useRouter();
   const { initialized, devices, isDeviceDisabled } = useHub();
   const { loaded, run, runSummary } = useAutomations();
-  const { draft, stored, sourceChanged, status, originalId, occupiedIds, isNew, dirty, validation, discard, save, remove } = useAutomationDraft(() => props.id);
+  const integrationSignals = provideIntegrationSignals();
+  const { draft, stored, sourceChanged, status, originalId, occupiedIds, isNew, dirty, validation, discard, save, remove } = useAutomationDraft(
+    () => props.id,
+    () => integrationSignals.catalog.value
+  );
 
   const device = computed(() => findDevice(draft.value?.id ?? props.id));
   const errors = computed(() => validation.value.errors);
@@ -51,7 +56,11 @@
   const sourceError = computed(() => errors.value.find((e) => e.path === 'id')?.message);
   const sourceOptions = computed(() => sourceDeviceOptions(devices.value, occupiedIds.value, isDeviceDisabled));
   const runnableStatus = computed(() => !status.value || status.value === 'ready');
-  const ruleSummaries = computed(() => (draft.value ? draft.value.triggers.map((trigger) => describeTrigger(draft.value!, trigger, findDevice)) : []));
+  const ruleSummaries = computed(() =>
+    draft.value
+      ? draft.value.triggers.map((trigger) => describeTrigger(draft.value!, trigger, findDevice, integrationSignals.catalog.value))
+      : []
+  );
   const runSummaryView = computed(() => {
     const summary = stored.value ? runSummary(stored.value.id) : undefined;
     if (!summary || (summary.total ?? 0) <= 0) return null;
@@ -188,6 +197,11 @@
           </ul>
           <p v-else class="nh-help">No triggers yet. Add one below to choose what starts this automation.</p>
         </UiCard>
+
+        <p v-if="integrationSignals.error.value" class="nh-sum is-warn nh-integration-error" role="status">
+          <UiIcon name="warn" />{{ integrationSignals.error.value }}
+          <UiButton size="sm" variant="ghost" icon="refresh" @click="integrationSignals.reload()">Retry integrations</UiButton>
+        </p>
 
         <TriggerCard
           v-for="(t, i) in draft.triggers"
@@ -669,6 +683,25 @@
     height: 0.95rem;
     color: var(--nh-accent);
     flex: none;
+  }
+  .nh-src.is-integration {
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-strong);
+  }
+  .nh-src.is-integration .nh-ic {
+    color: currentColor;
+  }
+  .nh-integration-error {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0;
+    padding: 0.55rem 0.7rem;
+    border-radius: var(--nh-radius-m);
+  }
+  .nh-integration-error .nh-btn {
+    margin-left: auto;
   }
   .nh-offset {
     display: inline-flex;

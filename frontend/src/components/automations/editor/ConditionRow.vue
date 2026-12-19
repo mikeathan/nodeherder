@@ -1,13 +1,19 @@
 <script setup lang="ts">
-  /* One IF condition: a device value comparison or a time window. */
+  /* One IF condition: an integration value, a device value comparison or a time window. */
   import { computed } from 'vue';
   import { Device } from '@/types/device';
-  import { AutomationCondition, isExposeCondition, isTimeCondition } from '@/types/automation.type';
-  import { Issue } from '@/domain/automation';
+  import {
+    AutomationCondition,
+    isExposeCondition,
+    isIntegrationCondition,
+    isTimeCondition,
+  } from '@/types/automation.type';
+  import { Issue, IntegrationSignalPatch } from '@/domain/automation';
   import UiSelect from '@/components/ui/UiSelect.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import ExposeValueInput from './ExposeValueInput.vue';
+  import IntegrationSignalFields from './IntegrationSignalFields.vue';
   import IssueText from './IssueText.vue';
   import { comparisonOptions, exposeOptions, notConfig } from './options';
 
@@ -26,19 +32,41 @@
     c.value = null;
     if (!comparisonOptions(props.device?.exposes[c.name]).some((o) => o.value === c.equality)) c.equality = '=';
   }
+
+  /** Applies a full integration fields patch to the condition in place. */
+  function applyIntegrationPatch(patch: IntegrationSignalPatch) {
+    const c = condition.value;
+    if (!isIntegrationCondition(c)) return;
+    if (patch.instanceId !== undefined) c.instanceId = patch.instanceId;
+    if (patch.signal !== undefined) c.signal = patch.signal;
+    if (patch.equality !== undefined) c.equality = patch.equality;
+    if (Object.prototype.hasOwnProperty.call(patch, 'value')) c.value = patch.value ?? null;
+  }
 </script>
 
 <template>
   <div class="nh-cond">
     <div class="nh-cond-head">
-      <span class="nh-cond-kind"><UiIcon :name="isTimeCondition(condition) ? 'clock' : 'gauge'" />{{ isTimeCondition(condition) ? 'Time window' : 'Device value' }}</span>
+      <span class="nh-cond-kind">
+        <UiIcon :name="isTimeCondition(condition) ? 'clock' : isIntegrationCondition(condition) ? 'integration' : 'gauge'" />
+        {{ isTimeCondition(condition) ? 'Time window' : isIntegrationCondition(condition) ? 'Integration value' : 'Device value' }}
+      </span>
       <span class="nh-reorder">
         <UiButton size="sm" variant="ghost" icon="moveUp" label="Move condition up" :disabled="index === 0" @click="$emit('move', index - 1)" />
         <UiButton size="sm" variant="ghost" icon="moveDown" label="Move condition down" :disabled="index === count - 1" @click="$emit('move', index + 1)" />
         <UiButton size="sm" variant="ghost" icon="delete" label="Remove condition" @click="$emit('remove')" />
       </span>
     </div>
-    <div v-if="isExposeCondition(condition)" class="nh-cond-body">
+    <div v-if="isIntegrationCondition(condition)" class="nh-cond-body is-integration">
+      <IntegrationSignalFields
+        mode="condition"
+        :instance-id="condition.instanceId"
+        :signal="condition.signal"
+        :equality="condition.equality"
+        :value="condition.value"
+        @change="applyIntegrationPatch" />
+    </div>
+    <div v-else-if="isExposeCondition(condition)" class="nh-cond-body">
       <UiSelect :model-value="condition.name" :options="exposeOptions(device, notConfig, condition.name)" label="Property" placeholder="Choose a property" :invalid="has('name')" @update:model-value="setProperty" />
       <UiSelect v-model="condition.equality" class="is-op" :options="ops" label="Comparison" :disabled="!condition.name" />
       <ExposeValueInput v-model="condition.value" :expose="expose" label="Compare with" :invalid="has('value')" :disabled="!condition.name" />
@@ -50,6 +78,9 @@
     </div>
     <IssueText :issues="issues" :path="`${path}.name`" />
     <IssueText :issues="issues" :path="`${path}.value`" />
+    <IssueText :issues="issues" :path="`${path}.instanceId`" />
+    <IssueText :issues="issues" :path="`${path}.signal`" />
+    <IssueText :issues="issues" :path="`${path}.equality`" />
     <IssueText :issues="issues" :path="`${path}.timeRange.startAt`" />
     <IssueText :issues="issues" :path="`${path}.timeRange.endAt`" />
   </div>
@@ -80,6 +111,10 @@
     text-transform: uppercase;
     letter-spacing: 0.05em;
     color: var(--nh-text-muted);
+  }
+  .nh-cond-kind .nh-ic {
+    width: 0.95rem;
+    height: 0.95rem;
   }
   .nh-reorder {
     display: inline-flex;

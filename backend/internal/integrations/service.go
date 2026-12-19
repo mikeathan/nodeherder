@@ -23,6 +23,24 @@ import (
 // capabilities; runtime and its coordinator have no dependency on concrete capability packages.
 type Service = runtime.Service
 
+// PublicationEvent describes one committed non-local snapshot publication for consumers such as
+// automation evaluation. It is an alias of the runtime event so adapters need no conversion
+// wrapper at the composition root.
+type PublicationEvent = runtime.PublicationEvent
+
+// SignalConfigChange reports a committed integration instance or definition change that can
+// affect automation integration-signal references.
+type SignalConfigChange = runtime.SignalConfigChange
+
+// SignalCatalogDTO is the sanitized authenticated editor view of configured integration signals.
+type SignalCatalogDTO = runtime.SignalCatalogDTO
+
+// SignalInstanceDTO is one configured integration entry in the automation signal catalog.
+type SignalInstanceDTO = runtime.SignalInstanceDTO
+
+// SignalDTO is one capability-owned signal descriptor and optional projected value in the catalog.
+type SignalDTO = runtime.SignalDTO
+
 // Options injects repositories, HTTP and clock; nil Capabilities installs the shipped adapters.
 type Options = runtime.Options
 

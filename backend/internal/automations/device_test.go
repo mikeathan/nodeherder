@@ -1,11 +1,13 @@
 package automations_test
 
 import (
+	"context"
 	"node-herder/internal/automations"
 	"node-herder/internal/mqtt"
 	"node-herder/internal/services"
 	"node-herder/mocks"
 	"node-herder/models/devices"
+	model "node-herder/models/integrations"
 	"node-herder/models/settings"
 	utils_test "node-herder/testing"
 	"node-herder/utils"
@@ -563,5 +565,39 @@ func TestDeviceRecordsRunOutcomes(t *testing.T) {
 	sunRecords := history.List("host-sun")
 	if len(sunRecords) != 1 || sunRecords[0].Origin != automations.AutomationOriginSun || sunRecords[0].Outcome != automations.AutomationOutcomeSuccess {
 		t.Fatalf("sun run = %+v", sunRecords)
+	}
+}
+
+func TestDeviceManualRunBindsIntegrationSignals(t *testing.T) {
+	source := &engineIntegrationSignals{
+		descriptors: engineIntegrationDescriptors(),
+		values:      map[string]map[string]model.SignalValue{"inst-air": {"category": engineIntegrationEnum("poor")}},
+		resources:   map[string]map[string]model.SignalValue{},
+	}
+	var got automations.Notification
+	notify := automations.NewNotifyAction()
+	notify.Message = "Air is {{integration:inst-air:category}}"
+	notify.BindNotifier(func(_ context.Context, notification automations.Notification) error {
+		got = notification
+		return nil
+	})
+	trigger := automations.NewIntegrationTrigger("inst-air", "category")
+	trigger.Actions = []automations.MqttAction{notify}
+	automation := automations.NewDevice("host-1")
+	automation.Enabled = true
+	if err := automation.AddTrigger(trigger); err != nil {
+		t.Fatal(err)
+	}
+	automation.BindIntegrationSignals(source)
+	host := devices.NewDevice("host-1")
+	if err := automation.EvaluateTrigger(automations.NewManualEvent(host), "inst-air/category"); err != nil {
+		t.Fatal(err)
+	}
+	if got.Body != "Air is Poor" {
+		t.Fatalf("manual notification = %+v", got)
+	}
+	delete(source.values["inst-air"], "category")
+	if err := automation.EvaluateTrigger(automations.NewManualEvent(host), "inst-air/category"); err == nil {
+		t.Fatal("manual run with unavailable signal succeeded")
 	}
 }

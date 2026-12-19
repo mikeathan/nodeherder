@@ -11,12 +11,24 @@ import {
   AutomationStepAction,
   AutomationTrigger,
   ExposeCondition,
+  IntegrationCondition,
   SunEventType,
   SunEventTypes,
   isExposeCondition,
+  isIntegrationCondition,
+  isIntegrationTrigger,
   isSunTrigger,
   isTimeCondition,
 } from '@/types/automation.type';
+import type { AutomationSignalCatalog } from '@/types/automation-signals.type';
+import {
+  findIntegrationSignalMatch,
+  formatIntegrationTarget,
+  integrationComparatorLabel,
+  integrationTriggerName,
+  validateIntegrationTarget,
+  validateIntegrationTemplate,
+} from './integration-signals';
 import {
   DeviceAutomation,
   isNotifyAction,
@@ -38,6 +50,8 @@ export type ValidationOptions = {
   checkSourceProperties?: boolean;
   /** Ids that already own an automation; the edited id is excluded by the caller. */
   occupiedIds?: readonly string[];
+  /** Sanitized integration catalog once loaded; absent skips only reference-specific checks. */
+  integrationCatalog?: AutomationSignalCatalog | null;
 };
 
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -50,7 +64,22 @@ const valueText = (device: Device | undefined, exposeName: string, value: unknow
 };
 const lower = (name: string) => (name ? exposeLabel(name).toLowerCase() : '…');
 
-export function describeCondition(automation: Automation, c: AutomationCondition, lookup: DeviceLookup): string {
+/**
+ * Describes one condition in plain language. Integration conditions use the loaded catalog for
+ * instance/signal labels and units; absent references fall back to stable ids for correction.
+ */
+export function describeCondition(
+  automation: Automation,
+  c: AutomationCondition,
+  lookup: DeviceLookup,
+  catalog?: AutomationSignalCatalog | null
+): string {
+  if (isIntegrationCondition(c)) {
+    const match = findIntegrationSignalMatch(catalog, c.instanceId, c.signal);
+    const instance = match?.instance.name ?? (c.instanceId || 'Integration');
+    const signal = match?.signal.label ?? (c.signal || 'signal');
+    return `integration “${instance}” ${signal.toLowerCase()} ${integrationComparatorLabel(c.equality)} ${formatIntegrationTarget(match?.signal, c.value)}`;
+  }
   if (isTimeCondition(c)) {
     const { startAt, endAt } = c.timeRange;
     const overnight = startAt && endAt && startAt > endAt ? ' (overnight)' : '';
@@ -157,13 +186,29 @@ const EVENT_COMPARISON_WORDS: Record<string, string> = {
  * the value is stated once; other conditions remain in the IF clause. Sun triggers select
  * by timer, never by device payload (spec 104 ADR-001).
  */
-export function describeTrigger(automation: Automation, t: AutomationTrigger | undefined, lookup: DeviceLookup): string {
+export function describeTrigger(
+  automation: Automation,
+  t: AutomationTrigger | undefined,
+  lookup: DeviceLookup,
+  catalog?: AutomationSignalCatalog | null
+): string {
   if (!t) return 'No triggers yet.';
   const source = lookup(automation.id)?.friendly_name ?? automation.friendlyname;
-  const event = isSunTrigger(t) ? undefined : matchingEventCondition(t);
+  const event = isSunTrigger(t) || isIntegrationTrigger(t) ? undefined : matchingEventCondition(t);
   let when: string;
   let conditions = t.conditions;
-  if (isSunTrigger(t)) {
+  if (isIntegrationTrigger(t)) {
+    const match = findIntegrationSignalMatch(catalog, t.instanceId ?? '', t.signal ?? '');
+    const instance = match?.instance.name ?? (t.instanceId || 'Integration');
+    const signal = match?.signal.label ?? (t.signal || 'signal');
+    const eventMatch = matchingIntegrationCondition(t);
+    if (eventMatch) {
+      when = `When integration “${instance}” ${signal.toLowerCase()} ${integrationComparatorLabel(eventMatch.condition.equality)} ${formatIntegrationTarget(match?.signal, eventMatch.condition.value)}`;
+      conditions = t.conditions.filter((_, index) => index !== eventMatch.index);
+    } else {
+      when = `When integration “${instance}” ${signal.toLowerCase()} changes`;
+    }
+  } else if (isSunTrigger(t)) {
     when = `When ${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`;
   } else if (event) {
     const comparator = EVENT_COMPARISON_WORDS[event.condition.equality] ?? event.condition.equality;
@@ -172,7 +217,9 @@ export function describeTrigger(automation: Automation, t: AutomationTrigger | u
   } else {
     when = `When ${source} ${lower(t.name)} changes`;
   }
-  const ifs = conditions.length ? `, if ${conditions.map((c) => describeCondition(automation, c, lookup)).join(' and ')}` : '';
+  const ifs = conditions.length
+    ? `, if ${conditions.map((c) => describeCondition(automation, c, lookup, catalog)).join(' and ')}`
+    : '';
   const thens = t.actions.length ? `, then ${t.actions.map((a) => describeAction(a, lookup)).join(', then ')}` : ', then …';
   return `${when}${ifs}${thens}.`;
 }
@@ -213,12 +260,27 @@ function describeActionCompact(automation: Automation, a: AutomationAction, look
 export function describeTriggerParts(
   automation: Automation,
   t: AutomationTrigger | undefined,
-  lookup: DeviceLookup
+  lookup: DeviceLookup,
+  catalog?: AutomationSignalCatalog | null
 ): AutomationTriggerParts {
   if (!t) return { when: 'No triggers yet', then: '' };
+  if (isIntegrationTrigger(t)) {
+    const match = findIntegrationSignalMatch(catalog, t.instanceId ?? '', t.signal ?? '');
+    const instance = match?.instance.name ?? (t.instanceId || 'Integration');
+    const signal = match?.signal.label ?? (t.signal || 'signal');
+    const event = matchingIntegrationCondition(t);
+    const base = event
+      ? `integration “${instance}” ${signal.toLowerCase()} ${integrationComparatorLabel(event.condition.equality)} ${formatIntegrationTarget(match?.signal, event.condition.value)}`
+      : `integration “${instance}” ${signal.toLowerCase()} changes`;
+    const otherConditions = event ? t.conditions.filter((_, index) => index !== event.index) : t.conditions;
+    const conditions = otherConditions.map((c) => describeCondition(automation, c, lookup, catalog));
+    const when = conditions.length ? `${base} if ${conditions.join(' and ')}` : base;
+    const then = t.actions.length ? t.actions.map((a) => describeActionCompact(automation, a, lookup)).join(', then ') : '…';
+    return { when, then };
+  }
   if (isSunTrigger(t)) {
     const base = `${describeSunEvent(t.event)}${sunOffsetText(t.offsetMinutes)}`;
-    const conditions = t.conditions.map((c) => describeCondition(automation, c, lookup));
+    const conditions = t.conditions.map((c) => describeCondition(automation, c, lookup, catalog));
     const when = conditions.length ? `${base}, if ${conditions.join(' and ')}` : base;
     const then = t.actions.length ? t.actions.map((a) => describeActionCompact(automation, a, lookup)).join(', then ') : '…';
     return { when, then };
@@ -227,7 +289,7 @@ export function describeTriggerParts(
   const otherConditions = event
     ? t.conditions.filter((_, index) => index !== event.index)
     : t.conditions;
-  const conditions = otherConditions.map((c) => describeCondition(automation, c, lookup));
+  const conditions = otherConditions.map((c) => describeCondition(automation, c, lookup, catalog));
   const base = event ? describeCondition(automation, event.condition, lookup) : `${lower(t.name)} changes`;
   const when = !conditions.length ? base : `${base} if ${conditions.join(' and ')}`;
   const then = t.actions.length ? t.actions.map((a) => describeActionCompact(automation, a, lookup)).join(', then ') : '…';
@@ -250,6 +312,81 @@ export function matchingEventCondition(trigger: AutomationTrigger): { condition:
   const index = trigger.conditions.findIndex((condition) => isExposeCondition(condition) && condition.name === trigger.name);
   if (index < 0) return undefined;
   return { index, condition: trigger.conditions[index] as ExposeCondition };
+}
+
+/**
+ * Locates the integration condition representing an integration trigger's WHEN comparison.
+ * Matches by shown instance and signal ids; returned references stay live for in-place edits.
+ *
+ * @param trigger Trigger to inspect.
+ * @returns Matching condition with its array index, or undefined when absent/incomplete.
+ */
+export function matchingIntegrationCondition(
+  trigger: AutomationTrigger
+): { condition: IntegrationCondition; index: number } | undefined {
+  if (!isIntegrationTrigger(trigger) || !trigger.instanceId || !trigger.signal) return undefined;
+  const index = trigger.conditions.findIndex(
+    (condition) =>
+      isIntegrationCondition(condition) &&
+      condition.instanceId === trigger.instanceId &&
+      condition.signal === trigger.signal
+  );
+  if (index < 0) return undefined;
+  return { index, condition: trigger.conditions[index] as IntegrationCondition };
+}
+
+/** Partial patch emitted by the shared integration signal fields. */
+export type IntegrationSignalPatch = {
+  instanceId?: string;
+  signal?: string;
+  equality?: string;
+  value?: string | number | null;
+};
+
+/**
+ * Applies a signal/field patch to an integration trigger, keeping its stable composite name and
+ * inline WHEN condition aligned. Incomplete sources remove the matching condition; selecting a
+ * complete source creates/updates it in place without disturbing other conditions.
+ *
+ * @param trigger Integration trigger being edited (mutated in place).
+ * @param patch Field values from the shared integration signal controls.
+ * @returns The same trigger for convenient chaining in tests.
+ */
+export function applyIntegrationTriggerPatch(
+  trigger: AutomationTrigger,
+  patch: IntegrationSignalPatch
+): AutomationTrigger {
+  if (!isIntegrationTrigger(trigger)) return trigger;
+  const previous = matchingIntegrationCondition(trigger);
+  const oldInstance = trigger.instanceId ?? '';
+  const oldSignal = trigger.signal ?? '';
+  const instanceId = patch.instanceId ?? oldInstance;
+  const signal = patch.signal ?? oldSignal;
+  const sourceChanged = instanceId !== oldInstance || signal !== oldSignal;
+  trigger.instanceId = instanceId;
+  trigger.signal = signal;
+  trigger.name = integrationTriggerName(instanceId, signal);
+  if (!instanceId || !signal) {
+    if (previous) trigger.conditions.splice(previous.index, 1);
+    return trigger;
+  }
+  if (previous) {
+    previous.condition.instanceId = instanceId;
+    previous.condition.signal = signal;
+    if (patch.equality !== undefined) previous.condition.equality = patch.equality;
+    else if (sourceChanged) previous.condition.equality = '=';
+    if (Object.prototype.hasOwnProperty.call(patch, 'value')) previous.condition.value = patch.value ?? null;
+    else if (sourceChanged) previous.condition.value = null;
+    return trigger;
+  }
+  trigger.conditions.push({
+    type: 'integration',
+    instanceId,
+    signal,
+    equality: patch.equality ?? '=',
+    value: Object.prototype.hasOwnProperty.call(patch, 'value') ? patch.value ?? null : null,
+  } as IntegrationCondition);
+  return trigger;
 }
 
 /**
@@ -308,6 +445,7 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
   const err = (path: string, message: string) => errors.push({ path, message });
   const warn = (path: string, message: string) => warnings.push({ path, message });
   const source = lookup(a.id);
+  const catalog = options.integrationCatalog ?? null;
 
   if (options.requireSource && !source) {
     err('id', 'Choose a replacement device for this automation.');
@@ -319,7 +457,20 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
   if (!a.triggers.length) warn('triggers', 'This automation has no triggers, so it never runs.');
   a.triggers.forEach((t, i) => {
     const tp = `triggers.${i}`;
-    if (isSunTrigger(t)) {
+    if (isIntegrationTrigger(t)) {
+      if (!t.instanceId) err(`${tp}.instanceId`, 'Choose an integration.');
+      else if (catalog && !catalog.instances.some((entry) => entry.id === t.instanceId)) {
+        err(`${tp}.instanceId`, 'This integration is no longer available.');
+      }
+      if (!t.signal) err(`${tp}.signal`, 'Choose a signal.');
+      else if (catalog && t.instanceId && catalog.instances.some((entry) => entry.id === t.instanceId)) {
+        const match = findIntegrationSignalMatch(catalog, t.instanceId, t.signal);
+        if (!match) err(`${tp}.signal`, 'This integration signal is no longer available.');
+      }
+      if (t.instanceId && t.signal && t.name !== integrationTriggerName(t.instanceId, t.signal)) {
+        err(`${tp}.name`, 'This trigger reference is inconsistent. Choose the signal again.');
+      }
+    } else if (isSunTrigger(t)) {
       // Sun triggers start from the hub's computed solar instant (spec 104);
       // no device property is involved, so no property-name requirement.
       if (!t.event || !SunEventTypes.includes(t.event)) err(`${tp}.event`, 'Choose a sun event.');
@@ -332,7 +483,7 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
     } else if (options.checkSourceProperties && source && !source.exposes[t.name]) {
       err(`${tp}.name`, 'This property is not available on the selected device.');
     }
-    if (t.conditions.length === 0 && !isSunTrigger(t)) {
+    if (t.conditions.length === 0 && !isSunTrigger(t) && !isIntegrationTrigger(t)) {
       // backend/internal/automations/trigger.go: device-triggered runs without conditions are blocked
       warn(tp, 'No conditions yet: the hub will only run this trigger when you run it by hand.');
     }
@@ -346,6 +497,22 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
         else if (options.checkSourceProperties && source && !source.exposes[c.name]) {
           err(`${cp}.name`, 'This property is not available on the selected device.');
         } else if (blank(c.value)) err(`${cp}.value`, 'Choose a value to compare with.');
+      } else if (isIntegrationCondition(c)) {
+        if (!c.instanceId) err(`${cp}.instanceId`, 'Choose an integration.');
+        if (!c.signal) err(`${cp}.signal`, 'Choose a signal.');
+        if (catalog && c.instanceId) {
+          const match = findIntegrationSignalMatch(catalog, c.instanceId, c.signal);
+          if (!catalog.instances.some((entry) => entry.id === c.instanceId)) {
+            err(`${cp}.instanceId`, 'This integration is no longer available.');
+          } else if (c.signal && !match) {
+            err(`${cp}.signal`, 'This integration signal is no longer available.');
+          } else if (match) {
+            const targetError = validateIntegrationTarget(match.signal, c.equality, c.value);
+            if (targetError) err(`${cp}.value`, targetError);
+          }
+        } else if (!catalog && blank(c.value)) {
+          err(`${cp}.value`, 'Choose a value to compare with.');
+        }
       }
     });
     if (!t.actions.length) err(`${tp}.actions`, 'Add at least one action.');
@@ -358,6 +525,10 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
         if (!x.message?.trim()) err(`${ap}.message`, 'Write the notification message.');
         else if ([...x.message].length > 1000) err(`${ap}.message`, 'Keep the message to 1000 characters or fewer.');
         if ([...(x.title ?? '')].length > 120) err(`${ap}.title`, 'Keep the title to 120 characters or fewer.');
+        const messageTemplate = validateIntegrationTemplate(x.message ?? '', catalog);
+        if (messageTemplate && x.message?.trim()) err(`${ap}.message`, messageTemplate);
+        const titleTemplate = validateIntegrationTemplate(x.title ?? '', catalog);
+        if (titleTemplate) err(`${ap}.title`, titleTemplate);
         if (!Number.isInteger(x.priority) || x.priority < 0 || x.priority > 5) {
           err(`${ap}.priority`, 'Choose a priority.');
         }
@@ -412,6 +583,18 @@ export function newTrigger(): AutomationTrigger {
 /** A new sun trigger defaulting to sunset (spec 104); name mirrors the event for manual runs. */
 export function newSunTrigger(event: SunEventType = 'sunset'): AutomationTrigger {
   return { name: event, type: 'sun', event, offsetMinutes: 0, conditions: [], actions: [] };
+}
+
+/** A new integration trigger with an empty source (spec 131). */
+export function newIntegrationTrigger(instanceId = '', signal = ''): AutomationTrigger {
+  return {
+    name: integrationTriggerName(instanceId, signal),
+    type: 'integration',
+    instanceId,
+    signal,
+    conditions: [],
+    actions: [],
+  };
 }
 
 /** Deep copy through JSON, which is exactly what is sent to the hub. */

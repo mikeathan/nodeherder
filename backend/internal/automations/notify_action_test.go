@@ -5,6 +5,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	model "node-herder/models/integrations"
 )
 
 func TestNotifyActionConfigureValidation(t *testing.T) {
@@ -122,5 +124,68 @@ func TestNotifyActionJSONRoundTrip(t *testing.T) {
 	}
 	if notify.GetType() != NotifyActionType {
 		t.Fatalf("GetType() = %q, want %q", notify.GetType(), NotifyActionType)
+	}
+}
+
+func TestNotifyActionIntegrationTemplateExecution(t *testing.T) {
+	// The template parser/renderer lives in integration.go; this action test covers
+	// Configure/Execute fail-closed behavior through the public notification sender boundary.
+	source := &integrationTestSignals{
+		descriptors: integrationTestDescriptors(),
+		values: map[string]map[string]model.SignalValue{
+			"inst-air": {"category": integrationEnum("poor"), "index": integrationNumber(72)},
+		},
+		resources: map[string]map[string]model.SignalValue{
+			"r1": {"category": integrationEnum("poor"), "index": integrationNumber(72)},
+		},
+	}
+	ctx := newRunContext(NewDeviceContext(), nil, false, source, nil)
+
+	got := Notification{}
+	action := NewNotifyAction()
+	action.Title = "Air check"
+	action.Message = "Air is {{integration:inst-air:category}}"
+	if err := action.Configure(nil, nil); err != nil {
+		t.Fatalf("Configure valid template: %v", err)
+	}
+	action.BindNotifier(func(context.Context, Notification) error { return nil })
+	action.BindNotifier(func(_ context.Context, notification Notification) error {
+		got = notification
+		return nil
+	})
+	delete(source.values["inst-air"], "category")
+	if err := action.Execute(ctx); err == nil {
+		t.Fatal("Execute rendered unavailable value")
+	}
+	source.values["inst-air"]["category"] = integrationEnum("poor")
+	if err := action.Execute(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if got.Title != "Air check" || got.Body != "Air is Poor" {
+		t.Fatalf("notification = %+v", got)
+	}
+	// Rendered length limits reject without calling the sender.
+	sent := 0
+	action.BindNotifier(func(context.Context, Notification) error { sent++; return nil })
+	long := NewNotifyAction()
+	long.Title = "x"
+	long.Message = strings.Repeat("{{integration:inst-temp:temperature}} ", 80)
+	source.values["inst-temp"] = map[string]model.SignalValue{"temperature": integrationNumber(123456789.123)}
+	long.BindNotifier(func(context.Context, Notification) error { sent++; return nil })
+	if err := long.Execute(ctx); err == nil {
+		t.Fatal("overlong rendered message accepted")
+	}
+	if sent != 0 {
+		t.Fatal("failed render still sent a notification")
+	}
+	bad := NewNotifyAction()
+	bad.Message = "broken {{integration:inst-air:category"
+	if err := bad.Configure(nil, nil); err == nil {
+		t.Fatal("malformed placeholder accepted at Configure")
+	}
+	literal := NewNotifyAction()
+	literal.Message = "Use {{name}} and {{other}} literally"
+	if err := literal.Configure(nil, nil); err != nil {
+		t.Fatalf("literal braces rejected at Configure: %v", err)
 	}
 }

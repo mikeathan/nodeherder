@@ -29,7 +29,7 @@ Source of truth: `backend/internal/ws/eventhub.go` and `frontend/src/store/modul
 | `loadDashboardGroups` | `{}` | `dashboardGroups` or `operationFailed` | Full group map |
 | `loadMCPStatus` | `{}` | `mcpStatus` or `operationFailed` | Also emitted automatically on connect |
 | `loadSystemHealth` | `{}` | `systemHealth` or `operationFailed` | Also emitted automatically on connect |
-| `saveAutomation` | Automation object | `operationSuccess` or `operationFailed` | Acknowledged only; the caller updates its local state |
+| `saveAutomation` | Automation object | `operationSuccess` or `operationFailed` | Additive trigger types: `deviceTrigger`, `sun`, `integration` (`instanceId`, `signal`, composite `name`); conditions also accept `integration` and notify titles/messages accept `{{integration:<instanceId>:<signal>}}` placeholders (spec 131). Acknowledged only; the caller updates its local state |
 | `deleteAutomation` | `{ id }` | `automations` or `operationFailed` | Broadcast result: every tab converges |
 | `deleteAutomationTrigger` | `{ automationId, triggerName }` | `automationUpdated` or `operationFailed` | Broadcast result |
 | `loadAutomationHistory` | `{ automationId }` | `automationHistory` or `operationFailed` | Bounded persisted run history (newest 100 per automation, 1,000 globally) |
@@ -71,7 +71,7 @@ produce a reply.
 | `automationUpdated` | Automation object | A trigger/automation changed |
 | `automationHistory` | `{ automationId, records, generation, cleared?, clearedThrough }` | Reply to history load/clear; `clearedThrough` is always numeric (0 when no run has been assigned; highest cleared run id on clear) and cleared broadcasts go to every tab |
 | `automationHistoryCleared` | `{ runs, automations, generations?, clearedThrough }` | Broadcast after `POST /api/automations/history/clear`; views clear records up to numeric `clearedThrough` (including 0) and preserve newer raced-ahead runs |
-| `automationRun` | One `AutomationRun` record with generation | A trigger executed; failure frames also add a browser-local inbox notification and update the row summary |
+| `automationRun` | One `AutomationRun` record with generation; `origin` is `device`, `manual`, `sun` or `integration` (spec 131) | A trigger executed; failure frames also add a browser-local inbox notification and update the row summary |
 | `deviceList` | Device snapshot list | Bridge/device list changed |
 | `device` | Device object | One device reloaded |
 | `deviceAdded` | Device object | A device joined/registered |

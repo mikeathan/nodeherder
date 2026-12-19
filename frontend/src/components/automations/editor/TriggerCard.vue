@@ -7,17 +7,28 @@
    */
   import { computed, ref, watch } from 'vue';
   import { Device } from '@/types/device';
-  import { AutomationTrigger, ConditionType, SunEventType, SunEventTypes, isSunTrigger } from '@/types/automation.type';
+  import {
+    AutomationTrigger,
+    ConditionType,
+    SunEventType,
+    SunEventTypes,
+    isIntegrationTrigger,
+    isSunTrigger,
+  } from '@/types/automation.type';
   import { createActionFromType, createConditionFromType } from '@/contracts/automations';
   import {
     Issue,
+    IntegrationSignalPatch,
+    applyIntegrationTriggerPatch,
     issuesUnder,
     matchingEventCondition,
+    matchingIntegrationCondition,
     newSunTrigger,
     parseSunOffsetDraft,
     setDeviceTriggerProperty,
     shouldSyncSunOffsetDraft,
   } from '@/domain/automation';
+  import IntegrationSignalFields from './IntegrationSignalFields.vue';
   import { moveItem } from '@/domain/dashboard';
   import UiSelect from '@/components/ui/UiSelect.vue';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -46,29 +57,41 @@
   const ownWarnings = computed(() => issuesUnder(props.warnings, props.path));
 
   const isSun = computed(() => isSunTrigger(trigger.value));
-  const triggerKind = computed(() => (isSun.value ? 'sun' : 'deviceTrigger'));
+  const isIntegration = computed(() => isIntegrationTrigger(trigger.value));
+  const triggerKind = computed(() => (isIntegration.value ? 'integration' : isSun.value ? 'sun' : 'deviceTrigger'));
   const triggerKindOptions = [
     { value: 'deviceTrigger', label: 'This device changes' },
     { value: 'sun', label: 'Sun or twilight' },
+    { value: 'integration', label: 'An integration changes' },
   ] as const;
 
   /**
-   * The expose condition matching the device trigger property, rendered as the WHEN
-   * value instead of repeating as an Only-if row. Sun triggers never use it.
+   * The condition matching the trigger's primary input, rendered as the WHEN comparison
+   * instead of repeating as an Only-if row. Sun triggers use neither compare row.
    */
-  const eventMatch = computed(() => (isSun.value ? undefined : matchingEventCondition(trigger.value)));
-  const eventExpose = computed(() => (eventMatch.value ? props.automationDevice?.exposes[eventMatch.value.condition.name] : undefined));
+  const deviceEventMatch = computed(() =>
+    isSun.value || isIntegration.value ? undefined : matchingEventCondition(trigger.value)
+  );
+  const integrationEventMatch = computed(() =>
+    isIntegration.value ? matchingIntegrationCondition(trigger.value) : undefined
+  );
+  const eventConditionIndex = computed(() => deviceEventMatch.value?.index ?? integrationEventMatch.value?.index);
+  const eventExpose = computed(() =>
+    deviceEventMatch.value ? props.automationDevice?.exposes[deviceEventMatch.value.condition.name] : undefined
+  );
   const eventOperators = computed(() => comparisonOptions(eventExpose.value));
 
   /** Other conditions with their real array indexes; the event condition stays in place. */
   const conditionEntries = computed(() =>
     trigger.value.conditions
       .map((condition, index) => ({ condition, index }))
-      .filter(({ index }) => index !== eventMatch.value?.index)
+      .filter(({ index }) => index !== eventConditionIndex.value)
   );
   const conditionCount = computed(() => conditionEntries.value.length);
   const onlyIfHint = computed(() =>
-    !isSun.value && !eventMatch.value && !conditionCount.value ? 'Needed for automatic runs' : 'Optional extra checks'
+    !isSun.value && !isIntegration.value && !deviceEventMatch.value && !conditionCount.value
+      ? 'Needed for automatic runs'
+      : 'Optional extra checks'
   );
 
   const sunEventOptions = [
@@ -80,7 +103,7 @@
 
   const hasError = (path: string) => props.errors.some((e) => e.path === `${props.path}.${path}`);
   const eventValueInvalid = computed(() =>
-    eventMatch.value ? hasError(`conditions.${eventMatch.value.index}.value`) : false
+    deviceEventMatch.value ? hasError(`conditions.${deviceEventMatch.value.index}.value`) : false
   );
 
   /** Switching WHEN kind resets only the WHEN fields; conditions/actions are kept. */
@@ -92,11 +115,22 @@
       trigger.value.event = fresh.event;
       trigger.value.name = fresh.name;
       trigger.value.offsetMinutes = trigger.value.offsetMinutes ?? fresh.offsetMinutes;
+      delete trigger.value.instanceId;
+      delete trigger.value.signal;
+    } else if (kind === 'integration') {
+      trigger.value.type = 'integration';
+      trigger.value.name = '';
+      trigger.value.instanceId = '';
+      trigger.value.signal = '';
+      delete trigger.value.event;
+      delete trigger.value.offsetMinutes;
     } else {
       trigger.value.type = 'deviceTrigger';
       trigger.value.name = '';
       delete trigger.value.event;
       delete trigger.value.offsetMinutes;
+      delete trigger.value.instanceId;
+      delete trigger.value.signal;
     }
   }
 
@@ -106,6 +140,11 @@
     trigger.value.name = kind;
   }
 
+  /** Applies a full integration fields patch to the trigger and its inline comparison. */
+  function applyIntegrationPatch(patch: IntegrationSignalPatch) {
+    applyIntegrationTriggerPatch(trigger.value, patch);
+  }
+
   function setProperty(name: unknown) {
     const property = String(name);
     if (trigger.value.name === property) return;
@@ -113,11 +152,11 @@
   }
 
   function setEventEquality(equality: unknown) {
-    if (eventMatch.value) eventMatch.value.condition.equality = String(equality);
+    if (deviceEventMatch.value) deviceEventMatch.value.condition.equality = String(equality);
   }
 
   function setEventValue(value: unknown) {
-    if (eventMatch.value) eventMatch.value.condition.value = value;
+    if (deviceEventMatch.value) deviceEventMatch.value.condition.value = value;
   }
 
   const addCondition = (type: ConditionType) => trigger.value.conditions.push(createConditionFromType(type));
@@ -191,7 +230,33 @@
             label="What starts this trigger"
             @update:model-value="setTriggerKind" />
 
-          <template v-if="!isSun">
+          <template v-if="isIntegration">
+            <div class="nh-sentence-row nh-integration-when">
+              <span class="nh-src is-integration"><UiIcon name="integration" />Integration</span>
+              <IntegrationSignalFields
+                mode="trigger"
+                :instance-id="trigger.instanceId"
+                :signal="trigger.signal"
+                :equality="integrationEventMatch?.condition.equality"
+                :value="integrationEventMatch?.condition.value"
+                @change="applyIntegrationPatch" />
+            </div>
+            <p class="nh-help">
+              Starts when this fresh integration value changes and matches the check above. Missing or stale values
+              never run it; a rule can be saved before any data has arrived.
+            </p>
+            <IssueText :issues="errors" :path="`${path}.instanceId`" />
+            <IssueText :issues="errors" :path="`${path}.signal`" />
+            <IssueText :issues="errors" :path="`${path}.name`" />
+            <template v-if="integrationEventMatch">
+              <IssueText :issues="errors" :path="`${path}.conditions.${integrationEventMatch.index}.instanceId`" />
+              <IssueText :issues="errors" :path="`${path}.conditions.${integrationEventMatch.index}.signal`" />
+              <IssueText :issues="errors" :path="`${path}.conditions.${integrationEventMatch.index}.equality`" />
+              <IssueText :issues="errors" :path="`${path}.conditions.${integrationEventMatch.index}.value`" />
+            </template>
+          </template>
+
+          <template v-else-if="!isSun">
             <div class="nh-sentence-row">
               <span class="nh-src"><UiIcon name="devices" />{{ automationDevice?.friendly_name ?? 'This device' }}</span>
               <UiSelect
@@ -201,15 +266,15 @@
                 placeholder="Choose what changes"
                 :invalid="hasError('name')"
                 @update:model-value="setProperty" />
-              <template v-if="eventMatch">
+              <template v-if="deviceEventMatch">
                 <UiSelect
                   class="nh-op-select"
-                  :model-value="eventMatch.condition.equality"
+                  :model-value="deviceEventMatch.condition.equality"
                   :options="eventOperators"
                   label="How the trigger value is checked"
                   @update:model-value="setEventEquality" />
                 <ExposeValueInput
-                  :model-value="eventMatch.condition.value"
+                  :model-value="deviceEventMatch.condition.value"
                   :expose="eventExpose"
                   label="Trigger value"
                   :invalid="eventValueInvalid"
@@ -218,12 +283,12 @@
               </template>
               <span v-else class="nh-muted">changes</span>
             </div>
-            <p v-if="eventMatch" class="nh-help">The hub checks this value before running the actions. Add more checks under Only if.</p>
+            <p v-if="deviceEventMatch" class="nh-help">The hub checks this value before running the actions. Add more checks under Only if.</p>
             <p v-else-if="trigger.conditions.length" class="nh-help">Runs when this property changes. The conditions under Only if must also be true.</p>
             <p v-else class="nh-help">The hub only runs device triggers that have a condition. Add one under Only if; until then, run it by hand.</p>
             <IssueText :issues="errors" :path="`${path}.name`" />
-            <IssueText v-if="eventMatch" :issues="errors" :path="`${path}.conditions.${eventMatch.index}.name`" />
-            <IssueText v-if="eventMatch" :issues="errors" :path="`${path}.conditions.${eventMatch.index}.value`" />
+            <IssueText v-if="deviceEventMatch" :issues="errors" :path="`${path}.conditions.${deviceEventMatch.index}.name`" />
+            <IssueText v-if="deviceEventMatch" :issues="errors" :path="`${path}.conditions.${deviceEventMatch.index}.value`" />
           </template>
 
           <template v-else>
@@ -265,11 +330,14 @@
           <span class="nh-step-hint">{{ onlyIfHint }}</span>
         </div>
         <div class="nh-block-body">
-          <p v-if="!conditionCount && eventMatch" class="nh-muted nh-block-note">
-            No extra checks. It runs whenever the event above happens.
+          <p v-if="!conditionCount && (deviceEventMatch || integrationEventMatch)" class="nh-muted nh-block-note">
+            No extra checks. It runs whenever the check above matches.
           </p>
           <p v-else-if="!conditionCount && isSun" class="nh-muted nh-block-note">
             The sun timer starts this trigger on its own. Add a condition if it should only run sometimes.
+          </p>
+          <p v-else-if="!conditionCount && isIntegration" class="nh-muted nh-block-note">
+            No extra checks. It runs whenever this integration value changes.
           </p>
           <p v-else-if="!conditionCount" class="nh-muted nh-block-note">
             No conditions yet. Add a value condition or time window so the hub can run this trigger automatically.
@@ -289,6 +357,7 @@
           <div class="nh-inline nh-add-row">
             <UiButton size="sm" icon="add" @click="addCondition('expose')">Add value condition</UiButton>
             <UiButton size="sm" icon="clock" @click="addCondition('time')">Add time window</UiButton>
+            <UiButton size="sm" icon="integration" @click="addCondition('integration')">Add integration condition</UiButton>
           </div>
         </div>
       </section>

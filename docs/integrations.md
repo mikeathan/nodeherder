@@ -103,6 +103,19 @@ These tools never refresh a provider or change a setup. Responses deliberately o
 search inputs/postcode, credentials, run history and operation state. Report the
 integration `updated_at`/resource revision when presenting saved data.
 
+## Integration values in automations
+
+Configured integrations that install the weather, air-quality, weather-alert or fuel-price
+capability expose a bounded set of scalar **signals** to the automation editor (spec 131).
+`GET /api/automations/integration-signals` is protected and returns instance descriptors plus
+current projected values without credentials, setup inputs or provider I/O. The editor uses it
+for integration triggers, integration conditions and notification placeholders
+(`{{integration:<instanceId>:<signal>}}`). Only fresh projected data can trigger or satisfy a
+condition; missing, stale, disabled or failed values fail closed, and notification placeholders
+resolve at send time without partial substitution. Recipe/trigger contracts and run-history
+`integration` origin are documented in the [API reference](api/README.md) and
+[WebSocket catalogue](api/websocket-events.md).
+
 ## Authenticated metrics API
 
 Configure service credentials using the [setup guide](setup.md#backend-environment).

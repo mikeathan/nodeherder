@@ -11,6 +11,7 @@ test('labels known run origins and keeps unknown values visible', () => {
   expect(automationOriginLabel('device')).toBe('Device');
   expect(automationOriginLabel('manual')).toBe('Manual');
   expect(automationOriginLabel('sun')).toBe('Sun');
+  expect(automationOriginLabel('integration')).toBe('Integration');
   expect(automationOriginLabel('future-origin')).toBe('Unknown');
 });
 
@@ -32,6 +33,7 @@ test('validates run frames at the WS ingress', () => {
     generation: 2,
   };
   expect(isAutomationRun(run)).toBe(true);
+  expect(isAutomationRun({ ...run, origin: 'integration', triggerName: 'inst-air/category' })).toBe(true);
   expect(isAutomationRun({ ...run, error: undefined })).toBe(true);
   expect(isAutomationRun({ ...run, id: '1' })).toBe(false);
   expect(isAutomationRun({ ...run, id: 0 })).toBe(false);

@@ -1,13 +1,16 @@
 package automations_test
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"node-herder/internal/automations"
+	"node-herder/internal/mqtt"
 	"node-herder/internal/services"
 	"node-herder/mocks"
 	"node-herder/models/devices"
+	model "node-herder/models/integrations"
 	utils_test "node-herder/testing"
 	"node-herder/utils"
 	"node-herder/utils/storage"
@@ -2202,5 +2205,460 @@ func TestEngineReloadRemovesHistoryForMissingReadyRecipe(t *testing.T) {
 	}
 	if runs, _ := history.Totals(); runs != 0 {
 		t.Fatalf("history totals after runtime deletion = %d", runs)
+	}
+}
+
+type engineIntegrationSignals struct {
+	descriptors map[string][]model.SignalDescriptor
+	values      map[string]map[string]model.SignalValue
+	resources   map[string]map[string]model.SignalValue
+}
+
+func (s *engineIntegrationSignals) SignalDescriptors(instanceID string) ([]model.SignalDescriptor, error) {
+	descriptors, ok := s.descriptors[instanceID]
+	if !ok {
+		return nil, model.Fail("not_found", "Integration not found.")
+	}
+	return descriptors, nil
+}
+
+func (s *engineIntegrationSignals) ReadSignal(instanceID, signal string) (model.SignalValue, bool, error) {
+	values, ok := s.values[instanceID]
+	if !ok {
+		return model.SignalValue{}, false, model.Fail("not_found", "Integration not found.")
+	}
+	value, present := values[signal]
+	if !present {
+		return model.SignalValue{}, false, nil
+	}
+	return cloneEngineSignal(value), true, nil
+}
+
+func (s *engineIntegrationSignals) ReadResourceSignal(instanceID string, resource model.Resource, signal string) (model.SignalValue, bool, error) {
+	if _, known := s.descriptors[instanceID]; !known {
+		return model.SignalValue{}, false, model.Fail("not_found", "Integration not found.")
+	}
+	values, ok := s.resources[resource.ResourceID]
+	if !ok {
+		return model.SignalValue{}, false, model.Fail("stale", "The integration data is not fresh.")
+	}
+	value, present := values[signal]
+	if !present {
+		return model.SignalValue{}, false, nil
+	}
+	return cloneEngineSignal(value), true, nil
+}
+
+func cloneEngineSignal(value model.SignalValue) model.SignalValue {
+	if value.Number != nil {
+		number := *value.Number
+		value.Number = &number
+	}
+	return value
+}
+
+func engineIntegrationEnum(value string) model.SignalValue {
+	return model.SignalValue{Kind: model.SignalKindEnum, Text: value}
+}
+
+func engineIntegrationDescriptors() map[string][]model.SignalDescriptor {
+	rank := func(value int) *int { return &value }
+	return map[string][]model.SignalDescriptor{
+		"inst-air": {{
+			ID: "category", Label: "Air quality category", Kind: model.SignalKindEnum,
+			Options: []model.SignalOption{{Value: "good", Label: "Good"}, {Value: "poor", Label: "Poor"}},
+		}, {
+			ID: "index", Label: "Air quality index", Kind: model.SignalKindNumber, Unit: "AQI",
+		}, {
+			ID: "warning", Label: "Alert severity", Kind: model.SignalKindEnum, Ordered: true,
+			Options: []model.SignalOption{
+				{Value: "none", Label: "None", Rank: rank(0)},
+				{Value: "minor", Label: "Minor", Rank: rank(1)},
+				{Value: "severe", Label: "Severe", Rank: rank(3)},
+				{Value: "unknown", Label: "Unknown"},
+			},
+		}},
+		"inst-temp": {{
+			ID: "temperature", Label: "Current temperature", Kind: model.SignalKindNumber, Unit: "°C",
+		}},
+	}
+}
+
+func engineIntegrationResource(id string) model.Resource {
+	resource, err := model.NewResource(map[string]any{
+		"contract_version": "test_signals/v1", "resource_id": id, "revision": 1,
+	})
+	if err != nil {
+		panic(err)
+	}
+	return resource
+}
+
+// These helpers keep engine integration tests in engine_test.go (production owner engine.go).
+// The source fake mirrors runtime behavior: descriptors, live reads and committed overlays fail
+// closed when the referenced instance/signal is missing.
+type engineIntegrationTestRegistrar struct {
+	devices map[string]*devices.Device
+}
+
+func (r *engineIntegrationTestRegistrar) LookupByName(name string) (*devices.Device, error) {
+	for _, device := range r.devices {
+		if device.GetFriendlyName() == name {
+			return device, nil
+		}
+	}
+	return nil, errors.New("device not found")
+}
+
+func (r *engineIntegrationTestRegistrar) LookupById(id string) (*devices.Device, error) {
+	device, ok := r.devices[id]
+	if !ok {
+		return nil, errors.New("device not found")
+	}
+	return device, nil
+}
+
+func (r *engineIntegrationTestRegistrar) RetrieveEntityData(id, property string) (*devices.EntityData, error) {
+	device, ok := r.devices[id]
+	if !ok {
+		return nil, errors.New("device not found")
+	}
+	entity, ok := device.GetExpose(property)
+	if !ok {
+		return nil, errors.New("entity not found")
+	}
+	return entity.Data, nil
+}
+
+func (r *engineIntegrationTestRegistrar) CreateNewDevice(string, string, map[string]interface{}) (*devices.Device, error) {
+	return nil, errors.New("not used")
+}
+
+func (r *engineIntegrationTestRegistrar) FindBridgeInfo(id string) (*devices.BridgeInfo, error) {
+	device, ok := r.devices[id]
+	if !ok {
+		return nil, errors.New("device not found")
+	}
+	return &devices.BridgeInfo{FriendlyName: device.GetFriendlyName(), IeeeAddress: id}, nil
+}
+
+func (r *engineIntegrationTestRegistrar) RegisterBridge([]*devices.BridgeInfo) {}
+
+type engineIntegrationTestStorage struct {
+	items map[string]automations.Automation
+}
+
+func (s *engineIntegrationTestStorage) Store(id string, item automations.Automation) error {
+	s.items[id] = item
+	return nil
+}
+func (s *engineIntegrationTestStorage) LoadAll() []automations.Automation { return nil }
+func (s *engineIntegrationTestStorage) Initialize() ([]automations.Automation, error) {
+	return nil, nil
+}
+func (s *engineIntegrationTestStorage) ClearCache() {}
+func (s *engineIntegrationTestStorage) LoadFromCache(id string) (automations.Automation, error) {
+	return s.Load(id)
+}
+func (s *engineIntegrationTestStorage) Load(id string) (automations.Automation, error) {
+	item, ok := s.items[id]
+	if !ok {
+		return nil, errors.New("automation not found")
+	}
+	return item, nil
+}
+func (s *engineIntegrationTestStorage) Delete(id string) error { delete(s.items, id); return nil }
+
+type engineIntegrationTestMqtt struct{}
+
+func (engineIntegrationTestMqtt) Connect() error                        { return nil }
+func (engineIntegrationTestMqtt) Disconnect()                           {}
+func (engineIntegrationTestMqtt) OnMessageHandler(func(string, []byte)) {}
+func (engineIntegrationTestMqtt) Publish(string, interface{})           {}
+func (engineIntegrationTestMqtt) Status() mqtt.Status                   { return mqtt.Status{} }
+
+var _ services.DeviceRegistrar = (*engineIntegrationTestRegistrar)(nil)
+var _ mqtt.MqttClient = engineIntegrationTestMqtt{}
+
+func newEngineIntegrationFixture(t *testing.T, source automations.IntegrationSignalSource, opts ...automations.EngineOption) (*automations.AutomationEngine, *automations.Device) {
+	t.Helper()
+	host := devices.NewDevice("host-1")
+	host.FriendlyName = "Hall sensor"
+	host.Exposes = map[string]*devices.Entity{
+		"state": {Name: "state", Data: devices.NewEntityData("OFF", "state")},
+	}
+	registrar := &engineIntegrationTestRegistrar{devices: map[string]*devices.Device{"host-1": host}}
+	engineOptions := append([]automations.EngineOption{automations.WithIntegrationSignals(source)}, opts...)
+	engine := automations.NewEngine(nil, registrar, engineIntegrationTestMqtt{}, engineOptions...)
+	engine.WithStorage(&engineIntegrationTestStorage{items: map[string]automations.Automation{}})
+	device := automations.NewDevice("host-1")
+	device.Enabled = true
+	return engine, device
+}
+
+func TestEngineIntegrationPublicationBaselineAndHistory(t *testing.T) {
+	source := &engineIntegrationSignals{
+		descriptors: engineIntegrationDescriptors(),
+		values: map[string]map[string]model.SignalValue{
+			"inst-air": {"category": engineIntegrationEnum("good")},
+		},
+		resources: map[string]map[string]model.SignalValue{},
+	}
+	history := automations.NewRunHistory()
+	var sent []automations.Notification
+	sender := func(_ context.Context, notification automations.Notification) error {
+		sent = append(sent, notification)
+		return nil
+	}
+	engine, device := newEngineIntegrationFixture(t, source, automations.WithRunHistory(history), automations.WithNotifier(sender))
+	trigger := automations.NewIntegrationTrigger("inst-air", "category")
+	trigger.Conditions = []automations.Condition{&automations.IntegrationCondition{
+		BaseCondition: *automations.NewBaseCondition(automations.IntegrationConditionType, utils.Equals),
+		InstanceID:    "inst-air", Signal: "category", Value: "poor",
+	}}
+	notify := automations.NewNotifyAction()
+	notify.Message = "Air is {{integration:inst-air:category}}"
+	trigger.Actions = []automations.MqttAction{notify}
+	if err := device.AddTrigger(trigger); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Add(device); err != nil {
+		t.Fatal(err)
+	}
+
+	source.resources["r1"] = map[string]model.SignalValue{"category": engineIntegrationEnum("poor")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r1")})
+	if len(sent) != 0 {
+		t.Fatalf("first observation sent %d notifications", len(sent))
+	}
+	source.resources["r2"] = map[string]model.SignalValue{"category": engineIntegrationEnum("good")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r2")})
+	if len(sent) != 0 {
+		t.Fatalf("condition-failing change sent %d notifications", len(sent))
+	}
+	source.resources["r3"] = map[string]model.SignalValue{"category": engineIntegrationEnum("poor")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r3")})
+	if len(sent) != 1 {
+		t.Fatalf("matching change sent %d notifications", len(sent))
+	}
+	source.resources["r4"] = map[string]model.SignalValue{"category": engineIntegrationEnum("poor")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r4")})
+	source.resources["r5"] = map[string]model.SignalValue{}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r5")})
+	if len(sent) != 1 {
+		t.Fatalf("duplicate/missing publication sent: %d", len(sent))
+	}
+	engine.HandleDevice(sourceDeviceForTest(t), map[string]interface{}{"category": "poor"})
+	if len(sent) != 1 {
+		t.Fatal("device payload executed integration trigger")
+	}
+	if engine.ShouldEvaluateDevice("host-1", map[string]interface{}{"category": "poor"}) {
+		t.Fatal("device dependency index accepted integration trigger name")
+	}
+	runs := history.List("host-1")
+	if len(runs) == 0 || runs[0].TriggerName != "inst-air/category" {
+		t.Fatalf("run history = %+v", runs)
+	}
+	last := runs[len(runs)-1]
+	if last.Origin != automations.AutomationOriginIntegration || last.Outcome != automations.AutomationOutcomeSuccess {
+		t.Fatalf("integration run record = %+v", last)
+	}
+	device.SetEnabled(false)
+	source.resources["r6"] = map[string]model.SignalValue{"category": engineIntegrationEnum("good")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r6")})
+	source.resources["r7"] = map[string]model.SignalValue{"category": engineIntegrationEnum("poor")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r7")})
+	if len(sent) != 1 {
+		t.Fatal("disabled automation executed")
+	}
+}
+
+func sourceDeviceForTest(t *testing.T) *devices.Device {
+	t.Helper()
+	host := devices.NewDevice("host-1")
+	host.FriendlyName = "Hall sensor"
+	host.Exposes = map[string]*devices.Entity{
+		"state": {Name: "state", Data: devices.NewEntityData("OFF", "state")},
+	}
+	return host
+}
+
+func TestEngineIntegrationNotifyOverlayAndManualRun(t *testing.T) {
+	source := &engineIntegrationSignals{
+		descriptors: engineIntegrationDescriptors(),
+		values: map[string]map[string]model.SignalValue{
+			"inst-air": {"category": engineIntegrationEnum("good")},
+		},
+		resources: map[string]map[string]model.SignalValue{},
+	}
+	history := automations.NewRunHistory()
+	var sent []automations.Notification
+	sender := func(_ context.Context, notification automations.Notification) error {
+		sent = append(sent, notification)
+		return nil
+	}
+	engine, device := newEngineIntegrationFixture(t, source, automations.WithRunHistory(history), automations.WithNotifier(sender))
+	trigger := automations.NewIntegrationTrigger("inst-air", "category")
+	notify := automations.NewNotifyAction()
+	notify.Message = "Air is {{integration:inst-air:category}}"
+	trigger.Actions = []automations.MqttAction{notify}
+	if err := device.AddTrigger(trigger); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Add(device); err != nil {
+		t.Fatal(err)
+	}
+	source.resources["r1"] = map[string]model.SignalValue{"category": engineIntegrationEnum("poor")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r1")})
+	if len(sent) != 0 {
+		t.Fatalf("first observation sent notification: %+v", sent)
+	}
+	source.resources["r2"] = map[string]model.SignalValue{"category": engineIntegrationEnum("good")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r2")})
+	if len(sent) != 1 || sent[0].Body != "Air is Good" {
+		t.Fatalf("notification overlay = %+v", sent)
+	}
+	source.values["inst-air"]["category"] = engineIntegrationEnum("poor")
+	if err := engine.HandleManual("host-1", "inst-air/category"); err != nil {
+		t.Fatal(err)
+	}
+	if len(sent) != 2 || sent[1].Body != "Air is Poor" {
+		t.Fatalf("manual notification = %+v", sent)
+	}
+	runs := history.List("host-1")
+	if runs[len(runs)-1].Origin != automations.AutomationOriginManual {
+		t.Fatalf("manual run origin = %+v", runs[len(runs)-1])
+	}
+	delete(source.values["inst-air"], "category")
+	if err := engine.HandleManual("host-1", "inst-air/category"); err == nil {
+		t.Fatal("manual run with unavailable signal succeeded")
+	}
+	if len(sent) != 2 {
+		t.Fatalf("failed manual run sent notification: %+v", sent)
+	}
+}
+
+func TestEngineRevalidatesIntegrationReferencesAndClearsBaseline(t *testing.T) {
+	source := &engineIntegrationSignals{
+		descriptors: engineIntegrationDescriptors(),
+		values:      map[string]map[string]model.SignalValue{"inst-air": {"category": engineIntegrationEnum("good")}},
+		resources:   map[string]map[string]model.SignalValue{},
+	}
+	sent := []automations.Notification{}
+	sender := func(_ context.Context, notification automations.Notification) error {
+		sent = append(sent, notification)
+		return nil
+	}
+	engine, device := newEngineIntegrationFixture(t, source, automations.WithNotifier(sender))
+	trigger := automations.NewIntegrationTrigger("inst-air", "category")
+	notify := automations.NewNotifyAction()
+	notify.Message = "Air is {{integration:inst-air:category}}"
+	trigger.Actions = []automations.MqttAction{notify}
+	if err := device.AddTrigger(trigger); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Add(device); err != nil {
+		t.Fatal(err)
+	}
+	source.resources["r1"] = map[string]model.SignalValue{"category": engineIntegrationEnum("poor")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r1")})
+	if len(sent) != 0 {
+		t.Fatalf("baseline publication sent %d notifications", len(sent))
+	}
+
+	delete(source.descriptors, "inst-air")
+	engine.RevalidateIntegrationReferences("inst-air", true)
+	inventory := engine.GetInventory()
+	if len(inventory) != 1 || inventory[0].Status != automations.AutomationUnavailable || !strings.Contains(inventory[0].Issue, "integration inst-air is unavailable") {
+		t.Fatalf("inventory after instance removal = %+v", inventory)
+	}
+	if _, err := engine.Load(device.GetId()); err == nil {
+		t.Fatal("removed integration reference remained ready")
+	}
+	if err := engine.HandleManual(device.GetId(), "inst-air/category"); err == nil {
+		t.Fatal("manual run of an unready integration recipe succeeded")
+	}
+	if len(sent) != 0 {
+		t.Fatalf("unready recipe sent %d notifications", len(sent))
+	}
+
+	source.descriptors = engineIntegrationDescriptors()
+	engine.RevalidateIntegrationReferences("inst-air", false)
+	inventory = engine.GetInventory()
+	if len(inventory) != 1 || inventory[0].Status != automations.AutomationReady || inventory[0].Issue != "" {
+		t.Fatalf("inventory after restore = %+v", inventory)
+	}
+	source.resources["r2"] = map[string]model.SignalValue{"category": engineIntegrationEnum("good")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r2")})
+	if len(sent) != 0 {
+		t.Fatalf("cleared baseline replayed old value: %d notifications", len(sent))
+	}
+	source.resources["r3"] = map[string]model.SignalValue{"category": engineIntegrationEnum("poor")}
+	engine.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-air", Resource: engineIntegrationResource("r3")})
+	if len(sent) != 1 || sent[0].Body != "Air is Poor" {
+		t.Fatalf("restored recipe notifications = %+v", sent)
+	}
+
+	source.descriptors["inst-air"] = nil
+	engine.RevalidateIntegrationReferences("inst-air", false)
+	inventory = engine.GetInventory()
+	if len(inventory) != 1 || inventory[0].Status != automations.AutomationUnavailable || !strings.Contains(inventory[0].Issue, "not available") {
+		t.Fatalf("inventory after signal removal = %+v", inventory)
+	}
+	source.descriptors = engineIntegrationDescriptors()
+	engine.RevalidateIntegrationReferences("", false)
+	inventory = engine.GetInventory()
+	if len(inventory) != 1 || inventory[0].Status != automations.AutomationReady {
+		t.Fatalf("inventory after catalog restore = %+v", inventory)
+	}
+}
+
+func TestEngineRetargetSkipsIntegrationTriggerPrimaryName(t *testing.T) {
+	source := &engineIntegrationSignals{
+		descriptors: engineIntegrationDescriptors(),
+		values:      map[string]map[string]model.SignalValue{"inst-air": {"category": engineIntegrationEnum("poor")}},
+		resources:   map[string]map[string]model.SignalValue{},
+	}
+	replacementHost := devices.NewDevice("host-2")
+	replacementHost.FriendlyName = "Replacement host"
+	registrar := &engineIntegrationTestRegistrar{devices: map[string]*devices.Device{"host-2": replacementHost}}
+	disk := reloadDisk(t)
+	old := automations.NewDevice("host-1")
+	old.Enabled = true
+	if err := old.AddTrigger(automations.NewDeviceTrigger("state")); err != nil {
+		t.Fatal(err)
+	}
+	if err := disk.Store("host-1", old); err != nil {
+		t.Fatal(err)
+	}
+	engine := automations.NewEngine(nil, registrar, &mocks.MockMqttClient{}, automations.WithIntegrationSignals(source))
+	engine.WithStorage(disk)
+	engine.Initialize()
+	inventory := engine.GetInventory()
+	if len(inventory) != 1 || inventory[0].Status != automations.AutomationMissingDevice {
+		t.Fatalf("missing host rejection = %+v", inventory)
+	}
+
+	replacement := automations.NewDevice("host-2")
+	replacement.FriendlyName = "Replacement host"
+	trigger := automations.NewIntegrationTrigger("inst-air", "category")
+	trigger.Conditions = []automations.Condition{&automations.IntegrationCondition{
+		BaseCondition: *automations.NewBaseCondition(automations.IntegrationConditionType, utils.Equals),
+		InstanceID:    "inst-air", Signal: "category", Value: "poor",
+	}}
+	notify := automations.NewNotifyAction()
+	notify.Message = "Air is {{integration:inst-air:category}}"
+	trigger.Actions = []automations.MqttAction{notify}
+	if err := replacement.AddTrigger(trigger); err != nil {
+		t.Fatal(err)
+	}
+	if err := engine.Retarget("host-1", replacement); err != nil {
+		t.Fatalf("integration recipe retarget checked a non-device primary name: %v", err)
+	}
+	if _, err := engine.Load("host-2"); err != nil {
+		t.Fatalf("retargeted recipe not ready: %v", err)
+	}
+	if _, err := disk.Load("host-1"); err == nil {
+		t.Fatal("retargeted source recipe still stored")
 	}
 }

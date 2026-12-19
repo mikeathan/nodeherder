@@ -15,7 +15,7 @@ import (
 
 // finishSnapshot publishes the resource, identity reservations and operation completion in one
 // transaction. A reconfiguration swaps its binding only after the candidate result is validated.
-func (s *Service) finishSnapshot(tx *repository.IntegrationTx, o *model.Operation, owner operationOwner, c *definitions.Compiled, result capabilities.Result, state map[string]any, etag string) error {
+func (s *Service) finishSnapshot(tx *repository.IntegrationTx, o *model.Operation, owner operationOwner, c *definitions.Compiled, result capabilities.Result, state map[string]any, etag string, publication *operationPublication) error {
 	i := owner.instance
 	if owner.candidate {
 		if i.Inputs[c.Definition.Setup.Select.Input] != o.Inputs[c.Definition.Setup.Select.Input] {
@@ -68,5 +68,17 @@ func (s *Service) finishSnapshot(tx *repository.IntegrationTx, o *model.Operatio
 	if e := tx.Put("instances", i.ID, i); e != nil {
 		return e
 	}
-	return tx.Put("operations", o.ID, o)
+	if e := tx.Put("operations", o.ID, o); e != nil {
+		return e
+	}
+	if publication != nil {
+		publication.publication = &PublicationEvent{
+			InstanceID:      i.ID,
+			ContractVersion: result.Resource.ContractVersion,
+			Revision:        result.Resource.Revision,
+			Resource:        result.Resource,
+			At:              s.clock.Now(),
+		}
+	}
+	return nil
 }

@@ -113,6 +113,7 @@ declare module 'vue' {
     IntegrationPanel: typeof import('./src/components/integrations/shared/IntegrationPanel.vue')['default']
     IntegrationSections: typeof import('./src/components/integrations/shared/IntegrationSections.vue')['default']
     IntegrationsHelp: typeof import('./src/components/integrations/help/IntegrationsHelp.vue')['default']
+    IntegrationSignalFields: typeof import('./src/components/automations/editor/IntegrationSignalFields.vue')['default']
     IntegrationStatGrid: typeof import('./src/components/integrations/shared/IntegrationStatGrid.vue')['default']
     IntegrationStatus: typeof import('./src/components/integrations/shared/IntegrationStatus.vue')['default']
     IntegrationSummary: typeof import('./src/components/integrations/shared/IntegrationSummary.vue')['default']

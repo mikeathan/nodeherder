@@ -4,6 +4,7 @@ import {
   AutomationCondition,
   AutomationTriggerAction,
   AutomationTriggerConditions,
+  IntegrationCondition,
   TimeSchedule,
   AutomationAction,
   AutomationStepAction,
@@ -16,7 +17,6 @@ import {
   AutomationConditionTypes,
   TriggerType,
   TriggerTypes,
-  TimeCondition,
   PublishModes,
 } from '@/types/automation.type';
 
@@ -73,6 +73,8 @@ export class EditableAutomationTrigger implements AutomationTrigger {
   actions: AutomationAction[];
   event?: SunEventType;
   offsetMinutes?: number;
+  instanceId?: string;
+  signal?: string;
 
   static create(): AutomationTrigger {
     const trigger = {} as EditableAutomationTrigger;
@@ -98,6 +100,8 @@ export class EditableAutomationTrigger implements AutomationTrigger {
     this.type = trigger.type;
     this.event = trigger.event;
     this.offsetMinutes = trigger.offsetMinutes;
+    this.instanceId = trigger.instanceId;
+    this.signal = trigger.signal;
   }
 }
 
@@ -168,6 +172,15 @@ export function createConditionFromType(type: ConditionType): AutomationConditio
           endAt: '',
         },
       } as AutomationCondition;
+
+    case AutomationConditionTypes.Integration:
+      return {
+        type: type,
+        instanceId: '',
+        signal: '',
+        equality: '=',
+        value: null,
+      } as IntegrationCondition;
   }
 }
 

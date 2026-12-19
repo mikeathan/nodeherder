@@ -13,6 +13,7 @@ export type TriggerType = ValueOf<typeof TriggerTypes>;
 export const TriggerTypes = {
   DeviceTrigger: 'deviceTrigger',
   SunTrigger: 'sun',
+  IntegrationTrigger: 'integration',
   ManualTrigger: 'manualTrigger',
 } as const;
 
@@ -47,11 +48,13 @@ export const TriggerActionOperations = {
 
 export type ExposeConditionType = 'expose';
 export type TimeConditionType = 'time';
-export type ConditionType = ExposeConditionType | TimeConditionType;
+export type IntegrationConditionType = 'integration';
+export type ConditionType = ExposeConditionType | TimeConditionType | IntegrationConditionType;
 
 export const AutomationConditionTypes = {
   Expose: 'expose',
   Time: 'time',
+  Integration: 'integration',
 } as const;
 
 // Automations
@@ -73,8 +76,8 @@ export type Automation = {
   run?: AutomationRunSummary;
 };
 
-/** What started one recorded automation run (spec 071). */
-export type AutomationOrigin = 'device' | 'manual' | 'sun';
+/** What started one recorded automation run (specs 071, 104, 131). */
+export type AutomationOrigin = 'device' | 'manual' | 'sun' | 'integration';
 /** Whether the trigger completed without an execution error (spec 071). */
 export type AutomationOutcome = 'success' | 'failure';
 
@@ -163,10 +166,17 @@ export type AutomationTrigger = {
   event?: SunEventType;
   /** Sun triggers only: signed minutes from the event instant, ±720. */
   offsetMinutes?: number;
+  /** Integration triggers only (spec 131): configured integration instance and signal id. */
+  instanceId?: string;
+  signal?: string;
 };
 
 /** Sun triggers select by timer, never by device payload (spec 104 ADR-001). */
 export const isSunTrigger = (trigger: AutomationTrigger): boolean => trigger.type === TriggerTypes.SunTrigger;
+
+/** Integration triggers select from a committed fresh integration publication (spec 131). */
+export const isIntegrationTrigger = (trigger: AutomationTrigger): boolean =>
+  trigger.type === TriggerTypes.IntegrationTrigger;
 
 export type ExposeCondition = {
   type: ConditionType;
@@ -180,6 +190,15 @@ export type TimeCondition = {
   timeRange: TimeRange;
 };
 
+/** Compares one fresh projected integration signal with a typed target (spec 131). */
+export type IntegrationCondition = {
+  type: 'integration';
+  instanceId: string;
+  signal: string;
+  equality: string;
+  value: string | number | null;
+};
+
 export const isExposeCondition = (condition: AutomationCondition): condition is ExposeCondition => {
   return condition.type === 'expose';
 };
@@ -188,7 +207,11 @@ export const isTimeCondition = (condition: AutomationCondition): condition is Ti
   return condition.type === 'time';
 };
 
-export type AutomationCondition = ExposeCondition | TimeCondition;
+export const isIntegrationCondition = (condition: AutomationCondition): condition is IntegrationCondition => {
+  return condition.type === 'integration';
+};
+
+export type AutomationCondition = ExposeCondition | TimeCondition | IntegrationCondition;
 
 type AutomationBaseAction = {
   id: string;

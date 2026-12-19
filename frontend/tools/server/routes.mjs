@@ -11,6 +11,7 @@ import { createMockToken } from './utils.mjs';
 import { registerHistoryRoute } from './history.mjs';
 import { getMetricsForDevice } from './metrics-mock.mjs';
 import { registerHomeRoutes } from './home.mjs';
+import { getAutomationSignalCatalog } from './automation-signals.mjs';
 import {
   broadcastMessage,
   broadcastObservationSnapshot,
@@ -389,6 +390,10 @@ export function registerRoutes(app) {
     res.clearCookie('session');
     res.json({ status: 'ok' });
   });
+
+  app.get('/api/automations/integration-signals', (_req, res) =>
+    res.set('Cache-Control', 'private, no-store').json(getAutomationSignalCatalog())
+  );
 
   app.get('/api/automations/history/summary', (_req, res) => res.json(getAutomationHistoryTotals()));
 

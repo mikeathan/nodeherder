@@ -218,13 +218,14 @@ func (s *Service) admitContinuation(tx *repository.IntegrationTx, o *model.Opera
 // UpdateInstance changes name/enabled state with generation fencing; enable never starts I/O.
 func (s *Service) UpdateInstance(id, name string, enabled bool, expected string) (InstanceDTO, error) {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	var out InstanceDTO
 	if e := s.ready(); e != nil {
+		s.mu.Unlock()
 		return out, e
 	}
 	name = strings.TrimSpace(name)
 	if name == "" || len(name) > 120 {
+		s.mu.Unlock()
 		return out, model.Fail("invalid_input", "Enter a name of at most 120 characters.")
 	}
 	e := s.repo.Update(func(tx *repository.IntegrationTx) error {
@@ -314,6 +315,10 @@ func (s *Service) UpdateInstance(id, name string, enabled bool, expected string)
 		out = s.instanceDTO(i)
 		return nil
 	})
+	s.mu.Unlock()
+	if e == nil {
+		s.emitSignalConfigChange(SignalConfigChange{InstanceID: id})
+	}
 	return out, e
 }
 
@@ -442,11 +447,11 @@ func (s *Service) replaceSchedule(i *model.Instance, enabled bool, intervalSecon
 // DeleteInstance removes the binding, snapshots, attempts and identities atomically.
 func (s *Service) DeleteInstance(id, expected string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if e := s.ready(); e != nil {
+		s.mu.Unlock()
 		return e
 	}
-	return s.repo.Update(func(tx *repository.IntegrationTx) error {
+	e := s.repo.Update(func(tx *repository.IntegrationTx) error {
 		var i model.Instance
 		ok, e := tx.Get("instances", id, &i)
 		if e != nil {
@@ -507,6 +512,11 @@ func (s *Service) DeleteInstance(id, expected string) error {
 		}
 		return nil
 	})
+	s.mu.Unlock()
+	if e == nil {
+		s.emitSignalConfigChange(SignalConfigChange{InstanceID: id, Removed: true})
+	}
+	return e
 }
 
 // SetCredential writes or removes a private slot and returns only a redacted setup/instance DTO.

@@ -12,8 +12,9 @@ import (
 )
 
 type operationPublication struct {
-	next     bool
-	deadline *time.Time
+	next        bool
+	deadline    *time.Time
+	publication *PublicationEvent
 }
 
 // publishResponse applies a provider reply inside the caller's transaction and lock.
@@ -103,7 +104,7 @@ func (s *Service) publishSuccessfulResponse(tx *repository.IntegrationTx, op *mo
 		}
 		return tx.Put("operations", op.ID, op)
 	}
-	if e = s.finishSnapshot(tx, op, owner, c, r, state, response.ETag); e != nil {
+	if e = s.finishSnapshot(tx, op, owner, c, r, state, response.ETag, result); e != nil {
 		return e
 	}
 	if op.Kind == model.OperationKindRefresh && !op.Renewed && r.Renew && c.Definition.Refresh.RenewalRequest != "" {

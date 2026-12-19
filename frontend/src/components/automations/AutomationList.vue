@@ -6,6 +6,7 @@
   import { canTriggerManually } from '@/contracts/automations';
   import { automationStatusLabel, describeTriggerParts, enabledRunnableCount, isAutomationUnready } from '@/domain/automation';
   import { useAutomations } from '@/composables/useAutomations';
+  import { useIntegrationSignalsCatalog } from '@/composables/useIntegrationSignals';
   import { findDevice } from '@/composables/useHub';
   import { confirm } from '@/composables/useConfirm';
   import { deviceIcon, ICONS } from '@/components/ui/icons';
@@ -21,6 +22,7 @@
   import { store } from '@/store';
 
   const { automations, loaded, setEnabled, remove, run } = useAutomations();
+  const integrationSignals = useIntegrationSignalsCatalog();
   const query = ref('');
   const historyFor = ref<Automation | null>(null);
 
@@ -48,7 +50,7 @@
         const runnable = !unready && a.triggers?.length === 1 && canTriggerManually(a.triggers[0]) ? a.triggers[0] : null;
         const runSummary = store.getters['automations/runSummary'](a.id) as AutomationRunSummary | undefined;
         const failed = runSummary?.failures ?? 0;
-        const parts = describeTriggerParts(a, a.triggers?.[0], findDevice);
+        const parts = describeTriggerParts(a, a.triggers?.[0], findDevice, integrationSignals.catalog.value);
         return {
           automation: a,
           icon: device ? deviceIcon(device) : ICONS.automation,

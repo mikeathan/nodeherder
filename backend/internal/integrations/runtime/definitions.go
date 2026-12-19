@@ -332,6 +332,7 @@ func (s *Service) SaveDefinition(key, source, expected string, create bool, revi
 			RetryAction: "reload",
 		}
 	}
+	s.emitSignalConfigChange(SignalConfigChange{})
 	return s.Definition(key)
 }
 
@@ -508,6 +509,7 @@ func (s *Service) ReloadDefinition(key, expected string, review *DestinationRevi
 	if e != nil {
 		return DefinitionDTO{}, e
 	}
+	s.emitSignalConfigChange(SignalConfigChange{})
 	return s.Definition(key)
 }
 
@@ -576,40 +578,46 @@ func (s *Service) RestoreDefinition(key, expected string, review *DestinationRev
 // DeleteDefinition removes an unused host definition. Live instances/setup references block deletion.
 func (s *Service) DeleteDefinition(key, expected string) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
-	if e := s.ready(); e != nil {
-		return e
-	}
-	_, hash, e := s.files.Read(key)
-	if e != nil {
-		return model.Fail("not_found", "Provider file not found.")
-	}
-	if e = checkRevision(expected, definitions.StrongETag(hash)); e != nil {
-		return e
-	}
-	if e = s.repo.View(func(tx *repository.IntegrationTx) error {
-		for _, bucket := range []string{"instances", "setups", "operations"} {
-			if e := tx.Each(bucket, func(_ string, b []byte) error {
-				var record map[string]any
-				if e := repository.DecodeIntegrationRecord(b, &record); e != nil {
+	e := func() error {
+		if e := s.ready(); e != nil {
+			return e
+		}
+		_, hash, e := s.files.Read(key)
+		if e != nil {
+			return model.Fail("not_found", "Provider file not found.")
+		}
+		if e = checkRevision(expected, definitions.StrongETag(hash)); e != nil {
+			return e
+		}
+		if e = s.repo.View(func(tx *repository.IntegrationTx) error {
+			for _, bucket := range []string{"instances", "setups", "operations"} {
+				if e := tx.Each(bucket, func(_ string, b []byte) error {
+					var record map[string]any
+					if e := repository.DecodeIntegrationRecord(b, &record); e != nil {
+						return e
+					}
+					if record["definition_key"] == key {
+						return model.Fail("definition_in_use", "Remove this provider's integrations and setups before deleting its definition.")
+					}
+					return nil
+				}); e != nil {
 					return e
 				}
-				if record["definition_key"] == key {
-					return model.Fail("definition_in_use", "Remove this provider's integrations and setups before deleting its definition.")
-				}
-				return nil
-			}); e != nil {
-				return e
 			}
+			return nil
+		}); e != nil {
+			return e
 		}
-		return nil
-	}); e != nil {
-		return e
+		if e = s.files.Delete(key, hash); e != nil {
+			return e
+		}
+		return s.repo.Update(func(tx *repository.IntegrationTx) error { return tx.Delete("definitions", key) })
+	}()
+	s.mu.Unlock()
+	if e == nil {
+		s.emitSignalConfigChange(SignalConfigChange{})
 	}
-	if e = s.files.Delete(key, hash); e != nil {
-		return e
-	}
-	return s.repo.Update(func(tx *repository.IntegrationTx) error { return tx.Delete("definitions", key) })
+	return e
 }
 
 // ReloadDefinitions discovers host files without fetching provider data or granting credentials.
@@ -624,6 +632,7 @@ func (s *Service) ReloadDefinitions() (CatalogDTO, error) {
 	if e != nil {
 		return CatalogDTO{}, e
 	}
+	s.emitSignalConfigChange(SignalConfigChange{})
 	return s.Catalog()
 }
 
