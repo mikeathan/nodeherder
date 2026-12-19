@@ -244,6 +244,30 @@ test.describe('wireless viewer', () => {
     await expect(list.getByText('Kitchen tracker')).toBeVisible();
   });
 
+  test('operator label draft survives observation snapshots while typing', async ({ page, ws }) => {
+    await resetMockState(page);
+    await signIn(page, '/wireless');
+    const list = page.locator('.observation-groups');
+    await list.getByRole('button', { name: /^Open details for Hallway tracker, / }).click();
+    const detail = page.locator('.observation-focus');
+    const label = detail.getByLabel('Operator label');
+    await label.fill('Kitchen tracker');
+    const before = ws.received.filter((frame) => frame.type === 'observations').length;
+    const published = await page.request.post(`${HUB_API}/__test/observations/publish`);
+    expect(published.ok()).toBeTruthy();
+    await expect
+      .poll(() => ws.received.filter((frame) => frame.type === 'observations').length)
+      .toBeGreaterThan(before);
+    await page.evaluate(
+      () => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))),
+    );
+    await expect(label).toHaveValue('Kitchen tracker');
+
+    await detail.getByRole('button', { name: 'Back to devices', exact: true }).click();
+    await list.getByRole('button', { name: /^Open details for Front door tag, / }).click();
+    await expect(detail.getByLabel('Operator label')).toHaveValue('Front door tag');
+  });
+
   test('source diagnostics reject a missing bluetooth proxy rather than pretending radar silence', async ({ page }) => {
     await signIn(page, '/wireless');
     await expect(page.getByText(/Connected, but no advertisements received/)).toBeVisible();

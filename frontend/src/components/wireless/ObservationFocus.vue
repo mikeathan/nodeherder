@@ -92,8 +92,10 @@
   });
 
   const labelDraft = ref('');
+  // Watch the two sources directly: a getter returning a new array would fire on every live
+  // snapshot even when the selected key and saved label are unchanged, clearing the draft.
   watch(
-    () => [props.identity.key, props.identity.label] as const,
+    [() => props.identity.key, () => props.identity.label],
     ([, label]) => {
       labelDraft.value = label ?? '';
     },

@@ -81,7 +81,7 @@
   }
   // A new query replaces the series; focus must never leak into another period.
   watch(
-    () => [props.series.name, props.series.from, props.series.to],
+    [() => props.series.name, () => props.series.from, () => props.series.to],
     () => { focusRange.value = null; announcement.value = ''; },
     { flush: 'sync' }
   );
