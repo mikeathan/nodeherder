@@ -1,4 +1,5 @@
 import { AppConfig, DeviceConfig, DeviceDebounce, DeviceSettings } from '@/types/settings.type';
+import { DEFAULT_NOTIFY_CONFIG } from '@/contracts/notify';
 import { TimeInterval, TimeUnit } from '@/types/types.type';
 
 /** Zigbee2MQTT prefix used when neither the hub nor the environment names one. */
@@ -71,7 +72,7 @@ export function createAppconfig(): AppConfig {
       dashboardGroups: {},
       timezone: '',
       location: null,
-      notify: { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', healthAlerts: true },
+      notify: { ...DEFAULT_NOTIFY_CONFIG },
     },
     bridge: {
       permitJoin: false,

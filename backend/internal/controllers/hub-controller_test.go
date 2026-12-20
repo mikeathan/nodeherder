@@ -13,6 +13,7 @@ import (
 	metrics "node-herder/internal/metrics/domain"
 	metricsquery "node-herder/internal/metrics/query"
 	metricsservice "node-herder/internal/metrics/services"
+	"node-herder/internal/notify"
 	"node-herder/internal/services"
 	"node-herder/internal/spatial"
 	"node-herder/internal/ws"
@@ -3300,4 +3301,165 @@ func TestBridgeAvailabilityUpdatesLivenessWithoutTouchingState(t *testing.T) {
 	_, err := h.Store.FindDeviceByFriendlyName("Ghost sensor")
 	require.Error(t, err, "availability must never create a device")
 	require.Error(t, h.Hub.IngestDeviceAvailability("", []byte(`{"state":"online"}`)))
+}
+
+type recordingDeviceAlertObserver struct {
+	mu           sync.Mutex
+	observations []notify.DeviceObservation
+	forgets      []string
+	resets       int
+}
+
+func (o *recordingDeviceAlertObserver) Observe(obs notify.DeviceObservation) {
+	o.mu.Lock()
+	o.observations = append(o.observations, obs)
+	o.mu.Unlock()
+}
+
+func (o *recordingDeviceAlertObserver) Forget(id string) {
+	o.mu.Lock()
+	o.forgets = append(o.forgets, id)
+	o.mu.Unlock()
+}
+
+func (o *recordingDeviceAlertObserver) Reset() {
+	o.mu.Lock()
+	o.resets++
+	o.mu.Unlock()
+}
+
+func (o *recordingDeviceAlertObserver) latest(id string) (notify.DeviceObservation, bool) {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for i := len(o.observations) - 1; i >= 0; i-- {
+		if o.observations[i].ID == id {
+			return o.observations[i], true
+		}
+	}
+	return notify.DeviceObservation{}, false
+}
+
+func (o *recordingDeviceAlertObserver) forgot(id string) bool {
+	o.mu.Lock()
+	defer o.mu.Unlock()
+	for _, got := range o.forgets {
+		if got == id {
+			return true
+		}
+	}
+	return false
+}
+
+func TestControllerWiresAcceptedStateAvailabilityDisableAndRemovalToAlertObserver(t *testing.T) {
+	battery := utils_test.CreateEntity("battery", "numeric", float64(80))
+	device := utils_test.CreateDeviceWithExposes("0xalertbatt", "Battery Sensor", []*devices.Entity{battery})
+	device.PowerSource = "battery"
+	bridgeList, err := json.Marshal(utils_test.CreateBridgeInfoList([]*devices.Device{device}))
+	require.NoError(t, err)
+	transport := mocks.NewMockEventHub()
+	transport.SetMockBroadcastEvent(func(string, interface{}) error { return nil })
+	observer := &recordingDeviceAlertObserver{}
+	h := hubharness.NewFromBridgeWithEventHub(t, bridgeList, 1, transport,
+		controllers.WithDeviceAlertObserver(observer))
+
+	// Seed establishes an online/battery baseline.
+	h.Seed(t, map[string]map[string]any{"Battery Sensor": {"battery": float64(80)}})
+	require.Eventually(t, func() bool {
+		obs, ok := observer.latest(device.Id)
+		return ok && obs.Availability == devices.OnlineAvailability && obs.BatteryPercent != nil && *obs.BatteryPercent == 80
+	}, hubharness.Timeout, 5*time.Millisecond)
+
+	// Accepted battery state is observed with the new value.
+	h.Deliver(t, "Battery Sensor", map[string]any{"battery": float64(19)})
+	require.Eventually(t, func() bool {
+		obs, ok := observer.latest(device.Id)
+		return ok && obs.BatteryPercent != nil && *obs.BatteryPercent == 19
+	}, hubharness.Timeout, 5*time.Millisecond)
+
+	// Broker availability transitions reach the observer with the device name.
+	h.Paho.Deliver("zigbee2mqtt/Battery Sensor/availability", []byte(`{"state":"offline"}`))
+	require.Eventually(t, func() bool {
+		obs, ok := observer.latest(device.Id)
+		return ok && obs.Availability == devices.OfflineAvailability && obs.Name == "Battery Sensor"
+	}, hubharness.Timeout, 5*time.Millisecond)
+	h.Paho.Deliver("zigbee2mqtt/Battery Sensor/availability", []byte(`{"state":"online"}`))
+	require.Eventually(t, func() bool {
+		obs, ok := observer.latest(device.Id)
+		return ok && obs.Availability == devices.OnlineAvailability
+	}, hubharness.Timeout, 5*time.Millisecond)
+
+	// Disabling the device forgets its memory-only alert state.
+	disabled := settings.NewDeviceConfig(device.Id)
+	disabled.Disabled = true
+	require.NoError(t, h.Store.AppConfig().SetDeviceConfigOverrides(disabled))
+	require.Eventually(t, func() bool { return observer.forgot(device.Id) }, hubharness.Timeout, 5*time.Millisecond)
+
+	// Provider devices use the same state/availability hooks, and removal forgets state.
+	provider := devices.NewDevice("provider-alert")
+	provider.Provider = "esphome"
+	provider.FriendlyName = "Provider Alert"
+	providerBattery := utils_test.CreateEntity("battery", "numeric", float64(70))
+	provider.Exposes[providerBattery.Name] = providerBattery
+	ctx, cancel := context.WithTimeout(context.Background(), hubharness.Timeout)
+	defer cancel()
+	require.NoError(t, h.Hub.RegisterProviderDevice(ctx, provider))
+	require.Eventually(t, func() bool {
+		_, ok := observer.latest(provider.Id)
+		return ok
+	}, hubharness.Timeout, 5*time.Millisecond)
+	require.NoError(t, h.Hub.UpdateProviderDevice(ctx, provider.Id, map[string]interface{}{"battery": float64(19)}))
+	require.Eventually(t, func() bool {
+		obs, ok := observer.latest(provider.Id)
+		return ok && obs.BatteryPercent != nil && *obs.BatteryPercent == 19
+	}, hubharness.Timeout, 5*time.Millisecond)
+	require.NoError(t, h.Hub.ProviderDeviceOffline(ctx, provider.Id))
+	require.Eventually(t, func() bool {
+		obs, ok := observer.latest(provider.Id)
+		return ok && obs.Availability == devices.OfflineAvailability
+	}, hubharness.Timeout, 5*time.Millisecond)
+	require.NoError(t, h.Hub.RemoveProviderDevice(ctx, provider.Id))
+	require.Eventually(t, func() bool { return observer.forgot(provider.Id) }, hubharness.Timeout, 5*time.Millisecond)
+}
+
+func TestControllerWiresLocalTimeoutAndProviderOfflineFallbackToAlertObserver(t *testing.T) {
+	// Local last_seen timeout: zero-hour override makes the existing monitor expire
+	// the seeded online device after its next tick.
+	state := utils_test.CreateEntity("state", "enum", "ON")
+	device := utils_test.CreateDeviceWithExposes("0xlocaltimeout", "Local Timeout Sensor", []*devices.Entity{state})
+	bridgeList, err := json.Marshal(utils_test.CreateBridgeInfoList([]*devices.Device{device}))
+	require.NoError(t, err)
+	transport := mocks.NewMockEventHub()
+	transport.SetMockBroadcastEvent(func(string, interface{}) error { return nil })
+	observer := &recordingDeviceAlertObserver{}
+	h := hubharness.NewFromBridgeWithEventHub(t, bridgeList, 1, transport, controllers.WithDeviceAlertObserver(observer))
+	h.Hub.DeviceAvailabilityTimeoutOverrideInHours = 0
+	old := time.Now().Add(-time.Hour).Format(time.RFC3339)
+	h.Seed(t, map[string]map[string]any{
+		"Local Timeout Sensor": {"state": "ON", "last_seen": old},
+	})
+	require.Eventually(t, func() bool {
+		obs, ok := observer.latest(device.Id)
+		return ok && obs.Availability == devices.OfflineAvailability
+	}, hubharness.Timeout, 20*time.Millisecond)
+
+	// Provider offline fallback with no active lifetime (for example after a hub
+	// restart) still feeds the alert observer.
+	emptyBridge, err := json.Marshal(utils_test.CreateBridgeInfoList(nil))
+	require.NoError(t, err)
+	transport = mocks.NewMockEventHub()
+	transport.SetMockBroadcastEvent(func(string, interface{}) error { return nil })
+	fallbackObserver := &recordingDeviceAlertObserver{}
+	fallback := hubharness.NewFromBridgeWithEventHub(t, emptyBridge, 0, transport, controllers.WithDeviceAlertObserver(fallbackObserver))
+	provider := devices.NewDevice("stored-provider")
+	provider.Provider = "esphome"
+	provider.FriendlyName = "Stored Provider"
+	provider.SetAvailability(devices.OnlineAvailability)
+	require.NoError(t, fallback.Store.StoreDevice(provider.FriendlyName, provider))
+	ctx, cancel := context.WithTimeout(context.Background(), hubharness.Timeout)
+	defer cancel()
+	require.NoError(t, fallback.Hub.ProviderDeviceOffline(ctx, provider.Id))
+	require.Eventually(t, func() bool {
+		obs, ok := fallbackObserver.latest(provider.Id)
+		return ok && obs.Availability == devices.OfflineAvailability && obs.Name == provider.FriendlyName
+	}, hubharness.Timeout, 5*time.Millisecond)
 }

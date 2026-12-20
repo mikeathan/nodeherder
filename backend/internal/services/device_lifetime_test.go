@@ -2118,3 +2118,46 @@ func TestAvailabilityBeforeFirstStateAllowsNormalUpdateAndAutomation(t *testing.
 		t.Fatalf("availability after state report = %q, want online", got)
 	}
 }
+
+func TestAcceptedStateCallbackObservesFilteredBatteryTransition(t *testing.T) {
+	device := devices.NewDevice("accepted-battery")
+	device.SetAvailability(devices.OnlineAvailability)
+	battery := devices.NewEntity("battery")
+	battery.Type, battery.AccessMode, battery.Category = bridge.NumericDataType, bridge.ReadAccessMode, bridge.DiagnosticCategory
+	battery.Data.SetValue(float64(21))
+	device.Exposes[battery.Name] = battery
+	app := settings.NewAppConfig()
+	cfg := settings.NewDeviceConfig(device.Id)
+	cfg.ReportingThresholds = map[string]float64{"battery": 10}
+	app.AddDeviceConfig(cfg)
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, app, &sync.RWMutex{})
+	clock := mocks.NewMockClock(func() time.Time { return time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC) })
+	var published, accepted, evaluated int
+	events := &devices.DeviceRequestEvents{
+		OnDeviceUpdated: func(*devices.Device, *devices.UpdatePackage) { published++ },
+		OnDeviceStateAccepted: func(d *devices.Device, delta map[string]interface{}) {
+			accepted++
+			if got := d.Exposes[battery.Name].Data.Value(); got != float64(19) {
+				t.Fatalf("accepted callback read %v, want 19", got)
+			}
+			if got := delta[battery.Name]; got != float64(19) {
+				t.Fatalf("accepted delta battery = %v, want 19", got)
+			}
+		},
+		OnDeviceAutomationTriggered: func(*devices.Device, map[string]interface{}) { evaluated++ },
+	}
+	service := services.NewDeviceLifetimeService(device, events, cache, mocks.NewMockAutomationDeviceQuerierWithValues(map[string]bool{device.Id: true}), clock)
+	t.Cleanup(service.Close)
+	service.Update(map[string]interface{}{"battery": float64(19)})
+	service.Update(map[string]interface{}{"battery": float64(19)}) // unchanged: no accepted callback
+	clock.Advance(time.Minute)
+	if published != 0 {
+		t.Fatalf("filtered battery change published %d live updates, want 0", published)
+	}
+	if accepted != 1 || evaluated != 1 {
+		t.Fatalf("accepted/automation callbacks = %d/%d, want 1/1", accepted, evaluated)
+	}
+	if battery.Data.Value() != float64(19) {
+		t.Fatalf("accepted battery state = %v, want 19", battery.Data.Value())
+	}
+}

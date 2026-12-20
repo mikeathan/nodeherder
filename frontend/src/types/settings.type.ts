@@ -23,6 +23,10 @@ export type NotifyConfigType = {
   serverUrl: string;
   topic: string;
   healthAlerts: boolean;
+  /** Opt-in device offline/recovery alerts (spec 134); absent on older hubs means false. */
+  deviceOfflineAlerts: boolean;
+  /** Opt-in low-battery/recovery alerts (spec 134); absent on older hubs means false. */
+  deviceBatteryAlerts: boolean;
 };
 
 export type HubConfigType = {

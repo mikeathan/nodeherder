@@ -20,6 +20,7 @@ import type {
 import type { KeyValuePair } from '@/types/types.type';
 import type { SpatialFrame } from '@/types/spatial';
 import { createAppconfig, DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
+import { DEFAULT_NOTIFY_CONFIG, parseNotifyConfig } from '@/contracts/notify';
 import { parseSystemHealth } from '@/contracts/system-health';
 import { parseSpatialFrame } from '@/domain/spatial/frames';
 import type { SystemHealth } from '@/types/system-health';
@@ -137,9 +138,9 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     timezone: (state): string => state.appConfig.hub?.timezone ?? '',
     /** Picked hub place for sun triggers (spec 104); null when unset. */
     hubLocation: (state): HubLocationType | null => state.appConfig.hub?.location ?? null,
-    /** Outbound notification settings (spec 105); disabled defaults when absent. */
+    /** Outbound notification settings (spec 105/134); normalized or disabled defaults when absent. */
     notifyConfig: (state): NotifyConfigType =>
-      state.appConfig.hub?.notify ?? { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', healthAlerts: true },
+      parseNotifyConfig(state.appConfig.hub?.notify) ?? { ...DEFAULT_NOTIFY_CONFIG },
     /** Zigbee2MQTT topic prefix shown in settings. */
     mqttBaseTopic: (state): string => state.appConfig.mqtt?.baseTopic ?? DEFAULT_MQTT_BASE_TOPIC,
     bridge: (state) => (): BridgeSettingsType => state.appConfig.bridge,

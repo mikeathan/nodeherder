@@ -5,6 +5,7 @@
  * the topic is never included in error messages constructed here.
  */
 import { fetchWithAuth } from '@/contracts/api';
+import { parseNotifyConfig } from '@/contracts/notify';
 import { errorCategory } from '@/services/error-category';
 import type { NotifyConfigType } from '@/types/settings.type';
 
@@ -23,16 +24,6 @@ export interface NotifyStatus {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null;
-}
-
-function isNotifySettings(value: unknown): value is NotifySettings {
-  return (
-    isRecord(value) &&
-    typeof value.enabled === 'boolean' &&
-    typeof value.serverUrl === 'string' &&
-    typeof value.topic === 'string' &&
-    typeof value.healthAlerts === 'boolean'
-  );
 }
 
 function isNotifyStatus(value: unknown): value is NotifyStatus {
@@ -97,13 +88,9 @@ export async function saveNotifyConfig(config: NotifySettings): Promise<NotifySe
   });
   if (!response.ok) throw new Error(await failureMessage(response, 'Notification settings could not be saved.'));
   const payload: unknown = await response.json();
-  if (!isNotifySettings(payload)) throw new Error('The hub returned an unexpected notification configuration.');
-  return {
-    enabled: payload.enabled,
-    serverUrl: payload.serverUrl,
-    topic: payload.topic,
-    healthAlerts: payload.healthAlerts,
-  };
+  const parsed = parseNotifyConfig(payload);
+  if (!parsed) throw new Error('The hub returned an unexpected notification configuration.');
+  return parsed;
 }
 
 /** Outcome of a test send: delivered now, or suppressed as a within-window duplicate. */

@@ -367,6 +367,13 @@ last minute. Common causes:
   Settings → System health as the bounded category `send_failed`.
 - **Health alerts off** — automation “Send notification” actions still work;
   only automatic health transition alerts are muted.
+- **Device alerts off** — offline and low-battery alerts are opt-in in
+  Settings → Notifications and are separate from the main channel switch.
+  They send after a real transition only: devices already offline or below 20%
+  during the brief startup settle window (or when an option is enabled) are
+  treated as a baseline and do not alert until they recover and change again.
+  Saving notification settings also resets that in-memory baseline and cancels
+  any undelivered device alert.
 
 ## Native installs
 

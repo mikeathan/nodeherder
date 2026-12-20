@@ -182,6 +182,12 @@ func (d *DeviceLifetimeService) Update(payload map[string]interface{}) {
 	if len(sampled) > 0 {
 		d.attemptToStoreMetrics(sampled)
 	}
+	// Notify observational consumers of accepted state before presentation
+	// filtering so alert policies see transitions even when live updates are
+	// debounced or below display thresholds (spec 134).
+	if len(delta) > 0 && d.events.OnDeviceStateAccepted != nil {
+		d.events.OnDeviceStateAccepted(d.device, delta)
+	}
 	d.publisher.Publish(live)
 	d.publishSpatialTargets()
 }

@@ -21,7 +21,14 @@ function fakeResponse(init: { ok?: boolean; status?: number; json?: unknown }): 
   return body as unknown as Response;
 }
 
-const config = { enabled: true, serverUrl: 'https://ntfy.example.com', topic: 'home-alerts', healthAlerts: true };
+const config = {
+  enabled: true,
+  serverUrl: 'https://ntfy.example.com',
+  topic: 'home-alerts',
+  healthAlerts: true,
+  deviceOfflineAlerts: true,
+  deviceBatteryAlerts: false,
+};
 
 afterEach(() => {
   jest.clearAllMocks();
@@ -46,13 +53,30 @@ describe('notify.service', () => {
     await expect(getNotifyStatus()).rejects.toThrow('unexpected notification status');
   });
 
-  test('saves config and returns the hub projection', async () => {
+  test('saves config and returns the hub projection including device alerts', async () => {
     mockedFetch.mockResolvedValue(fakeResponse({ json: config }));
     await expect(saveNotifyConfig(config)).resolves.toEqual(config);
     expect(mockedFetch).toHaveBeenCalledWith('system/notify/config', {
       method: 'POST',
       body: JSON.stringify(config),
     });
+  });
+
+  test('normalizes legacy projections missing device alert fields to off', async () => {
+    const legacy = { enabled: true, serverUrl: 'https://ntfy.example.com', topic: 'home-alerts', healthAlerts: true };
+    mockedFetch.mockResolvedValue(fakeResponse({ json: legacy }));
+    await expect(saveNotifyConfig({ ...config, deviceOfflineAlerts: false, deviceBatteryAlerts: false })).resolves.toEqual({
+      ...legacy,
+      deviceOfflineAlerts: false,
+      deviceBatteryAlerts: false,
+    });
+  });
+
+  test('rejects malformed device alert fields', async () => {
+    for (const field of ['deviceOfflineAlerts', 'deviceBatteryAlerts']) {
+      mockedFetch.mockResolvedValue(fakeResponse({ json: { ...config, [field]: 'yes' } }));
+      await expect(saveNotifyConfig(config)).rejects.toThrow('unexpected notification configuration');
+    }
   });
 
   test('maps save failures from bounded categories', async () => {

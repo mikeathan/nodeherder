@@ -606,6 +606,27 @@ func (d *Device) GetPowerSource() string {
 	return d.PowerSource
 }
 
+// BatteryPercent returns the device's valid battery percentage (0..100) and true,
+// reading the "battery" expose first and falling back to "battpercentage" to match
+// the frontend low-battery policy (spec 134). Missing, non-numeric, non-finite or
+// out-of-range values report 0, false without panicking on a nil device.
+func (d *Device) BatteryPercent() (float64, bool) {
+	if d == nil {
+		return 0, false
+	}
+	for _, name := range []string{"battery", "battpercentage"} {
+		expose, ok := d.GetExpose(name)
+		if !ok || expose == nil || expose.Data == nil {
+			continue
+		}
+		value, ok := reportNumber(expose.Data.Value())
+		if ok && value >= 0 && value <= 100 {
+			return value, true
+		}
+	}
+	return 0, false
+}
+
 // MarshalJSON snapshots the mutable fields under the device lock so a hub-state read
 // cannot race a last-seen/availability update. The wire shape is unchanged.
 func (d *Device) MarshalJSON() ([]byte, error) {
