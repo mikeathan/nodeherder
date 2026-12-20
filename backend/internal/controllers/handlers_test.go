@@ -121,7 +121,7 @@ func TestBridgeNetworkMapHandlerUpdatesService(t *testing.T) {
 		},
 		Broadcast: func(state meshmap.State) { broadcasts = append(broadcasts, state) },
 	})
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	if _, err := service.Request(); err != nil {
 		t.Fatal(err)
 	}

@@ -75,7 +75,7 @@ func serviceFixture(t *testing.T, sendErr error) (*Service, *fakeClock, *[]State
 
 func TestServiceZeroLinkMapSerializesArray(t *testing.T) {
 	service, _, _, _ := serviceFixture(t, nil)
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	if _, err := service.Request(); err != nil {
 		t.Fatal(err)
 	}
@@ -93,7 +93,7 @@ func TestServiceZeroLinkMapSerializesArray(t *testing.T) {
 
 func TestServiceRequestResponseAndRetainsMapOnFailure(t *testing.T) {
 	service, clock, broadcasts, sends := serviceFixture(t, nil)
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 
 	initial := service.State()
 	if initial.Status != StatusIdle || initial.Map != nil || initial.Error != "" {
@@ -155,7 +155,7 @@ func TestServiceRequestResponseAndRetainsMapOnFailure(t *testing.T) {
 
 func TestServiceStaleTimeoutGenerationIsIgnored(t *testing.T) {
 	service, clock, broadcasts, _ := serviceFixture(t, nil)
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	if _, err := service.Request(); err != nil {
 		t.Fatal(err)
 	}
@@ -188,7 +188,7 @@ func TestServiceStaleTimeoutGenerationIsIgnored(t *testing.T) {
 
 func TestServiceRetainsMapAcrossInvalidAndTimeout(t *testing.T) {
 	service, clock, _, _ := serviceFixture(t, nil)
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	if _, err := service.Request(); err != nil {
 		t.Fatal(err)
 	}
@@ -226,7 +226,7 @@ func TestServiceRetainsMapAcrossInvalidAndTimeout(t *testing.T) {
 
 func TestServiceTransactionMismatchDoesNotCompleteRequest(t *testing.T) {
 	service, _, broadcasts, sends := serviceFixture(t, nil)
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	if _, err := service.Request(); err != nil {
 		t.Fatal(err)
 	}
@@ -253,7 +253,7 @@ func TestServiceTransactionMismatchDoesNotCompleteRequest(t *testing.T) {
 
 func TestServiceSendFailureLeavesStateUnchanged(t *testing.T) {
 	service, _, broadcasts, _ := serviceFixture(t, ErrMQTTUnavailable)
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	state, err := service.Request()
 	if !errors.Is(err, ErrMQTTUnavailable) {
 		t.Fatalf("request error = %v", err)
@@ -288,7 +288,7 @@ func TestServiceCloseStopsTimerAndRequests(t *testing.T) {
 
 func TestServiceConcurrentRequestsOnlyPublishOnce(t *testing.T) {
 	service, _, _, sends := serviceFixture(t, nil)
-	defer service.Close()
+	defer func() { _ = service.Close() }()
 	const workers = 16
 	done := make(chan struct{}, workers)
 	for i := 0; i < workers; i++ {
