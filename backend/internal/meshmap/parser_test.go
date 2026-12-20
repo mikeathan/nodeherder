@@ -80,12 +80,6 @@ func TestParseRawMapRejectsInvalidResponses(t *testing.T) {
 		"missing network address": {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001"}],"links":[]}}}`, ErrInvalidResponse},
 		"network out of range":    {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":70000}],"links":[]}}}`, ErrInvalidResponse},
 		"duplicate node":          {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1},{"ieeeAddr":"0x0001","networkAddress":1}],"links":[]}}}`, ErrInvalidResponse},
-		"link unknown source":     {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1}],"links":[{"source":{"ieeeAddr":"0x0002"},"target":{"ieeeAddr":"0x0001"},"linkquality":1}]}}}`, ErrInvalidResponse},
-		"link unknown target":     {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1}],"links":[{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"},"linkquality":1}]}}}`, ErrInvalidResponse},
-		"link self":               {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1}],"links":[{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0001"},"linkquality":1}]}}}`, ErrInvalidResponse},
-		"link lqi negative":       {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1},{"ieeeAddr":"0x0002","networkAddress":2}],"links":[{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"},"linkquality":-1}]}}}`, ErrInvalidResponse},
-		"link lqi high":           {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1},{"ieeeAddr":"0x0002","networkAddress":2}],"links":[{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"},"linkquality":256}]}}}`, ErrInvalidResponse},
-		"link missing lqi":        {`{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1},{"ieeeAddr":"0x0002","networkAddress":2}],"links":[{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"}}]}}}`, ErrInvalidResponse},
 		"data decodes to wrong":   {`{"status":"ok","data":[]}`, ErrInvalidResponse},
 		"value decodes to wrong":  {`{"status":"ok","data":{"type":"raw","value":[]}}`, ErrInvalidResponse},
 	}
@@ -138,6 +132,53 @@ func TestParseRawMapNormalizesUnknownNodeType(t *testing.T) {
 	}
 	if len(parsed.Nodes) != 1 || parsed.Nodes[0].Type != NodeTypeUnknown {
 		t.Fatalf("unknown node type = %+v", parsed.Nodes)
+	}
+}
+
+func TestParseRawMapOmitsUnusableLinks(t *testing.T) {
+	payload := `{"status":"ok","data":{"type":"raw","value":{
+		"nodes":[
+			{"ieeeAddr":"0x0001","networkAddress":0,"type":"Coordinator"},
+			{"ieeeAddr":"0x0002","networkAddress":1,"type":"Router"}
+		],
+		"links":[
+			{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"},"linkquality":110},
+			{"source":{"ieeeAddr":"0x0003"},"target":{"ieeeAddr":"0x0002"},"linkquality":90},
+			{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0004"},"linkquality":80},
+			{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0001"},"linkquality":70},
+			{"source":{"ieeeAddr":"bad"},"target":{"ieeeAddr":"0x0002"},"linkquality":60},
+			{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"},"linkquality":-1},
+			{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"},"linkquality":256},
+			{"source":{"ieeeAddr":"0x0001"},"target":{"ieeeAddr":"0x0002"}}
+		]
+	}}}`
+	envelope, err := decodeEnvelope([]byte(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err := parseRawMap(envelope.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(parsed.Nodes) != 2 || len(parsed.Links) != 1 {
+		t.Fatalf("parsed nodes/links = %d/%d", len(parsed.Nodes), len(parsed.Links))
+	}
+	if parsed.Links[0].Source != "0x0001" || parsed.Links[0].Target != "0x0002" || parsed.Links[0].LQI != 110 {
+		t.Fatalf("kept link = %+v", parsed.Links[0])
+	}
+	// A map whose only link references an omitted device still parses with an
+	// empty, non-nil link array.
+	onlyUnknown := `{"status":"ok","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":1}],"links":[{"source":{"ieeeAddr":"0x0002"},"target":{"ieeeAddr":"0x0001"},"linkquality":1}]}}}`
+	envelope, err = decodeEnvelope([]byte(onlyUnknown))
+	if err != nil {
+		t.Fatal(err)
+	}
+	parsed, err = parseRawMap(envelope.Data)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if parsed.Links == nil || len(parsed.Links) != 0 {
+		t.Fatalf("only-unknown links = %#v", parsed.Links)
 	}
 }
 

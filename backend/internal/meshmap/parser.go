@@ -135,9 +135,9 @@ func parseRawMap(data json.RawMessage) (*Map, error) {
 
 	links := make([]Link, 0, len(raw.Links))
 	for index := range raw.Links {
-		link, err := parseLink(raw.Links[index], seen)
-		if err != nil {
-			return nil, err
+		link, keep := parseLink(raw.Links[index], seen)
+		if !keep {
+			continue
 		}
 		links = append(links, link)
 	}
@@ -170,25 +170,26 @@ func parseNode(raw rawNode) (Node, error) {
 	}, nil
 }
 
-func parseLink(raw rawLink, nodes map[string]struct{}) (Link, error) {
+// parseLink keeps only complete active links whose endpoints are both
+// validated nodes. Real Zigbee2MQTT scans can include links to omitted devices
+// (disabled, GreenPower, removed or unresolved addresses); omitting those links
+// preserves the rest of the map instead of rejecting the whole topology.
+func parseLink(raw rawLink, nodes map[string]struct{}) (Link, bool) {
 	source, sourceOK := normalizeAddress(raw.Source.IeeeAddr)
 	target, targetOK := normalizeAddress(raw.Target.IeeeAddr)
-	if !sourceOK || !targetOK {
-		return Link{}, invalidResponse("invalid link endpoint")
-	}
-	if source == target {
-		return Link{}, invalidResponse("self link")
+	if !sourceOK || !targetOK || source == target {
+		return Link{}, false
 	}
 	if _, ok := nodes[source]; !ok {
-		return Link{}, invalidResponse("link source not in node list")
+		return Link{}, false
 	}
 	if _, ok := nodes[target]; !ok {
-		return Link{}, invalidResponse("link target not in node list")
+		return Link{}, false
 	}
 	if raw.LinkQuality == nil || *raw.LinkQuality < 0 || *raw.LinkQuality > 255 {
-		return Link{}, invalidResponse("invalid link quality")
+		return Link{}, false
 	}
-	return Link{Source: source, Target: target, LQI: *raw.LinkQuality}, nil
+	return Link{Source: source, Target: target, LQI: *raw.LinkQuality}, true
 }
 
 func normalizeNodeType(value string) NodeType {
