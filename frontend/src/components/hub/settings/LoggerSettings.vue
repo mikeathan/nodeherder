@@ -40,7 +40,7 @@
     <UiCard title="Hub logs" icon="settingsLogger" :heading-level="3">
       <UiSettingRow
         label="Send hub logs to this browser"
-        help="Streams warning and more severe messages by default; the hub's minimum level can narrow this further while this tab is open.">
+        help="Streams hub messages at or above the minimum level while remote logging is on.">
         <UiToggle
           :model-value="settings?.enableRemoteLogger === true"
           label="Send hub logs to this browser"
@@ -49,7 +49,7 @@
       </UiSettingRow>
       <UiSettingRow
         label="Minimum level"
-        help="Lower levels are detailed but noisy; higher levels only report problems."
+        help="Controls both hub logs and the browser stream. Lower levels are detailed but noisy; higher levels only report problems."
         for-id="logger-level">
         <UiSelect
           id="logger-level"

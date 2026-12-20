@@ -129,8 +129,8 @@ docker compose --profile core -f compose.yml logs --tail 100 backend mqtt zigbee
 ```
 
 - Log files are written under `backend/logs/` (or `LOGS_DIR`) and rotate automatically.
-- The UI's log viewer lists archived files; `LOG_STREAM_LEVEL` controls the browser console
-  stream (default `warning`).
+- The UI's log viewer lists archived files; the browser log stream follows the hub's
+  Minimum level in Settings → Logs & diagnostics while remote logging is enabled.
 - Logs may contain device names and household context. Redact before sharing; never post
   credentials or full backups.
 - Docker json-file logs are capped at 10 MB × 3 per service. Check disk usage if a

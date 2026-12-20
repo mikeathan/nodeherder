@@ -1,8 +1,9 @@
 <script setup lang="ts">
   /*
-   * Logs: bounded live stream with local filtering and export. Level filtering is local;
-   * the hub's logger level lives in Settings → Logs & diagnostics so the two controls cannot
-   * disagree. Follow only while the user is at the bottom; never steal scroll.
+   * Logs: bounded live stream with local filtering and export. The hub's minimum level in
+   * Settings → Logs & diagnostics controls both hub output and the browser stream; the
+   * level filter here only narrows the received buffer. Follow only while the user is at
+   * the bottom; never steal scroll.
    */
   import { computed, nextTick, onMounted, ref, watch } from 'vue';
   import { store } from '@/store';
@@ -10,6 +11,7 @@
   import { consoleCleanupService } from '@/services/console-cleanup.service';
   import { downloadTextFile } from '@/services/logs';
   import type { LogMessageType } from '@/types/console.type';
+  import type { LoggerSettingsType } from '@/types/settings.type';
   import { formatTimestamp } from '@/utils/date.utils';
   import { useHubTimezone } from '@/composables/useHubTimezone';
   import { getConsoleLevelSeverity } from '@/contracts/console';
@@ -55,6 +57,7 @@
   onMounted(() => consoleCleanupService.startTimer(store));
 
   const messages = computed(() => store.getters['console/messages']() as LogMessageType[]);
+  const loggerSettings = computed<LoggerSettingsType>(() => store.getters['hub/logger']());
   const levelCounts = computed(() => countLogLevels(messages.value));
   const levelOptions = computed(() => [
     { value: 'all', label: `All levels (${levelCounts.value.all})` },
@@ -236,7 +239,13 @@
         </div>
         <div v-if="!filtered.length" class="nh-log-empty">
           <UiIcon name="console" />
-          <span>{{ messages.length ? 'No messages match these filters.' : 'No logs yet. New hub messages appear here while this tab is open.' }}</span>
+          <span v-if="messages.length">No messages match these filters.</span>
+          <span v-else-if="!loggerSettings.enableRemoteLogger">
+            Browser log streaming is off. Turn on Send hub logs to this browser in Log settings.
+          </span>
+          <span v-else>
+            No logs yet. New hub messages at or above the {{ loggerSettings.level || 'info' }} level appear here while this tab is open.
+          </span>
         </div>
       </div>
       <div class="nh-log-foot">

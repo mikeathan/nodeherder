@@ -96,8 +96,8 @@ v1 bucket readable until complete; rollback reads v1 (BE-04 fixtures for old fil
 (config reload is a restart today).
 
 **PERF-08.** Hook builds `logging.LogMessage` directly and broadcasts the struct. The warn+ default
-was applied by spec 094: the browser stream defaults to warning and above, `LOG_STREAM_LEVEL` widens
-or narrows the floor, and the hub's local level still intersects it.
+was applied by spec 094 and later superseded by spec 138: the browser stream follows the hub's
+configured logger level, with no separate floor or `LOG_STREAM_LEVEL` filter.
 
 **PERF-09.** Convert hot closure getters (`listAllDevices`, `findDevice`) to cached getters or
 composable-level `computed`; load only used font weights; review route chunks with the analyzer.

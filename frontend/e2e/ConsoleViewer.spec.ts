@@ -103,7 +103,30 @@ test('clearing the log buffer resets a paused unseen indicator', async ({ page }
   await expect(page.getByRole('button', { name: '1 new message · Jump to latest' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
-  await expect(page.getByText('No logs yet. New hub messages appear here while this tab is open.')).toBeVisible();
+  await expect(page.getByText('Browser log streaming is off. Turn on Send hub logs to this browser in Log settings.')).toBeVisible();
   await expect(page.getByRole('button', { name: /Jump to latest/ })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Follow', exact: true })).toBeVisible();
+});
+
+test('empty state names the hub minimum level when streaming is enabled', async ({ page, ws }) => {
+  await signIn(page, '/settings?section=logger');
+  const toggle = page.getByRole('switch', { name: 'Send hub logs to this browser' });
+  await expect(toggle).toHaveAttribute('aria-checked', 'false');
+  await toggle.click();
+  await expect.poll(() => ws.sentOf('saveLoggerConfig').at(-1)?.payload).toEqual({ enableRemoteLogger: true, level: 'info' });
+
+  const level = page.getByRole('combobox', { name: 'Minimum level' });
+  await level.selectOption('debug');
+  await expect.poll(() => ws.sentOf('saveLoggerConfig').at(-1)?.payload).toEqual({ enableRemoteLogger: true, level: 'debug' });
+
+  await page.goto('/consoleviewer');
+  await expect(
+    page.getByText('No logs yet. New hub messages at or above the debug level appear here while this tab is open.')
+  ).toBeVisible();
+
+  // Restore the fixture settings for other specs sharing this worker.
+  await page.goto('/settings?section=logger');
+  await page.getByRole('switch', { name: 'Send hub logs to this browser' }).click();
+  await page.getByRole('combobox', { name: 'Minimum level' }).selectOption('info');
+  await expect.poll(() => ws.sentOf('saveLoggerConfig').at(-1)?.payload).toEqual({ enableRemoteLogger: false, level: 'info' });
 });

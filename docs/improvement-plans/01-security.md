@@ -107,8 +107,7 @@ follow-up. The optional TLS profile is implemented by
 default or ACME, Secure cookies, HSTS only for ACME, and a documented root-certificate
 export. DNS-01 is excluded because stock Caddy lacks provider plugins.
 
-**SEC-09.** Hook levels configurable (default warn+); deliver log frames only to admin sessions once
-SEC-03 lands; switch the CORS blocked-origin warning to `LogLocalWarnf` with rate limiting.
+**SEC-09.** Hook levels configurable (default warn+; superseded by [spec 138](../../specs/138-browser-log-stream-level/spec.md): browser log streaming follows the configured hub logger level and has no separate stream floor); deliver log frames only to admin sessions once SEC-03 lands; switch the CORS blocked-origin warning to `LogLocalWarnf` with rate limiting.
 
 **SEC-10.** Default `host: 'localhost'`, opt-in `VITE_DEV_HOST` for LAN testing; remove
 `allowedHosts: true`. Keep `e2e` mode working (Playwright uses localhost).

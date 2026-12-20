@@ -203,6 +203,7 @@ Actual checks (2026-12-20, local):
 - Browser: `npx playwright test e2e/ZigbeeMeshMap.spec.ts e2e/DevicesLens.spec.ts` 28 passed (desktop + mobile), including axe serious/critical check.
 - Mock server tests: `tools/server/routes.test.mjs` 8 passed using a temporary `ws` WebSocket preload because environment Node is 18.19.1 while `.nvmrc` specifies 24; native Node 24 CI runs it without the preload.
 - OpenAPI: `npx @redocly/cli@2.92.0 lint docs/api/openapi.yaml` valid (129 warnings, 0 errors).
+- Runtime fix (2026-12-20): deployed Z2M `link source not in node list` rejection was fixed by omitting links referencing omitted nodes and other unusable link records; `go test ./internal/meshmap/... ./internal/api/... ./internal/controllers/...` and `go test -race ./internal/meshmap/... ./internal/api/...` pass.
 - No live Zigbee2MQTT/broker or household device was contacted; MQTT behavior is verified through fakes/fixtures only.
 
 ## Debt, risks, exceptions
