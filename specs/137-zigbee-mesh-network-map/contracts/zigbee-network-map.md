@@ -43,9 +43,10 @@ Spec: [spec.md](../spec.md) | Status: Draft | Updated: 2026-12-20
   browsers or written to logs. Extra unknown Z2M fields are ignored.
 - Limits: raw payload ≤ 2 MiB; ≤ 500 nodes; ≤ 5,000 links; identifiers must be
   `0x` plus 1–16 hex digits (normalized lowercase); network address 0–65535; LQI
-  0–255; duplicate node IDs, links to unknown nodes, empty nodes, malformed
-  JSON and non-raw values are rejected. Text fields are trimmed, control-character
-  stripped and bounded to 128 runes.
+  0–255; duplicate node IDs, empty nodes, malformed JSON and non-raw/missing-type
+  values are rejected. Links whose endpoints are unknown, self-referential,
+  malformed or have a missing/out-of-range LQI are omitted without failing the
+  nodes. Text fields are trimmed, control-character stripped and bounded to 128 runes.
 
 ## HTTP API (authenticated)
 

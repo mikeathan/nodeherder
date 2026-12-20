@@ -88,7 +88,7 @@ produce a reply.
 | `operationSuccess` | `null` | Acknowledged mutation with no result payload |
 | `operationFailed` | Error string | Rejected mutation; targeted when correlated |
 | `deviceConfigSaveResult` | `{ requestId, deviceId, success, error? }` | Correlated device-settings save; targeted to the requester |
-| `logger` | `{ level, message, timestamp }` | Remote log stream; filtered by `LOG_STREAM_LEVEL` (default `warning`) and the hub's local level |
+| `logger` | `{ level, message, timestamp }` | Remote log stream; entries at or above the hub's configured logger level while remote logging is enabled (spec 138) |
 
 `operationFailed` and `deviceConfigSaveResult` are the only failure channels. A mutation
 without a success ack (`deviceSetValue`, `deviceRename`, `deviceRemove`,

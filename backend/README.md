@@ -44,7 +44,7 @@ General configuration:
 - `AUTH_COOKIE_SECURE` - `true` for HTTPS termination; unset/`false` for local HTTP
   (direct HTTPS always sets Secure). See the [local/proxy settings](../docs/setup.md#local-and-proxy-settings).
 - Optional hardening (`MCP_ACCESS`, `MCP_ALLOWED_CIDRS`, `LOCAL_SIGNIN_CIDRS`, `LOCAL_SIGNIN_PIN`,
-  `HUB_TIMEZONE`, `LOG_STREAM_LEVEL`): see the [deployment settings](../docs/setup.md#deployment-and-access).
+  `HUB_TIMEZONE`): see the [deployment settings](../docs/setup.md#deployment-and-access).
 
 Full environment/authentication and Docker lifecycle instructions: [setup guide](../docs/setup.md).
 

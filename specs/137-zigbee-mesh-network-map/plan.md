@@ -36,8 +36,9 @@ Constitutions: parent 1.0.0 (proposed); backend 1.0.0 (proposed); frontend 1.0.0
 - `parser.go`: `decodeEnvelope` and `parseRawMap` decode the
   Zigbee2MQTT envelope and raw value, enforce the 2 MiB / 500 node / 5,000 link limits,
   validate/normalize identifiers (`0x` + 1–16 hex, lowercase), network
-  addresses, LQI and link references, sanitize/bound text, and map failures to
-  sentinel errors classified by the service. Errors never contain raw payload text.
+  addresses and required raw map type, sanitize/bound text, omit unusable link
+  records (unknown/self endpoints or invalid LQI), and map failures to sentinel
+  errors classified by the service. Errors never contain raw payload text.
 - `service.go`: `Service` owns a mutex-protected state: current immutable `*Map`,
   `updatedAt`, pending request transaction/deadline, `requestedAt`, `status` and
   bounded `error`. Dependencies injected through `Options`:
@@ -53,7 +54,8 @@ Constitutions: parent 1.0.0 (proposed); backend 1.0.0 (proposed); frontend 1.0.0
   All public methods are safe for concurrent use.
 - `parser_test.go` / `service_test.go`: table-driven parser tests (valid
   coordinator/router/end device, unknown type compatibility, malformed/oversized/
-  duplicate/out-of-range/links-to-unknown/over-limit/error envelopes) and service tests using
+  unparseable or malformed envelopes, missing raw type, oversized/over-limit responses,
+  invalid nodes and unusable link omission) and service tests using
   a fake clock/timer, generation/mismatched transaction, zero-link serialization,
   timeout, concurrent `Request` (race), broadcast ordering and `Close` cleanup.
 
@@ -201,6 +203,7 @@ Actual checks (2026-12-20, local):
 - Browser: `npx playwright test e2e/ZigbeeMeshMap.spec.ts e2e/DevicesLens.spec.ts` 28 passed (desktop + mobile), including axe serious/critical check.
 - Mock server tests: `tools/server/routes.test.mjs` 8 passed using a temporary `ws` WebSocket preload because environment Node is 18.19.1 while `.nvmrc` specifies 24; native Node 24 CI runs it without the preload.
 - OpenAPI: `npx @redocly/cli@2.92.0 lint docs/api/openapi.yaml` valid (129 warnings, 0 errors).
+- Runtime fix (2026-12-20): deployed Z2M `link source not in node list` rejection was fixed by omitting links referencing omitted nodes and other unusable link records; `go test ./internal/meshmap/... ./internal/api/... ./internal/controllers/...` and `go test -race ./internal/meshmap/... ./internal/api/...` pass.
 - No live Zigbee2MQTT/broker or household device was contacted; MQTT behavior is verified through fakes/fixtures only.
 
 ## Debt, risks, exceptions

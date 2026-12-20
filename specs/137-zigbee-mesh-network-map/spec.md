@@ -129,10 +129,12 @@ response tests.
   (`zigbee2mqtt_rejected` or `timeout`), previous valid map data is retained, and
   a later refresh is allowed.
 - AC-08: Given a response is oversized, malformed JSON, has an unsupported shape,
-  missing/duplicate/invalid node identifiers, out-of-range addresses/LQI, links
-  to unknown nodes, or exceeds node/link bounds, then it is rejected before
-  replacing the current map, the failure category is bounded, and no raw payload
-  is exposed or logged.
+  missing/duplicate/invalid node identifiers, out-of-range node addresses, or
+  exceeds node/link bounds, then it is rejected before replacing the current map,
+  the failure category is bounded, and no raw payload is exposed or logged. Given
+  individual link entries reference unknown/self endpoints or carry missing/out-of-range
+  LQI, then those unusable links are omitted from the accepted map instead of
+  discarding valid nodes (real Zigbee scans may reference disabled/omitted devices).
 - AC-09: Given a late response with a non-matching transaction, when a request is
   in flight, then it does not complete the current request; responses with no
   matching pending request are ignored.

@@ -7,6 +7,7 @@ import (
 	"node-herder/mocks"
 	"node-herder/models/logging"
 	"node-herder/utils"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -17,100 +18,127 @@ func setup() {
 	utils.RemoveRemoteLoggerHook()
 }
 
-func TestRemoteLoggerStreamLevel(t *testing.T) {
-	setup()
-	defer setup()
-	t.Setenv("LOG_STREAM_LEVEL", "warning")
-	var mu sync.Mutex
-	var levels []string
-	emitter := mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
-		message, _ := json.Marshal(data)
+type streamRecorder struct {
+	mu       sync.Mutex
+	prefix   string
+	messages []logging.LogMessage
+}
+
+func newStreamRecorder(prefix string) *streamRecorder {
+	return &streamRecorder{prefix: prefix}
+}
+
+func (r *streamRecorder) emitter() logging.RemoteHookEmitter {
+	return mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
+		message, err := json.Marshal(data)
+		if err != nil {
+			return err
+		}
 		var entry logging.LogMessage
-		_ = json.Unmarshal(message, &entry)
-		mu.Lock()
-		levels = append(levels, entry.Level)
-		mu.Unlock()
+		if err := json.Unmarshal(message, &entry); err != nil {
+			return err
+		}
+		if !strings.HasPrefix(entry.Message, r.prefix) {
+			return nil
+		}
+		r.mu.Lock()
+		r.messages = append(r.messages, entry)
+		r.mu.Unlock()
 		return nil
 	})
-	utils.RegisterRemoteLoggerHook(emitter)
-	utils.EnableRemoteLoggerHook(true)
-	defer utils.EnableRemoteLoggerHook(false)
+}
 
-	utils.LogInfo("stream-level info")
-	utils.LogWarn("stream-level warning")
-	utils.LogError("stream-level error")
+func (r *streamRecorder) levels() []string {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	levels := make([]string, len(r.messages))
+	for i, message := range r.messages {
+		levels[i] = message.Level
+	}
+	return levels
+}
 
-	mu.Lock()
-	defer mu.Unlock()
-	// Spec 075 AC-31: only warning and more severe entries are streamed.
-	if len(levels) != 2 || levels[0] != "warning" || levels[1] != "error" {
-		t.Fatalf("streamed levels = %v, want [warning error]", levels)
+func (r *streamRecorder) reset() {
+	r.mu.Lock()
+	r.messages = nil
+	r.mu.Unlock()
+}
+
+func assertStreamLevels(t *testing.T, got, want []string) {
+	t.Helper()
+	if len(got) != len(want) {
+		t.Fatalf("streamed levels = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("streamed levels = %v, want %v", got, want)
+		}
 	}
 }
 
-func TestRemoteLoggerDefaultsToWarning(t *testing.T) {
+func TestRemoteLoggerFollowsConfiguredLogLevel(t *testing.T) {
 	setup()
-	defer setup()
+	t.Cleanup(func() {
+		utils.EnableRemoteLoggerHook(false)
+		utils.RemoveRemoteLoggerHook()
+		utils.SetLogLevel("info")
+	})
 	t.Setenv("LOG_STREAM_LEVEL", "")
-	var mu sync.Mutex
-	var levels []string
-	emitter := mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
-		message, _ := json.Marshal(data)
-		var entry logging.LogMessage
-		_ = json.Unmarshal(message, &entry)
-		mu.Lock()
-		levels = append(levels, entry.Level)
-		mu.Unlock()
-		return nil
-	})
-	utils.RegisterRemoteLoggerHook(emitter)
+	utils.SetLogLevel("info")
+	recorder := newStreamRecorder("follow-level-")
+	utils.RegisterRemoteLoggerHook(recorder.emitter())
 	utils.EnableRemoteLoggerHook(true)
-	defer utils.EnableRemoteLoggerHook(false)
 
-	utils.LogInfo("default-floor info")
-	utils.LogWarn("default-floor warning")
-	utils.LogError("default-floor error")
+	utils.LogDebug("follow-level-debug-hidden")
+	utils.LogInfo("follow-level-info")
+	utils.LogWarn("follow-level-warning")
+	utils.LogError("follow-level-error")
+	// The local logger gates entries before hooks fire; the hook has no
+	// independent warning floor.
+	assertStreamLevels(t, recorder.levels(), []string{"info", "warning", "error"})
 
-	mu.Lock()
-	defer mu.Unlock()
-	if len(levels) != 2 || levels[0] != "warning" || levels[1] != "error" {
-		t.Fatalf("default streamed levels = %v, want [warning error]", levels)
-	}
+	recorder.reset()
+	utils.SetLogLevel("debug")
+	utils.LogTrace("follow-level-trace-hidden")
+	utils.LogDebug("follow-level-debug")
+	utils.LogInfo("follow-level-info-debug")
+	assertStreamLevels(t, recorder.levels(), []string{"debug", "info"})
+
+	recorder.reset()
+	utils.SetLogLevel("warning")
+	utils.LogInfo("follow-level-info-hidden")
+	utils.LogWarn("follow-level-warning")
+	utils.LogError("follow-level-error-warning")
+	assertStreamLevels(t, recorder.levels(), []string{"warning", "error"})
 }
 
-func TestRemoteLoggerInvalidStreamLevelFallsBackToWarning(t *testing.T) {
+func TestRemoteLoggerIgnoresLegacyStreamLevel(t *testing.T) {
 	setup()
-	defer setup()
-	t.Setenv("LOG_STREAM_LEVEL", "not-a-level")
-	var mu sync.Mutex
-	var levels []string
-	emitter := mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
-		message, _ := json.Marshal(data)
-		var entry logging.LogMessage
-		_ = json.Unmarshal(message, &entry)
-		mu.Lock()
-		levels = append(levels, entry.Level)
-		mu.Unlock()
-		return nil
+	t.Cleanup(func() {
+		utils.EnableRemoteLoggerHook(false)
+		utils.RemoveRemoteLoggerHook()
+		utils.SetLogLevel("info")
 	})
-	utils.RegisterRemoteLoggerHook(emitter)
+	t.Setenv("LOG_STREAM_LEVEL", "error")
+	utils.SetLogLevel("info")
+	recorder := newStreamRecorder("legacy-stream-level-")
+	utils.RegisterRemoteLoggerHook(recorder.emitter())
 	utils.EnableRemoteLoggerHook(true)
-	defer utils.EnableRemoteLoggerHook(false)
 
-	utils.LogInfo("invalid-floor info")
-	utils.LogWarn("invalid-floor warning")
-
-	mu.Lock()
-	defer mu.Unlock()
-	if len(levels) != 1 || levels[0] != "warning" {
-		t.Fatalf("invalid stream level emitted %v, want [warning]", levels)
-	}
+	utils.LogDebug("legacy-stream-level-debug-hidden")
+	utils.LogInfo("legacy-stream-level-info")
+	assertStreamLevels(t, recorder.levels(), []string{"info"})
 }
 
 func TestRemoteLoggerEmitter(t *testing.T) {
 
 	setup()
-	t.Setenv("LOG_STREAM_LEVEL", "trace")
+	t.Cleanup(func() {
+		utils.EnableRemoteLoggerHook(false)
+		utils.RemoveRemoteLoggerHook()
+		utils.SetLogLevel("info")
+	})
+	utils.SetLogLevel("debug")
 
 	testIndex := 0
 	expectedEventName := "logger"
@@ -148,10 +176,6 @@ func TestRemoteLoggerEmitter(t *testing.T) {
 
 		if err != nil {
 			t.Errorf("Failed to unmarshal message: %v", err.Error())
-		}
-
-		if logMessage.Level == "debug" {
-			t.Errorf("log level is debug and is unsupported	")
 		}
 
 		if logMessage.Message != testCase.message {
@@ -310,7 +334,6 @@ func TestLogLocalDoesNotFireRemoteHook(t *testing.T) {
 func TestRemoveRemoteLoggerHook(t *testing.T) {
 
 	setup()
-	t.Setenv("LOG_STREAM_LEVEL", "trace")
 
 	id := 0
 	expectedMessages := []string{"Test Info message"}
@@ -326,10 +349,6 @@ func TestRemoveRemoteLoggerHook(t *testing.T) {
 
 		if err != nil {
 			t.Errorf("Failed to unmarshal message: %v", err.Error())
-		}
-
-		if logMessage.Level == "debug" {
-			t.Errorf("log level is debug and is unsupported	")
 		}
 
 		expecteMessage := expectedMessages[id]
@@ -363,7 +382,12 @@ func TestRemoveRemoteLoggerHook(t *testing.T) {
 func TestEnableRemoteLoggerHook(t *testing.T) {
 
 	setup()
-	t.Setenv("LOG_STREAM_LEVEL", "trace")
+	t.Cleanup(func() {
+		utils.EnableRemoteLoggerHook(false)
+		utils.RemoveRemoteLoggerHook()
+		utils.SetLogLevel("info")
+	})
+	utils.SetLogLevel("debug")
 
 	testIndex := 0
 	testCases := []struct {
@@ -397,10 +421,6 @@ func TestEnableRemoteLoggerHook(t *testing.T) {
 
 		if err != nil {
 			t.Errorf("Failed to unmarshal message: %v", err.Error())
-		}
-
-		if logMessage.Level == "debug" {
-			t.Errorf("log level is debug and is unsupported	")
 		}
 
 		if logMessage.Message != testCase.message {

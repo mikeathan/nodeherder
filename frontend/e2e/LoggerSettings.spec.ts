@@ -4,6 +4,8 @@ import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 test('logger toggle and level save complete settings', async ({ page, ws }) => {
   await signIn(page, '/settings?section=logger');
   await expect(page.getByRole('heading', { level: 2, name: 'Logs & diagnostics' })).toBeVisible();
+  await expect(page.getByText('Streams hub messages at or above the minimum level while remote logging is on.')).toBeVisible();
+  await expect(page.getByText('Controls both hub logs and the browser stream.', { exact: false })).toBeVisible();
 
   const toggle = page.getByRole('switch', { name: 'Send hub logs to this browser' });
   await expect(toggle).toHaveAttribute('aria-checked', 'false');

@@ -388,7 +388,6 @@ func TestHubEnableRemoteLogger(t *testing.T) {
 
 	// cleanup any previous remote logger hooks
 	utils.RemoveRemoteLoggerHook()
-	t.Setenv("LOG_STREAM_LEVEL", "info")
 
 	// setup device
 	devices := createMockDialAndLightDevices("x01111111", "x02222222")
@@ -473,6 +472,48 @@ func TestHubEnableRemoteLogger(t *testing.T) {
 	}
 }
 
+func TestHubLoggerSettingsSaveStreamsDebug(t *testing.T) {
+	utils.RemoveRemoteLoggerHook()
+	t.Cleanup(func() {
+		utils.EnableRemoteLoggerHook(false)
+		utils.RemoveRemoteLoggerHook()
+		utils.SetLogLevel("info")
+	})
+
+	appStore, cleanup, err := utils_test.CreateStoreWithTasks([]settings.Task{store.DefaultRemoteLoggerTask()})
+	if err != nil {
+		t.Fatalf("CreateStoreWithTasks failed: %v", err)
+	}
+	defer cleanup()
+
+	var mu sync.Mutex
+	var messages []logging.LogMessage
+	utils.RegisterRemoteLoggerHook(mocks.NewMockRemoteLoggerEmitter(func(_ string, data interface{}) error {
+		payload, ok := data.(logging.LogMessage)
+		if !ok {
+			return errors.New("unexpected logger payload type")
+		}
+		if strings.HasPrefix(payload.Message, "remote-debug-check") {
+			mu.Lock()
+			messages = append(messages, payload)
+			mu.Unlock()
+		}
+		return nil
+	}))
+
+	if _, err := appStore.AppConfig().SaveLoggerConfig(settings.NewLoggerConfig(true, "debug")); err != nil {
+		t.Fatalf("SaveLoggerConfig failed: %v", err)
+	}
+	utils.LogTrace("remote-debug-check-trace")
+	utils.LogDebug("remote-debug-check-debug")
+
+	mu.Lock()
+	defer mu.Unlock()
+	if len(messages) != 1 || messages[0].Level != "debug" || messages[0].Message != "remote-debug-check-debug" {
+		t.Fatalf("streamed messages = %+v, want one debug message", messages)
+	}
+}
+
 func TestHubTriggersRemoteLogger(t *testing.T) {
 
 	mqtt := &mocks.MockMqttClient{}
@@ -480,7 +521,6 @@ func TestHubTriggersRemoteLogger(t *testing.T) {
 	wg := sync.WaitGroup{}
 	// cleanup any previous remote logger hooks
 	utils.RemoveRemoteLoggerHook()
-	t.Setenv("LOG_STREAM_LEVEL", "info")
 
 	// setup device
 	devices := createMockDialAndLightDevices("x01111111", "x02222222")
