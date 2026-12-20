@@ -1124,17 +1124,23 @@ func TestNotifyConfigDefaultsValidationAndFailureRestore(t *testing.T) {
 		t.Fatal(err)
 	}
 	loaded := cache.LoadNotifyConfig()
-	if loaded.Enabled || loaded.ServerURL != settings.DefaultNotifyServerURL || !loaded.HealthAlerts {
-		t.Fatalf("backfilled notify config = %+v, want disabled/default/health-on", loaded)
+	if loaded.Enabled || loaded.ServerURL != settings.DefaultNotifyServerURL || !loaded.HealthAlerts ||
+		loaded.DeviceOfflineAlerts || loaded.DeviceBatteryAlerts {
+		t.Fatalf("backfilled notify config = %+v, want disabled/default/health-on/device-alerts-off", loaded)
 	}
 
-	valid := &settings.NotifyConfig{Enabled: true, ServerURL: "https://ntfy.example.com", Topic: "home-alerts_1", HealthAlerts: false}
+	valid := &settings.NotifyConfig{
+		Enabled: true, ServerURL: "https://ntfy.example.com", Topic: "home-alerts_1", HealthAlerts: false,
+		DeviceOfflineAlerts: true, DeviceBatteryAlerts: true,
+	}
 	if err := cache.SaveNotifyConfig(valid); err != nil {
 		t.Fatal(err)
 	}
 	valid.Topic = "mutated-topic"
-	if got := cache.LoadNotifyConfig(); !got.Enabled || got.Topic != "home-alerts_1" || got.HealthAlerts {
-		t.Fatalf("notify config after save = %+v, want saved values unaliased", got)
+	valid.DeviceOfflineAlerts = false
+	if got := cache.LoadNotifyConfig(); !got.Enabled || got.Topic != "home-alerts_1" || got.HealthAlerts ||
+		!got.DeviceOfflineAlerts || !got.DeviceBatteryAlerts {
+		t.Fatalf("notify config after save = %+v, want saved values unaliased incl device alerts", got)
 	}
 
 	invalid := []*settings.NotifyConfig{
@@ -1148,7 +1154,7 @@ func TestNotifyConfigDefaultsValidationAndFailureRestore(t *testing.T) {
 			t.Fatalf("invalid notify config accepted: %+v", config)
 		}
 	}
-	if got := cache.LoadNotifyConfig(); got.Topic != "home-alerts_1" {
+	if got := cache.LoadNotifyConfig(); got.Topic != "home-alerts_1" || !got.DeviceOfflineAlerts || !got.DeviceBatteryAlerts {
 		t.Fatalf("notify config after rejected saves = %+v, want untouched", got)
 	}
 
@@ -1157,10 +1163,10 @@ func TestNotifyConfigDefaultsValidationAndFailureRestore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := failing.SaveNotifyConfig(&settings.NotifyConfig{Enabled: true, Topic: "other-topic"}); err == nil {
+	if err := failing.SaveNotifyConfig(&settings.NotifyConfig{Enabled: true, Topic: "other-topic", DeviceOfflineAlerts: true}); err == nil {
 		t.Fatal("save against failing repo should error")
 	}
-	if got := failing.LoadNotifyConfig(); got.Topic != "home-alerts_1" {
+	if got := failing.LoadNotifyConfig(); got.Topic != "home-alerts_1" || !got.DeviceOfflineAlerts || !got.DeviceBatteryAlerts {
 		t.Fatalf("in-memory notify config after failed save = %+v, want unchanged", got)
 	}
 }
@@ -1269,8 +1275,9 @@ func TestLoadClearsInvalidLocationAndDisablesInvalidNotify(t *testing.T) {
 		t.Fatalf("HubLocation() after load of invalid record = %+v, want cleared nil", got)
 	}
 	notify := cache.LoadNotifyConfig()
-	if notify.Enabled || notify.ServerURL != settings.DefaultNotifyServerURL {
-		t.Fatalf("LoadNotifyConfig() after invalid record = %+v, want disabled default", notify)
+	if notify.Enabled || notify.ServerURL != settings.DefaultNotifyServerURL ||
+		notify.DeviceOfflineAlerts || notify.DeviceBatteryAlerts {
+		t.Fatalf("LoadNotifyConfig() after invalid record = %+v, want disabled default with device alerts off", notify)
 	}
 }
 

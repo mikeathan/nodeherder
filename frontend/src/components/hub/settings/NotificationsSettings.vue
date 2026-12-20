@@ -1,9 +1,10 @@
 <script setup lang="ts">
   /*
-   * Outbound notifications (spec 105): configure the hub's ntfy channel, save
-   * through the protected HTTP route, send a real test, and see bounded
-   * delivery status. Success text only follows the hub's answer — never
-   * optimism (FE-03). Offline disables every control (AC-11).
+   * Outbound notifications (spec 105, extended by spec 134): configure the
+   * hub's ntfy channel and what it alerts about, save through the protected
+   * HTTP route, send a real test, and see bounded delivery status. Success
+   * text only follows the hub's answer — never optimism (FE-03). Offline
+   * disables every control (AC-11).
    */
   import { computed, onMounted, ref, watch } from 'vue';
   import { store } from '@/store';
@@ -11,6 +12,7 @@
   import UiButton from '@/components/ui/UiButton.vue';
   import UiField from '@/components/ui/UiField.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
+  import UiSettingRow from '@/components/ui/UiSettingRow.vue';
   import UiToggle from '@/components/ui/UiToggle.vue';
   import { getNotifyStatus, saveNotifyConfig, sendNotifyTest, type NotifyStatus } from '@/services/notify.service';
   import type { NotifyConfigType } from '@/types/settings.type';
@@ -30,6 +32,8 @@
 
   const enabled = ref(savedConfig.value.enabled);
   const healthAlerts = ref(savedConfig.value.healthAlerts);
+  const deviceOfflineAlerts = ref(savedConfig.value.deviceOfflineAlerts === true);
+  const deviceBatteryAlerts = ref(savedConfig.value.deviceBatteryAlerts === true);
   const serverUrl = ref(savedConfig.value.serverUrl);
   const topic = ref(savedConfig.value.topic);
   const error = ref('');
@@ -95,6 +99,8 @@
       if (error.value || edited.value) return;
       enabled.value = config.enabled;
       healthAlerts.value = config.healthAlerts;
+      deviceOfflineAlerts.value = config.deviceOfflineAlerts === true;
+      deviceBatteryAlerts.value = config.deviceBatteryAlerts === true;
       serverUrl.value = config.serverUrl;
       topic.value = config.topic;
     }
@@ -115,6 +121,8 @@
     () =>
       enabled.value !== savedConfig.value.enabled ||
       healthAlerts.value !== savedConfig.value.healthAlerts ||
+      deviceOfflineAlerts.value !== (savedConfig.value.deviceOfflineAlerts === true) ||
+      deviceBatteryAlerts.value !== (savedConfig.value.deviceBatteryAlerts === true) ||
       serverUrl.value.trim() !== savedConfig.value.serverUrl ||
       topic.value.trim() !== savedConfig.value.topic
   );
@@ -130,11 +138,15 @@
         serverUrl: serverUrl.value.trim(),
         topic: topic.value.trim(),
         healthAlerts: healthAlerts.value,
+        deviceOfflineAlerts: deviceOfflineAlerts.value,
+        deviceBatteryAlerts: deviceBatteryAlerts.value,
       });
       // Apply the hub's saved projection (defaults filled) as the new draft,
       // and publish it into the hub store so a remount is not stale (H3).
       enabled.value = savedProjection.enabled;
       healthAlerts.value = savedProjection.healthAlerts;
+      deviceOfflineAlerts.value = savedProjection.deviceOfflineAlerts;
+      deviceBatteryAlerts.value = savedProjection.deviceBatteryAlerts;
       serverUrl.value = savedProjection.serverUrl;
       topic.value = savedProjection.topic;
       store.commit('hub/setNotifyConfig', savedProjection);
@@ -174,8 +186,8 @@
     <header class="nh-section-head">
       <h2 id="notifications-heading">Notifications</h2>
       <p class="nh-help">
-        The hub sends alerts through ntfy — automation “Send notification” actions and system-health
-        problems. Nothing is sent until you enable this and save.
+        The hub sends alerts through ntfy — automation “Send notification” actions, system-health
+        problems and optional device alerts. Nothing is sent until you enable this and save.
       </p>
     </header>
 
@@ -188,82 +200,122 @@
       <span>Waiting for the hub's saved notification settings before editing.</span>
     </p>
 
-    <UiCard title="Notification channel" icon="bell" :heading-level="3">
-      <form class="nh-stack" @submit.prevent="save">
-        <div class="nh-set-row">
-          <UiToggle v-model="enabled" label="Send notifications" :disabled="locked || saving" @update:model-value="onEdit" />
-          <span>Send notifications</span>
-        </div>
-        <div class="nh-set-row">
-          <UiToggle v-model="healthAlerts" label="Alert on system health problems" :disabled="locked || saving" @update:model-value="onEdit" />
-          <span>Alert on system health problems</span>
-        </div>
+    <form class="nh-stack" @submit.prevent="save">
+      <UiCard title="Notification channel" icon="bell" :heading-level="3">
+        <div class="nh-stack">
+          <UiSettingRow
+            label="Send notifications"
+            help="Turn the hub's ntfy channel on or off. Automation notifications and the selected alert types use this channel.">
+            <UiToggle
+              v-model="enabled"
+              label="Send notifications"
+              :disabled="locked || saving"
+              @update:model-value="onEdit" />
+          </UiSettingRow>
 
-        <UiField
-          label="ntfy server URL"
-          for="notify-server-url"
-          help="Leave as https://ntfy.sh for the public server, or point at your own ntfy server."
-          :error="serverUrlError">
-          <input
-            id="notify-server-url"
-            v-model="serverUrl"
-            class="nh-input"
-            type="url"
-            inputmode="url"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="https://ntfy.sh"
+          <UiField
+            label="ntfy server URL"
+            for="notify-server-url"
+            help="Leave as https://ntfy.sh for the public server, or point at your own ntfy server."
+            :error="serverUrlError">
+            <input
+              id="notify-server-url"
+              v-model="serverUrl"
+              class="nh-input"
+              type="url"
+              inputmode="url"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="https://ntfy.sh"
+              :disabled="locked || saving"
+              :aria-invalid="serverUrlError ? true : undefined"
+              :aria-describedby="serverUrlError ? 'notify-server-url-err' : 'notify-server-url-help'"
+              @input="onEdit" />
+          </UiField>
+
+          <UiField
+            label="Topic"
+            for="notify-topic"
+            help="Subscribe to this exact topic in the ntfy app. On the public server anyone who guesses the topic can read it — use a long random topic, or self-host."
+            :error="topicError">
+            <input
+              id="notify-topic"
+              v-model="topic"
+              class="nh-input"
+              type="text"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="e.g. home-alerts-7f3ka9"
+              :disabled="locked || saving"
+              :aria-invalid="topicError ? true : undefined"
+              :aria-describedby="topicError ? 'notify-topic-err' : 'notify-topic-help'"
+              @input="onEdit" />
+          </UiField>
+
+          <dl v-if="status" class="nh-kv nh-notify-status">
+            <dt>Channel</dt>
+            <dd>{{ status.configured ? 'Configured' : 'Not configured' }}</dd>
+            <dt>Last sent</dt>
+            <dd>{{ lastSentLabel }}</dd>
+            <dt>Last error</dt>
+            <dd>{{ status.lastError === 'send_failed' ? 'Delivery failed (send_failed)' : status.lastError || '—' }}</dd>
+            <dt>Sent / suppressed duplicates</dt>
+            <dd>{{ status.sentCount }} / {{ status.suppressedCount }}</dd>
+          </dl>
+          <p v-else class="nh-help">Delivery status unavailable right now.</p>
+          <p v-if="healthNotifications" class="nh-help">
+            Hub counters since start: {{ healthNotifications.sentCount }} sent,
+            {{ healthNotifications.suppressedCount }} duplicate(s) suppressed.
+          </p>
+        </div>
+      </UiCard>
+
+      <UiCard title="Alert types" icon="warn" :heading-level="3">
+        <UiSettingRow
+          label="System health problems"
+          help="Alert when MQTT, storage, integrations or Zigbee2MQTT degrade, and when they recover.">
+          <UiToggle
+            v-model="healthAlerts"
+            label="System health problems"
             :disabled="locked || saving"
-            :aria-invalid="serverUrlError ? true : undefined"
-            :aria-describedby="serverUrlError ? 'notify-server-url-err' : 'notify-server-url-help'"
-            @input="onEdit" />
-        </UiField>
-
-        <UiField
-          label="Topic"
-          for="notify-topic"
-          help="Subscribe to this exact topic in the ntfy app. On the public server anyone who guesses the topic can read it — use a long random topic, or self-host."
-          :error="topicError">
-          <input
-            id="notify-topic"
-            v-model="topic"
-            class="nh-input"
-            type="text"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="e.g. home-alerts-7f3ka9"
+            @update:model-value="onEdit" />
+        </UiSettingRow>
+        <UiSettingRow
+          label="Device goes offline"
+          help="Alert once when a device goes offline and once when it comes back. Devices already offline when the hub starts are not alerted.">
+          <UiToggle
+            v-model="deviceOfflineAlerts"
+            label="Device goes offline"
             :disabled="locked || saving"
-            :aria-invalid="topicError ? true : undefined"
-            :aria-describedby="topicError ? 'notify-topic-err' : 'notify-topic-help'"
-            @input="onEdit" />
-        </UiField>
+            @update:model-value="onEdit" />
+        </UiSettingRow>
+        <UiSettingRow
+          label="Low battery"
+          help="Alert once when a battery drops below 20% and once when it is back at 20% or more. Uses the same threshold as the Home attention list.">
+          <UiToggle
+            v-model="deviceBatteryAlerts"
+            label="Low battery"
+            :disabled="locked || saving"
+            @update:model-value="onEdit" />
+        </UiSettingRow>
+      </UiCard>
 
-        <p v-if="error" class="nh-err" role="alert">{{ error }}</p>
+      <p v-if="error" class="nh-err" role="alert">{{ error }}</p>
 
-        <div class="nh-inline">
-          <UiButton type="submit" variant="primary" icon="check" :loading="saving" :disabled="locked || !formValid || saving || !dirty">Save notifications</UiButton>
-          <UiButton type="button" icon="bell" :loading="testBusy" :disabled="locked || testBusy || dirty || !formValid" @click="sendTest">Send test</UiButton>
-          <span v-if="saved && !error" class="nh-muted" role="status"><UiIcon name="check" /> Saved. Send a test to confirm delivery.</span>
-        </div>
-        <p v-if="testResult" class="nh-muted" role="status"><UiIcon name="check" /> {{ testResult }}</p>
-        <p v-else-if="testError" class="nh-err" role="alert">{{ testError }}</p>
-      </form>
-
-      <dl v-if="status" class="nh-kv">
-        <dt>Channel</dt>
-        <dd>{{ status.configured ? 'Configured' : 'Not configured' }}</dd>
-        <dt>Last sent</dt>
-        <dd>{{ lastSentLabel }}</dd>
-        <dt>Last error</dt>
-        <dd>{{ status.lastError === 'send_failed' ? 'Delivery failed (send_failed)' : status.lastError || '—' }}</dd>
-        <dt>Sent / suppressed duplicates</dt>
-        <dd>{{ status.sentCount }} / {{ status.suppressedCount }}</dd>
-      </dl>
-      <p v-else class="nh-help">Delivery status unavailable right now.</p>
-      <p v-if="healthNotifications" class="nh-help">
-        Hub counters since start: {{ healthNotifications.sentCount }} sent,
-        {{ healthNotifications.suppressedCount }} duplicate(s) suppressed.
-      </p>
-    </UiCard>
+      <div class="nh-inline">
+        <UiButton type="submit" variant="primary" icon="check" :loading="saving" :disabled="locked || !formValid || saving || !dirty">Save notifications</UiButton>
+        <UiButton type="button" icon="bell" :loading="testBusy" :disabled="locked || testBusy || dirty || !formValid" @click="sendTest">Send test</UiButton>
+        <span v-if="saved && !error" class="nh-muted" role="status"><UiIcon name="check" /> Saved. Send a test to confirm delivery.</span>
+      </div>
+      <p v-if="testResult" class="nh-muted" role="status"><UiIcon name="check" /> {{ testResult }}</p>
+      <p v-else-if="testError" class="nh-err" role="alert">{{ testError }}</p>
+    </form>
   </section>
 </template>
+
+<style scoped>
+  .nh-notify-status {
+    padding: 0.85rem 0 0;
+    border-top: var(--nh-border-w) solid var(--nh-border);
+  }
+</style>

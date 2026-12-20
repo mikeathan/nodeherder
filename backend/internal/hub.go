@@ -230,6 +230,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	// the status/config/test routes. Config reads go through the settings
 	// cache provider, so saves apply live with no restart.
 	notifyDispatcher := notify.NewDispatcher(store.AppConfig().LoadNotifyConfig, utils.NewRealClock())
+	deviceAlertWatcher := notify.NewDeviceWatcher(notifyDispatcher, store.AppConfig().LoadNotifyConfig, utils.NewRealClock())
 	// Sun triggers (spec 104): the handler reads the saved place and
 	// resolves the host device fresh at fire time through the store.
 	automationHandlers := automations.DefaultAutomationHandlers(ctx,
@@ -242,6 +243,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		controllers.WithAutomationNotifier(func(nctx context.Context, n automations.Notification) error {
 			return notifyDispatcher.Send(nctx, notify.Message{Title: n.Title, Body: n.Body, Priority: n.Priority})
 		}),
+		controllers.WithDeviceAlertObserver(deviceAlertWatcher),
 	}
 	if configuration.connections != nil {
 		controllerOpts = append(controllerOpts, controllers.WithAutomationIntegrationSignals(configuration.connections))
@@ -436,6 +438,11 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	)
 	notifyWatcher.Start(ctx)
 	context.AfterFunc(ctx, notifyWatcher.Wait)
+	deviceAlertWatcher.Start(ctx)
+	context.AfterFunc(ctx, func() {
+		deviceAlertWatcher.Shutdown()
+		deviceAlertWatcher.Wait()
+	})
 	eventHub.OnLoadSystemHealth(func() (interface{}, error) {
 		return healthCollector.Snapshot(time.Now()), nil
 	})
@@ -519,8 +526,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	// can never snapshot a closing store (spec 103 review).
 	options = append(options, WithBackup(backupService), WithBackupScheduler(backupScheduler))
 	options = append(options, WithNotify(&api.NotifyMaintenance{
-		Config:     store.AppConfig(),
-		Dispatcher: notifyDispatcher,
+		Config:        store.AppConfig(),
+		Dispatcher:    notifyDispatcher,
+		OnConfigSaved: deviceAlertWatcher.Reset,
 		BroadcastConvergence: func() {
 			config, err := store.AppConfig().LoadAppConfig()
 			if err != nil {
@@ -601,6 +609,13 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		})
 	}
 	if err == nil {
+		server.AddShutdownHook(func(hookCtx context.Context) error {
+			deviceAlertWatcher.Shutdown()
+			if !deviceAlertWatcher.WaitContext(hookCtx) {
+				utils.LogErrorf("device alert watcher did not stop before shutdown timeout")
+			}
+			return nil
+		})
 		// Stop lanes and flush persisted automation history before the store closes.
 		server.AddShutdownHook(hub.Shutdown)
 	}

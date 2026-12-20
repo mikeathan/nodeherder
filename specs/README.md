@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 129 spec directories on 2026-12-19.
+Generated from 130 spec directories on 2026-12-20.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -140,6 +140,7 @@ Generated from 129 spec directories on 2026-12-19.
 | 131 | [Integration signals in automation triggers, conditions and notifications](131-integration-signals-in-automations/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 132 | [Automation view switcher (Cards, List, Compact)](132-automation-view-switcher/spec.md) | Implemented (local checks; maintainer review pending) |
 | 133 | [Device availability liveness from Zigbee2MQTT](133-device-availability-liveness/spec.md) | Implemented (local checks; maintainer review pending) |
+| 134 | [Device attention alerts for low battery and offline recovery](134-device-attention-alerts/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

@@ -95,3 +95,46 @@ describe('display timezone plugin', () => {
     expect(getDisplayTimeZone()).toBe('Europe/Berlin');
   });
 });
+
+describe('notifyConfig defaults', () => {
+  test('device alert opt-ins default off and saved projections round-trip', () => {
+    store.commit('hub/clear');
+    expect(store.getters['hub/notifyConfig']).toEqual({
+      enabled: false,
+      serverUrl: 'https://ntfy.sh',
+      topic: '',
+      healthAlerts: true,
+      deviceOfflineAlerts: false,
+      deviceBatteryAlerts: false,
+    });
+    store.commit('hub/setNotifyConfig', {
+      enabled: true,
+      serverUrl: 'https://ntfy.example.com',
+      topic: 'home-alerts',
+      healthAlerts: true,
+      deviceOfflineAlerts: true,
+      deviceBatteryAlerts: false,
+    });
+    expect(store.getters['hub/notifyConfig']).toMatchObject({ deviceOfflineAlerts: true, deviceBatteryAlerts: false });
+  });
+
+  test('normalizes legacy notify snapshots missing device alert opt-ins', () => {
+    store.commit('hub/clear');
+    const config = createAppconfig();
+    (config.hub as unknown as { notify: unknown }).notify = {
+      enabled: true,
+      serverUrl: 'https://ntfy.example.com',
+      topic: 'home-alerts',
+      healthAlerts: false,
+    };
+    store.commit('hub/setAppConfig', config);
+    expect(store.getters['hub/notifyConfig']).toEqual({
+      enabled: true,
+      serverUrl: 'https://ntfy.example.com',
+      topic: 'home-alerts',
+      healthAlerts: false,
+      deviceOfflineAlerts: false,
+      deviceBatteryAlerts: false,
+    });
+  });
+});

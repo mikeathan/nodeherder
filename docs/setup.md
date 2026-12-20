@@ -40,12 +40,14 @@ password; avoid sharing its output. Restart affected services after credential c
 ## Notifications (optional)
 
 Settings → Notifications configures one ntfy channel used by automation
-“Send notification” actions and system-health alerts. Use the public
-`https://ntfy.sh` server or your own; subscribe to the same topic in the ntfy
-app. On public servers the topic acts as the secret — prefer a long random
-topic. Nothing is transmitted until the channel is enabled and saved, and
-delivery failures stay visible in System health (see the
-[notifications runbook](operations.md#notifications-not-arriving)).
+“Send notification” actions, system-health alerts and optional device alerts
+(offline/recovery and low battery below 20%). Use the public `https://ntfy.sh`
+server or your own; subscribe to the same topic in the ntfy app. On public
+servers the topic acts as the secret — prefer a long random topic. Nothing is
+transmitted until the channel is enabled and saved; device alert options are
+off by default and hub restarts establish a silent baseline (including a brief
+startup settle window) rather than replaying devices already offline or low. Delivery failures stay visible in
+System health (see the [notifications runbook](operations.md#notifications-not-arriving)).
 
 ## Container user and health
 

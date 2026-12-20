@@ -24,15 +24,24 @@ type NotifyMaintenance struct {
 	// session so other tabs converge like hub-settings saves do (review
 	// M4). Nil keeps the handler HTTP-only (tests/older wiring).
 	BroadcastConvergence func()
+	// OnConfigSaved resets memory-only alert baselines after a successful
+	// save (spec 134), so enabling an option does not alert existing device
+	// conditions. Nil keeps the handler HTTP-only.
+	OnConfigSaved func()
 }
 
 // NotifyConfigRequest is the POST body for saving notification settings.
-// Pointer booleans distinguish "absent" (invalid) from an explicit false.
+// Pointer booleans distinguish "absent" from an explicit false. Enabled and
+// HealthAlerts are required; the additive device-alert fields (spec 134) are
+// optional and when omitted preserve the currently saved values for legacy
+// clients.
 type NotifyConfigRequest struct {
-	Enabled      *bool  `json:"enabled"`
-	ServerURL    string `json:"serverUrl"`
-	Topic        string `json:"topic"`
-	HealthAlerts *bool  `json:"healthAlerts"`
+	Enabled             *bool  `json:"enabled"`
+	ServerURL           string `json:"serverUrl"`
+	Topic               string `json:"topic"`
+	HealthAlerts        *bool  `json:"healthAlerts"`
+	DeviceOfflineAlerts *bool  `json:"deviceOfflineAlerts"`
+	DeviceBatteryAlerts *bool  `json:"deviceBatteryAlerts"`
 }
 
 // NotifyTestRequest is accepted (and ignored beyond decoding) so clients
@@ -69,11 +78,28 @@ func NewNotifyConfigHandler(m *NotifyMaintenance, limiter *ratelimiter.WindowRat
 			writeNotifyError(w, http.StatusBadRequest, "invalid_notify_config")
 			return
 		}
+		// Additive device-alert fields keep the currently saved choice when an
+		// older client omits them (spec 134 backward compatibility).
+		deviceOfflineAlerts, deviceBatteryAlerts := false, false
+		if m != nil && m.Config != nil {
+			if current := m.Config.LoadNotifyConfig(); current != nil {
+				deviceOfflineAlerts = current.DeviceOfflineAlerts
+				deviceBatteryAlerts = current.DeviceBatteryAlerts
+			}
+		}
+		if request.DeviceOfflineAlerts != nil {
+			deviceOfflineAlerts = *request.DeviceOfflineAlerts
+		}
+		if request.DeviceBatteryAlerts != nil {
+			deviceBatteryAlerts = *request.DeviceBatteryAlerts
+		}
 		config := &settings.NotifyConfig{
-			Enabled:      *request.Enabled,
-			ServerURL:    request.ServerURL,
-			Topic:        request.Topic,
-			HealthAlerts: *request.HealthAlerts,
+			Enabled:             *request.Enabled,
+			ServerURL:           request.ServerURL,
+			Topic:               request.Topic,
+			HealthAlerts:        *request.HealthAlerts,
+			DeviceOfflineAlerts: deviceOfflineAlerts,
+			DeviceBatteryAlerts: deviceBatteryAlerts,
 		}
 		if err := settings.ValidateNotifyConfig(config); err != nil {
 			writeNotifyError(w, http.StatusBadRequest, "invalid_notify_config")
@@ -87,6 +113,9 @@ func NewNotifyConfigHandler(m *NotifyMaintenance, limiter *ratelimiter.WindowRat
 			utils.LogErrorf("notify config save failed: %v", err)
 			writeNotifyError(w, http.StatusInternalServerError, "notify_config_save_failed")
 			return
+		}
+		if m.OnConfigSaved != nil {
+			m.OnConfigSaved()
 		}
 		if m.BroadcastConvergence != nil {
 			m.BroadcastConvergence()

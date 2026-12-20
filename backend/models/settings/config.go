@@ -271,22 +271,29 @@ const DefaultNotifyServerURL = "https://ntfy.sh"
 // NotifyConfig is the outbound-notification setting (spec 105, FEAT-07).
 // Enabled is off by default so upgrading never starts sending; Topic is the
 // ntfy topic and, in v1 (no token auth), acts as the capability — it is
-// never logged and only rides the authenticated settings surface.
+// never logged and only rides the authenticated settings surface. Device
+// alert options are additive opt-ins (spec 134) and default off so upgrades
+// never start sending device alerts without explicit consent.
 type NotifyConfig struct {
-	Enabled      bool   `json:"enabled"`
-	ServerURL    string `json:"serverUrl"`
-	Topic        string `json:"topic"`
-	HealthAlerts bool   `json:"healthAlerts"`
+	Enabled             bool   `json:"enabled"`
+	ServerURL           string `json:"serverUrl"`
+	Topic               string `json:"topic"`
+	HealthAlerts        bool   `json:"healthAlerts"`
+	DeviceOfflineAlerts bool   `json:"deviceOfflineAlerts"`
+	DeviceBatteryAlerts bool   `json:"deviceBatteryAlerts"`
 }
 
 // DefaultNotifyConfig returns the disabled-by-default notification setting
-// with health alerts armed (they only send once the channel is enabled).
+// with health alerts armed (they only send once the channel is enabled) and
+// opt-in device alerts off.
 func DefaultNotifyConfig() *NotifyConfig {
 	return &NotifyConfig{
-		Enabled:      false,
-		ServerURL:    DefaultNotifyServerURL,
-		Topic:        "",
-		HealthAlerts: true,
+		Enabled:             false,
+		ServerURL:           DefaultNotifyServerURL,
+		Topic:               "",
+		HealthAlerts:        true,
+		DeviceOfflineAlerts: false,
+		DeviceBatteryAlerts: false,
 	}
 }
 

@@ -254,7 +254,14 @@ export function registerRoutes(app) {
   app.delete('/api/system/backup/restore/staged', (_req, res) => res.json({ staged: false }));
   // Notification stubs (spec 105): stateful config + counters so the settings
   // section can save, test-send and read status against the mock hub.
-  let notifyConfig = { enabled: false, serverUrl: 'https://ntfy.sh', topic: '', healthAlerts: true };
+  let notifyConfig = {
+    enabled: false,
+    serverUrl: 'https://ntfy.sh',
+    topic: '',
+    healthAlerts: true,
+    deviceOfflineAlerts: false,
+    deviceBatteryAlerts: false,
+  };
   let notifySent = 0;
   let notifySuppressed = 0;
   let notifyLastSentAt = null;
@@ -271,10 +278,23 @@ export function registerRoutes(app) {
       serverUrl: req.body?.serverUrl || 'https://ntfy.sh',
       topic: req.body?.topic ?? '',
       healthAlerts: req.body?.healthAlerts ?? true,
+      // Additive device alerts (spec 134): omitted fields keep the saved choice,
+      // matching the real hub's legacy-client compatibility.
+      deviceOfflineAlerts:
+        typeof req.body?.deviceOfflineAlerts === 'boolean'
+          ? req.body.deviceOfflineAlerts
+          : notifyConfig.deviceOfflineAlerts,
+      deviceBatteryAlerts:
+        typeof req.body?.deviceBatteryAlerts === 'boolean'
+          ? req.body.deviceBatteryAlerts
+          : notifyConfig.deviceBatteryAlerts,
     };
     // Mirror the real hub's convergence broadcast so other views/tabs see
     // the saved channel (review M4).
-    if (hubStatePayload?.config?.hub) hubStatePayload.config.hub.notify = notifyConfig;
+    if (hubStatePayload?.config?.hub) {
+      hubStatePayload.config.hub.notify = notifyConfig;
+      broadcastMessage('appConfig', hubStatePayload.config);
+    }
     res.json(notifyConfig);
   });
   app.post('/api/system/notify/test', (_req, res) => {

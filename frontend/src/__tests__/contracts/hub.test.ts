@@ -7,3 +7,17 @@ test('snapshot guards accept empty registries and preserve missing versus zero/f
 test.each([null, {}, { devices: [], config: {} }, { devices: [null], config: createAppconfig() }, { devices: [{ id: 'd', exposes: { value: null } }], config: createAppconfig() }])('rejects malformed shared-state containers', (value) => {
   expect(isHubStateSnapshot(value)).toBe(false);
 });
+
+test('validates and tolerates legacy notification config containers', () => {
+  const config = createAppconfig();
+  (config.hub as unknown as { notify: unknown }).notify = {
+    enabled: false,
+    serverUrl: 'https://ntfy.sh',
+    topic: '',
+    healthAlerts: true,
+  };
+  expect(isHubStateSnapshot({ devices: [], config })).toBe(true);
+
+  (config.hub as unknown as { notify: unknown }).notify = { ...((config.hub as unknown as { notify: object }).notify), deviceOfflineAlerts: 'yes' };
+  expect(isHubStateSnapshot({ devices: [], config })).toBe(false);
+});

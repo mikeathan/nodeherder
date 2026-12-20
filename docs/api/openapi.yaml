@@ -281,8 +281,13 @@ paths:
   /api/system/notify/config:
     post:
       tags: [System]
-      summary: Save notification channel settings (spec 105)
-      description: Rate-limited (10/min). Returns the saved projection.
+      summary: Save notification channel settings (spec 105, extended by spec 134)
+      description: >-
+        Rate-limited (10/min). Returns the saved projection. The optional
+        deviceOfflineAlerts and deviceBatteryAlerts booleans are additive:
+        omitting them preserves the saved choice, and responses always include
+        both. Device alerts default off and use the shared 20% low-battery rule.
+
       requestBody:
         required: true
         content:
@@ -295,7 +300,7 @@ paths:
           content:
             application/json:
               schema:
-                $ref: '#/components/schemas/NotifyConfig'
+                $ref: '#/components/schemas/NotifyConfigSaved'
         '400':
           description: Invalid configuration (`invalid_notify_config`)
         '401':
@@ -3009,6 +3014,21 @@ components:
           type: string
         healthAlerts:
           type: boolean
+        deviceOfflineAlerts:
+          type: boolean
+          description: >-
+            Opt-in offline/recovery device alerts; optional in requests
+            (omitted preserves the saved value) and always present in responses.
+        deviceBatteryAlerts:
+          type: boolean
+          description: >-
+            Opt-in low-battery/recovery alerts below 20%; optional in requests
+            (omitted preserves the saved value) and always present in responses.
+    NotifyConfigSaved:
+      allOf:
+        - $ref: '#/components/schemas/NotifyConfig'
+        - type: object
+          required: [deviceOfflineAlerts, deviceBatteryAlerts]
     NotifyStatus:
       type: object
       required: [configured, sentCount, suppressedCount]

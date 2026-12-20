@@ -69,6 +69,8 @@ func decodeJSON(t *testing.T, rec *httptest.ResponseRecorder, into interface{}) 
 
 func TestNotifyConfigHandlerSavesAndEchoes(t *testing.T) {
 	maintenance, store, _ := notifyHarness(t, 0)
+	resetCalls := 0
+	maintenance.OnConfigSaved = func() { resetCalls++ }
 	body := `{"enabled":false,"serverUrl":"https://ntfy.example.com","topic":"draft-topic","healthAlerts":true}`
 	req := httptest.NewRequest(http.MethodPost, "/api/system/notify/config", strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -79,11 +81,62 @@ func TestNotifyConfigHandlerSavesAndEchoes(t *testing.T) {
 	}
 	var saved settings.NotifyConfig
 	decodeJSON(t, rec, &saved)
-	if saved.Enabled || saved.ServerURL != "https://ntfy.example.com" || saved.Topic != "draft-topic" {
-		t.Fatalf("echoed config = %+v", saved)
+	if saved.Enabled || saved.ServerURL != "https://ntfy.example.com" || saved.Topic != "draft-topic" ||
+		saved.DeviceOfflineAlerts || saved.DeviceBatteryAlerts {
+		t.Fatalf("echoed config = %+v, want legacy omission defaults off", saved)
 	}
-	if store.saves != 1 {
-		t.Fatalf("saves = %d, want 1", store.saves)
+	if store.saves != 1 || resetCalls != 1 {
+		t.Fatalf("saves/resetCalls = %d/%d, want 1/1", store.saves, resetCalls)
+	}
+}
+
+func TestNotifyConfigHandlerDeviceAlertsPreserveUpdateAndRejectInvalidTypes(t *testing.T) {
+	maintenance, store, _ := notifyHarness(t, 0)
+	store.saved.DeviceOfflineAlerts = true
+	store.saved.DeviceBatteryAlerts = true
+
+	// A legacy client omits both new fields: currently saved choices survive.
+	body := `{"enabled":true,"serverUrl":"https://ntfy.example.com","topic":"home-alerts","healthAlerts":true}`
+	req := httptest.NewRequest(http.MethodPost, "/api/system/notify/config", strings.NewReader(body))
+	rec := httptest.NewRecorder()
+	NewNotifyConfigHandler(maintenance, nil)(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("legacy omission status = %d (body %s)", rec.Code, rec.Body.String())
+	}
+	var saved settings.NotifyConfig
+	decodeJSON(t, rec, &saved)
+	if !saved.DeviceOfflineAlerts || !saved.DeviceBatteryAlerts {
+		t.Fatalf("legacy omission lost saved device alerts: %+v", saved)
+	}
+
+	// Explicit booleans replace each value independently.
+	body = `{"enabled":true,"serverUrl":"https://ntfy.example.com","topic":"home-alerts","healthAlerts":true,"deviceOfflineAlerts":false,"deviceBatteryAlerts":true}`
+	req = httptest.NewRequest(http.MethodPost, "/api/system/notify/config", strings.NewReader(body))
+	rec = httptest.NewRecorder()
+	NewNotifyConfigHandler(maintenance, nil)(rec, req)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("explicit status = %d (body %s)", rec.Code, rec.Body.String())
+	}
+	decodeJSON(t, rec, &saved)
+	if saved.DeviceOfflineAlerts || !saved.DeviceBatteryAlerts {
+		t.Fatalf("explicit device alerts = %+v, want offline=false battery=true", saved)
+	}
+
+	// Wrong JSON types are rejected without saving.
+	before := store.saves
+	for _, body = range []string{
+		`{"enabled":true,"serverUrl":"https://ntfy.example.com","topic":"home-alerts","healthAlerts":true,"deviceOfflineAlerts":"yes"}`,
+		`{"enabled":true,"serverUrl":"https://ntfy.example.com","topic":"home-alerts","healthAlerts":true,"deviceBatteryAlerts":1}`,
+	} {
+		req = httptest.NewRequest(http.MethodPost, "/api/system/notify/config", strings.NewReader(body))
+		rec = httptest.NewRecorder()
+		NewNotifyConfigHandler(maintenance, nil)(rec, req)
+		if rec.Code != http.StatusBadRequest {
+			t.Fatalf("invalid type body %s: status = %d, want 400", body, rec.Code)
+		}
+	}
+	if store.saves != before {
+		t.Fatalf("invalid type persisted %d saves, want %d", store.saves, before)
 	}
 }
 

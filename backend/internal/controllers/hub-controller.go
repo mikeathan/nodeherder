@@ -11,6 +11,7 @@ import (
 	mcpserver "node-herder/internal/mcp/server"
 	metrics "node-herder/internal/metrics/domain"
 	"node-herder/internal/mqtt"
+	"node-herder/internal/notify"
 	"node-herder/internal/services"
 	"node-herder/internal/spatial"
 	"node-herder/internal/spatialhistory"
@@ -126,10 +127,27 @@ type HubController struct {
 	mcpServer        mcpserver.MCPStatusProvider
 	presenceEngine   atomic.Pointer[spatial.Engine]
 	spatialRecorder  atomic.Pointer[spatialhistory.Recorder]
+	deviceAlerts     DeviceAlertObserver
 	shutdownOnce     sync.Once
 	shutdownDone     chan struct{}
 }
 type HubControllerOption func(*HubController)
+
+// DeviceAlertObserver receives accepted device snapshots for outbound device
+// attention alerts (spec 134). Observe must be non-blocking; Forget clears
+// memory-only episode state without sending messages.
+type DeviceAlertObserver interface {
+	Observe(obs notify.DeviceObservation)
+	Forget(deviceID string)
+}
+
+// WithDeviceAlertObserver wires the optional device alert watcher (spec 134).
+// A nil observer disables device alert evaluation.
+func WithDeviceAlertObserver(observer DeviceAlertObserver) HubControllerOption {
+	return func(h *HubController) {
+		h.deviceAlerts = observer
+	}
+}
 
 func WithContext(ctx context.Context) HubControllerOption {
 	return func(h *HubController) {
@@ -990,6 +1008,7 @@ func (h *HubController) ProviderDeviceOffline(ctx context.Context, id string) er
 		}
 		return h.deviceLanes.Do(ctx, device.GetFriendlyName(), func() error {
 			device.SetAvailability(devices.OfflineAvailability)
+			h.observeDeviceAlert(device, h.store.AppConfig().GetDeviceConfigCache())
 			if err := h.store.StoreDevice(device.GetFriendlyName(), device); err != nil {
 				return err
 			}
@@ -1024,6 +1043,7 @@ func (h *HubController) RemoveProviderDevice(ctx context.Context, id string) err
 	if err := h.deviceLanes.Do(ctx, device.GetFriendlyName(), func() error { return h.getDeviceProcessor().RemoveDevice(id) }); err != nil {
 		return err
 	}
+	h.forgetDeviceAlert(id)
 	if engine := h.presenceEngine.Load(); engine != nil {
 		engine.Remove(id)
 	}
@@ -1073,6 +1093,7 @@ func (m *HubController) removeDevice(id string) error {
 	remove := func() error {
 		err := processor.RemoveDevice(id)
 		if err == nil {
+			m.forgetDeviceAlert(id)
 			if engine := m.presenceEngine.Load(); engine != nil {
 				engine.Remove(id)
 			}
@@ -1277,15 +1298,60 @@ func (m *HubController) responseHandler(id string) handler {
 	return m.responseHandlers[id]
 }
 
+// observeDeviceAlert feeds one complete accepted device snapshot to the optional
+// alert watcher without touching device state or blocking on delivery.
+func (d *HubController) observeDeviceAlert(device *devices.Device, cache *settings.DeviceConfigCache) {
+	if d == nil || d.deviceAlerts == nil || device == nil {
+		return
+	}
+	observation := notify.DeviceObservation{
+		ID:           device.Id,
+		Name:         device.GetFriendlyName(),
+		Availability: device.GetAvailability(),
+	}
+	if cache != nil {
+		observation.Disabled = cache.IsDeviceDisabled(device.Id)
+	}
+	if percent, ok := device.BatteryPercent(); ok {
+		value := percent
+		observation.BatteryPercent = &value
+	}
+	d.deviceAlerts.Observe(observation)
+}
+
+// observeDeviceAlertByID resolves an existing device for an availability event.
+// Missing devices are ignored; this never creates a device.
+func (d *HubController) observeDeviceAlertByID(id string, cache *settings.DeviceConfigCache) {
+	if d == nil || d.deviceAlerts == nil || id == "" {
+		return
+	}
+	if device, err := d.registrar.LookupById(id); err == nil && device != nil {
+		d.observeDeviceAlert(device, cache)
+		return
+	}
+	if device, err := d.store.FindDeviceById(id); err == nil && device != nil {
+		d.observeDeviceAlert(device, cache)
+	}
+}
+
+func (d *HubController) forgetDeviceAlert(id string) {
+	if d != nil && d.deviceAlerts != nil && id != "" {
+		d.deviceAlerts.Forget(id)
+	}
+}
+
 // TODO: can be refactored to use a factory. for now we will keep it simple
 // will have to create some shared context for hub controller so i can add that thre as well with the others
 func (d *HubController) createDeviceProcessor() *services.DeviceProcessor {
 
 	var engine *spatial.Engine
+	appconfig := d.store.AppConfig()
+	cache := appconfig.GetDeviceConfigCache()
 	events := devices.NewDeviceRequestEvents()
 	events.WithAvailabilityTimeout(time.Duration(d.DeviceAvailabilityTimeoutOverrideInHours) * time.Hour)
 	events.WithOnNewDevice(func(device *devices.Device) {
 		reportDeviceOutputError(device.Id, d.handleDeviceAdded(device))
+		d.observeDeviceAlert(device, cache)
 		if engine != nil {
 			// Register or refresh the derived presence device as soon as its source is known.
 			engine.Sync(device.Id)
@@ -1294,6 +1360,7 @@ func (d *HubController) createDeviceProcessor() *services.DeviceProcessor {
 
 	events.WithOnDeviceUpdated(func(device *devices.Device, p *devices.UpdatePackage) {
 		reportDeviceOutputError(device.Id, d.handleDeviceUpdated(device, p))
+		d.observeDeviceAlert(device, cache)
 	})
 	events.OnSpatialTargets = func(frame *devices.SpatialFrame) {
 		reportDeviceOutputError(frame.Id, d.eventHub.Broadcast(ws.SpatialTargets, frame))
@@ -1309,6 +1376,7 @@ func (d *HubController) createDeviceProcessor() *services.DeviceProcessor {
 		if engine != nil {
 			engine.Sync(p.Id)
 		}
+		d.observeDeviceAlertByID(p.Id, cache)
 	})
 
 	events.WithOnDeviceMeasurementsUpdated(func(device *devices.Device, p map[string]interface{}) {
@@ -1318,6 +1386,9 @@ func (d *HubController) createDeviceProcessor() *services.DeviceProcessor {
 	events.WithOnDeviceAutomationTriggered(func(device *devices.Device, payload map[string]interface{}) {
 		d.automationEngine.HandleDevice(device, payload)
 	})
+	events.WithOnDeviceStateAccepted(func(device *devices.Device, delta map[string]interface{}) {
+		d.observeDeviceAlert(device, cache)
+	})
 
 	processor := services.NewDeviceProcessorBuilder().
 		WithContext(d.ctx).
@@ -1326,9 +1397,6 @@ func (d *HubController) createDeviceProcessor() *services.DeviceProcessor {
 		WithEvents(events).
 		WithAutomationQuerier(d.automationEngine).
 		Build()
-
-	appconfig := d.store.AppConfig()
-	cache := appconfig.GetDeviceConfigCache()
 	engine = spatial.NewEngine(spatial.Deps{
 		Context: d.ctx,
 		Config:  presenceConfig{cache: cache},
@@ -1339,7 +1407,7 @@ func (d *HubController) createDeviceProcessor() *services.DeviceProcessor {
 			}
 			return device, true
 		},
-		Sink:  presenceSink{processor: processor, store: d.store, eventHub: d.eventHub},
+		Sink:  presenceSink{processor: processor, store: d.store, eventHub: d.eventHub, forget: d.forgetDeviceAlert},
 		Clock: utils.NewRealClock(),
 	})
 	engine.Start()
@@ -1354,7 +1422,19 @@ func (d *HubController) createDeviceProcessor() *services.DeviceProcessor {
 
 	appconfig.RegisterDeviceConfigUpdateListener(func(cfg *settings.DeviceConfig) {
 		processor.OnDeviceConfigUpdated(cfg)
-		if cfg.Id != "" {
+		if cfg.Id == "" {
+			// Re-observe stored devices so only devices whose effective disabled
+			// state changed clear their alert episode; unrelated default edits do
+			// not reset healthy episodes or pending alerts.
+			if stored, err := d.store.AllDevices(); err == nil {
+				for _, device := range stored {
+					d.observeDeviceAlert(device, cache)
+				}
+			}
+		} else {
+			if cfg.Disabled {
+				d.forgetDeviceAlert(cfg.Id)
+			}
 			// A saved mapping or zone change must reconcile its derived device immediately.
 			engine.Sync(cfg.Id)
 		}
@@ -1369,6 +1449,7 @@ type presenceSink struct {
 	processor *services.DeviceProcessor
 	store     store.AppStore
 	eventHub  ws.EventHub
+	forget    func(deviceID string)
 }
 
 func (s presenceSink) Register(device *devices.Device) error {
@@ -1386,6 +1467,9 @@ func (s presenceSink) Offline(id string) error { return s.processor.ProviderOffl
 func (s presenceSink) Remove(id string) error {
 	if err := s.processor.RemoveDevice(id); err != nil {
 		return err
+	}
+	if s.forget != nil {
+		s.forget(id)
 	}
 	all, err := s.store.AllDevices()
 	if err != nil {

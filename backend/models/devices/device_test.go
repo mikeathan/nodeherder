@@ -567,3 +567,38 @@ func TestDeviceReconcileExposesTypeChangeDropsValue(t *testing.T) {
 		t.Fatalf("type-changed expose value = %v, want nil (not carried across types)", got)
 	}
 }
+
+func TestDeviceBatteryPercentPrecedenceAndValidation(t *testing.T) {
+	newDevice := func(values map[string]any) *devices.Device {
+		device := devices.NewDevice("battery-fixture")
+		for name, value := range values {
+			entity := devices.NewEntity(name)
+			entity.Data.SetValue(value)
+			device.Exposes[name] = entity
+		}
+		return device
+	}
+	cases := []struct {
+		name   string
+		device *devices.Device
+		want   float64
+		wantOK bool
+	}{
+		{"battery preferred", newDevice(map[string]any{"battery": float64(18), "battpercentage": float64(42)}), 18, true},
+		{"battpercentage fallback", newDevice(map[string]any{"battpercentage": int(77)}), 77, true},
+		{"zero is valid", newDevice(map[string]any{"battery": float64(0)}), 0, true},
+		{"hundred is valid", newDevice(map[string]any{"battery": float64(100)}), 100, true},
+		{"invalid battery falls back", newDevice(map[string]any{"battery": "low", "battpercentage": float32(21.5)}), 21.5, true},
+		{"out of range ignored", newDevice(map[string]any{"battery": float64(150), "battpercentage": float64(-1)}), 0, false},
+		{"missing", newDevice(nil), 0, false},
+		{"nil device", nil, 0, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := tc.device.BatteryPercent()
+			if ok != tc.wantOK || got != tc.want {
+				t.Fatalf("BatteryPercent() = %v, %t; want %v, %t", got, ok, tc.want, tc.wantOK)
+			}
+		})
+	}
+}

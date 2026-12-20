@@ -1,4 +1,4 @@
-import { test, expect, signIn, waitForContentReady } from './support/fixtures';
+import { test, expect, signIn, waitForContentReady, APP_WS_URL } from './support/fixtures';
 
 // Spec 059 US-01: one rail, two scopes, stable ids and browser-back-safe links.
 test('settings rail groups sections and keeps the open one in the URL', async ({ page }) => {
@@ -103,19 +103,46 @@ test('hub location picker searches, picks and saves a place', { tag: '@responsiv
   await expect(page.getByText(/Hub settings saved/)).toBeVisible();
 });
 
-// Spec 105: configure the channel, save, and send a real test via the hub.
-test('notifications section saves config and reports test delivery', { tag: '@responsive' }, async ({ page }) => {
+// Spec 105/134: configure the channel and device alerts, save, reload, send a test.
+test('notifications section saves channel and alert types and reports test delivery', { tag: '@responsive' }, async ({ page }) => {
   await signIn(page, '/settings?section=notifications');
   await expect(page.getByRole('heading', { level: 2, name: 'Notifications' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'Notification channel' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'Alert types' })).toBeVisible();
+  await expect(page.getByText(/already offline when the hub starts/i)).toBeVisible();
+  await expect(page.getByText(/drops below 20%/i)).toBeVisible();
+
+  const offlineSwitch = page.getByRole('switch', { name: 'Device goes offline' });
+  const batterySwitch = page.getByRole('switch', { name: 'Low battery' });
+  await expect(offlineSwitch).not.toBeChecked();
+  await expect(batterySwitch).not.toBeChecked();
+
+  // Keyboard operation of a shared switch row.
+  await offlineSwitch.focus();
+  await expect(offlineSwitch).toBeFocused();
+  await offlineSwitch.press('Space');
+  await expect(offlineSwitch).toBeChecked();
+  await offlineSwitch.press('Space');
+  await expect(offlineSwitch).not.toBeChecked();
 
   await page.getByRole('switch', { name: 'Send notifications' }).check();
+  await offlineSwitch.check();
+  await batterySwitch.check();
   await page.getByLabel('Topic').fill('home-alerts-test');
   await page.getByRole('button', { name: 'Save notifications' }).click();
   await expect(page.getByText(/Saved\. Send a test/)).toBeVisible();
 
+  await page.reload();
+  await waitForContentReady(page);
+  await expect(page.getByRole('switch', { name: 'Send notifications' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Device goes offline' })).toBeChecked();
+  await expect(page.getByRole('switch', { name: 'Low battery' })).toBeChecked();
+  await expect(page.getByLabel('Topic')).toHaveValue('home-alerts-test');
+
   await page.getByRole('button', { name: 'Send test' }).click();
   await expect(page.getByText('Test notification sent by the hub.')).toBeVisible();
   await expect(page.getByText('Configured')).toBeVisible();
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
 });
 
 test('retired and unknown section ids resolve instead of failing', async ({ page }) => {
@@ -150,4 +177,36 @@ test('no settings section nests a card inside another card', async ({ page }) =>
     const nested = await page.evaluate(() => document.querySelectorAll('.nh-card .nh-card').length);
     expect(nested, `nested cards in ${id}`).toBe(0);
   }
+});
+
+
+test('notifications controls are disabled while the hub socket is unavailable', { tag: '@responsive' }, async ({ page }) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => socket.close({ code: 1012 }));
+  await signIn(page, '/settings?section=notifications');
+  await expect(page.getByRole('heading', { level: 2, name: 'Notifications' })).toBeVisible();
+  await expect(page.getByText('Connect to the hub to change notification settings.')).toBeVisible();
+  for (const name of ['Send notifications', 'System health problems', 'Device goes offline', 'Low battery']) {
+    await expect(page.getByRole('switch', { name })).toBeDisabled();
+  }
+  await expect(page.getByRole('button', { name: 'Save notifications' })).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Send test' })).toBeDisabled();
+});
+
+test('saved notification changes converge from another tab without overwriting an active edit', { tag: '@responsive' }, async ({ page, context }) => {
+  await signIn(page, '/settings?section=notifications');
+  await expect(page.getByRole('switch', { name: 'Device goes offline' })).toBeVisible();
+  await page.getByLabel('Topic').fill('draft-not-saved');
+
+  const other = await context.newPage();
+  await other.goto('/settings?section=notifications');
+  await other.getByRole('switch', { name: 'Device goes offline' }).check();
+  await other.getByLabel('Topic').fill('saved-other-tab');
+  await other.getByRole('button', { name: 'Save notifications' }).click();
+  await expect(other.getByText(/Saved\. Send a test/)).toBeVisible();
+
+  // This tab has an active edit, so the broadcast must not replace its draft.
+  await expect(page.getByLabel('Topic')).toHaveValue('draft-not-saved');
+  await expect(page.getByRole('switch', { name: 'Device goes offline' })).not.toBeChecked();
+  await expect(page.getByRole('button', { name: 'Save notifications' })).toBeEnabled();
+  await other.close();
 });
