@@ -221,6 +221,55 @@ paths:
                 $ref: '#/components/schemas/SystemHealth'
         '401':
           $ref: '#/components/responses/Unauthorized'
+  /api/zigbee/network-map:
+    get:
+      tags: [Devices and metrics]
+      summary: Current Zigbee mesh network map state (spec 137)
+      description: >-
+        Reads the hub's in-memory validated map state. Does not contact
+        Zigbee2MQTT or trigger a radio request. The map is omitted until a valid
+        raw map response has arrived; restart/sign-out clears it.
+      responses:
+        '200':
+          description: Current map state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZigbeeMeshMapState'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: Map service unavailable (`service_unavailable`)
+  /api/zigbee/network-map/refresh:
+    post:
+      tags: [Devices and metrics]
+      summary: Request one fresh Zigbee mesh map (spec 137)
+      description: >-
+        Requests a raw network map from Zigbee2MQTT over the configured MQTT base
+        topic. At most one request is in flight; success returns the requesting
+        state and accepted/failed changes are broadcast as `zigbeeNetworkMap`.
+        Cookie mutations require the CSRF Origin + X-NodeHerder-Request header.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '202':
+          description: Map request accepted; state is requesting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ZigbeeMeshMapState'
+        '400':
+          description: Invalid request body (`invalid_request`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: CSRF/origin rejected (`csrf_rejected`)
+        '409':
+          description: A map request is already in flight (`request_in_progress`)
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '503':
+          description: MQTT or map service unavailable (`mqtt_unavailable` / `service_unavailable`)
   /api/system/hub/location/search:
     post:
       tags: [System]
@@ -3073,6 +3122,79 @@ components:
           type: object
         notifications:
           $ref: '#/components/schemas/NotifyStatus'
+    ZigbeeMeshMapState:
+      type: object
+      required: [status]
+      additionalProperties: false
+      properties:
+        status:
+          type: string
+          enum: [idle, requesting, ready, failed]
+        map:
+          $ref: '#/components/schemas/ZigbeeMeshMap'
+        requestedAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        error:
+          type: string
+          enum: [timeout, mqtt_unavailable, invalid_response, response_too_large, zigbee2mqtt_rejected]
+    ZigbeeMeshMap:
+      type: object
+      required: [nodes, links]
+      additionalProperties: false
+      properties:
+        nodes:
+          type: array
+          maxItems: 500
+          items:
+            $ref: '#/components/schemas/ZigbeeMeshMapNode'
+        links:
+          type: array
+          maxItems: 5000
+          items:
+            $ref: '#/components/schemas/ZigbeeMeshMapLink'
+    ZigbeeMeshMapNode:
+      type: object
+      required: [id, networkAddress, type, friendlyName, model, manufacturer]
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          pattern: '^0x[0-9a-f]{1,16}$'
+        networkAddress:
+          type: integer
+          minimum: 0
+          maximum: 65535
+        type:
+          type: string
+          enum: [coordinator, router, end_device, unknown]
+        friendlyName:
+          type: string
+          maxLength: 128
+        model:
+          type: string
+          maxLength: 128
+        manufacturer:
+          type: string
+          maxLength: 128
+    ZigbeeMeshMapLink:
+      type: object
+      required: [source, target, lqi]
+      additionalProperties: false
+      properties:
+        source:
+          type: string
+          pattern: '^0x[0-9a-f]{1,16}$'
+        target:
+          type: string
+          pattern: '^0x[0-9a-f]{1,16}$'
+        lqi:
+          type: integer
+          minimum: 0
+          maximum: 255
     DeviceContextResponse:
       type: object
       properties:

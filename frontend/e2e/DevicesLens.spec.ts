@@ -327,6 +327,20 @@ test('card status stays readable in dark mode', async ({ page }) => {
   }
 });
 
+test('device lens view switch includes the URL-backed mesh map layout', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  await page.getByRole('button', { name: 'Mesh map', exact: true }).click();
+  await expect(page).toHaveURL(/layout=map/);
+  await expect(page.locator('.nh-zigbee-map')).toBeVisible();
+  await expect(page.locator('.nh-filter-toggle')).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Mesh map', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.nh-zigbee-map')).toBeVisible();
+  await page.getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page).toHaveURL(/layout=table/);
+  await expect(page.locator('.nh-table')).toBeVisible();
+});
+
 test('not-reporting devices stay visible in the table layout', async ({ page }) => {
   await page.route('**/api/hubstate', async (route) => {
     const response = await route.fetch();

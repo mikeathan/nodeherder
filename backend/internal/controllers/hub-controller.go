@@ -9,6 +9,7 @@ import (
 	"node-herder/internal/automations"
 	"node-herder/internal/lanes"
 	mcpserver "node-herder/internal/mcp/server"
+	"node-herder/internal/meshmap"
 	metrics "node-herder/internal/metrics/domain"
 	"node-herder/internal/mqtt"
 	"node-herder/internal/notify"
@@ -127,6 +128,7 @@ type HubController struct {
 	mcpServer        mcpserver.MCPStatusProvider
 	presenceEngine   atomic.Pointer[spatial.Engine]
 	spatialRecorder  atomic.Pointer[spatialhistory.Recorder]
+	meshMap          *meshmap.Service
 	deviceAlerts     DeviceAlertObserver
 	shutdownOnce     sync.Once
 	shutdownDone     chan struct{}
@@ -193,6 +195,14 @@ func WithAutomationHistoryStore(store *automations.RunHistoryStore) HubControlle
 	}
 }
 
+// WithMeshMap injects the in-memory Zigbee mesh map service.
+func WithMeshMap(service *meshmap.Service) HubControllerOption {
+	return func(h *HubController) {
+		h.meshMap = service
+	}
+}
+
+// WithMCPServer injects the MCP status provider when present.
 func WithMCPServer(mcp mcpserver.MCPStatusProvider) HubControllerOption {
 	return func(h *HubController) {
 		h.mcpServer = mcp
@@ -1279,6 +1289,9 @@ func (m *HubController) responseHandler(id string) handler {
 				m.responseHandlers[id] = h
 			case "bridge/response/permit_join":
 				var h = newBridgePermitJoinResponseHandler(m.eventHub)
+				m.responseHandlers[id] = h
+			case "bridge/response/networkmap":
+				var h = newBridgeNetworkMapResponseHandler(m.meshMap)
 				m.responseHandlers[id] = h
 			case "bridge/devices":
 				var h = newBridgeConfigurationHandler(m.registrar, m.automationEngine, m.eventHub)

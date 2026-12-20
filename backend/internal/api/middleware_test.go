@@ -36,7 +36,7 @@ func TestLimitRequestBodyPreservesAcceptedInputAndRejectsOversize(t *testing.T) 
 func TestCORSESPHomePreflight(t *testing.T) {
 	t.Setenv("FRONTEND_ALLOWED_ORIGINS", "https://ui.example.test")
 	handler := CORS(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
-	for _, path := range []string{esphomeDevicesPath, esphomeDevicesPath + "/fixture", esphomeDiscoveryPath} {
+	for _, path := range []string{esphomeDevicesPath, esphomeDevicesPath + "/fixture", esphomeDiscoveryPath, "/api/zigbee/network-map/refresh"} {
 		for _, origin := range []string{"https://ui.example.test", "https://evil.example.test"} {
 			req := httptest.NewRequest(http.MethodOptions, path, nil)
 			req.Header.Set("Origin", origin)

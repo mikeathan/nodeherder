@@ -61,6 +61,7 @@ var bridgeTopics = []string{
 	"bridge/response/device/remove",
 	"bridge/response/device/interview",
 	"bridge/response/permit_join",
+	"bridge/response/networkmap",
 	"bridge/logging",
 }
 

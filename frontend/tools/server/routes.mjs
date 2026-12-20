@@ -25,6 +25,26 @@ import { CORS_ORIGIN } from './config.mjs';
 /** Increases on every fixture state change, so a test can prove which snapshot it observed. */
 let fixtureVersion = 0;
 
+const meshMapFixture = () => ({
+  nodes: [
+    { id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: 'CC1352P_2', manufacturer: 'Texas Instruments' },
+    { id: '0x0000000000000009', networkAddress: 0x0009, type: 'router', friendlyName: 'Test Light 4', model: 'LED1545G12', manufacturer: 'IKEA' },
+    { id: '0x0000000000000013', networkAddress: 0x0013, type: 'end_device', friendlyName: 'Test Presence Automation', model: 'E1', manufacturer: 'Acme' },
+    { id: '0x00000000000000ff', networkAddress: 0x00ff, type: 'end_device', friendlyName: 'Attic Sensor', model: 'Unknown', manufacturer: '' },
+  ],
+  links: [
+    { source: '0x0000000000000000', target: '0x0000000000000009', lqi: 142 },
+    { source: '0x0000000000000009', target: '0x0000000000000013', lqi: 42 },
+    { source: '0x0000000000000009', target: '0x00000000000000ff', lqi: 70 },
+  ],
+});
+let meshMapState = {
+  status: 'ready',
+  map: meshMapFixture(),
+  updatedAt: new Date().toISOString(),
+};
+let meshMapTimer = null;
+
 export function registerRoutes(app) {
   registerHomeRoutes(app, () => hubStatePayload);
   app.get('/api/__test/health', (_req, res) =>
@@ -35,7 +55,33 @@ export function registerRoutes(app) {
   app.post('/api/__test/reset', (_req, res) => {
     resetObservationDecisions();
     resetSystemHealth();
+    if (meshMapTimer) clearTimeout(meshMapTimer);
+    meshMapTimer = null;
+    meshMapState = { status: 'ready', map: meshMapFixture(), updatedAt: new Date().toISOString() };
     res.json({ reset: true, version: ++fixtureVersion });
+  });
+  // Spec 137: on-demand Zigbee mesh map fixture. State changes broadcast exactly
+  // like the hub's validated websocket event so open tabs converge.
+  app.get('/api/zigbee/network-map', (_req, res) =>
+    res.set('Cache-Control', 'private, no-store').json(meshMapState)
+  );
+  app.post('/api/zigbee/network-map/refresh', (req, res) => {
+    if (meshMapState.status === 'requesting') {
+      return res.status(409).set('Cache-Control', 'private, no-store').json({ error: 'request_in_progress' });
+    }
+    meshMapState = {
+      ...meshMapState,
+      status: 'requesting',
+      requestedAt: new Date().toISOString(),
+    };
+    broadcastMessage('zigbeeNetworkMap', meshMapState);
+    if (meshMapTimer) clearTimeout(meshMapTimer);
+    meshMapTimer = setTimeout(() => {
+      meshMapTimer = null;
+      meshMapState = { status: 'ready', map: meshMapFixture(), updatedAt: new Date().toISOString() };
+      broadcastMessage('zigbeeNetworkMap', meshMapState);
+    }, 120);
+    res.status(202).set('Cache-Control', 'private, no-store').json(meshMapState);
   });
   // Spec 082: put the header/page into the degraded state, then clear it without a reload.
   app.post('/api/__test/system-health', (req, res) => {

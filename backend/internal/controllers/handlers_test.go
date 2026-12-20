@@ -2,11 +2,13 @@ package controllers
 
 import (
 	"errors"
+	"node-herder/internal/meshmap"
 	"node-herder/internal/services"
 	"node-herder/internal/ws"
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestBridgeResponsesRejectMalformedDataBeforeEffects(t *testing.T) {
@@ -106,6 +108,49 @@ func TestBridgeResponseEffectsAndFailures(t *testing.T) {
 			t.Fatalf("broadcast error lost: %v", err)
 		}
 	})
+}
+
+func TestBridgeNetworkMapHandlerUpdatesService(t *testing.T) {
+	var broadcasts []meshmap.State
+	var transaction string
+	service := meshmap.NewService(meshmap.Options{
+		Timeout: time.Minute,
+		Send: func(tx string) error {
+			transaction = tx
+			return nil
+		},
+		Broadcast: func(state meshmap.State) { broadcasts = append(broadcasts, state) },
+	})
+	defer func() { _ = service.Close() }()
+	if _, err := service.Request(); err != nil {
+		t.Fatal(err)
+	}
+	h := newBridgeNetworkMapResponseHandler(service)
+	if err := h.ProcessPayload("bridge/response/networkmap", "mqtt", []byte(`{"status":"ok","transaction":"`+transaction+`","data":{"type":"raw","value":{"nodes":[{"ieeeAddr":"0x0001","networkAddress":0,"type":"Coordinator","friendlyName":"Coordinator"}],"links":[]}}}`)); err != nil {
+		t.Fatal(err)
+	}
+	state := service.State()
+	if state.Status != meshmap.StatusReady || state.Map == nil || len(state.Map.Nodes) != 1 {
+		t.Fatalf("state = %+v", state)
+	}
+	if len(broadcasts) != 2 || broadcasts[1].Status != meshmap.StatusReady {
+		t.Fatalf("broadcasts = %+v", broadcasts)
+	}
+	// A malformed response while pending is recorded as a bounded failure and
+	// returns its sanitized error without payload text.
+	if _, err := service.Request(); err != nil {
+		t.Fatal(err)
+	}
+	err := h.ProcessPayload("bridge/response/networkmap", "mqtt", []byte(`{"status":"ok","secret":"do-not-leak"}`))
+	if !errors.Is(err, meshmap.ErrInvalidResponse) || strings.Contains(err.Error(), "do-not-leak") {
+		t.Fatalf("malformed response error = %v", err)
+	}
+	if got := service.State(); got.Status != meshmap.StatusFailed || got.Error != meshmap.ErrorInvalidResponse || got.Map == nil {
+		t.Fatalf("failed state = %+v", got)
+	}
+	if err := h.ProcessPayload("bridge/response/other", "mqtt", []byte(`not json`)); err != nil {
+		t.Fatal(err)
+	}
 }
 
 func TestBridgeResponseNotificationCompatibility(t *testing.T) {

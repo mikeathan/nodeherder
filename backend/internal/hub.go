@@ -2,6 +2,7 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"node-herder/internal/api"
 	"node-herder/internal/auth"
@@ -15,6 +16,7 @@ import (
 	"node-herder/internal/integrations"
 	mcpserver "node-herder/internal/mcp/server"
 	mcphttp "node-herder/internal/mcp/transport/http"
+	"node-herder/internal/meshmap"
 	"node-herder/internal/notify"
 
 	metrics "node-herder/internal/metrics/services"
@@ -123,6 +125,11 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	}
 	router.GET("/api/system/health", api.NewSystemHealthHandler(health))
 	router.GET("/metrics", api.NewPrometheusMetricsHandler(health))
+	// Zigbee mesh map: on-demand Zigbee2MQTT request/state. Both routes stay
+	// protected; refresh is rate-limited and guarded inside the handler.
+	meshMapHandler := api.NewZigbeeNetworkMapHandler(configuration.meshMap, ratelimiter.NewDeviceRateLimiter())
+	router.GET("/api/zigbee/network-map", meshMapHandler)
+	router.POST("/api/zigbee/network-map/refresh", meshMapHandler)
 	// Hub location place search (spec 104) and outbound notifications
 	// (spec 105): protected like every other system route.
 	router.POST("/api/system/hub/location/search", api.NewLocationSearchHandler(ratelimiter.NewWindowRateLimiter(10, time.Minute), hublocation.NewService(nil)))
@@ -212,6 +219,31 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		mqtt.WithTopicAuthority(mqtt.TopicAuthorityFunc(store.HasDeviceFriendlyName)),
 	)
 
+	meshMapService := meshmap.NewService(meshmap.Options{
+		Clock:   utils.NewRealClock(),
+		Timeout: meshmap.DefaultRequestTimeout,
+		Send: func(transaction string) error {
+			if !mqtt.Status().Connected {
+				return meshmap.ErrMQTTUnavailable
+			}
+			payload, err := json.Marshal(struct {
+				Type        string `json:"type"`
+				Routes      bool   `json:"routes"`
+				Transaction string `json:"transaction"`
+			}{Type: "raw", Routes: false, Transaction: transaction})
+			if err != nil {
+				return err
+			}
+			mqtt.Publish("bridge/request/networkmap", payload)
+			return nil
+		},
+		Broadcast: func(state meshmap.State) {
+			if err := eventHub.Broadcast(ws.ZigbeeNetworkMap, state); err != nil {
+				utils.LogWarnf("Failed to broadcast zigbee network map: %v", err)
+			}
+		},
+	})
+
 	public := publicDevices{source: store}
 	querier := metrics.NewQueryService(public)
 	var mcpOptions []mcpserver.Option
@@ -239,6 +271,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	)
 	controllerOpts := []controllers.HubControllerOption{
 		controllers.WithContext(ctx),
+		controllers.WithMeshMap(meshMapService),
 		controllers.WithAutomationHandlers(automationHandlers),
 		controllers.WithAutomationNotifier(func(nctx context.Context, n automations.Notification) error {
 			return notifyDispatcher.Send(nctx, notify.Message{Title: n.Title, Body: n.Body, Priority: n.Priority})
@@ -446,7 +479,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	eventHub.OnLoadSystemHealth(func() (interface{}, error) {
 		return healthCollector.Snapshot(time.Now()), nil
 	})
-	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage))
+	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage), WithMeshMap(meshMapService))
 
 	// Online compaction covers every key-value database plus the lifecycle-gated
 	// encrypted integration and device-provider databases (spec 118).
@@ -542,6 +575,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	}))
 
 	server, err := registerApi(port, eventHub, hub, store, mcpServer, ctx, options...)
+	if err != nil {
+		_ = meshMapService.Close()
+	}
 	if err != nil && providerManager != nil {
 		closeCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -609,6 +645,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		})
 	}
 	if err == nil {
+		server.AddShutdownHook(func(context.Context) error { return meshMapService.Close() })
 		server.AddShutdownHook(func(hookCtx context.Context) error {
 			deviceAlertWatcher.Shutdown()
 			if !deviceAlertWatcher.WaitContext(hookCtx) {
@@ -640,6 +677,7 @@ type optionsConfig struct {
 	backup            *backup.Service
 	backupScheduler   *backup.Scheduler
 	notify            *api.NotifyMaintenance
+	meshMap           *meshmap.Service
 	version           string
 }
 
@@ -673,6 +711,12 @@ func WithBackupScheduler(scheduler *backup.Scheduler) Option {
 // dispatcher) shared by the status/config/test routes (spec 105).
 func WithNotify(maintenance *api.NotifyMaintenance) Option {
 	return func(c *optionsConfig) { c.notify = maintenance }
+}
+
+// WithMeshMap injects the Zigbee mesh map service shared by the API routes
+// and the MQTT response handler.
+func WithMeshMap(service *meshmap.Service) Option {
+	return func(c *optionsConfig) { c.meshMap = service }
 }
 
 // WithVersion sets the backend version reported by system health.

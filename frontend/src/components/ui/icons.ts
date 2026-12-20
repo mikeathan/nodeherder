@@ -44,6 +44,7 @@ export const ICONS = {
   console: mdiConsoleLine,
   settings: mdiCogOutline,
   join: mdiAccessPointNetwork,
+  network: mdiAccessPointNetwork,
   connections: mdiLinkVariant,
   link: mdiLinkVariant,
   integration: mdiPuzzleOutline,

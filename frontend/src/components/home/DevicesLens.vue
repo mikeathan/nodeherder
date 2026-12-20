@@ -1,6 +1,6 @@
 <script setup lang="ts">
   /*
-   * Devices lens on Home. One inventory with two layouts (cards/table); the layout and filters
+   * Devices lens on Home. One inventory with three layouts (cards/table/mesh map); the layout and filters
    * live in the URL so Overview links, bookmarks and reloads land on the same reading. Device
    * truth stays in the hub store; this component only filters/sorts and presents it.
    */
@@ -23,8 +23,9 @@
   import DeviceCard from '@/components/entity/DeviceCard.vue';
   import DeviceActions from '@/components/device/DeviceActions.vue';
   import ESPHomeDeviceActions from '@/components/device-list/esphome/ESPHomeDeviceActions.vue';
+  import ZigbeeMeshMap from '@/components/zigbee/ZigbeeMeshMap.vue';
 
-  type DeviceLayout = 'cards' | 'table';
+  type DeviceLayout = 'cards' | 'table' | 'map';
 
   const STATUS_VALUES: readonly DeviceFilters['status'][] = ['all', 'online', 'quiet', 'stale', 'not-reporting', 'starting', 'unknown', 'offline', 'disabled', 'attention'];
   const POWER_VALUES: readonly DeviceFilters['power'][] = ['all', 'battery', 'mains'];
@@ -51,7 +52,8 @@
   }
 
   function layoutFromQuery(query: LocationQuery): DeviceLayout {
-    return queryString(query.layout) === 'table' ? 'table' : 'cards';
+    const value = queryString(query.layout);
+    return value === 'table' || value === 'map' ? value : 'cards';
   }
 
   const filters = ref<DeviceFilters>(filtersFromQuery(route.query));
@@ -86,8 +88,8 @@
     else delete query.protocol;
     if (f.power !== 'all') query.power = f.power;
     else delete query.power;
-    if (nextLayout === 'table') query.layout = 'table';
-    else delete query.layout;
+    if (nextLayout === 'cards') delete query.layout;
+    else query.layout = nextLayout;
     return query;
   }
 
@@ -141,6 +143,7 @@
     <div class="nh-lens-toolbar">
       <div class="nh-compact-filters">
         <button
+          v-if="layout !== 'map'"
           type="button"
           class="nh-filter-toggle"
           aria-controls="nh-device-filters"
@@ -155,13 +158,14 @@
         <div class="nh-compact-view" role="group" aria-label="Device layout">
           <UiButton size="sm" icon="devices" label="Cards" :variant="layout === 'cards' ? 'primary' : 'ghost'" :pressed="layout === 'cards'" @click="layout = 'cards'" />
           <UiButton size="sm" icon="list" label="Table" :variant="layout === 'table' ? 'primary' : 'ghost'" :pressed="layout === 'table'" @click="layout = 'table'" />
+          <UiButton size="sm" icon="network" label="Mesh map" :variant="layout === 'map' ? 'primary' : 'ghost'" :pressed="layout === 'map'" @click="layout = 'map'" />
         </div>
       </div>
-      <div id="nh-device-filters" class="nh-filter-body" :class="{ 'is-open': filtersOpen }">
+      <div v-if="layout !== 'map'" id="nh-device-filters" class="nh-filter-body" :class="{ 'is-open': filtersOpen }">
         <DeviceFilterBar v-model="filters" :devices="devices" :shown="shown.length" />
       </div>
       <div class="nh-lens-tools">
-        <ESPHomeDeviceActions />
+        <ESPHomeDeviceActions v-if="layout !== 'map'" />
         <div class="nh-view-toggle" role="group" aria-label="Device layout">
           <UiButton
             size="sm"
@@ -175,18 +179,25 @@
             :pressed="layout === 'table'"
             icon="list"
             @click="layout = 'table'">Table</UiButton>
+          <UiButton
+            size="sm"
+            :variant="layout === 'map' ? 'primary' : 'ghost'"
+            :pressed="layout === 'map'"
+            icon="network"
+            @click="layout = 'map'">Mesh map</UiButton>
         </div>
       </div>
     </div>
 
-    <div v-if="!initialized && !devices.length" class="nh-dcards" aria-busy="true">
+    <div v-if="layout !== 'map' && !initialized && !devices.length" class="nh-dcards" aria-busy="true">
       <div v-for="n in 6" :key="n" class="nh-card nh-skel-card"><span class="nh-skel" /><span class="nh-skel" /><span class="nh-skel" /></div>
     </div>
-    <UiEmpty v-else-if="!devices.length" icon="devices" title="No devices yet" text="Pair a Zigbee device with Permit join, or send data from a Wi-Fi device to the hub." />
-    <UiEmpty v-else-if="!shown.length" icon="search" title="No devices match" text="Try a different search or clear the filters.">
+    <UiEmpty v-else-if="layout !== 'map' && !devices.length" icon="devices" title="No devices yet" text="Pair a Zigbee device with Permit join, or send data from a Wi-Fi device to the hub." />
+    <UiEmpty v-else-if="layout !== 'map' && !shown.length" icon="search" title="No devices match" text="Try a different search or clear the filters.">
       <UiButton @click="clearFilters">Clear filters</UiButton>
     </UiEmpty>
 
+    <ZigbeeMeshMap v-else-if="layout === 'map'" />
     <div v-else-if="layout === 'cards'" class="nh-dcards">
       <DeviceCard v-for="device in shown" :key="device.id" :device="device" />
     </div>

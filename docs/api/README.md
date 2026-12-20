@@ -62,8 +62,9 @@ Origin: https://your-nodeherder-host
 X-NodeHerder-Request: 1
 ```
 
-Only those three handler groups enforce the header; other cookie-authenticated mutations
-rely on the session cookie's `SameSite=Lax` behaviour. Requests with a bearer token are
+Only the Home, ESPHome, Integrations and Zigbee mesh-map mutation handlers enforce the
+header; other cookie-authenticated mutations rely on the session cookie's `SameSite=Lax`
+behaviour. Requests with a bearer token are
 not browser-cookie requests and skip the check. The OpenAPI operations that enforce it
 reference the `CsrfHeader` parameter.
 
@@ -97,7 +98,8 @@ Check the handler if an error media type is not listed. Common statuses:
 | `503` | Dependency unavailable or not ready |
 
 Known limits: metrics queries 4/s per hub; history purge, position-history purge, automation
-history clear, storage compaction and compact-all 1/10 s; manual triggers 1/s per automation;
+history clear, storage compaction and compact-all 1/10 s; Zigbee mesh-map refresh 1/5 s;
+manual triggers 1/s per automation;
 device context 1/s per client; service-token and PIN failures 5/min per client. Limits are
 process-local.
 
