@@ -13,7 +13,7 @@ async function openSearch(page: Page, testInfo?: TestInfo): Promise<void> {
       .getByRole('button', { name: 'Search', exact: true })
       .click();
   } else {
-    await page.getByRole('button', { name: 'Search', exact: true }).click();
+    await page.getByRole('button', { name: 'Command palette', exact: true }).click();
   }
   await expect(page.getByRole('dialog', { name: 'Search' })).toBeVisible();
 }
@@ -56,7 +56,7 @@ test('global search finds a device and a settings section from header or drawer'
 
 test('keyboard shortcut opens the palette, arrows move the active option, Escape restores focus', async ({ page }) => {
   await signIn(page, '/groupdashboard');
-  const trigger = page.getByRole('button', { name: 'Search', exact: true });
+  const trigger = page.getByRole('button', { name: 'Command palette', exact: true });
   await trigger.focus();
   await page.keyboard.press('Control+k');
 
@@ -103,7 +103,7 @@ test('keyboard shortcut opens the palette, arrows move the active option, Escape
 
 test('Enter opens the hover-selected option among multiple results', async ({ page }) => {
   await signIn(page, '/groupdashboard');
-  await expect(page.getByRole('button', { name: 'Search', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Command palette', exact: true })).toBeVisible();
   await page.keyboard.press('Control+k');
   const dialog = page.getByRole('dialog', { name: 'Search' });
   const input = dialog.getByRole('combobox', { name: INPUT_NAME });
@@ -120,7 +120,7 @@ test('Enter opens the hover-selected option among multiple results', async ({ pa
 
 test('keyboard shortcut Enter opens a matching settings section with the canonical query', async ({ page }) => {
   await signIn(page, '/groupdashboard');
-  const trigger = page.getByRole('button', { name: 'Search', exact: true });
+  const trigger = page.getByRole('button', { name: 'Command palette', exact: true });
   await expect(trigger).toBeVisible();
   await page.keyboard.press('Control+k');
   const dialog = page.getByRole('dialog', { name: 'Search' });
@@ -315,7 +315,7 @@ test('coarse-pointer tablet keeps the header trigger and dialog close at touch s
     await tablet.goto('/groupdashboard');
     await waitForContentReady(tablet);
     expect(await tablet.evaluate(() => matchMedia('(pointer: coarse)').matches)).toBe(true);
-    const trigger = tablet.getByRole('button', { name: 'Search', exact: true });
+    const trigger = tablet.getByRole('button', { name: 'Command palette', exact: true });
     const triggerBox = await trigger.boundingBox();
     expect(triggerBox!.width).toBeGreaterThanOrEqual(44);
     expect(triggerBox!.height).toBeGreaterThanOrEqual(44);

@@ -65,7 +65,7 @@ Constitutions: parent 1.0.0 (proposed); frontend 1.0.0 (proposed); backend N/A (
      data notice), and footer keyboard/touch hints. Query clears on close and the shared
      open ref resets on unmount; no persistence.
 5. **Triggers**
-   - `AppHeader.vue`: icon-only `Search` button (`icon="search"`, `label="Search"`) visible
+   - `AppHeader.vue`: icon-only `Command palette` button (`icon="search"`, `label="Command palette"`) visible
      above 960px; opens shared palette.
    - `NavSidebar.vue`: `Search` row visible at <=960px inside the drawer; opens palette while
      leaving the drawer behind the dialog so closing returns focus to that visible control.

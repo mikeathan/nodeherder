@@ -37,7 +37,7 @@
         class="nh-header-search"
         variant="ghost"
         icon="search"
-        label="Search"
+        label="Command palette"
         :aria-keyshortcuts="GLOBAL_SEARCH_ARIA_KEYSHORTCUTS"
         @click="showSearch" />
       <SystemHealthIndicator />
