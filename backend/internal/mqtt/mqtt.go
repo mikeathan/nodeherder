@@ -227,16 +227,22 @@ func (m *MqttService) messagePubHandler() func(client mqttlib.Client, msg mqttli
 			return
 		}
 		// The wildcard subscription also receives our own command echoes and
-		// Zigbee2MQTT bookkeeping (availability, health) that no handler owns.
+		// Zigbee2MQTT bookkeeping (bridge health) that no handler owns.
 		// Dropping them here keeps unknown topics out of device creation.
 		if strings.HasSuffix(name, "/set") || strings.HasSuffix(name, "/get") {
 			return
 		}
-		if !m.isKnownTopic(name) {
+		// A real state topic wins when a friendly name itself ends with /availability;
+		// otherwise the suffix routes known devices to the liveness-only callback.
+		if m.isKnownTopic(name) {
+			m.messageHandler(name, msg.Payload())
 			return
 		}
-
-		m.messageHandler(name, msg.Payload())
+		if deviceName, ok := strings.CutSuffix(name, "/availability"); ok && m.isKnownDevice(deviceName) {
+			if handler := m.availabilityHandler; handler != nil {
+				handler(deviceName, msg.Payload())
+			}
+		}
 	}
 }
 
@@ -298,16 +304,17 @@ func NewMqttClient(opts ...func(*MqttConfig)) MqttClient {
 }
 
 type MqttService struct {
-	client         mqttlib.Client
-	broker         string
-	username       string
-	password       string
-	clientId       string
-	newClient      ClientFactory
-	messageHandler func(string, []byte)
-	baseTopic      string
-	tlsConfig      *tls.Config
-	topicAuthority TopicAuthority
+	client              mqttlib.Client
+	broker              string
+	username            string
+	password            string
+	clientId            string
+	newClient           ClientFactory
+	messageHandler      func(string, []byte)
+	availabilityHandler func(string, []byte)
+	baseTopic           string
+	tlsConfig           *tls.Config
+	topicAuthority      TopicAuthority
 
 	statusMu    sync.RWMutex
 	status      Status
@@ -332,19 +339,41 @@ func (m *MqttService) isKnownTopic(topic string) bool {
 	if _, known := bridgeTopicSet[topic]; known {
 		return true
 	}
-	return m.topicAuthority != nil && m.topicAuthority.IsKnownTopic(topic)
+	return m.isKnownDevice(topic)
 }
 
-// KnowsTopic reports whether the wildcard handler currently accepts topic. It is a
-// read-only diagnostic for composition tests and never subscribes to the broker.
+// isKnownDevice reports whether name is a registered MQTT device, never bridge metadata
+// or a derived availability topic name.
+func (m *MqttService) isKnownDevice(name string) bool {
+	return m.topicAuthority != nil && m.topicAuthority.IsKnownTopic(name)
+}
+
+// KnowsTopic reports whether the wildcard handler currently accepts topic, including a
+// known device's /availability topic. It is a read-only diagnostic for composition tests
+// and never subscribes to the broker.
 func (m *MqttService) KnowsTopic(topic string) bool {
-	return m.isKnownTopic(topic)
+	if m.isKnownTopic(topic) {
+		return true
+	}
+	if deviceName, ok := strings.CutSuffix(topic, "/availability"); ok {
+		return m.isKnownDevice(deviceName)
+	}
+	return false
 }
 
-// OnMessageHandler sets the handler for inbound messages. It runs on paho's
+// OnMessageHandler sets the handler for inbound device and bridge state. It runs on paho's
 // router goroutine in arrival order and must return without blocking.
 func (m *MqttService) OnMessageHandler(handler func(string, []byte)) {
 	m.messageHandler = handler
+}
+
+// OnDeviceAvailabilityHandler sets the callback for inbound
+// <base>/<registered-device>/availability frames. It receives the sanitized friendly name
+// (without the /availability suffix) and the raw payload. Unknown device names and
+// /set, /get, bridge and state topics never reach it. A nil handler drops them.
+// Install it before Connect; it runs on paho's router goroutine and must not block.
+func (m *MqttService) OnDeviceAvailabilityHandler(handler func(deviceName string, payload []byte)) {
+	m.availabilityHandler = handler
 }
 
 // Publish sends payload to the topic without waiting. Delivery stays QoS 0 with no retry

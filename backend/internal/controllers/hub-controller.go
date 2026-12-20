@@ -249,6 +249,18 @@ func RegisterHubController(eventHub ws.EventHub, store store.AppStore, mqtt mqtt
 			utils.LogErrorf("mqtt message %s not accepted: %v", id, err)
 		}
 	})
+	// MQTT clients that expose the dedicated availability callback receive
+	// <base>/<known-friendly-name>/availability frames here. Older fakes and clients
+	// without it keep state-only behavior; no availability message reaches Ingest.
+	if availabilityMqtt, ok := h.mqtt.(interface {
+		OnDeviceAvailabilityHandler(func(deviceName string, payload []byte))
+	}); ok {
+		availabilityMqtt.OnDeviceAvailabilityHandler(func(friendlyName string, payload []byte) {
+			if err := h.IngestDeviceAvailability(friendlyName, payload); err != nil {
+				utils.LogErrorf("mqtt availability %s not accepted: %v", friendlyName, err)
+			}
+		})
+	}
 
 	//
 	var once sync.Once
@@ -903,6 +915,36 @@ func (h *HubController) Ingest(id string, payload []byte, connType string) error
 	return h.ingress.Submit(ingressKey, func() { h.route(id, payload, connType) })
 }
 
+// IngestDeviceAvailability queues one zigbee2mqtt/<friendly_name>/availability frame on
+// the ordered ingress lane. The friendly name must be non-empty; the payload is validated
+// later on that device's lane. It never creates a device or enters the state-report path.
+// It returns an error when the name is empty or the ingress lane rejects the work.
+func (h *HubController) IngestDeviceAvailability(friendlyName string, payload []byte) error {
+	if friendlyName == "" {
+		return errors.New("availability friendly name is required")
+	}
+	if h == nil || h.ingress == nil {
+		return errors.New("availability ingress is unavailable")
+	}
+	return h.ingress.Submit(ingressKey, func() { h.routeDeviceAvailability(friendlyName, payload) })
+}
+
+// routeDeviceAvailability runs on the ingress lane and hands one availability frame to
+// the friendly-name device lane, the same lane key used by that device's state reports,
+// so availability and state updates stay ordered.
+func (h *HubController) routeDeviceAvailability(friendlyName string, payload []byte) {
+	topic := friendlyName + "/availability"
+	handler := newDeviceAvailabilityHandler(friendlyName, h.getDeviceProcessor())
+	err := h.deviceLanes.Submit(deviceLaneKey(friendlyName), func() {
+		if processErr := handler.ProcessPayload(topic, "mqtt", payload); processErr != nil {
+			utils.LogErrorf("availability %s ignored: %v", topic, processErr)
+		}
+	})
+	if err != nil {
+		utils.LogErrorf("availability message %s not processed: %v", topic, err)
+	}
+}
+
 // RegisterProviderDevice installs a discovered device on the same ordered lane
 // used by its automations and later reports. The caller owns the device until
 // this call and must not mutate its inventory after registration.
@@ -1054,11 +1096,7 @@ func (m *HubController) route(id string, payload []byte, connType string) {
 		return
 	}
 
-	key := id
-	if strings.HasPrefix(id, "bridge") {
-		key = bridgeKey
-	}
-	err := m.deviceLanes.Submit(key, func() {
+	err := m.deviceLanes.Submit(deviceLaneKey(id), func() {
 		if err := h.ProcessPayload(id, connType, payload); err != nil {
 			utils.LogErrorf("Job: %s Error: %s", id, err.Error())
 		}
@@ -1066,6 +1104,16 @@ func (m *HubController) route(id string, payload []byte, connType string) {
 	if err != nil {
 		utils.LogErrorf("message %s not processed: %v", id, err)
 	}
+}
+
+// deviceLaneKey keeps bridge-prefixed topics on the shared bridge lane and every other
+// message on its friendly-name lane. State and availability handlers use this same key
+// so frames for one device stay ordered.
+func deviceLaneKey(id string) string {
+	if strings.HasPrefix(id, "bridge") {
+		return bridgeKey
+	}
+	return id
 }
 
 // SpatialHistoryService exposes the read side of the recorder without initialising device

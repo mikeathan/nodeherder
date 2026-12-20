@@ -738,6 +738,16 @@ func (d *Device) SetLastSeen(lastSeen string) {
 	d.LastSeen = lastSeen
 }
 
+// GetLastSeen returns the device's current last_seen timestamp string under the device
+// lock, or an empty string when no timestamp has been recorded. It does not parse or
+// validate the value.
+func (d *Device) GetLastSeen() string {
+	d.mutex.RLock()
+	defer d.mutex.RUnlock()
+
+	return d.LastSeen
+}
+
 func (device *Device) LastSeenTime() (time.Time, error) {
 
 	device.mutex.RLock()

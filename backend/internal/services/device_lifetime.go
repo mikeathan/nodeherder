@@ -29,7 +29,10 @@ type DeviceLifetimeService struct {
 	automationQueries automations.AutomationQuerier
 	monitorMu         sync.Mutex
 	monitor           *availabilityMonitor
-	spatial           *spatialEmitter
+	// brokerAvailability is set for this lifetime once Zigbee2MQTT reports
+	// per-device availability; the bridge then owns online/offline transitions.
+	brokerAvailability bool
+	spatial            *spatialEmitter
 }
 
 type availabilityMonitor struct {
@@ -181,6 +184,67 @@ func (d *DeviceLifetimeService) Update(payload map[string]interface{}) {
 	}
 	d.publisher.Publish(live)
 	d.publishSpatialTargets()
+}
+
+// ApplyDeviceAvailability applies one validated Zigbee2MQTT availability report on the
+// owning device lane. Online refreshes last_seen with the service clock (UTC RFC3339),
+// marks the device online and hands timeout ownership to the bridge for this session;
+// offline marks it unavailable while preserving last_seen and expose values. It returns
+// true when an availability snapshot was emitted for persistence/broadcast. Disabled,
+// provider-owned, closed, unknown-state and duplicate-offline calls emit nothing. It
+// never mutates exposes and never triggers automation, metrics or state broadcasts.
+func (d *DeviceLifetimeService) ApplyDeviceAvailability(availability devices.AvailabilityType) bool {
+	if d.ctx.Err() != nil || d.device.Provider != "" || d.configCache.IsDeviceDisabled(d.device.Id) {
+		return false
+	}
+	if availability != devices.OnlineAvailability && availability != devices.OfflineAvailability {
+		return false
+	}
+
+	if availability == devices.OnlineAvailability {
+		now := d.clock.Now().UTC().Format(time.RFC3339)
+		d.monitorMu.Lock()
+		previous := d.device.GetAvailability()
+		d.brokerAvailability = true
+		d.stopAvailabilityMonitoringLocked()
+		d.device.SetLastSeen(now)
+		d.device.SetAvailability(devices.OnlineAvailability)
+		d.monitorMu.Unlock()
+		if previous != devices.OnlineAvailability {
+			utils.LogInfof("device [%s] %s is online (bridge availability)", d.device.Id, d.device.GetFriendlyName())
+		}
+		update := devices.NewUpdatePackage(d.device.Id)
+		update.LastSeen = now
+		update.Availability = devices.OnlineAvailability
+		if d.events.OnDeviceAvailabilityChanged != nil {
+			d.events.OnDeviceAvailabilityChanged(update)
+		}
+		// Offline clears pending spatial output; re-offer the current frame when live again.
+		d.publishSpatialTargets()
+		return true
+	}
+
+	d.monitorMu.Lock()
+	previous := d.device.GetAvailability()
+	d.brokerAvailability = true
+	d.stopAvailabilityMonitoringLocked()
+	if previous == devices.OfflineAvailability {
+		d.monitorMu.Unlock()
+		return false
+	}
+	d.device.SetAvailability(devices.OfflineAvailability)
+	d.monitorMu.Unlock()
+
+	d.publisher.Clear()
+	d.spatial.Discard()
+	utils.LogInfof("device [%s] %s is offline (bridge availability)", d.device.Id, d.device.GetFriendlyName())
+	update := devices.NewUpdatePackage(d.device.Id)
+	update.LastSeen = d.device.GetLastSeen()
+	update.Availability = devices.OfflineAvailability
+	if d.events.OnDeviceAvailabilityChanged != nil {
+		d.events.OnDeviceAvailabilityChanged(update)
+	}
+	return true
 }
 
 // publishSpatialTargets offers one complete, synchronized frame for the saved mapping.
@@ -357,8 +421,9 @@ func (s *DeviceLifetimeService) startAvailabilityMonitoring(timeoutDuration time
 }
 
 func (s *DeviceLifetimeService) startAvailabilityMonitoringLocked(timeoutDuration time.Duration, onChangeCallback func(p *devices.UpdatePackage)) {
-	// Provider session health owns availability; unchanged entities are not heartbeats.
-	if s.device.Provider != "" || s.monitor != nil || s.ctx.Err() != nil {
+	// Provider session health and Zigbee2MQTT availability own transitions for
+	// their devices; unchanged entities are not heartbeats for the local timeout.
+	if s.device.Provider != "" || s.brokerAvailability || s.monitor != nil || s.ctx.Err() != nil {
 		return
 	}
 
@@ -433,7 +498,7 @@ func (s *DeviceLifetimeService) startAvailabilityMonitoringLocked(timeoutDuratio
 func (d *DeviceLifetimeService) resetAvailabilityTimer() {
 	d.monitorMu.Lock()
 	defer d.monitorMu.Unlock()
-	if d.stopped {
+	if d.stopped || d.brokerAvailability {
 		return
 	}
 	if d.monitor != nil {

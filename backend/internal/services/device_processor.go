@@ -223,6 +223,42 @@ func (dm *DeviceProcessor) UpdateProviderDevice(id string, payload map[string]in
 	return nil
 }
 
+// ApplyDeviceAvailability applies a validated Zigbee2MQTT online/offline report for an
+// existing registered MQTT device. The caller must serialize it on that device's lane
+// with state reports. Unknown names return an error without creating a device; provider,
+// disabled and non-MQTT devices return nil without changing state. A registered device
+// with no state report yet gets its single lifetime service here so bridge availability
+// can make a bridge-registered placeholder online. It returns nil after the availability
+// decision is applied (including no-op duplicate/offline or disabled cases).
+func (dm *DeviceProcessor) ApplyDeviceAvailability(friendlyName string, availability devices.AvailabilityType) error {
+	device, err := dm.registrar.LookupByName(friendlyName)
+	if err != nil {
+		return fmt.Errorf("availability device %q: %w", friendlyName, err)
+	}
+	if device == nil {
+		return fmt.Errorf("availability device %q not found", friendlyName)
+	}
+	if device.Provider != "" || device.ConnectionType != "mqtt" || dm.configCache.IsDeviceDisabled(device.Id) {
+		return nil
+	}
+
+	dm.mutex.Lock()
+	entry := dm.deviceServices[device.Id]
+	if entry == nil {
+		entry = &deviceServiceEntry{service: dm.newDeviceService(device)}
+		dm.deviceServices[device.Id] = entry
+	}
+	dm.mutex.Unlock()
+	entry.service.ApplyDeviceAvailability(availability)
+	return nil
+}
+
+// newDeviceService builds one device lifetime service with the processor's shared
+// events, config cache, automation selector and context. Callers serialize creation.
+func (dm *DeviceProcessor) newDeviceService(device *devices.Device) *DeviceLifetimeService {
+	return NewDeviceLifetimeService(device, dm.events, dm.configCache, dm.automationQueries, utils.NewRealClock(), dm.ctx)
+}
+
 // ProviderOffline marks an existing provider generation unavailable and clears
 // queued presentation updates. The caller serializes it on the device lane.
 func (dm *DeviceProcessor) ProviderOffline(id string) error {
@@ -265,7 +301,7 @@ func (dm *DeviceProcessor) routeDeviceEvent(id string, device *devices.Device, e
 		return nil, false
 	}
 	entry := &deviceServiceEntry{
-		service:  NewDeviceLifetimeService(device, dm.events, dm.configCache, dm.automationQueries, utils.NewRealClock(), dm.ctx),
+		service:  dm.newDeviceService(device),
 		creating: true,
 	}
 	dm.deviceServices[id] = entry

@@ -3194,3 +3194,110 @@ func TestHubControllerConnectFailureClosesHistoryWorker(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, reopened.Close())
 }
+
+// Spec 133: Zigbee2MQTT availability is liveness-only. It reaches the device lane,
+// broadcasts/persists availability + last_seen, leaves exposes untouched, and normal
+// state reports plus automation triggers still work afterwards.
+func TestBridgeAvailabilityUpdatesLivenessWithoutTouchingState(t *testing.T) {
+	state := utils_test.CreateEntity("state", "enum", "OFF")
+	device := utils_test.CreateDeviceWithExposes("0xbridgedoor", "Front door sensor", []*devices.Entity{state})
+	device.PowerSource = "battery"
+	h := hubharness.New(t, []*devices.Device{device})
+	updates := make(chan *devices.UpdatePackage, 16)
+	h.EventHub.OnBroadcast(func(event string, data interface{}) {
+		if event != ws.DeviceUpdated {
+			return
+		}
+		if p, ok := data.(*devices.UpdatePackage); ok && p.Id == device.Id {
+			updates <- p
+		}
+	})
+	nextUpdate := func(action string) *devices.UpdatePackage {
+		t.Helper()
+		select {
+		case p := <-updates:
+			return p
+		case <-time.After(hubharness.Timeout):
+			t.Fatalf("timed out waiting for deviceUpdated after %s", action)
+			return nil
+		}
+	}
+	waitStored := func(action string, check func(*devices.Device) bool) *devices.Device {
+		t.Helper()
+		deadline := time.Now().Add(hubharness.Timeout)
+		for {
+			stored, err := h.Store.FindDeviceById(device.Id)
+			if err == nil && stored != nil && check(stored) {
+				return stored
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("stored device did not reflect %s: device=%+v err=%v", action, stored, err)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+
+	// First-ever availability arrives before any state report for this placeholder.
+	h.Paho.Deliver("zigbee2mqtt/Front door sensor/availability", []byte(`{"state":"online"}`))
+	online := nextUpdate("bridge online")
+	require.Equal(t, devices.OnlineAvailability, online.Availability)
+	require.NotEmpty(t, online.LastSeen)
+	require.Empty(t, online.Data)
+	stored := waitStored("bridge online", func(d *devices.Device) bool {
+		return d.GetAvailability() == devices.OnlineAvailability && d.GetLastSeen() == online.LastSeen
+	})
+	expose, ok := stored.GetExpose("state")
+	require.True(t, ok)
+	require.Nil(t, expose.Data.Value(), "availability must not write an expose named state")
+
+	// A real state report still travels the normal path after availability-only startup.
+	h.Deliver(t, "Front door sensor", map[string]any{"state": "ON", "last_seen": "2026-12-20T12:34:56Z"})
+	live := nextUpdate("state report")
+	require.Equal(t, "ON", live.Data["state"])
+	stored = waitStored("state report", func(d *devices.Device) bool {
+		e, ok := d.GetExpose("state")
+		return ok && e.Data.Value() == "ON"
+	})
+	require.Equal(t, "2026-12-20T12:34:56Z", stored.GetLastSeen())
+
+	// Bridge offline takes the device offline without losing values or last_seen.
+	h.Paho.Deliver("zigbee2mqtt/Front door sensor/availability", []byte(`{"state":"offline"}`))
+	offline := nextUpdate("bridge offline")
+	require.Equal(t, devices.OfflineAvailability, offline.Availability)
+	require.Equal(t, "2026-12-20T12:34:56Z", offline.LastSeen)
+	require.Empty(t, offline.Data)
+	stored = waitStored("bridge offline", func(d *devices.Device) bool {
+		return d.GetAvailability() == devices.OfflineAvailability
+	})
+	expose, ok = stored.GetExpose("state")
+	require.True(t, ok)
+	require.Equal(t, "ON", expose.Data.Value())
+	require.Equal(t, "2026-12-20T12:34:56Z", stored.GetLastSeen())
+
+	// Duplicate offline and malformed payloads emit nothing; the next valid online frame
+	// is the next observed update, proving the rejected frames had no effect.
+	h.Paho.Deliver("zigbee2mqtt/Front door sensor/availability", []byte(`{"state":"offline"}`))
+	h.Paho.Deliver("zigbee2mqtt/Front door sensor/availability", []byte(`{"state":"sleeping"}`))
+	h.Paho.Deliver("zigbee2mqtt/Front door sensor/availability", []byte(`{`))
+	h.Paho.Deliver("zigbee2mqtt/Front door sensor/availability", []byte(`{"state":"online"}`))
+	revived := nextUpdate("bridge online after rejected frames")
+	require.Equal(t, devices.OnlineAvailability, revived.Availability)
+	require.NotEmpty(t, revived.LastSeen)
+	require.Empty(t, revived.Data)
+	stored = waitStored("bridge online after rejected frames", func(d *devices.Device) bool {
+		return d.GetAvailability() == devices.OnlineAvailability && d.GetLastSeen() == revived.LastSeen
+	})
+	expose, ok = stored.GetExpose("state")
+	require.True(t, ok)
+	require.Equal(t, "ON", expose.Data.Value())
+
+	// Unknown device availability is dropped at MQTT authority; the valid offline frame
+	// for the known device is the next update and no Ghost device was created.
+	h.Paho.Deliver("zigbee2mqtt/Ghost sensor/availability", []byte(`{"state":"online"}`))
+	h.Paho.Deliver("zigbee2mqtt/Front door sensor/availability", []byte(`{"state":"offline"}`))
+	barrier := nextUpdate("barrier offline")
+	require.Equal(t, devices.OfflineAvailability, barrier.Availability)
+	_, err := h.Store.FindDeviceByFriendlyName("Ghost sensor")
+	require.Error(t, err, "availability must never create a device")
+	require.Error(t, h.Hub.IngestDeviceAvailability("", []byte(`{"state":"online"}`)))
+}

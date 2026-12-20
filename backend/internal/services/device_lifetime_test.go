@@ -1875,3 +1875,246 @@ func TestQuietProviderAvailabilityBelongsToSession(t *testing.T) {
 		t.Fatal("session disconnect did not mark provider offline")
 	}
 }
+
+func TestApplyDeviceAvailabilityOnlineIsLivenessOnly(t *testing.T) {
+	state := utils_test.CreateEntity("state", "enum", "OFF")
+	device := utils_test.CreateDeviceWithExposes("bridge-online", "Door sensor", []*devices.Entity{state})
+	device.SetAvailability(devices.OfflineAvailability)
+	device.SetLastSeen("2026-12-19T20:00:00Z")
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	clock := mocks.NewMockClock(func() time.Time { return now })
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	var updates []*devices.UpdatePackage
+	service := services.NewDeviceLifetimeService(device, &devices.DeviceRequestEvents{
+		OnNewDevice:                 func(*devices.Device) { t.Error("availability created a new-device event") },
+		OnDeviceUpdated:             func(*devices.Device, *devices.UpdatePackage) { t.Error("availability entered the state-update path") },
+		OnDeviceAutomationTriggered: func(*devices.Device, map[string]interface{}) { t.Error("availability triggered automation") },
+		OnDeviceMeasurementsUpdated: func(*devices.Device, map[string]interface{}) { t.Error("availability stored metrics") },
+		OnSpatialTargets:            func(*devices.SpatialFrame) { t.Error("availability emitted spatial targets") },
+		OnDeviceAvailabilityChanged: func(p *devices.UpdatePackage) { updates = append(updates, p) },
+	}, cache, mocks.NewMockAutomationDeviceQuerier(), clock)
+	t.Cleanup(service.Close)
+
+	if !service.ApplyDeviceAvailability(devices.OnlineAvailability) {
+		t.Fatal("online availability did not emit an availability snapshot")
+	}
+	if got := device.GetAvailability(); got != devices.OnlineAvailability {
+		t.Fatalf("availability = %q, want online", got)
+	}
+	wantSeen := now.Format(time.RFC3339)
+	if got := device.GetLastSeen(); got != wantSeen {
+		t.Fatalf("last_seen = %q, want %q", got, wantSeen)
+	}
+	if got := device.Exposes["state"].Data.Value(); got != "OFF" {
+		t.Fatalf("state expose = %v, availability payload must not alter exposes", got)
+	}
+	if len(updates) != 1 {
+		t.Fatalf("availability updates = %d, want 1", len(updates))
+	}
+	update := updates[0]
+	if update.Id != device.Id || update.Availability != devices.OnlineAvailability || update.LastSeen != wantSeen || len(update.Data) != 0 {
+		t.Fatalf("availability snapshot = %+v", update)
+	}
+
+	// A repeated online report is a heartbeat: refresh last_seen and emit again.
+	now = now.Add(45 * time.Second)
+	if !service.ApplyDeviceAvailability(devices.OnlineAvailability) {
+		t.Fatal("online heartbeat did not emit an availability snapshot")
+	}
+	wantSeen = now.Format(time.RFC3339)
+	if got := device.GetLastSeen(); got != wantSeen {
+		t.Fatalf("heartbeat last_seen = %q, want %q", got, wantSeen)
+	}
+	if len(updates) != 2 || updates[1].LastSeen != wantSeen {
+		t.Fatalf("heartbeat snapshots = %+v", updates)
+	}
+	if got := device.Exposes["state"].Data.Value(); got != "OFF" {
+		t.Fatalf("heartbeat changed state expose to %v", got)
+	}
+}
+
+func TestApplyDeviceAvailabilityOfflinePreservesStateAndLastSeen(t *testing.T) {
+	state := utils_test.CreateEntity("state", "enum", "ON")
+	device := utils_test.CreateDeviceWithExposes("bridge-offline", "Door sensor", []*devices.Entity{state})
+	device.SetAvailability(devices.OnlineAvailability)
+	oldSeen := "2026-12-19T20:00:00Z"
+	device.SetLastSeen(oldSeen)
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	clock := mocks.NewMockClock(func() time.Time { return now })
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	var updates []*devices.UpdatePackage
+	service := services.NewDeviceLifetimeService(device, &devices.DeviceRequestEvents{
+		OnDeviceUpdated:             func(*devices.Device, *devices.UpdatePackage) { t.Error("offline entered the state-update path") },
+		OnDeviceAutomationTriggered: func(*devices.Device, map[string]interface{}) { t.Error("offline triggered automation") },
+		OnDeviceMeasurementsUpdated: func(*devices.Device, map[string]interface{}) { t.Error("offline stored metrics") },
+		OnDeviceAvailabilityChanged: func(p *devices.UpdatePackage) { updates = append(updates, p) },
+	}, cache, mocks.NewMockAutomationDeviceQuerier(), clock)
+	t.Cleanup(service.Close)
+
+	if !service.ApplyDeviceAvailability(devices.OfflineAvailability) {
+		t.Fatal("offline availability did not emit an availability snapshot")
+	}
+	if got := device.GetAvailability(); got != devices.OfflineAvailability {
+		t.Fatalf("availability = %q, want offline", got)
+	}
+	if got := device.GetLastSeen(); got != oldSeen {
+		t.Fatalf("last_seen = %q, offline must preserve %q", got, oldSeen)
+	}
+	if got := device.Exposes["state"].Data.Value(); got != "ON" {
+		t.Fatalf("state expose = %v, offline must preserve ON", got)
+	}
+	if len(updates) != 1 {
+		t.Fatalf("availability updates = %d, want 1", len(updates))
+	}
+	if update := updates[0]; update.Availability != devices.OfflineAvailability || update.LastSeen != oldSeen || len(update.Data) != 0 {
+		t.Fatalf("offline snapshot = %+v", update)
+	}
+
+	// Duplicate offline is idempotent and emits no extra snapshot.
+	if service.ApplyDeviceAvailability(devices.OfflineAvailability) {
+		t.Fatal("duplicate offline emitted an availability snapshot")
+	}
+	if len(updates) != 1 {
+		t.Fatalf("duplicate offline updates = %d, want 1", len(updates))
+	}
+
+	// Online again refreshes last_seen and resumes updates.
+	now = now.Add(time.Minute)
+	if !service.ApplyDeviceAvailability(devices.OnlineAvailability) {
+		t.Fatal("online after offline did not emit an availability snapshot")
+	}
+	if got := device.GetLastSeen(); got != now.Format(time.RFC3339) {
+		t.Fatalf("revived last_seen = %q, want %q", got, now.Format(time.RFC3339))
+	}
+	if len(updates) != 2 {
+		t.Fatalf("updates after revival = %d, want 2", len(updates))
+	}
+}
+
+func TestApplyDeviceAvailabilityIgnoresDisabledProviderAndUnknownStates(t *testing.T) {
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	clock := mocks.NewMockClock(func() time.Time { return now })
+	app := settings.NewAppConfig()
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, app, &sync.RWMutex{})
+
+	events := &devices.DeviceRequestEvents{
+		OnDeviceAvailabilityChanged: func(*devices.UpdatePackage) { t.Error("ignored availability emitted a snapshot") },
+	}
+	provider := utils_test.CreateDeviceWithExposes("bridge-provider", "Provider", []*devices.Entity{utils_test.CreateEntity("state", "enum", "OFF")})
+	provider.Provider = "esphome"
+	providerService := services.NewDeviceLifetimeService(provider, events, cache, mocks.NewMockAutomationDeviceQuerier(), clock)
+	t.Cleanup(providerService.Close)
+	if providerService.ApplyDeviceAvailability(devices.OnlineAvailability) {
+		t.Fatal("provider device accepted bridge availability")
+	}
+
+	disabled := utils_test.CreateDeviceWithExposes("bridge-disabled", "Disabled", []*devices.Entity{utils_test.CreateEntity("state", "enum", "OFF")})
+	disabledCfg := settings.NewDeviceConfig(disabled.Id)
+	disabledCfg.Disabled = true
+	app.AddDeviceConfig(disabledCfg)
+	disabledService := services.NewDeviceLifetimeService(disabled, events, cache, mocks.NewMockAutomationDeviceQuerier(), clock)
+	t.Cleanup(disabledService.Close)
+	if disabledService.ApplyDeviceAvailability(devices.OfflineAvailability) {
+		t.Fatal("disabled device accepted bridge availability")
+	}
+
+	unknown := utils_test.CreateDeviceWithExposes("bridge-unknown-state", "Unknown state", []*devices.Entity{utils_test.CreateEntity("state", "enum", "OFF")})
+	unknownService := services.NewDeviceLifetimeService(unknown, events, cache, mocks.NewMockAutomationDeviceQuerier(), clock)
+	t.Cleanup(unknownService.Close)
+	if unknownService.ApplyDeviceAvailability(devices.UnknownAvailability) {
+		t.Fatal("unknown availability state emitted a snapshot")
+	}
+	if got := unknown.GetLastSeen(); got == now.Format(time.RFC3339) {
+		t.Fatal("rejected availability state refreshed last_seen")
+	}
+}
+
+func TestBrokerManagedAvailabilitySuspendsLocalTimeout(t *testing.T) {
+	device := utils_test.CreateDeviceWithExposes("bridge-managed", "Managed", []*devices.Entity{utils_test.CreateEntity("state", "enum", "OFF")})
+	device.SetAvailability(devices.OnlineAvailability)
+	old := time.Now().Add(-48 * time.Hour).Format(time.RFC3339)
+	device.SetLastSeen(old)
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	events := &devices.DeviceRequestEvents{
+		AvailabilityTimeout: 10 * time.Millisecond,
+		OnNewDevice:         func(*devices.Device) {},
+	}
+	callbacks := make(chan devices.AvailabilityType, 8)
+	events.OnDeviceAvailabilityChanged = func(p *devices.UpdatePackage) { callbacks <- p.Availability }
+	service := services.NewDeviceLifetimeService(device, events, cache, mocks.NewMockAutomationDeviceQuerier(), utils.NewRealClock())
+	t.Cleanup(service.Close)
+
+	// Start the unmanaged lifetime and local timeout worker first, then hand liveness to
+	// the bridge; the stopped worker must not mark the device offline afterwards.
+	service.Seed(map[string]interface{}{"last_seen": old})
+	select {
+	case got := <-callbacks:
+		t.Fatalf("unexpected availability callback before broker report: %q", got)
+	default:
+	}
+	if !service.ApplyDeviceAvailability(devices.OnlineAvailability) {
+		t.Fatal("bridge online did not emit an availability snapshot")
+	}
+	if got := <-callbacks; got != devices.OnlineAvailability {
+		t.Fatalf("first callback = %q, want online", got)
+	}
+	device.SetLastSeen(old) // Even with a stale timestamp the bridge now owns timeout.
+	select {
+	case got := <-callbacks:
+		t.Fatalf("broker-managed device was expired locally: %q", got)
+	case <-time.After(1200 * time.Millisecond):
+	}
+	if !device.IsAvailable() {
+		t.Fatal("broker-managed device is no longer online")
+	}
+}
+
+func TestAvailabilityBeforeFirstStateAllowsNormalUpdateAndAutomation(t *testing.T) {
+	state := utils_test.CreateEntity("state", "enum", "OFF")
+	device := utils_test.CreateDeviceWithExposes("bridge-prestate", "Prestate", []*devices.Entity{state})
+	device.SetAvailability(devices.OfflineAvailability)
+	device.SetLastSeen("")
+	now := time.Date(2026, 12, 20, 12, 0, 0, 0, time.UTC)
+	clock := mocks.NewMockClock(func() time.Time { return now })
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	var availabilityUpdates int
+	var liveUpdates int
+	var automations []map[string]interface{}
+	service := services.NewDeviceLifetimeService(device, &devices.DeviceRequestEvents{
+		OnNewDevice:                 func(*devices.Device) { t.Error("availability before state emitted new-device") },
+		OnDeviceAvailabilityChanged: func(*devices.UpdatePackage) { availabilityUpdates++ },
+		OnDeviceUpdated: func(_ *devices.Device, p *devices.UpdatePackage) {
+			liveUpdates++
+			if p.Data["state"] != "ON" {
+				t.Errorf("live data = %v", p.Data)
+			}
+		},
+		OnDeviceAutomationTriggered: func(_ *devices.Device, delta map[string]interface{}) { automations = append(automations, delta) },
+	}, cache, mocks.NewMockAutomationDeviceQuerierWithValues(map[string]bool{device.Id: true}), clock)
+	t.Cleanup(service.Close)
+
+	if !service.ApplyDeviceAvailability(devices.OnlineAvailability) {
+		t.Fatal("pre-state online availability did not emit a snapshot")
+	}
+	if availabilityUpdates != 1 || liveUpdates != 0 || len(automations) != 0 {
+		t.Fatalf("availability callbacks = availability:%d live:%d automations:%d, want 1/0/0", availabilityUpdates, liveUpdates, len(automations))
+	}
+	if device.Exposes["state"].Data.Value() != "OFF" {
+		t.Fatal("availability mutated pre-state expose value")
+	}
+
+	reportSeen := now.Add(2 * time.Minute).Format(time.RFC3339)
+	service.Update(map[string]interface{}{"state": "ON", "last_seen": reportSeen})
+	if device.Exposes["state"].Data.Value() != "ON" {
+		t.Fatal("normal state update after availability was lost")
+	}
+	if liveUpdates != 1 || len(automations) != 1 || automations[0]["state"] != "ON" {
+		t.Fatalf("state update callbacks = live:%d automations:%v, want normal update + one automation", liveUpdates, automations)
+	}
+	if got := device.GetLastSeen(); got != reportSeen {
+		t.Fatalf("state report last_seen = %q, want %q", got, reportSeen)
+	}
+	if got := device.GetAvailability(); got != devices.OnlineAvailability {
+		t.Fatalf("availability after state report = %q, want online", got)
+	}
+}

@@ -288,3 +288,28 @@ func (c *deviceHandler) ProcessPayload(friendlyName string, connType string, pay
 
 	return c.deviceProcessor.CreateOrUpdateDevice(friendlyName, connType, dataMap)
 }
+
+// deviceAvailabilityHandler validates one Zigbee2MQTT per-device availability frame and
+// delegates the liveness decision to the device processor. It never handles state reports.
+type deviceAvailabilityHandler struct {
+	friendlyName    string
+	deviceProcessor *services.DeviceProcessor
+}
+
+func newDeviceAvailabilityHandler(friendlyName string, processor *services.DeviceProcessor) *deviceAvailabilityHandler {
+	return &deviceAvailabilityHandler{friendlyName: friendlyName, deviceProcessor: processor}
+}
+
+func (h *deviceAvailabilityHandler) ProcessPayload(id string, _ string, payload []byte) error {
+	if id != h.friendlyName+"/availability" {
+		return fmt.Errorf("invalid availability topic %s", id)
+	}
+	availability, err := devices.ParseReportedAvailability(payload)
+	if err != nil {
+		return fmt.Errorf("device availability payload: %w", err)
+	}
+	if err := h.deviceProcessor.ApplyDeviceAvailability(h.friendlyName, availability); err != nil {
+		return fmt.Errorf("apply device availability: %w", err)
+	}
+	return nil
+}
