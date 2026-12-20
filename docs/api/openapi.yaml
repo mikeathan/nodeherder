@@ -714,6 +714,55 @@ paths:
           description: Missing `If-Match`
         '503':
           description: Home storage unavailable
+  /api/groups:
+    get:
+      tags: [Hub]
+      summary: Load canonical device groups
+      responses:
+        '200':
+          description: Device groups layout envelope
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceGroupsLayoutEnvelope'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+    put:
+      tags: [Hub]
+      summary: Save canonical device groups and one-group-per-device assignments
+      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin. `If-Match` is required.'
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+        - $ref: '#/components/parameters/IfMatch'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/DeviceGroupsLayout'
+      responses:
+        '200':
+          description: Saved device groups envelope
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeviceGroupsLayoutEnvelope'
+        '400':
+          description: Invalid, oversized, duplicate-name or unknown-device input
+        '403':
+          description: CSRF/origin check failed
+        '409':
+          description: Stale `If-Match`/ETag
+        '428':
+          description: Missing `If-Match`
+        '503':
+          description: Groups storage unavailable
   /ws:
     get:
       tags: [WebSocket]
@@ -2958,6 +3007,51 @@ components:
           type: object
         error:
           type: object
+          properties:
+            code:
+              type: string
+            message:
+              type: string
+    DeviceGroupsLayout:
+      type: object
+      required: [version, revision, etag, groups, assignments]
+      properties:
+        version:
+          type: integer
+          enum: [1]
+        revision:
+          type: integer
+          minimum: 0
+        etag:
+          type: string
+        groups:
+          type: array
+          maxItems: 50
+          items:
+            type: object
+            required: [id, name]
+            properties:
+              id:
+                type: string
+                maxLength: 256
+              name:
+                type: string
+                maxLength: 60
+        assignments:
+          type: object
+          description: Device ID to group ID; ungrouped devices are omitted.
+          additionalProperties:
+            type: string
+    DeviceGroupsLayoutEnvelope:
+      type: object
+      properties:
+        data:
+          oneOf:
+            - $ref: '#/components/schemas/DeviceGroupsLayout'
+            - type: 'null'
+        error:
+          type: object
+          nullable: true
           properties:
             code:
               type: string

@@ -46,6 +46,8 @@ export interface HomeBlock {
   id: string;
   kind: HomeBlockKind;
   name: string;
+  /** Optional canonical group binding for group blocks; cards stay explicit placements. */
+  group_id?: string;
   cards: HomeCard[];
 }
 

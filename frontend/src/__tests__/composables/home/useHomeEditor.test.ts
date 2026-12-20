@@ -2,6 +2,7 @@ import { computed, ref } from 'vue';
 import { useHomeEditor } from '@/composables/home/useHomeEditor';
 import { confirm } from '@/composables/useConfirm';
 import type { HomeLayout } from '@/types/home';
+import type { DeviceGroupsLayout } from '@/types/groups';
 
 jest.mock('@/composables/useConfirm', () => ({ confirm: jest.fn() }));
 const confirmation = confirm as jest.MockedFunction<typeof confirm>;
@@ -66,6 +67,141 @@ test('cancelled deletion performs no save; confirmed deletion removes placements
   await editor.removeArea(accepted.value.blocks[0]);
   expect(save.mock.calls[0][0].blocks.map((block) => block.id)).toEqual(['garden']);
   expect(accepted.value.blocks).toHaveLength(2);
+});
+
+test('new Home areas create canonical groups and bound renames/deletes keep groups', async () => {
+  const accepted = ref<HomeLayout>({ version: 1, revision: 1, etag: 'one', blocks: [] });
+  const groupsLayout = ref<DeviceGroupsLayout>({
+    version: 1,
+    revision: 1,
+    etag: 'groups',
+    groups: [],
+    assignments: {},
+  });
+  const saveHome = jest.fn<Promise<boolean>, [HomeLayout]>().mockImplementation(async (proposal) => {
+    accepted.value = proposal;
+    return true;
+  });
+  const saveGroups = jest.fn<Promise<boolean>, [DeviceGroupsLayout]>().mockImplementation(async (proposal) => {
+    groupsLayout.value = proposal;
+    accepted.value = {
+      ...accepted.value,
+      blocks: accepted.value.blocks.map((block) => {
+        const group = proposal.groups.find((entry) => entry.id === block.group_id);
+        return group ? { ...block, name: group.name } : block;
+      }),
+    };
+    return true;
+  });
+  const editor = useHomeEditor(
+    { layout: computed(() => accepted.value), save: saveHome },
+    ref(false),
+    { layout: groupsLayout, save: saveGroups, load: async () => true }
+  );
+  editor.createArea();
+  await editor.saveAreaName('Study');
+  const created = accepted.value.blocks[0];
+  expect(created).toMatchObject({ kind: 'group', name: 'Study' });
+  expect(created.group_id).toBe(groupsLayout.value.groups[0].id);
+  expect(saveGroups).toHaveBeenCalledTimes(1);
+
+  editor.renameArea(created);
+  await editor.saveAreaName('Office');
+  expect(groupsLayout.value.groups[0].name).toBe('Office');
+  expect(accepted.value.blocks[0].name).toBe('Office');
+  expect(saveHome).toHaveBeenCalledTimes(1);
+
+  confirmation.mockResolvedValueOnce(true);
+  await editor.removeArea(accepted.value.blocks[0]);
+  expect(accepted.value.blocks).toHaveLength(0);
+  expect(groupsLayout.value.groups).toHaveLength(1);
+});
+
+test('group save failures surface in the area dialog and lazy loads revalidate names', async () => {
+  const accepted = ref<HomeLayout>({ version: 1, revision: 1, etag: 'one', blocks: [] });
+  const groupsLayout = ref<DeviceGroupsLayout | null>({
+    version: 1,
+    revision: 1,
+    etag: 'groups',
+    groups: [{ id: 'existing', name: 'Existing' }],
+    assignments: {},
+  });
+  const groupsError = ref<string | null>(null);
+  const saveGroups = jest.fn<Promise<boolean>, [DeviceGroupsLayout]>().mockImplementation(async () => {
+    groupsError.value = 'Groups changed in another session.';
+    return false;
+  });
+  const saveHome = jest.fn<Promise<boolean>, [HomeLayout]>().mockResolvedValue(true);
+  const load = jest.fn(async () => true);
+  const editor = useHomeEditor(
+    { layout: computed(() => accepted.value), save: saveHome },
+    ref(false),
+    { layout: groupsLayout, error: groupsError, save: saveGroups, load }
+  );
+  editor.createArea();
+  await editor.saveAreaName('Existing');
+  expect(saveGroups).not.toHaveBeenCalled();
+  expect(editor.areaDialogOpen.value).toBe(true);
+  expect(editor.areaError.value).toBe('A group already has this name.');
+
+  groupsLayout.value = null;
+  load.mockImplementation(async () => {
+    groupsLayout.value = {
+      version: 1,
+      revision: 1,
+      etag: 'groups',
+      groups: [{ id: 'existing', name: 'Existing' }],
+      assignments: {},
+    };
+    return true;
+  });
+  await editor.saveAreaName('Existing');
+  expect(saveGroups).not.toHaveBeenCalled();
+  expect(editor.areaError.value).toBe('A group already has this name.');
+
+  await editor.saveAreaName('Kitchen');
+  expect(saveGroups).toHaveBeenCalledTimes(1);
+  expect(editor.areaDialogOpen.value).toBe(true);
+  expect(editor.areaError.value).toBe('Groups changed in another session.');
+  expect(saveHome).not.toHaveBeenCalled();
+});
+
+test('retrying Home area creation after a Home save failure applies a changed group name', async () => {
+  const accepted = ref<HomeLayout>({ version: 1, revision: 1, etag: 'one', blocks: [] });
+  const groupsLayout = ref<DeviceGroupsLayout>({
+    version: 1,
+    revision: 0,
+    etag: 'groups',
+    groups: [],
+    assignments: {},
+  });
+  const saveGroups = jest.fn<Promise<boolean>, [DeviceGroupsLayout]>().mockImplementation(async (proposal) => {
+    groupsLayout.value = { ...proposal, revision: proposal.revision + 1 };
+    return true;
+  });
+  const saveHome = jest
+    .fn<Promise<boolean>, [HomeLayout]>()
+    .mockResolvedValueOnce(false)
+    .mockImplementationOnce(async (proposal) => {
+      accepted.value = proposal;
+      return true;
+    });
+  const editor = useHomeEditor(
+    { layout: computed(() => accepted.value), save: saveHome },
+    ref(false),
+    { layout: groupsLayout, save: saveGroups, load: async () => true }
+  );
+  editor.createArea();
+  await editor.saveAreaName('Study');
+  expect(editor.areaDialogOpen.value).toBe(true);
+  expect(groupsLayout.value.groups).toHaveLength(1);
+  const groupId = groupsLayout.value.groups[0].id;
+
+  await editor.saveAreaName('Office');
+  expect(saveGroups).toHaveBeenCalledTimes(2);
+  expect(groupsLayout.value.groups).toEqual([{ id: groupId, name: 'Office' }]);
+  expect(saveHome.mock.calls[1][0].blocks[0]).toMatchObject({ name: 'Office', group_id: groupId });
+  expect(editor.areaDialogOpen.value).toBe(false);
 });
 
 test('standalone deletion requires confirmation and keeps source data untouched', async () => {

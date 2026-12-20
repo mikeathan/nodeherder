@@ -9,6 +9,7 @@
   import { useHomeEditor } from '@/composables/home/useHomeEditor';
   import { useHomeLayoutFiles } from '@/composables/home/useHomeLayoutFiles';
   import { useHomeGrid } from '@/composables/home/useHomeGrid';
+  import { useDeviceGroups } from '@/composables/useDeviceGroups';
   import { useHub } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
   import { useHubTimezone } from '@/composables/useHubTimezone';
@@ -27,6 +28,7 @@
   import HomeStandaloneCard from './HomeStandaloneCard.vue';
   import HomeAttention from './HomeAttention.vue';
   import DevicesLens from './DevicesLens.vue';
+  import DeviceGroupsDialog from '@/components/groups/DeviceGroupsDialog.vue';
 
   type HomeLens = 'rooms' | 'devices' | 'attention';
 
@@ -40,10 +42,13 @@
   const router = useRouter();
   const editing = ref(false);
   const home = useHomeLayout({ pauseRefresh: editing });
-  const editor = useHomeEditor(home, editing);
+  const deviceGroups = useDeviceGroups();
+  const editor = useHomeEditor(home, editing, deviceGroups);
   const files = useHomeLayoutFiles(home);
+  const groupsOpen = ref(false);
   const { layout, sources, busy, loading, writable, error, sourceError } = home;
-  const { areaDialogOpen, areaToRename, addDialog, addDestination, cardToMove } = editor;
+  const editorBusy = computed(() => busy.value || deviceGroups.busy.value);
+  const { areaDialogOpen, areaError, areaToRename, addDialog, addDestination, cardToMove } = editor;
   const { initialized, devices, isDeviceDisabled } = useHub();
   const now = useNow();
   const { timezone } = useHubTimezone();
@@ -105,6 +110,7 @@
       delete query.q;
       delete query.protocol;
       delete query.power;
+      delete query.group;
     }
     if (query.lens !== route.query.lens) await router.replace({ query });
     if (next === 'attention') {
@@ -152,10 +158,11 @@
   <div class="nh-home" :class="{ 'is-editing': editing && lens === 'rooms' }">
     <UiPageHeader title="Home" :subtitle="subtitle">
       <template #actions>
+        <UiButton v-if="!editing" icon="groups" @click="groupsOpen = true">Groups</UiButton>
         <UiButton v-if="!editing" icon="panel" :to="panelLink">Panel mode</UiButton>
         <template v-if="lens === 'rooms'">
           <template v-if="editing">
-            <UiButton icon="add" :disabled="busy" @click="editor.createArea">New area</UiButton>
+            <UiButton icon="add" :disabled="editorBusy" @click="editor.createArea">New area</UiButton>
             <UiButton icon="export" :disabled="busy" @click="files.exportLayout">Export</UiButton>
             <UiButton icon="import" :disabled="busy || files.importing.value" @click="chooseImportFile">Import</UiButton>
             <UiButton variant="primary" icon="check" :disabled="busy" @click="editor.finish">Done</UiButton>
@@ -274,7 +281,8 @@
       v-else-if="lens === 'devices'"
       id="home-devices-panel"
       role="tabpanel"
-      aria-labelledby="home-lens-devices" />
+      aria-labelledby="home-lens-devices"
+      @manage-groups="groupsOpen = true" />
     <HomeAttention
       v-else
       id="home-attention-panel"
@@ -286,7 +294,8 @@
     <AreaNameDialog
       :open="areaDialogOpen"
       :current="areaToRename?.name"
-      :busy="busy"
+      :busy="editorBusy"
+      :server-error="areaError"
       :validate="editor.validateAreaName"
       @close="editor.closeArea"
       @save="editor.saveAreaName" />
@@ -306,6 +315,7 @@
       :busy="busy"
       @close="editor.closeMoveCard"
       @save="editor.saveCardMove" />
+    <DeviceGroupsDialog :open="groupsOpen" @close="groupsOpen = false" />
   </div>
 </template>
 

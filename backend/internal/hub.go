@@ -78,6 +78,9 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	homeLayout := api.NewHomeLayoutHandler(store.AppConfig(), store, homeSources)
 	router.GET("/api/home/layout", homeLayout)
 	router.PUT("/api/home/layout", homeLayout)
+	deviceGroups := api.NewDeviceGroupsHandler(store.AppConfig(), store)
+	router.GET("/api/groups", deviceGroups)
+	router.PUT("/api/groups", deviceGroups)
 
 	// websocket routing
 	router.GET("/ws", api.NewWsHandler(ws))

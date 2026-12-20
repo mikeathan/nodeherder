@@ -63,6 +63,9 @@ func TestHomeValidationRejectsAmbiguityAndAliasing(t *testing.T) {
 		"case duplicate names": func(l *settings.HomeLayout) {
 			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "second", Kind: "group", Name: "test area 2", Cards: []settings.HomeCard{}})
 		},
+		"derived group id collision": func(l *settings.HomeLayout) {
+			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "second", Kind: "group", Name: "Second", GroupID: l.Blocks[0].ID, Cards: []settings.HomeCard{}})
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

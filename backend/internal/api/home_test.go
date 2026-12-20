@@ -136,6 +136,47 @@ func TestHomeAPIMalformedBodiesAndAcceptedMissingSources(t *testing.T) {
 	}
 }
 
+func TestHomeAPIBoundGroupNormalisesNameAndRejectsMissingGroup(t *testing.T) {
+	router, cache, token, _ := homeAPIFixture(t)
+	groups, err := cache.LoadDeviceGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups.Groups = []settings.DeviceGroupEntry{{ID: "attic", Name: "Attic"}}
+	groups.Assignments = map[string]string{}
+	if _, err := cache.SaveDeviceGroups(groups, groups.ETag); err != nil {
+		t.Fatal(err)
+	}
+	home, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposal := home.Clone()
+	proposal.Blocks = []settings.HomeBlock{{
+		ID:      "home-attic",
+		Kind:    "group",
+		Name:    "Stale group name",
+		GroupID: "attic",
+		Cards:   []settings.HomeCard{},
+	}}
+	body, _ := json.Marshal(proposal)
+	saved := integrationRequest(router, "PUT", "/api/home/layout", token, false, string(body), map[string]string{"If-Match": home.ETag})
+	if saved.Code != 200 {
+		t.Fatal("bound Home block rejected", saved.Code, saved.Body.String())
+	}
+	accepted, _ := cache.LoadHomeLayout()
+	if accepted.Blocks[0].Name != "Attic" || accepted.Blocks[0].GroupID != "attic" {
+		t.Fatalf("Home block not normalised from canonical group: %+v", accepted.Blocks[0])
+	}
+	proposal = accepted.Clone()
+	proposal.Blocks[0].GroupID = "missing"
+	body, _ = json.Marshal(proposal)
+	got := integrationRequest(router, "PUT", "/api/home/layout", token, false, string(body), map[string]string{"If-Match": accepted.ETag})
+	if got.Code != 400 {
+		t.Fatal("unknown group binding accepted", got.Code, got.Body.String())
+	}
+}
+
 func TestHomeIntegrationSourceIdentity(t *testing.T) {
 	instances := []integrations.InstanceDTO{{ID: "external", Sources: []model.SourceReference{{Kind: "sample_capability", ResourceID: "reading", ServiceID: "channel"}}}}
 	card := settings.HomeCard{Kind: "sample_capability", InstanceID: "external", ResourceID: "reading", ServiceID: "channel"}

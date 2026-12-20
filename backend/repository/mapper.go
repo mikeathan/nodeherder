@@ -19,7 +19,27 @@ func NewDeviceIdMapper(deviceRepo devices.Repository) *DeviceIdMapper {
 	}
 }
 
+// Configure rebuilds the in-memory friendly-name map from current repository state.
+// Bridge metadata is authoritative: only devices in the bridge list (plus provider
+// identities) are mapped, so a device removed from the bridge cannot be re-accepted from
+// a stale stored snapshot. Provider identities survive bridge refresh and process restart,
+// while Zigbee/bridge mappings take precedence if an invalid historical name collision
+// exists. Errors are logged and leave the current map unchanged; a nil repository is a no-op.
 func (s *DeviceIdMapper) Configure() {
+	s.rebuild(false)
+}
+
+// SeedPersistedDevices seeds the in-memory mapper from persisted MQTT devices before the first
+// retained bridge/devices frame arrives after a restart. StoreBridgeInfoList subsequently calls
+// Configure so bridge metadata owns removal/rename decisions for the rest of the session.
+func (s *DeviceIdMapper) SeedPersistedDevices() {
+	s.rebuild(true)
+}
+
+func (s *DeviceIdMapper) rebuild(includePersistedMQTT bool) {
+	if s == nil || s.deviceRepo == nil {
+		return
+	}
 	bridgeInfoList, err := s.deviceRepo.AllBridgeInfo()
 	if err != nil {
 		utils.LogErrorf("Error loading bridgeInfoList %s", err.Error())
@@ -30,38 +50,49 @@ func (s *DeviceIdMapper) Configure() {
 		utils.LogErrorf("Error loading devices for IdMapper: %s", err.Error())
 		return
 	}
-	// clean up
-	s.mutex.Lock()
-	defer s.mutex.Unlock()
-	for name, id := range s.deviceIdMapper {
-		var found = false
-		for _, device := range bridgeInfoList {
-			if device.IeeeAddress == id && device.FriendlyName == name {
-				found = true
-				break
-			}
-		}
 
-		if !found {
-			utils.LogDebugf("Removing %s from IdMapper", name)
-			delete(s.deviceIdMapper, name)
-		}
-	}
-
-	// setup
+	next := make(map[string]string, len(bridgeInfoList)+len(registered))
+	bridgedIDs := make(map[string]struct{}, len(bridgeInfoList))
 	for _, device := range bridgeInfoList {
-		s.deviceIdMapper[device.FriendlyName] = device.IeeeAddress
+		if device == nil || device.FriendlyName == "" {
+			continue
+		}
+		next[device.FriendlyName] = device.IeeeAddress
+		bridgedIDs[device.IeeeAddress] = struct{}{}
 	}
-	// Provider identities survive bridge refresh and process restart; Zigbee
-	// mappings take precedence if an invalid historical name collision exists.
-	for _, device := range registered {
-		name := device.GetFriendlyName()
-		if device.Provider != "" && name != "" {
-			if _, exists := s.deviceIdMapper[name]; !exists {
-				s.deviceIdMapper[name] = device.Id
+	if includePersistedMQTT {
+		for _, device := range registered {
+			if device == nil || device.Provider != "" || device.ConnectionType != "mqtt" {
+				continue
+			}
+			name := device.GetFriendlyName()
+			if name == "" {
+				continue
+			}
+			if _, bridged := bridgedIDs[device.Id]; bridged {
+				continue
+			}
+			if _, exists := next[name]; !exists {
+				next[name] = device.Id
 			}
 		}
 	}
+	for _, device := range registered {
+		if device == nil || device.Provider == "" {
+			continue
+		}
+		name := device.GetFriendlyName()
+		if name == "" {
+			continue
+		}
+		if _, exists := next[name]; !exists {
+			next[name] = device.Id
+		}
+	}
+
+	s.mutex.Lock()
+	s.deviceIdMapper = next
+	s.mutex.Unlock()
 }
 
 // LookupFriendlyName returns the mapped identity for a registered friendly name without

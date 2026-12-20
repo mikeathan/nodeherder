@@ -6,6 +6,7 @@ import type { ConnectionsState } from '@/store/modules/integrations';
 import type { HomeLayout } from '@/types/home';
 import type { DashboardGroups } from '@/types/settings.type';
 import { HomeError } from '@/services/home';
+import { GroupsError } from '@/services/groups';
 import { ConnectionError } from '@/services/integrations.service';
 import { legacyHome } from '@/domain/home/compatibility';
 import { homeIntegrationSources, type HomeSourcePresentation } from '@/domain/home/cards';
@@ -47,7 +48,9 @@ export function useHomeLayout(options: HomeLayoutOptions = {}) {
   async function reportFailure(cause: unknown, destination: Ref<string | null>) {
     if (!isActive()) return;
     if (cause instanceof Error && cause.name === 'AbortError') return;
-    const unauthorized = (cause instanceof HomeError || cause instanceof ConnectionError) && cause.status === 401;
+    const unauthorized =
+      (cause instanceof HomeError || cause instanceof GroupsError || cause instanceof ConnectionError) &&
+      cause.status === 401;
     if (unauthorized) {
       store.commit('auth/logout');
       await router.replace({ name: RouteName.Login });
@@ -62,13 +65,15 @@ export function useHomeLayout(options: HomeLayoutOptions = {}) {
     loading.value = true;
     error.value = null;
     sourceError.value = null;
-    const [layoutResult, sourceResult] = await Promise.allSettled([
+    const [layoutResult, sourceResult, groupsResult] = await Promise.allSettled([
       store.dispatch('home/read', controller.signal),
       store.dispatch('integrations/readInstances', controller.signal),
+      store.dispatch('groups/read', controller.signal),
     ]);
     if (!isActive()) return;
     if (layoutResult.status === 'rejected') await reportFailure(layoutResult.reason, error);
     if (sourceResult.status === 'rejected') await reportFailure(sourceResult.reason, sourceError);
+    if (groupsResult.status === 'rejected') await reportFailure(groupsResult.reason, error);
     loading.value = false;
   }
 

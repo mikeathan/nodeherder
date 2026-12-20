@@ -22,12 +22,15 @@ type HomeLayout struct {
 }
 
 // HomeBlock is an ordered group, or one standalone card. ID survives group renames; Name is
-// presentation only. Card blocks have an empty name and exactly one member.
+// presentation only. GroupID optionally binds a group block to the canonical device group whose
+// name it mirrors; cards remain explicit curated placements regardless of membership. Card blocks
+// have an empty name, no GroupID and exactly one member.
 type HomeBlock struct {
-	ID    string     `json:"id"`
-	Kind  string     `json:"kind"`
-	Name  string     `json:"name"`
-	Cards []HomeCard `json:"cards"`
+	ID      string     `json:"id"`
+	Kind    string     `json:"kind"`
+	Name    string     `json:"name"`
+	GroupID string     `json:"group_id,omitempty"`
+	Cards   []HomeCard `json:"cards"`
 }
 
 // HomeCard identifies one placement, independently of its source's current value or list order.
@@ -67,7 +70,7 @@ func (layout HomeLayout) Validate() error {
 	if layout.Version != 1 || layout.Blocks == nil || len(layout.Blocks) > 50 {
 		return invalidHome()
 	}
-	blocks, cards, names := map[string]bool{}, map[string]bool{}, map[string]bool{}
+	blocks, cards, names, groupBindings := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, block := range layout.Blocks {
 		if !homeIdentifier(block.ID) || blocks[block.ID] || block.Cards == nil {
 			return invalidHome()
@@ -81,8 +84,21 @@ func (layout HomeLayout) Validate() error {
 				return invalidHome()
 			}
 			names[key] = true
+			binding := block.ID
+			if block.GroupID != "" {
+				if !homeIdentifier(block.GroupID) {
+					return invalidHome()
+				}
+				binding = block.GroupID
+			}
+			// Derived canonical IDs (explicit binding or block ID fallback) must be unique so
+			// migration/group validation can never be bricked by a colliding Home layout.
+			if groupBindings[binding] {
+				return invalidHome()
+			}
+			groupBindings[binding] = true
 		case "card":
-			if block.Name != "" || len(block.Cards) != 1 {
+			if block.Name != "" || block.GroupID != "" || len(block.Cards) != 1 {
 				return invalidHome()
 			}
 		default:

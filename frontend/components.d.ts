@@ -66,6 +66,7 @@ declare module 'vue' {
     DeviceConfigurationSettings: typeof import('./src/components/settings/DeviceConfigurationSettings.vue')['default']
     DeviceDefaultsSection: typeof import('./src/components/hub/settings/DeviceDefaultsSection.vue')['default']
     DeviceFilterBar: typeof import('./src/components/entity/DeviceFilterBar.vue')['default']
+    DeviceGroupsDialog: typeof import('./src/components/groups/DeviceGroupsDialog.vue')['default']
     DeviceHistory: typeof import('./src/components/device/DeviceHistory.vue')['default']
     DeviceMetrics: typeof import('./src/components/device/DeviceMetrics.vue')['default']
     DevicePage: typeof import('./src/components/device/DevicePage.vue')['default']

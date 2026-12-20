@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 136 spec directories on 2026-12-20.
+Generated from 138 spec directories on 2026-12-20.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -145,6 +145,8 @@ Generated from 136 spec directories on 2026-12-20.
 | 136 | [Global search and command palette](136-global-search-command-palette/spec.md) | Implemented (local checks; maintainer review pending) |
 | 137 | [Zigbee mesh network map and diagnostics](137-zigbee-mesh-network-map/spec.md) | Implemented (local checks; maintainer review pending) |
 | 138 | [Browser log stream follows the hub log level](138-browser-log-stream-level/spec.md) | Implemented (local checks; maintainer review pending) |
+| 139 | [Restored device liveness authority and card header layout](139-liveness-authority-and-card-header/spec.md) | Implemented (local checks; maintainer review pending) |
+| 140 | [Device groups for filtering and reusable room/group views](140-device-groups/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

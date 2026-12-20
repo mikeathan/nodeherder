@@ -82,6 +82,8 @@ export type DeviceFilters = {
   query: string;
   protocol: 'all' | string;
   power: 'all' | 'battery' | 'mains';
+  /** Canonical group ID, `'all'`, or `'ungrouped'`. */
+  group: string;
   status:
     | 'all'
     | 'online'
@@ -95,19 +97,28 @@ export type DeviceFilters = {
     | 'attention';
 };
 export type DeviceSortKey = 'name' | 'signal' | 'battery' | 'lastSeen';
-export const DEFAULT_FILTERS: DeviceFilters = { query: '', protocol: 'all', power: 'all', status: 'all' };
+export const DEFAULT_FILTERS: DeviceFilters = { query: '', protocol: 'all', power: 'all', group: 'all', status: 'all' };
 
+/**
+ * Filter devices by search, protocol, power, canonical group and presentation status.
+ * `groupOf` returns the accepted group ID for one device, or `''` when ungrouped.
+ */
 export function filterDevices(
   devices: Device[],
   f: DeviceFilters,
   isDisabled: (d: Device) => boolean,
-  now: number = Date.now()
+  now: number = Date.now(),
+  groupOf: (deviceId: string) => string = () => ''
 ): Device[] {
   const q = f.query.trim().toLowerCase();
   return devices.filter((d) => {
     if (q && !`${d.friendly_name} ${d.id} ${d.description ?? ''}`.toLowerCase().includes(q)) return false;
     if (f.protocol !== 'all' && d.connection_type !== f.protocol) return false;
     if (f.power !== 'all' && (f.power === 'battery') !== isBatteryPowered(d)) return false;
+    if (f.group !== 'all') {
+      const assigned = groupOf(d.id);
+      if (f.group === 'ungrouped' ? assigned !== '' : assigned !== f.group) return false;
+    }
     if (f.status !== 'all') {
       const presentation = presentationStatus(d, isDisabled(d), now);
       if (f.status === 'attention') {

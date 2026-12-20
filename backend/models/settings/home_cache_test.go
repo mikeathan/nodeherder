@@ -143,6 +143,116 @@ func TestHomeCacheLegacyEditsHaveOnePlacementAuthority(t *testing.T) {
 	}
 }
 
+func TestDeviceGroupsMigrationFreezesOnFirstHomeSave(t *testing.T) {
+	cache, _ := homeCache(t)
+	initialGroups, err := cache.LoadDeviceGroups()
+	if err != nil || len(initialGroups.Groups) != 1 || initialGroups.Assignments["device"] != initialGroups.Groups[0].ID {
+		t.Fatalf("initial migration = %+v, %v", initialGroups, err)
+	}
+	home, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	pruned := home.Clone()
+	pruned.Blocks[0].Cards = pruned.Blocks[0].Cards[:1]
+	saved, err := cache.SaveHomeLayout(pruned, home.ETag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	afterPrune, err := cache.LoadDeviceGroups()
+	if err != nil || afterPrune.Assignments["device"] != initialGroups.Groups[0].ID || len(afterPrune.Groups) != 1 {
+		t.Fatalf("Home card edit rewrote migrated group allocation: %+v, %v", afterPrune, err)
+	}
+	cleared := saved.Clone()
+	cleared.Blocks = []settings.HomeBlock{}
+	if _, err := cache.SaveHomeLayout(cleared, saved.ETag); err != nil {
+		t.Fatal(err)
+	}
+	afterAreaDelete, err := cache.LoadDeviceGroups()
+	if err != nil || len(afterAreaDelete.Groups) != 1 || afterAreaDelete.Groups[0].ID != initialGroups.Groups[0].ID ||
+		afterAreaDelete.Assignments["device"] != initialGroups.Groups[0].ID {
+		t.Fatalf("deleting Home area erased canonical group: %+v, %v", afterAreaDelete, err)
+	}
+}
+
+func TestLegacyRenameBoundHomeAreaRenamesCanonicalGroup(t *testing.T) {
+	cache, _ := homeCache(t)
+	group, err := cache.RenameDashboardGroup("Test Area 2", "Lounge")
+	if err != nil || group == nil || group.Name != "Lounge" {
+		t.Fatalf("bound legacy rename = %+v, %v", group, err)
+	}
+	groups, err := cache.LoadDeviceGroups()
+	if err != nil || len(groups.Groups) != 1 || groups.Groups[0].Name != "Lounge" {
+		t.Fatalf("canonical group not renamed: %+v, %v", groups, err)
+	}
+	home, err := cache.LoadHomeLayout()
+	if err != nil || len(home.Blocks) != 1 || home.Blocks[0].Name != "Lounge" {
+		t.Fatalf("Home block not synchronised: %+v, %v", home, err)
+	}
+}
+
+func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
+	cache, repo := homeCache(t)
+	initial, err := cache.LoadDeviceGroups()
+	if err != nil || repo.writes != 0 {
+		t.Fatal("groups GET must not persist migration", err, repo.writes)
+	}
+	if len(initial.Groups) != 1 || initial.Groups[0].Name != "Test Area 2" || initial.Assignments["device"] != initial.Groups[0].ID {
+		t.Fatalf("migration = %+v", initial)
+	}
+
+	renamed := initial.Clone()
+	renamed.Groups[0].Name = "Attic"
+	repo.fail = true
+	if _, err := cache.SaveDeviceGroups(renamed, initial.ETag); err == nil {
+		t.Fatal("failed group save accepted")
+	}
+	unchanged, _ := cache.LoadDeviceGroups()
+	if unchanged.ETag != initial.ETag {
+		t.Fatal("failed group save published partial state")
+	}
+	repo.fail = false
+	saved, err := cache.SaveDeviceGroups(renamed, initial.ETag)
+	if err != nil || saved.Revision != 1 || repo.config.DeviceGroups == nil {
+		t.Fatal(saved, err)
+	}
+	bound, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bound.Blocks[0].Name != "Attic" || bound.Blocks[0].GroupID != initial.Groups[0].ID || len(bound.Blocks[0].Cards) != 2 {
+		t.Fatalf("Home binding not synchronised: %+v", bound.Blocks[0])
+	}
+	if _, err := cache.SaveDeviceGroups(initial, initial.ETag); err == nil {
+		t.Fatal("stale groups overwrote accepted state")
+	}
+	if _, err := cache.SaveDeviceGroups(initial, ""); err == nil {
+		t.Fatal("missing groups revision accepted")
+	}
+
+	deleted := settings.DeviceGroupsLayout{
+		Version:     saved.Version,
+		Revision:    saved.Revision,
+		Groups:      []settings.DeviceGroupEntry{},
+		Assignments: map[string]string{},
+	}
+	if _, err := cache.SaveDeviceGroups(deleted, saved.ETag); err != nil {
+		t.Fatal(err)
+	}
+	afterDelete, _ := cache.LoadHomeLayout()
+	if afterDelete.Blocks[0].GroupID != "" || afterDelete.Blocks[0].Name != "Attic" || len(afterDelete.Blocks[0].Cards) != 2 {
+		t.Fatalf("deleting group did not preserve Home cards: %+v", afterDelete.Blocks[0])
+	}
+	public, err := cache.LoadAppConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	encoded, _ := json.Marshal(public)
+	if bytes.Contains(encoded, []byte("deviceGroups")) || bytes.Contains(encoded, []byte("assignments")) {
+		t.Fatal("private groups leaked through public configuration", string(encoded))
+	}
+}
+
 func TestHomeCacheConcurrentSavesConflictAndRestartPersists(t *testing.T) {
 	cache, _ := homeCache(t)
 	layout, _ := cache.LoadHomeLayout()

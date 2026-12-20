@@ -1,0 +1,151 @@
+import { test, expect, signIn, waitForContentReady, HUB_API } from './support/fixtures';
+import { APP_ORIGIN } from './support/ports';
+import { MOCK } from './support/mock';
+
+const groupSelect = (page: import('@playwright/test').Page) => page.getByRole('combobox', { name: 'Group' });
+const openGroups = async (page: import('@playwright/test').Page) => {
+  const dialog = page.getByRole('dialog', { name: 'Groups' });
+  await page.locator('.nh-lens-tools').getByRole('button', { name: 'Groups', exact: true }).click();
+  await expect(dialog).toBeVisible();
+  return dialog;
+};
+
+test('Devices group filter narrows cards and keeps the selection across reload', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  await expect(page.locator('.nh-dcard').first()).toBeVisible();
+  await expect(groupSelect(page).locator('option', { hasText: 'Test Area 2' })).toHaveCount(1);
+
+  await groupSelect(page).selectOption({ label: 'Test Area 2' });
+  await expect(page).toHaveURL(/group=/);
+  await expect(page.locator('.nh-dcard')).toHaveCount(2);
+  await expect(page.locator('.nh-dcard[data-device="0x000000000000000f"]')).toBeVisible();
+  await expect(page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`)).toHaveCount(0);
+
+  await page.reload();
+  await waitForContentReady(page);
+  await expect(groupSelect(page).locator('option:checked')).toHaveText('Test Area 2');
+  await expect(page.locator('.nh-dcard')).toHaveCount(2);
+
+  await groupSelect(page).selectOption({ label: 'Ungrouped' });
+  await expect(page.locator('.nh-dcard')).toHaveCount(7);
+  await groupSelect(page).selectOption({ label: 'All groups' });
+  await expect(page.locator('.nh-dcard')).toHaveCount(13);
+});
+
+test('mock Home API rejects an unknown group binding', async ({ page }) => {
+  await signIn(page, '/groupdashboard');
+  const current = (await (await page.request.get(`${HUB_API}/home/layout`)).json()).data;
+  const response = await page.request.put(`${HUB_API}/home/layout`, {
+    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
+    data: {
+      ...current,
+      blocks: [{ id: 'test-group', kind: 'group', name: 'Test', group_id: 'missing', cards: [] }],
+    },
+  });
+  expect(response.status()).toBe(400);
+});
+
+test('stale group deep link falls back to All groups instead of an empty filtered list', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices&group=missing-group');
+  await expect(page.locator('.nh-dcard').first()).toBeVisible();
+  await expect(groupSelect(page).locator('option:checked')).toHaveText('All groups');
+  await expect(page.locator('.nh-dcard')).toHaveCount(13);
+  await expect(page).not.toHaveURL(/group=/);
+});
+
+test('Groups dialog creates, assigns, renames and deletes groups without auto-adding Home areas', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  await expect(page.locator('.nh-dcard').first()).toBeVisible();
+  const dialog = await openGroups(page);
+
+  await dialog.getByRole('button', { name: /New group/ }).click();
+  await dialog.getByLabel('New group name').fill('Attic');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Attic' })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Attic/ })).toContainText('0');
+
+  await dialog.getByRole('button', { name: /All devices/ }).click();
+  await dialog.getByLabel('Search devices').fill('smoke');
+  const smokeRow = dialog.locator(`.nh-groups-device[data-device="${MOCK.smokeAlarm.id}"]`);
+  await expect(smokeRow).toBeVisible();
+  const smokeGroup = smokeRow.getByLabel(`Group for ${MOCK.smokeAlarm.name}`);
+  await smokeGroup.selectOption({ label: 'Attic' });
+  await expect(smokeGroup.locator('option:checked')).toHaveText('Attic');
+
+  await dialog.getByRole('button', { name: /Attic/ }).click();
+  await expect(dialog.locator(`.nh-groups-device[data-device="${MOCK.smokeAlarm.id}"]`)).toBeVisible();
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await dialog.getByLabel('Group name').fill('Loft');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Loft' })).toBeVisible();
+
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(dialog).toBeHidden();
+  await groupSelect(page).selectOption({ label: 'Loft' });
+  await expect(page.locator('.nh-dcard')).toHaveCount(1);
+  await expect(page.locator(`.nh-dcard[data-device="${MOCK.smokeAlarm.id}"]`)).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Rooms' }).click();
+  await expect(page.locator('.nh-area')).toHaveCount(3);
+  await expect(page.locator('.nh-area', { hasText: 'Loft' })).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'All devices' }).click();
+  const reopened = await openGroups(page);
+  await reopened.getByRole('button', { name: /Loft/ }).click();
+  await reopened.getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete Loft?' });
+  await expect(confirm).toContainText('1 device returns to Ungrouped');
+  await confirm.getByRole('button', { name: 'Delete group', exact: true }).click();
+  await expect(reopened.getByRole('button', { name: /Loft/ })).toHaveCount(0);
+  await reopened.getByRole('button', { name: /Ungrouped/ }).click();
+  await expect(reopened.locator(`.nh-groups-device[data-device="${MOCK.smokeAlarm.id}"]`)).toBeVisible();
+});
+
+test('Home area create, rename and delete stay unified with canonical groups', async ({ page }) => {
+  await signIn(page, '/groupdashboard');
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  await page.getByRole('button', { name: 'New area', exact: true }).click();
+  await page.getByLabel('Area name').fill('Study');
+  await page.getByRole('button', { name: 'Create area', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Study', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Rename Study' }).click();
+  await page.getByLabel('Area name').fill('Office');
+  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Office', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+
+  const dialog = page.getByRole('dialog', { name: 'Groups' });
+  await page.getByRole('button', { name: 'Groups', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /Office/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Study/ })).toHaveCount(0);
+  await dialog.getByRole('button', { name: /Office/ }).click();
+  await dialog.getByRole('button', { name: 'Rename', exact: true }).click();
+  await dialog.getByLabel('Group name').fill('Studio');
+  await dialog.getByRole('button', { name: 'Save', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Studio' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Studio', exact: true })).toBeVisible();
+
+  await page.getByRole('button', { name: 'Edit layout' }).click();
+  await page.getByRole('button', { name: 'Delete Studio' }).click();
+  await page.getByRole('button', { name: 'Delete area', exact: true }).click();
+  await expect(page.getByRole('heading', { name: 'Studio', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('button', { name: 'Groups', exact: true }).click();
+  await expect(dialog.getByRole('button', { name: /Studio/ })).toBeVisible();
+  await expect(dialog.getByRole('button', { name: /Office/ })).toHaveCount(0);
+});
+
+test('mobile Groups dialog fits without horizontal overflow', { tag: '@responsive' }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, '/groupdashboard?lens=devices');
+  await page.locator('.nh-filter-toggle').click();
+  const dialog = await openGroups(page);
+  await expect(dialog.getByRole('button', { name: /Ungrouped/ })).toBeVisible();
+  await dialog.getByRole('button', { name: /Ungrouped/ }).click();
+  await expect(dialog.getByLabel('Search devices')).toBeVisible();
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+  expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+});
