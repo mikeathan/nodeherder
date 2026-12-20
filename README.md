@@ -25,6 +25,7 @@ to compatible clients.
 ## What you can do
 
 - View device state, availability, exposes, and controls in grouped dashboards.
+- Search devices, automations, integrations and settings from one palette (header on wide screens, navigation drawer on narrow screens; `Ctrl+K`/`Cmd+K` outside panel mode).
 - Create device-triggered, sun-based, integration-signal and scheduled automations with conditions, actions and notifications.
 - [Explore sensor history](docs/history.md) with zoom, daily sample statistics and CSV export; configure retention and quiet noisy readings with category defaults.
 - Inspect hub logs and manage bridge joining and device settings.

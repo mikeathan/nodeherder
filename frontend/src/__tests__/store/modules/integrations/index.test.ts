@@ -187,6 +187,13 @@ test('catalog-only load resolves discovery metadata and ignores stale or aborted
   jest.spyOn(connectionsApi, 'catalog').mockResolvedValue(catalog);
   await store.dispatch('integrations/loadCatalog');
   expect((store.state as { integrations: ConnectionsState }).integrations.catalog).toEqual(catalog);
+  expect((store.state as { integrations: ConnectionsState }).integrations.instancesLoaded).toBe(false);
+
+  jest.spyOn(connectionsApi, 'instances').mockResolvedValue([]);
+  await store.dispatch('integrations/load');
+  expect((store.state as { integrations: ConnectionsState }).integrations.instancesLoaded).toBe(true);
+  store.commit('integrations/clear');
+  expect((store.state as { integrations: ConnectionsState }).integrations.instancesLoaded).toBe(false);
 
   let resolveLate!: (value: ConnectionCatalog) => void;
   jest.spyOn(connectionsApi, 'catalog').mockImplementation(
