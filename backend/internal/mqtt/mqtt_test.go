@@ -188,6 +188,8 @@ func TestWildcardDropsEchoesAndUnknownTopics(t *testing.T) {
 	paho.Deliver("zigbee2mqtt/unknown", []byte(`{}`))
 	paho.Deliver("zigbee2mqtt/known/set", []byte(`{}`))
 	paho.Deliver("zigbee2mqtt/known/get", []byte(`{}`))
+	// Without an availability handler, a known device's availability frame stays out of
+	// the state-report handler; spec 133 routes it separately.
 	paho.Deliver("zigbee2mqtt/known/availability", []byte(`{}`))
 	paho.Deliver("zigbee2mqtt/known", []byte(`{}`))
 	paho.Deliver("zigbee2mqtt/marker", []byte(`{}`))
@@ -197,6 +199,104 @@ func TestWildcardDropsEchoesAndUnknownTopics(t *testing.T) {
 	}
 	if got := <-received; got != "marker" {
 		t.Fatalf("second accepted topic = %q, want marker", got)
+	}
+}
+
+// Spec 133 FR-01/AC-09: per-device availability reaches only the dedicated callback,
+// never the state-report handler, and unknown devices are still dropped.
+func TestDeviceAvailabilityRoutesOnlyToDedicatedHandler(t *testing.T) {
+	client, paho, authority := newFakeMqttService(t)
+	for _, topic := range []string{"door", "marker"} {
+		authority.add(topic)
+	}
+	type availabilityFrame struct {
+		device  string
+		payload string
+	}
+	state := make(chan string, 4)
+	availability := make(chan availabilityFrame, 4)
+	client.OnMessageHandler(func(topic string, _ []byte) { state <- topic })
+	setter, ok := client.(interface{ OnDeviceAvailabilityHandler(func(string, []byte)) })
+	if !ok {
+		t.Fatal("client does not expose OnDeviceAvailabilityHandler")
+	}
+	setter.OnDeviceAvailabilityHandler(func(deviceName string, payload []byte) {
+		availability <- availabilityFrame{device: deviceName, payload: string(payload)}
+	})
+
+	paho.Deliver("zigbee2mqtt/unknown/availability", []byte(`{"state":"online"}`))
+	paho.Deliver("zigbee2mqtt/door/availability", []byte(`{"state":"online"}`))
+	paho.Deliver("zigbee2mqtt/door/availability", []byte(`not-json`))
+	paho.Deliver("zigbee2mqtt/marker", []byte(`{}`))
+
+	if got := <-state; got != "marker" {
+		t.Fatalf("state handler topic = %q, want marker only", got)
+	}
+	select {
+	case got := <-state:
+		t.Fatalf("availability frame reached state handler as %q", got)
+	default:
+	}
+	want := []availabilityFrame{
+		{device: "door", payload: `{"state":"online"}`},
+		{device: "door", payload: `not-json`},
+	}
+	for _, expected := range want {
+		select {
+		case got := <-availability:
+			if got != expected {
+				t.Fatalf("availability frame = %+v, want %+v", got, expected)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("timed out waiting for availability frame %+v", expected)
+		}
+	}
+	select {
+	case got := <-availability:
+		t.Fatalf("unexpected extra availability frame: %+v", got)
+	default:
+	}
+	known, ok := client.(interface{ KnowsTopic(string) bool })
+	if !ok {
+		t.Fatal("client does not expose KnowsTopic")
+	}
+	if !known.KnowsTopic("door/availability") {
+		t.Fatal("known device availability topic was not accepted")
+	}
+	if known.KnowsTopic("unknown/availability") {
+		t.Fatal("unknown device availability topic was accepted")
+	}
+}
+
+// A friendly name that itself ends with /availability keeps its state topic; only the
+// extra /availability suffix is treated as the availability channel.
+func TestAvailabilitySuffixDoesNotShadowAStateTopic(t *testing.T) {
+	client, paho, authority := newFakeMqttService(t)
+	authority.add("sensor")
+	authority.add("sensor/availability")
+	state := make(chan string, 2)
+	availability := make(chan string, 2)
+	client.OnMessageHandler(func(topic string, _ []byte) { state <- topic })
+	setter := client.(interface{ OnDeviceAvailabilityHandler(func(string, []byte)) })
+	setter.OnDeviceAvailabilityHandler(func(deviceName string, _ []byte) { availability <- deviceName })
+
+	paho.Deliver("zigbee2mqtt/sensor/availability", []byte(`{"state":"ON"}`))
+	paho.Deliver("zigbee2mqtt/sensor/availability/availability", []byte(`{"state":"online"}`))
+	if got := <-state; got != "sensor/availability" {
+		t.Fatalf("state topic = %q, want sensor/availability", got)
+	}
+	select {
+	case got := <-availability:
+		if got != "sensor/availability" {
+			t.Fatalf("availability device = %q, want sensor/availability", got)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("timed out waiting for availability callback")
+	}
+	select {
+	case got := <-state:
+		t.Fatalf("availability frame reached state handler as %q", got)
+	default:
 	}
 }
 

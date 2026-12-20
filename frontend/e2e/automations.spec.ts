@@ -201,6 +201,186 @@ test.describe('automations', () => {
     await expect(first.getByRole('switch')).toBeVisible();
   });
 
+  test('view switcher swaps Cards, List and Compact with URL-backed state', { tag: '@responsive' }, async ({ page, ws }) => {
+    await signIn(page, ui.automations.path);
+    await ws.waitForReceived('automations');
+    const name = MOCK.presenceAutomation.name;
+    const viewGroup = page.getByRole('group', { name: 'Automation view' });
+    const cardsButton = viewGroup.getByRole('button', { name: 'Cards', exact: true });
+    const listButton = viewGroup.getByRole('button', { name: 'List', exact: true });
+    const compactButton = viewGroup.getByRole('button', { name: 'Compact', exact: true });
+    const row = () => page.locator('.nh-auto', { hasText: name });
+
+    // Fewer than five automations still expose the switcher; Cards stays the default grid.
+    await expect(viewGroup).toBeVisible();
+    await expect(cardsButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.nh-auto-list.is-cards')).toBeVisible();
+    await expect(row().locator('.nh-auto-flow-row')).toHaveCount(2);
+    await expect(row()).not.toContainText('Test Light Automation');
+
+    // List is a flow lane with two labelled steps, an arrow, metadata and the same menu names.
+    await listButton.click();
+    await expect(page).toHaveURL(/[?&]view=list(?:&|$)/);
+    await expect(listButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.nh-auto-list.is-list')).toBeVisible();
+    await expect(row().locator('.nh-auto-flow-step')).toHaveCount(2);
+    await expect(row().locator('.nh-auto-flow-step.is-when')).toContainText('WHEN');
+    await expect(row().locator('.nh-auto-flow-step.is-then')).toContainText('THEN');
+    await expect(row().locator('.nh-auto-flow-arrow')).toBeVisible();
+    await expect(row().locator('.nh-auto-enable')).toContainText(/On|Off/);
+    await expect(row().locator('.nh-auto-meta')).toContainText('Scheduled');
+    await expect(row()).not.toContainText('Test Light Automation');
+    await row().locator('summary').click();
+    await expect(row().getByRole('button', { name: `History for ${name}`, exact: true })).toBeVisible();
+    await expect(row().getByRole('button', { name: `Export ${name}`, exact: true })).toBeVisible();
+    await expect(row().getByRole('button', { name: `Copy ${name} ID`, exact: true })).toBeVisible();
+    await expect(row().getByRole('button', { name: `Delete ${name}`, exact: true })).toBeVisible();
+    await row().locator('summary').click();
+
+    // Compact switches by keyboard, keeps the flow inline and survives a reload.
+    await compactButton.focus();
+    await expect(compactButton).toBeFocused();
+    await page.keyboard.press('Enter');
+    await expect(page).toHaveURL(/[?&]view=compact(?:&|$)/);
+    await expect(compactButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.nh-auto-list.is-compact')).toBeVisible();
+    await expect(row().locator('.nh-auto-compact-tag.is-when')).toHaveText('WHEN');
+    await expect(row().locator('.nh-auto-compact-tag.is-then')).toHaveText('THEN');
+    await expect(row().locator('.nh-auto-flow')).toContainText('WHEN');
+    await expect(row().locator('.nh-auto-flow')).toContainText('THEN');
+    await expect(row().locator('.nh-auto-compact-detail')).toContainText('Scheduled');
+    await expect(row().locator('.nh-auto-enable')).toContainText(/On|Off/);
+    await expect(row()).not.toContainText('Test Light Automation');
+    await row().locator('summary').click();
+    await expect(row().getByRole('button', { name: `Delete ${name}`, exact: true })).toBeVisible();
+    await row().locator('summary').click();
+    await page.reload();
+    await expect(compactButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.nh-auto-list.is-compact')).toBeVisible();
+
+    // Unrelated query keys survive view changes; Cards cleans the default key; invalid values fall back.
+    await page.goto(`${ui.automations.path}?view=list&lens=keep`);
+    await expect(page.locator('.nh-auto-list.is-list')).toBeVisible();
+    await compactButton.click();
+    await expect(page).toHaveURL(/[?&]view=compact(?:&|$)/);
+    await expect(page).toHaveURL(/[?&]lens=keep(?:&|$)/);
+    await cardsButton.click();
+    await expect(page).not.toHaveURL(/[?&]view=/);
+    await expect(page).toHaveURL(/[?&]lens=keep(?:&|$)/);
+    await expect(cardsButton).toHaveAttribute('aria-pressed', 'true');
+    await page.goto(`${ui.automations.path}?view=board`);
+    await expect(cardsButton).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('.nh-auto-list.is-cards')).toBeVisible();
+  });
+
+  test('automation views keep search, counts and controls readable at every width', { tag: '@responsive' }, async ({ page }) => {
+    await signIn(page, ui.automations.path);
+    await seedMockAutomations(page, 12);
+    const viewGroup = page.getByRole('group', { name: 'Automation view' });
+    const search = page.getByRole('searchbox', { name: 'Search automations' });
+    const count = page.locator('.nh-auto-count');
+    const buttons = {
+      cards: viewGroup.getByRole('button', { name: 'Cards', exact: true }),
+      list: viewGroup.getByRole('button', { name: 'List', exact: true }),
+      compact: viewGroup.getByRole('button', { name: 'Compact', exact: true }),
+    };
+    await expect(page.locator('.nh-auto')).toHaveCount(14);
+
+    for (const view of ['cards', 'list', 'compact'] as const) {
+      await buttons[view].click();
+      await expect(page.locator(`.nh-auto-list.is-${view}`)).toBeVisible();
+      for (const width of [1280, 768, 390, 320]) {
+        await page.setViewportSize({ width, height: 900 });
+        await expect(page.locator(`.nh-auto-list.is-${view}`)).toBeVisible();
+        const overflow = await page.evaluate(() => {
+          const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
+          return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((delta) => delta > 1);
+        });
+        expect(overflow, `${view} horizontal overflow at ${width}px`).toEqual([]);
+        const row = page.locator('.nh-auto').first();
+        const rowBox = (await row.boundingBox())!;
+        expect(rowBox.x, `${view} row inside viewport at ${width}px`).toBeGreaterThanOrEqual(0);
+        expect(rowBox.x + rowBox.width, `${view} row inside viewport at ${width}px`).toBeLessThanOrEqual(width + 1);
+        for (const selector of ['.nh-auto-flow', '.nh-auto-actions', '.nh-auto-more > summary']) {
+          const box = (await row.locator(selector).first().boundingBox())!;
+          expect(box.x, `${view} ${selector} inside row at ${width}px`).toBeGreaterThanOrEqual(rowBox.x - 1);
+          expect(box.y, `${view} ${selector} inside row at ${width}px`).toBeGreaterThanOrEqual(rowBox.y - 1);
+          expect(box.x + box.width, `${view} ${selector} inside row at ${width}px`).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
+          expect(box.y + box.height, `${view} ${selector} inside row at ${width}px`).toBeLessThanOrEqual(rowBox.y + rowBox.height + 1);
+        }
+        const enable = row.locator('.nh-auto-enable');
+        if (await enable.count()) {
+          const box = (await enable.boundingBox())!;
+          expect(box.x, `${view} enable inside row at ${width}px`).toBeGreaterThanOrEqual(rowBox.x - 1);
+          expect(box.x + box.width, `${view} enable inside row at ${width}px`).toBeLessThanOrEqual(rowBox.x + rowBox.width + 1);
+        }
+        const coarse = await page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+        if (coarse) {
+          for (const control of [
+            ...(await viewGroup.locator('.nh-view-switch-btn').all()),
+            row.locator('.nh-auto-actions .nh-btn').first(),
+            row.locator('.nh-auto-more > summary').first(),
+          ]) {
+            const box = (await control.boundingBox())!;
+            expect(box.width, `${view} coarse target width at ${width}px`).toBeGreaterThanOrEqual(44);
+            expect(box.height, `${view} coarse target height at ${width}px`).toBeGreaterThanOrEqual(44);
+          }
+        }
+
+        // List and Compact align every row's identity, flow, switch, Run slot and menu in columns,
+        // even when some rows have Run and others only reserve its slot.
+        if (width === 1280 && view !== 'cards') {
+          const rows = page.locator('.nh-auto');
+          const edges = {
+            nameLeft: [] as number[], flowLeft: [] as number[], flowRight: [] as number[],
+            enableLeft: [] as number[], enableRight: [] as number[], toggleLeft: [] as number[],
+            runLeft: [] as number[], runRight: [] as number[], actionsRight: [] as number[], menuRight: [] as number[],
+          };
+          const totalRows = await rows.count();
+          for (let index = 0; index < totalRows; index += 1) {
+            const item = rows.nth(index);
+            const name = (await item.locator('.nh-auto-name').boundingBox())!;
+            const flow = (await item.locator('.nh-auto-flow').boundingBox())!;
+            const enable = (await item.locator('.nh-auto-enable').boundingBox())!;
+            const toggle = (await item.getByRole('switch').boundingBox())!;
+            const runSlot = (await item.locator('.nh-auto-actions > :first-child').boundingBox())!;
+            const actions = (await item.locator('.nh-auto-actions').boundingBox())!;
+            const menu = (await item.locator('.nh-auto-more').boundingBox())!;
+            edges.nameLeft.push(name.x);
+            edges.flowLeft.push(flow.x);
+            if (view === 'list') edges.flowRight.push(flow.x + flow.width);
+            edges.enableLeft.push(enable.x);
+            edges.enableRight.push(enable.x + enable.width);
+            edges.toggleLeft.push(toggle.x);
+            edges.runLeft.push(runSlot.x);
+            edges.runRight.push(runSlot.x + runSlot.width);
+            edges.actionsRight.push(actions.x + actions.width);
+            edges.menuRight.push(menu.x + menu.width);
+          }
+          for (const [edge, values] of Object.entries(edges)) {
+            if (!values.length) continue;
+            expect(Math.max(...values) - Math.min(...values), `${view} ${edge} column spread at ${width}px`).toBeLessThanOrEqual(1);
+          }
+        }
+      }
+    }
+
+    // Filtering and its count survive every view switch.
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await buttons.cards.click();
+    await search.fill('Test automation 12');
+    await expect(page.locator('.nh-auto')).toHaveCount(1);
+    await expect(count).toHaveText('1 of 14 shown');
+    for (const view of ['list', 'compact', 'cards'] as const) {
+      await buttons[view].click();
+      await expect(page.locator(`.nh-auto-list.is-${view}`)).toBeVisible();
+      await expect(search).toHaveValue('Test automation 12');
+      await expect(page.locator('.nh-auto')).toHaveCount(1);
+      await expect(page.locator('.nh-auto')).toContainText('Test automation 12');
+      await expect(count).toHaveText('1 of 14 shown');
+    }
+  });
+
   // Spec 104 + 105: WHEN gains a sun choice and THEN a notify action; the
   // recipe must round-trip through the real Go engine serializer/publish.
   test('a sun trigger with a notify action saves, summarises and persists', { tag: '@responsive' }, async ({ page, ws }) => {
@@ -316,6 +496,17 @@ test.describe('automations', () => {
     await expect(orphanRow).toContainText('Device missing');
     await expect(orphanRow.getByRole('button', { name: /^Run/ })).toHaveCount(0);
     await expect(orphanRow.getByRole('switch')).toHaveCount(0);
+
+    // Unready recipes keep their status, issue and editor link in List and Compact too.
+    const viewGroup = page.getByRole('group', { name: 'Automation view' });
+    for (const view of ['List', 'Compact'] as const) {
+      await viewGroup.getByRole('button', { name: view, exact: true }).click();
+      await expect(orphanRow).toBeVisible();
+      await expect(orphanRow).toContainText('Device missing');
+      await expect(orphanRow.locator('[class*="issue"]')).toContainText('not in the bridge inventory');
+      await expect(orphanRow.getByRole('button', { name: /^Run/ })).toHaveCount(0);
+      await expect(orphanRow.getByRole('switch')).toHaveCount(0);
+    }
 
     await orphanRow.locator('.nh-auto-name').click();
     await expect(page).toHaveURL(new RegExp(`/editor/${orphan}$`));

@@ -138,6 +138,8 @@ Generated from 129 spec directories on 2026-12-19.
 | 129 | [Wireless operator-label draft survives live snapshots](129-wireless-label-draft-stability/spec.md) | Draft — implemented locally; checks recorded; review pending |
 | 130 | [Spatial firmware drafts survive live device updates](130-spatial-firmware-draft-stability/spec.md) | Draft — implemented locally; checks recorded; review pending |
 | 131 | [Integration signals in automation triggers, conditions and notifications](131-integration-signals-in-automations/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
+| 132 | [Automation view switcher (Cards, List, Compact)](132-automation-view-switcher/spec.md) | Implemented (local checks; maintainer review pending) |
+| 133 | [Device availability liveness from Zigbee2MQTT](133-device-availability-liveness/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 
