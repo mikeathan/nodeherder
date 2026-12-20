@@ -51,13 +51,13 @@ func (de *DeviceEvent) IsManual() bool {
 	return de.manual
 }
 
-// runContext isolates one run's exposes and origin over the persistent state.
-func (de *DeviceEvent) runContext(state *DeviceContext) AutomationContext {
+// runContext isolates one run's exposes, integration reader and origin over the persistent state.
+func (de *DeviceEvent) runContext(state *DeviceContext, signals IntegrationSignalSource) AutomationContext {
 	var exposes map[string]*devices.Entity
 	if de.device != nil {
 		exposes = de.device.ExposesSnapshot()
 	}
-	return NewRunContext(state, exposes, de.manual)
+	return newRunContext(state, exposes, de.manual, signals, nil)
 }
 
 // Device Automation
@@ -78,6 +78,9 @@ type Device struct {
 	// runObserver is bound after Configure for the published generation. It is
 	// never marshalled; clones unmarshal unbound and are rebound on publish.
 	runObserver RunObserver
+	// integrationSignals is bound after Configure for the published generation and is
+	// never marshalled; clones unmarshal unbound and are rebound on publish.
+	integrationSignals IntegrationSignalSource
 }
 
 func newDevice() *Device {
@@ -150,7 +153,7 @@ func (d *Device) Evaluate(event TriggerEvent) bool {
 		return false
 	}
 
-	ctx := deviceEvent.runContext(d.state)
+	ctx := deviceEvent.runContext(d.state, d.integrationSignals)
 	payload := deviceEvent.Payload()
 	success := true
 	for _, trigger := range d.Triggers {
@@ -193,7 +196,7 @@ func (d *Device) EvaluateScheduledTrigger(event TriggerEvent, index int) error {
 	if _, isSun := d.Triggers[index].(*SunTrigger); !isSun {
 		return fmt.Errorf("scheduled trigger index %d is not a sun trigger", index)
 	}
-	ctx := sunEvent.runContext(d.state)
+	ctx := sunEvent.runContext(d.state, d.integrationSignals)
 	err := d.Triggers[index].Process(ctx)
 	d.recordRun(d.Triggers[index].GetName(), AutomationOriginSun, runOutcome(err), err)
 	return err
@@ -201,12 +204,12 @@ func (d *Device) EvaluateScheduledTrigger(event TriggerEvent, index int) error {
 
 // runContext builds the sun run's view over persistent state: host-device
 // exposes as of fire time, never manual.
-func (e *SunScheduledEvent) runContext(state *DeviceContext) AutomationContext {
+func (e *SunScheduledEvent) runContext(state *DeviceContext, signals IntegrationSignalSource) AutomationContext {
 	var exposes map[string]*devices.Entity
 	if e.device != nil {
 		exposes = e.device.ExposesSnapshot()
 	}
-	return NewRunContext(state, exposes, false)
+	return newRunContext(state, exposes, false, signals, nil)
 }
 
 // EvaluateTrigger runs every trigger with the given name directly for a manual
@@ -219,7 +222,7 @@ func (d *Device) EvaluateTrigger(event TriggerEvent, triggerName string) error {
 		return fmt.Errorf("manual trigger requires a device event")
 	}
 
-	ctx := deviceEvent.runContext(d.state)
+	ctx := deviceEvent.runContext(d.state, d.integrationSignals)
 
 	matched := false
 	var failures error
@@ -269,6 +272,13 @@ func (d *Device) AcceptsDeviceUpdate(changes map[string]interface{}) bool {
 // generation. It is observational only and must be called before publication.
 func (d *Device) BindRunObserver(observer RunObserver) {
 	d.runObserver = observer
+}
+
+// BindIntegrationSignals attaches the integration signal reader used by integration triggers,
+// conditions and notification placeholders in every run context of this published generation.
+// It is wiring only and must be called before publication; clones are rebound on publish.
+func (d *Device) BindIntegrationSignals(source IntegrationSignalSource) {
+	d.integrationSignals = source
 }
 
 // recordRun reports one executed trigger. A nil observer is a no-op so unit

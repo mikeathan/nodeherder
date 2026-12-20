@@ -469,3 +469,93 @@ func TestHubControllerShutdownHonorsContextWhileLanesDrain(t *testing.T) {
 		t.Fatal("background shutdown did not finish after lanes released")
 	}
 }
+
+type integrationSignalChange struct {
+	instanceID string
+	removed    bool
+}
+
+type recordingIntegrationEngine struct {
+	automations.Engine
+	gate    chan struct{}
+	mu      sync.Mutex
+	revs    []uint64
+	changes []integrationSignalChange
+	started chan struct{}
+	once    sync.Once
+}
+
+func (e *recordingIntegrationEngine) RevalidateIntegrationReferences(instanceID string, removed bool) {
+	e.mu.Lock()
+	e.changes = append(e.changes, integrationSignalChange{instanceID: instanceID, removed: removed})
+	e.mu.Unlock()
+}
+
+func (e *recordingIntegrationEngine) HandleIntegrationPublication(event automations.IntegrationPublication) {
+	e.once.Do(func() { close(e.started) })
+	<-e.gate
+	e.mu.Lock()
+	e.revs = append(e.revs, event.Revision)
+	e.mu.Unlock()
+}
+
+func TestIntegrationPublicationLaneSerializesAndBounds(t *testing.T) {
+	engine := &recordingIntegrationEngine{gate: make(chan struct{}), started: make(chan struct{})}
+	h := &HubController{
+		ingress:          lanes.New(),
+		deviceLanes:      lanes.New(),
+		integrationLanes: lanes.New(lanes.WithCapacity(2)),
+		automationEngine: engine,
+	}
+	h.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-1", Revision: 1})
+	select {
+	case <-engine.started:
+	case <-time.After(time.Second):
+		t.Fatal("first publication did not start")
+	}
+	for revision := uint64(2); revision <= 4; revision++ {
+		h.HandleIntegrationPublication(automations.IntegrationPublication{InstanceID: "inst-1", Revision: revision})
+	}
+	stats := h.LaneStats()
+	if stats.Busy != 1 || stats.Queued != 2 || stats.Rejected != 1 {
+		t.Fatalf("lane stats while blocked = %+v, want busy=1 queued=2 rejected=1", stats)
+	}
+	close(engine.gate)
+	deadline := time.Now().Add(2 * time.Second)
+	for {
+		engine.mu.Lock()
+		revs := append([]uint64(nil), engine.revs...)
+		engine.mu.Unlock()
+		if len(revs) == 3 {
+			if revs[0] != 1 || revs[1] != 2 || revs[2] != 3 {
+				t.Fatalf("publication order = %v, want [1 2 3]", revs)
+			}
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("publication lane did not drain: %v", revs)
+		}
+		time.Sleep(time.Millisecond)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	if err := h.integrationLanes.Shutdown(ctx); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestHubControllerDelegatesIntegrationSignalChanges(t *testing.T) {
+	engine := &recordingIntegrationEngine{}
+	h := &HubController{automationEngine: engine}
+	h.HandleIntegrationSignalChange("inst-1", true)
+	h.HandleIntegrationSignalChange("", false)
+	engine.mu.Lock()
+	changes := append([]integrationSignalChange(nil), engine.changes...)
+	engine.mu.Unlock()
+	if len(changes) != 2 || changes[0] != (integrationSignalChange{instanceID: "inst-1", removed: true}) ||
+		changes[1] != (integrationSignalChange{}) {
+		t.Fatalf("integration signal changes = %+v", changes)
+	}
+	var nilController *HubController
+	nilController.HandleIntegrationSignalChange("ignored", true)
+}

@@ -429,6 +429,156 @@ test.describe('automations', () => {
     await page.goto(ui.automations.path);
     await expect(page.locator(`[data-automation="${dial}"]`).getByRole('button', { name: /Failed/ })).toHaveCount(0);
   });
+
+  // Spec 131: integration signals are first-class in the same sentence-builder editor and
+  // clearly marked as integration values without changing existing device/sun recipes.
+  test('an integration trigger, condition and notification placeholder save and reopen', { tag: '@responsive' }, async ({ page, ws }) => {
+    const automationId = '0x0000000000000013';
+    const catalogLoaded = page.waitForResponse(
+      (response) => response.url().endsWith('/api/automations/integration-signals') && response.ok()
+    );
+    await signIn(page, ui.editor.path(automationId));
+    await catalogLoaded;
+    const card = page.locator('.nh-trig').last();
+    await ui.editor.addTrigger(page).click();
+    await card
+      .getByRole('group', { name: 'What starts this trigger', exact: true })
+      .getByRole('button', { name: 'An integration changes', exact: true })
+      .click();
+    await expect(card.locator('.nh-src.is-integration')).toContainText('Integration');
+
+    await card.getByRole('combobox', { name: 'Integration', exact: true }).selectOption({ label: 'Home air quality' });
+    await card.getByRole('combobox', { name: 'Integration signal', exact: true }).selectOption({ label: 'Air quality category' });
+    const triggerOperator = card.getByRole('combobox', { name: 'How the integration value is checked', exact: true });
+    await expect(triggerOperator.getByRole('option')).toHaveText(['is']);
+    await card.getByRole('combobox', { name: 'Trigger value', exact: true }).selectOption({ label: 'Poor' });
+    await expect(page.locator('.nh-sentence').last()).toContainText('When integration “Home air quality” air quality category is Poor');
+
+    await card.getByRole('button', { name: 'Add integration condition', exact: true }).click();
+    const condition = card.locator('.nh-cond').last();
+    await expect(condition).toContainText('Integration value');
+    await condition.getByRole('combobox', { name: 'Integration', exact: true }).selectOption({ label: 'Home air quality' });
+    await condition.getByRole('combobox', { name: 'Integration signal', exact: true }).selectOption({ label: 'Air quality index' });
+    await condition.getByRole('combobox', { name: 'Comparison', exact: true }).selectOption({ label: 'is at least' });
+    await condition.getByRole('spinbutton', { name: 'Compare with', exact: true }).fill('80');
+    await expect(page.locator('.nh-sentence').last()).toContainText(
+      'if integration “Home air quality” air quality index is at least 80 AQI'
+    );
+
+    await card.getByRole('button', { name: 'Add action', exact: true }).click();
+    await card.getByRole('combobox', { name: 'Action 1 type', exact: true }).selectOption({ label: 'Send notification' });
+    await card.getByLabel(/Notification title/).fill('Air alert');
+    await card.getByLabel('Message', { exact: true }).fill('Air is ');
+    await card.getByRole('combobox', { name: 'Notification integration', exact: true }).selectOption({ label: 'Home air quality' });
+    await card.getByRole('combobox', { name: 'Notification signal', exact: true }).selectOption({ label: 'Air quality category' });
+    await card.getByRole('button', { name: 'Insert in message', exact: true }).click();
+    await expect(card.getByLabel('Message', { exact: true })).toHaveValue('Air is {{integration:mock-air-quality:category}}');
+    await expect(page.locator('.nh-sentence').last()).toContainText('send a notification “Air alert”');
+
+    await ui.editor.save(page);
+    const saved = await ws.waitForSent(
+      'saveAutomation',
+      (payload) => payload.id === automationId && payload.triggers?.some((trigger: { instanceId?: string }) => trigger.instanceId === 'mock-air-quality')
+    );
+    const trigger = saved.payload.triggers.find((entry: { instanceId?: string }) => entry.instanceId === 'mock-air-quality');
+    expect(trigger).toMatchObject({
+      type: 'integration',
+      name: 'mock-air-quality/category',
+      instanceId: 'mock-air-quality',
+      signal: 'category',
+    });
+    expect(trigger.conditions).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ type: 'integration', instanceId: 'mock-air-quality', signal: 'category', equality: '=', value: 'poor' }),
+        expect.objectContaining({ type: 'integration', instanceId: 'mock-air-quality', signal: 'index', equality: '>=', value: 80 }),
+      ])
+    );
+    expect(trigger.actions[0]).toMatchObject({
+      type: 'notify',
+      title: 'Air alert',
+      message: 'Air is {{integration:mock-air-quality:category}}',
+    });
+
+    ws.received.length = 0;
+    await page.goto(ui.editor.path(automationId));
+    await ws.waitForReceived(
+      'automations',
+      (list) => Array.isArray(list) && list.some((entry) => entry.id === automationId && entry.triggers?.some((item: { instanceId?: string }) => item.instanceId === 'mock-air-quality'))
+    );
+    const reopened = page.locator('.nh-trig').last();
+    await expect(reopened.locator('.nh-src.is-integration')).toBeVisible();
+    await expect(reopened.getByRole('combobox', { name: 'Integration', exact: true }).first().locator('option:checked')).toHaveText('Home air quality');
+    await expect(page.locator('.nh-sentence').last()).toContainText('When integration “Home air quality” air quality category is Poor');
+    await expect(reopened.getByLabel('Message', { exact: true })).toHaveValue('Air is {{integration:mock-air-quality:category}}');
+
+    // Disabled/stale instances stay visible and explain that fresh data is required.
+    await reopened
+      .getByRole('combobox', { name: 'Integration', exact: true })
+      .first()
+      .selectOption({ label: 'Stale fuel prices · Disabled in Integrations' });
+    await expect(reopened).toContainText('Disabled in Integrations');
+    await expect(reopened.getByRole('combobox', { name: 'Integration signal', exact: true }).first()).toBeEnabled();
+
+    for (const width of [390, 1280]) {
+      await page.setViewportSize({ width, height: 844 });
+      const overflow = await page.evaluate(() => {
+        const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content'))];
+        return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((delta) => delta > 1);
+      });
+      expect(overflow, `horizontal overflow at ${width}px`).toEqual([]);
+      await expect(reopened.getByRole('combobox', { name: 'Integration', exact: true }).first()).toBeVisible();
+      await expect(reopened.getByRole('button', { name: 'Insert in message', exact: true })).toBeVisible();
+    }
+
+    // A saved recipe whose signal then integration disappear stays truthful and editable:
+    // the stored signal/enum value stays visible, saving is rejected locally with bounded
+    // issues, and no save frame reaches the hub.
+    let dropCatalog: 'signals' | 'instance' = 'signals';
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.route('**/api/automations/integration-signals', async (route) => {
+      const response = await route.fetch();
+      const body = await response.json();
+      if (dropCatalog === 'instance') {
+        body.instances = body.instances.filter((entry: { id: string }) => entry.id !== 'mock-air-quality');
+      } else {
+        body.instances = body.instances.map((entry: { id: string; signals?: unknown[] }) =>
+          entry.id === 'mock-air-quality' ? { ...entry, signals: [] } : entry
+        );
+      }
+      await route.fulfill({ response, json: body });
+    });
+    await page.goto(ui.editor.path(automationId));
+    const missingSignalRecipe = page.locator('.nh-trig').last();
+    await expect(
+      missingSignalRecipe.getByRole('combobox', { name: 'Integration signal', exact: true }).first().locator('option:checked')
+    ).toHaveText('category (unavailable)');
+    await expect(
+      missingSignalRecipe.getByRole('combobox', { name: 'Trigger value', exact: true }).locator('option:checked')
+    ).toHaveText('poor (unavailable)');
+    await expect(
+      missingSignalRecipe.locator('.nh-cond').last().getByRole('spinbutton', { name: 'Compare with', exact: true })
+    ).toHaveValue('80');
+    const sentBefore = ws.sentOf('saveAutomation').length;
+    await ui.editor.save(page);
+    await expect(page.locator('.nh-sum-list')).toContainText('This integration signal is no longer available.');
+    expect(ws.sentOf('saveAutomation')).toHaveLength(sentBefore);
+
+    dropCatalog = 'instance';
+    await page.goto(ui.editor.path(automationId));
+    const missingInstanceRecipe = page.locator('.nh-trig').last();
+    await expect(
+      missingInstanceRecipe.getByRole('combobox', { name: 'Integration', exact: true }).first().locator('option:checked')
+    ).toHaveText('mock-air-quality (unavailable)');
+    await expect(
+      missingInstanceRecipe.getByRole('combobox', { name: 'Integration signal', exact: true }).first().locator('option:checked')
+    ).toHaveText('category (unavailable)');
+    await expect(
+      missingInstanceRecipe.getByRole('combobox', { name: 'Trigger value', exact: true }).locator('option:checked')
+    ).toHaveText('poor (unavailable)');
+    await ui.editor.save(page);
+    await expect(page.locator('.nh-sum-list')).toContainText('This integration is no longer available.');
+    expect(ws.sentOf('saveAutomation')).toHaveLength(sentBefore);
+  });
 });
 
 test('cleanup maps malformed history summary responses to a bounded error', async ({ page }) => {

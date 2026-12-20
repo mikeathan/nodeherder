@@ -1,4 +1,5 @@
 import {
+  applyIntegrationTriggerPatch,
   automationStatusLabel,
   cloneAutomation,
   describeCondition,
@@ -8,7 +9,9 @@ import {
   isAutomationUnready,
   issuesUnder,
   matchingEventCondition,
+  matchingIntegrationCondition,
   newAutomation,
+  newIntegrationTrigger,
   parseSunOffsetDraft,
   sameAutomation,
   setDeviceTriggerProperty,
@@ -16,6 +19,7 @@ import {
   validateAutomation,
 } from '@/domain/automation';
 import { Automation, AutomationTrigger } from '@/types/automation.type';
+import type { AutomationSignalCatalog } from '@/types/automation-signals.type';
 import { device, expose } from '../helpers/devices';
 
 const lamp = device('lamp', { friendly_name: 'Desk lamp' }, [
@@ -468,4 +472,193 @@ test('button automation accepts only an explicit null action payload', () => {
   expect(describeTrigger(a, t, find)).toContain('run Restart');
   (t.actions[0] as { exposes: { data: unknown }[] }).exposes[0].data = 'press';
   expect(validateAutomation(a, find).errors).toEqual(expect.arrayContaining([expect.objectContaining({ message: 'Button actions must have no value.' })]));
+});
+
+
+describe('integration triggers, conditions and notification values (spec 131)', () => {
+  const integrationCatalog: AutomationSignalCatalog = {
+    instances: [
+      {
+        id: 'inst-air',
+        name: 'Home air',
+        providerKey: 'air_quality/open_meteo',
+        capability: 'air_quality/v1',
+        enabled: true,
+        status: 'ready',
+        freshness: 'fresh',
+        updatedAt: '2026-12-19T12:00:00Z',
+        signals: [
+          {
+            id: 'category',
+            label: 'Air quality category',
+            kind: 'enum',
+            options: [
+              { value: 'good', label: 'Good' },
+              { value: 'poor', label: 'Poor' },
+            ],
+            available: true,
+            value: { kind: 'enum', text: 'poor' },
+          },
+          {
+            id: 'index',
+            label: 'Air quality index',
+            kind: 'number',
+            unit: 'AQI',
+            options: [],
+            available: true,
+            value: { kind: 'number', number: 72 },
+          },
+          {
+            id: 'highest_severity',
+            label: 'Highest alert severity',
+            kind: 'enum',
+            ordered: true,
+            options: [
+              { value: 'minor', label: 'Minor', rank: 1 },
+              { value: 'severe', label: 'Severe', rank: 3 },
+              { value: 'unknown', label: 'Unknown' },
+            ],
+            available: true,
+            value: { kind: 'enum', text: 'severe' },
+          },
+        ],
+      },
+    ],
+  };
+  const notify = {
+    id: '',
+    type: 'notify' as const,
+    title: 'Air alert',
+    message: 'Air is {{integration:inst-air:category}}',
+    priority: 3,
+  };
+  const configuredIntegrationTrigger = (): AutomationTrigger => {
+    const t = newIntegrationTrigger();
+    t.actions = [notify];
+    return applyIntegrationTriggerPatch(t, { instanceId: 'inst-air', signal: 'category', equality: '=', value: 'poor' });
+  };
+
+  it('builds a stable composite name and matching inline condition', () => {
+    const t = configuredIntegrationTrigger();
+    expect(t).toMatchObject({
+      type: 'integration',
+      instanceId: 'inst-air',
+      signal: 'category',
+      name: 'inst-air/category',
+    });
+    expect(matchingIntegrationCondition(t)).toMatchObject({
+      index: 0,
+      condition: { type: 'integration', instanceId: 'inst-air', signal: 'category', equality: '=', value: 'poor' },
+    });
+  });
+
+  it('summarises integration WHEN and IF clauses with names and units', () => {
+    const t = configuredIntegrationTrigger();
+    t.conditions.push({ type: 'integration', instanceId: 'inst-air', signal: 'index', equality: '>=', value: 80 });
+    expect(describeTrigger(automation([t]), t, lookup, integrationCatalog)).toBe(
+      'When integration “Home air” air quality category is Poor, if integration “Home air” air quality index is at least 80 AQI, then send a notification “Air alert”.'
+    );
+    expect(describeTriggerParts(automation([t]), t, lookup, integrationCatalog)).toEqual({
+      when: 'integration “Home air” air quality category is Poor if integration “Home air” air quality index is at least 80 AQI',
+      then: 'send a notification “Air alert”',
+    });
+    expect(describeCondition(automation([t]), t.conditions[0], lookup, integrationCatalog)).toBe(
+      'integration “Home air” air quality category is Poor'
+    );
+    expect(describeCondition(automation([t]), t.conditions[1], lookup, integrationCatalog)).toBe(
+      'integration “Home air” air quality index is at least 80 AQI'
+    );
+  });
+
+  it('describes ordered enums and falls back to stable ids without a catalog', () => {
+    const t = newIntegrationTrigger();
+    applyIntegrationTriggerPatch(t, { instanceId: 'inst-air', signal: 'highest_severity', equality: '>=', value: 'severe' });
+    expect(describeTriggerParts(automation([t]), t, lookup, integrationCatalog).when).toBe(
+      'integration “Home air” highest alert severity is at least Severe'
+    );
+    const noCatalog = newIntegrationTrigger('inst-air', 'category');
+    expect(describeTriggerParts(automation([noCatalog]), noCatalog, lookup).when).toBe(
+      'integration “inst-air” category changes'
+    );
+    expect(describeTrigger(automation([noCatalog]), noCatalog, lookup)).toBe(
+      'When integration “inst-air” category changes, then ….'
+    );
+  });
+
+  it('updates source and comparison in place while preserving other conditions', () => {
+    const t = configuredIntegrationTrigger();
+    t.conditions.unshift({ type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } });
+    applyIntegrationTriggerPatch(t, { instanceId: 'inst-air', signal: 'category', equality: '=', value: 'good' });
+    expect(t.conditions).toHaveLength(2);
+    expect(t.conditions[1]).toEqual({
+      type: 'integration', instanceId: 'inst-air', signal: 'category', equality: '=', value: 'good',
+    });
+    expect(t.conditions[0]).toEqual({ type: 'time', timeRange: { startAt: '22:00', endAt: '06:00' } });
+    applyIntegrationTriggerPatch(t, { instanceId: 'inst-air', signal: 'index', equality: '>=', value: 50 });
+    expect(t.name).toBe('inst-air/index');
+    expect(t.conditions[1]).toMatchObject({ signal: 'index', equality: '>=', value: 50 });
+    expect(t.conditions).toHaveLength(2);
+    applyIntegrationTriggerPatch(t, { instanceId: 'inst-air', signal: '', equality: '=', value: null });
+    expect(t.name).toBe('');
+    expect(t.conditions).toHaveLength(1);
+    expect(matchingIntegrationCondition(t)).toBeUndefined();
+  });
+
+  it('validates integration references, operators, targets and placeholders', () => {
+    const valid = automation([configuredIntegrationTrigger()]);
+    expect(validateAutomation(valid, lookup, { integrationCatalog }).errors).toEqual([]);
+    expect(validateAutomation(valid, lookup).errors).toEqual([]);
+
+    const noInstance = automation([newIntegrationTrigger()]);
+    expect(validateAutomation(noInstance, lookup, { integrationCatalog }).errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: 'triggers.0.instanceId' }),
+        expect.objectContaining({ path: 'triggers.0.signal' }),
+      ])
+    );
+
+    const missingSource = configuredIntegrationTrigger();
+    missingSource.instanceId = 'removed';
+    missingSource.name = 'removed/category';
+    const missing = validateAutomation(automation([missingSource]), lookup, { integrationCatalog });
+    expect(missing.errors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: 'triggers.0.instanceId', message: 'This integration is no longer available.' }),
+    ]));
+
+    const badCondition = configuredIntegrationTrigger();
+    badCondition.conditions.push({
+      type: 'integration', instanceId: 'inst-air', signal: 'category', equality: '>=', value: 'poor',
+    });
+    const conditionErrors = validateAutomation(automation([badCondition]), lookup, { integrationCatalog }).errors;
+    expect(conditionErrors).toEqual(expect.arrayContaining([
+      expect.objectContaining({ path: 'triggers.0.conditions.1.value' }),
+    ]));
+
+    const badPlaceholder = configuredIntegrationTrigger();
+    badPlaceholder.actions = [{ ...notify, message: 'Air is {{integration:inst-air:removed}}' }];
+    expect(validateAutomation(automation([badPlaceholder]), lookup, { integrationCatalog }).errors).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ path: 'triggers.0.actions.0.message', message: 'This integration signal is no longer available.' }),
+      ])
+    );
+    const brokenTemplate = configuredIntegrationTrigger();
+    brokenTemplate.actions = [{ ...notify, title: 'Air {{integration:inst-air:category', message: 'plain' }];
+    expect(validateAutomation(automation([brokenTemplate]), lookup, { integrationCatalog }).errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'triggers.0.actions.0.title' })])
+    );
+    // Malformed syntax is rejected even before the catalog loads.
+    expect(validateAutomation(automation([brokenTemplate]), lookup).errors).toEqual(
+      expect.arrayContaining([expect.objectContaining({ path: 'triggers.0.actions.0.title' })])
+    );
+  });
+
+  it('keeps existing device and sun validation unchanged', () => {
+    const deviceAutomation = automation([trigger()]);
+    expect(validateAutomation(deviceAutomation, lookup, { integrationCatalog }).errors).toEqual([]);
+    const sun = {
+      name: 'sunset', type: 'sun' as const, event: 'sunset' as const, offsetMinutes: 0,
+      conditions: [], actions: [notify],
+    } as AutomationTrigger;
+    expect(validateAutomation(automation([sun]), lookup, { integrationCatalog }).errors).toEqual([]);
+  });
 });

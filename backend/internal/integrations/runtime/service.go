@@ -82,6 +82,11 @@ type Service struct {
 	localSource         func() (any, error)
 	localDefinitions    []model.Definition
 	localCompiled       map[string]*definitions.Compiled
+	// observerMu guards the optional post-commit publication and signal-config observers
+	// independently of s.mu so callbacks never run under the service lock.
+	observerMu           sync.RWMutex
+	publicationObserver  func(PublicationEvent)
+	signalConfigObserver func(SignalConfigChange)
 }
 
 // NewService loads local state and starts owned workers; it performs no provider request.

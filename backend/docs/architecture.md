@@ -135,6 +135,21 @@ the sun handler's computed timer (or a manual run) executes it, through the same
 gate. Automation recipes persist under `$DATA_DIR/automations` (spec 106), inside the single
 deployment-gated writable root.
 
+Integration triggers (spec 131) are the publication-primary analogue, not a widening:
+`IntegrationTrigger.AffectedBy` is always false and its composite `<instanceId>/<signal>`
+name is excluded from the device dependency index, so no device payload can select or execute
+one. A capability-owned signal catalog resolves scalar values (number or enum) from validated
+projected resources; missing, stale, disabled, failed and local-read values are ineligible.
+After a successful non-local snapshot commit the integration runtime invokes its publication
+observer; the controller queues the event onto a bounded FIFO lane keyed by instance and the
+engine evaluates enabled matching triggers in order. Each trigger seeds a memory-only baseline
+on its first fresh observation without firing, fires once when the typed signal changes and
+its conditions pass, and never replays across restart. Conditions and notify placeholders
+resolve the triggering instance through the event snapshot overlay and other instances through
+current fresh runtime reads; unavailable values fail closed. Integration runs record the
+`integration` history origin; manual runs remain `manual`. Device-trigger and sun-trigger
+execution paths above are unchanged.
+
 `AutomationEngine.ready` remains the only executable read model. The inventory
 (`GetInventory`, spec 107) additionally exposes stored recipes that failed to configure:
 a missing host is `missing-device`, another rejection is `unavailable`, and an explicitly

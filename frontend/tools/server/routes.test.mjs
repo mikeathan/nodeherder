@@ -97,6 +97,21 @@ test('fixture push routes deliver device, observation and logger frames', async 
   assert.equal(log.payload.message, 'fixture log');
 });
 
+test('integration signal catalog route serves synthetic sanitized descriptors', async () => {
+  const response = await fetch(`${base}/api/automations/integration-signals`);
+  assert.equal(response.status, 200);
+  assert.equal(response.headers.get('cache-control'), 'private, no-store');
+  const catalog = await response.json();
+  const air = catalog.instances.find((instance) => instance.id === 'mock-air-quality');
+  assert.ok(air);
+  assert.equal(air.name, 'Home air quality');
+  assert.equal(air.signals.find((signal) => signal.id === 'category').value.text, 'poor');
+  const stale = catalog.instances.find((instance) => instance.id === 'mock-stale-fuel');
+  assert.equal(stale.enabled, false);
+  assert.equal(stale.signals[0].available, false);
+  assert.equal(JSON.stringify(catalog).includes('credential'), false);
+});
+
 test('automation history clear returns counts and broadcasts convergence', async () => {
   const automationId = '0x0000000000000013';
   appendAutomationRun({ automationId, triggerName: 'presence', origin: 'device', outcome: 'success' });

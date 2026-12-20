@@ -141,6 +141,11 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	router.POST("/api/automation/trigger", api.NewAutomationTriggerHandler(hub, 1*time.Second))
 	router.GET("/api/automations/history/summary", api.NewAutomationHistorySummaryHandler(hub))
 	router.POST("/api/automations/history/clear", api.NewClearAutomationHistoryHandler(ratelimiter.NewWindowRateLimiter(1, 10*time.Second), hub))
+	var integrationSignals api.AutomationSignalCatalog
+	if configuration.connections != nil {
+		integrationSignals = configuration.connections
+	}
+	router.GET("/api/automations/integration-signals", api.NewAutomationSignalsHandler(integrationSignals))
 	router.POST("/api/assistant/message", api.NewAssistantMessageHandler(store))
 	router.GET("/api/listlogs", api.NewListFileLogsHandler(fservice))
 	router.GET("/api/logfiles", api.NewListLogFilesHandler(fservice))
@@ -237,6 +242,9 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		controllers.WithAutomationNotifier(func(nctx context.Context, n automations.Notification) error {
 			return notifyDispatcher.Send(nctx, notify.Message{Title: n.Title, Body: n.Body, Priority: n.Priority})
 		}),
+	}
+	if configuration.connections != nil {
+		controllerOpts = append(controllerOpts, controllers.WithAutomationIntegrationSignals(configuration.connections))
 	}
 	controllerOpts = append(controllerOpts, controllers.WithMCPServer(mcpServer))
 	// Run history persistence is optional/observational: if the database cannot be
@@ -575,6 +583,22 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	}
 	if err == nil && providerManager != nil {
 		server.AddShutdownHook(providerManager.Close)
+	}
+	if err == nil && configuration.connections != nil {
+		configuration.connections.SetPublicationObserver(func(event integrations.PublicationEvent) {
+			hub.HandleIntegrationPublication(automations.IntegrationPublication{
+				InstanceID: event.InstanceID, ContractVersion: event.ContractVersion,
+				Revision: event.Revision, Resource: event.Resource, At: event.At,
+			})
+		})
+		configuration.connections.SetSignalConfigObserver(func(event integrations.SignalConfigChange) {
+			hub.HandleIntegrationSignalChange(event.InstanceID, event.Removed)
+		})
+		server.AddShutdownHook(func(context.Context) error {
+			configuration.connections.SetPublicationObserver(nil)
+			configuration.connections.SetSignalConfigObserver(nil)
+			return nil
+		})
 	}
 	if err == nil {
 		// Stop lanes and flush persisted automation history before the store closes.

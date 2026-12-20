@@ -915,6 +915,34 @@ paths:
             text/plain:
               schema:
                 type: string
+  /api/automations/integration-signals:
+    get:
+      tags: [Automations]
+      summary: Integration signals available to automation recipes (spec 131)
+      description: >-
+        Protected read of configured integration instances whose capability declares automation
+        signals. Projects saved resources on read without provider I/O or credentials; values are
+        available only for enabled, ready, fresh projections.
+      responses:
+        '200':
+          description: Sanitized integration signal catalog
+          headers:
+            Cache-Control:
+              schema:
+                type: string
+                const: private, no-store
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AutomationSignalCatalog'
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '503':
+          description: Integration signals unavailable (`service_unavailable` / degraded storage)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Error'
   /api/automations/history/summary:
     get:
       tags: [Automations]
@@ -2656,6 +2684,91 @@ components:
           type: string
         purgedAt:
           type: string
+    AutomationSignalOption:
+      type: object
+      required: [value, label]
+      properties:
+        value:
+          type: string
+        label:
+          type: string
+        rank:
+          type: integer
+          minimum: 0
+          description: Present when the option participates in ordered comparisons.
+    AutomationSignalValue:
+      type: object
+      required: [kind]
+      properties:
+        kind:
+          type: string
+          enum: [number, enum]
+        number:
+          type: number
+          description: Present for number signals with a fresh value.
+        text:
+          type: string
+          description: Present for enum signals with a fresh value.
+    AutomationSignal:
+      type: object
+      required: [id, label, kind, available]
+      properties:
+        id:
+          type: string
+          description: Capability-owned stable signal identifier.
+        label:
+          type: string
+        kind:
+          type: string
+          enum: [number, enum]
+        unit:
+          type: string
+        ordered:
+          type: boolean
+          description: Enum options may be compared with ordered operators.
+        options:
+          type: array
+          items:
+            $ref: '#/components/schemas/AutomationSignalOption'
+        available:
+          type: boolean
+          description: True only for a fresh projected value of an enabled ready instance.
+        value:
+          $ref: '#/components/schemas/AutomationSignalValue'
+    AutomationSignalInstance:
+      type: object
+      required: [id, name, provider_key, capability, enabled, status, updated_at, signals]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        provider_key:
+          type: string
+        capability:
+          type: string
+        enabled:
+          type: boolean
+        status:
+          type: string
+        freshness:
+          type: string
+          enum: [fresh, stale]
+        updated_at:
+          type: string
+          format: date-time
+        signals:
+          type: array
+          items:
+            $ref: '#/components/schemas/AutomationSignal'
+    AutomationSignalCatalog:
+      type: object
+      required: [instances]
+      properties:
+        instances:
+          type: array
+          items:
+            $ref: '#/components/schemas/AutomationSignalInstance'
     AutomationHistoryClearResponse:
       type: object
       required: [runs, automations]
@@ -2668,6 +2781,84 @@ components:
           type: integer
           minimum: 0
           description: Automations whose history contained at least one record.
+    AutomationIntegrationTrigger:
+      type: object
+      description: >-
+        Additive trigger object accepted by the authenticated WebSocket `saveAutomation` recipe
+        payload (spec 131). Publication-primary: it never accepts device telemetry, and the
+        composite `name` is `<instanceId>/<signal>`.
+      required: [type, name, instanceId, signal, conditions, actions]
+      properties:
+        type:
+          type: string
+          const: integration
+        name:
+          type: string
+          description: Stable composite `<instanceId>/<signal>` used for run history and manual runs.
+        instanceId:
+          type: string
+          description: Configured integration instance identifier.
+        signal:
+          type: string
+          description: Capability-declared signal identifier resolved from the integration signal catalog.
+        conditions:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/AutomationIntegrationCondition'
+              - type: object
+                description: Existing device-expose or time-window condition object.
+        actions:
+          type: array
+          items:
+            oneOf:
+              - $ref: '#/components/schemas/AutomationNotifyAction'
+              - type: object
+                description: Existing device/setpoint action object.
+    AutomationIntegrationCondition:
+      type: object
+      description: Additive condition accepted by the `saveAutomation` recipe payload (spec 131).
+      required: [type, instanceId, signal, equality, value]
+      properties:
+        type:
+          type: string
+          const: integration
+        instanceId:
+          type: string
+        signal:
+          type: string
+        equality:
+          type: string
+          enum: ['=', '<', '<=', '>', '>=']
+        value:
+          oneOf:
+            - type: number
+            - type: string
+    AutomationNotifyAction:
+      type: object
+      description: >-
+        Existing notify action whose title/message may contain reserved
+        `{{integration:<instanceId>:<signal>}}` placeholders (spec 131). Other double-brace
+        text remains literal plain text.
+      required: [type, message]
+      properties:
+        type:
+          type: string
+          const: notify
+        title:
+          type: string
+          description: Optional plain-text title; placeholders are substituted at execution.
+        message:
+          type: string
+          description: Required plain-text message; placeholders are substituted at execution.
+        priority:
+          type: integer
+          minimum: 0
+          maximum: 5
+    AutomationRunOrigin:
+      type: string
+      description: Origin recorded on an automation run history record (`automationRun` WS event).
+      enum: [device, manual, sun, integration]
     AutomationTriggerRequest:
       type: object
       required: [automationId, triggerName]
@@ -2676,6 +2867,7 @@ components:
           type: string
         triggerName:
           type: string
+          description: Trigger property name or `<instanceId>/<signal>` composite for integration triggers.
     AssistantMessageRequest:
       type: object
       properties:

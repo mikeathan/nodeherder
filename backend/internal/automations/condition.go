@@ -15,8 +15,9 @@ const (
 )
 
 var conditionTypeRegistry = map[ConditionType]reflect.Type{
-	ExposeConditionType: reflect.TypeOf(ExposeCondition{}),
-	TimeConditionType:   reflect.TypeOf(TimeCondition{}),
+	ExposeConditionType:      reflect.TypeOf(ExposeCondition{}),
+	TimeConditionType:        reflect.TypeOf(TimeCondition{}),
+	IntegrationConditionType: reflect.TypeOf(IntegrationCondition{}),
 }
 
 type Condition interface {

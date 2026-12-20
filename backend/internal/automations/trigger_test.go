@@ -11,6 +11,7 @@ import (
 	"node-herder/repository"
 	utils_test "node-herder/testing"
 	"node-herder/utils"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -1506,5 +1507,41 @@ func TestTriggerDependenciesDoNotNeedAReportedConditionValue(t *testing.T) {
 	empty := automations.NewRunContext(automations.NewDeviceContext(), nil, false)
 	if trigger.AffectedBy(empty, map[string]interface{}{"illuminance": 10.0}) {
 		t.Fatal("missing source must not replay dependencies")
+	}
+}
+
+func TestIntegrationTriggerWireRoundTrip(t *testing.T) {
+	payload := `{"id":"host-1","type":"device","friendlyname":"Hall","description":"","enabled":true,` +
+		`"triggers":[{"type":"integration","name":"inst-air/category","instanceId":"inst-air","signal":"category",` +
+		`"conditions":[{"type":"integration","instanceId":"inst-air","signal":"category","equality":"=","value":"poor"}],` +
+		`"actions":[{"type":"notify","title":"Air","message":"Air is {{integration:inst-air:category}}","priority":3}]}],"schedules":[]}`
+	device, err := automations.CreateFromPayload([]byte(payload))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(device.Triggers) != 1 {
+		t.Fatalf("triggers = %d", len(device.Triggers))
+	}
+	trigger, ok := device.Triggers[0].(*automations.IntegrationTrigger)
+	if !ok || trigger.InstanceID != "inst-air" || trigger.Signal != "category" || trigger.GetName() != "inst-air/category" {
+		t.Fatalf("decoded trigger = %#v", device.Triggers[0])
+	}
+	if len(trigger.Conditions) != 1 {
+		t.Fatalf("conditions = %#v", trigger.Conditions)
+	}
+	condition, ok := trigger.Conditions[0].(*automations.IntegrationCondition)
+	if !ok || condition.InstanceID != "inst-air" || condition.Signal != "category" || condition.EqualityOperator != utils.Equals || condition.Value != "poor" {
+		t.Fatalf("decoded condition = %#v", trigger.Conditions[0])
+	}
+	notify, ok := trigger.Actions[0].(*automations.NotifyAction)
+	if !ok || notify.Message != "Air is {{integration:inst-air:category}}" {
+		t.Fatalf("decoded action = %#v", trigger.Actions[0])
+	}
+	encoded, err := json.Marshal(device)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(encoded), `"instanceId":"inst-air"`) || !strings.Contains(string(encoded), `"signal":"category"`) {
+		t.Fatalf("round-trip lost integration fields: %s", encoded)
 	}
 }

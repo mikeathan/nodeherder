@@ -91,6 +91,14 @@ func (a *NotifyAction) Configure(registrar services.DeviceRegistrar, client mqtt
 	if priority < 0 || priority > 5 {
 		return fmt.Errorf("notify action priority must be between 1 and 5")
 	}
+	// Strict placeholder grammar is validated at publish; instance/signal existence is
+	// checked by the engine against the capability catalog before this generation publishes.
+	if _, err := parseNotifyTemplate(title); err != nil {
+		return fmt.Errorf("notify action title: %w", err)
+	}
+	if _, err := parseNotifyTemplate(message); err != nil {
+		return fmt.Errorf("notify action message: %w", err)
+	}
 	return nil
 }
 
@@ -113,6 +121,21 @@ func (a *NotifyAction) Execute(ctx AutomationContext) error {
 	if priority == 0 {
 		priority = defaultNotifyPriority
 	}
+	renderedTitle, err := renderNotifyTemplate(title, ctx)
+	if err != nil {
+		return fmt.Errorf("notify action title: %w", err)
+	}
+	renderedBody, err := renderNotifyTemplate(body, ctx)
+	if err != nil {
+		return fmt.Errorf("notify action message: %w", err)
+	}
+	if utf8.RuneCountInString(renderedTitle) > MaxNotifyTitleRunes {
+		return fmt.Errorf("notify action title exceeds %d characters after substitution", MaxNotifyTitleRunes)
+	}
+	if utf8.RuneCountInString(renderedBody) > MaxNotifyMessageRunes {
+		return fmt.Errorf("notify action message exceeds %d characters after substitution", MaxNotifyMessageRunes)
+	}
+	title, body = renderedTitle, renderedBody
 	sendCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := sender(sendCtx, Notification{Title: title, Body: body, Priority: priority}); err != nil {

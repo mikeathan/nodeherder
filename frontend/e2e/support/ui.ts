@@ -151,7 +151,7 @@ export const ui = {
     when: (page: Page) => page.getByRole('combobox', { name: 'Property that starts this trigger', exact: true }),
     source: (page: Page) => page.getByRole('combobox', { name: 'Replacement device', exact: true }),
     triggerKind: (page: Page) => page.getByRole('group', { name: 'What starts this trigger', exact: true }),
-    selectTriggerKind: async (page: Page, label: 'This device changes' | 'Sun or twilight') => {
+    selectTriggerKind: async (page: Page, label: 'This device changes' | 'Sun or twilight' | 'An integration changes') => {
       await page.getByRole('group', { name: 'What starts this trigger', exact: true }).getByRole('button', { name: label, exact: true }).click();
     },
     triggerOperator: (page: Page) => page.getByRole('combobox', { name: 'How the trigger value is checked', exact: true }),

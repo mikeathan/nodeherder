@@ -97,6 +97,9 @@ func (s *Service) execute(id string) {
 			s.providerDeadlines[op.Origin] = *result.deadline
 		}
 		s.mu.Unlock()
+		if e == nil && result.publication != nil {
+			s.emitPublication(*result.publication)
+		}
 		if e != nil {
 			return
 		}

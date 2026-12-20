@@ -29,8 +29,9 @@ const (
 )
 
 var triggerTypeRegistry = map[TriggerType]reflect.Type{
-	DeviceTriggerType: reflect.TypeOf(&DeviceTrigger{}),
-	SunTriggerType:    reflect.TypeOf(&SunTrigger{}),
+	DeviceTriggerType:      reflect.TypeOf(&DeviceTrigger{}),
+	SunTriggerType:         reflect.TypeOf(&SunTrigger{}),
+	IntegrationTriggerType: reflect.TypeOf(&IntegrationTrigger{}),
 }
 
 type DeviceTrigger struct {

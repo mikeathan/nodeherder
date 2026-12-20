@@ -282,6 +282,10 @@ func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) 
 		AutomationID: "a", TriggerName: "action", At: base.Add(2 * time.Second),
 		Origin: automations.AutomationOriginManual, Outcome: automations.AutomationOutcomeSuccess,
 	})
+	history.Record(automations.AutomationRun{
+		AutomationID: "c", TriggerName: "inst-air/category", At: base.Add(1500 * time.Millisecond),
+		Origin: automations.AutomationOriginIntegration, Outcome: automations.AutomationOutcomeSuccess,
+	})
 	beforeA := history.List("a")
 	if len(beforeA) != 1 || beforeA[0].Generation != 1 {
 		t.Fatalf("a records after clear = %+v", beforeA)
@@ -290,9 +294,16 @@ func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) 
 	if len(beforeB) != 1 || beforeB[0].Error != "line one line two" {
 		t.Fatalf("b records = %+v", beforeB)
 	}
+	beforeC := history.List("c")
+	if len(beforeC) != 1 || beforeC[0].Origin != automations.AutomationOriginIntegration {
+		t.Fatalf("c records = %+v", beforeC)
+	}
 	maxID := beforeA[0].ID
 	if beforeB[0].ID > maxID {
 		maxID = beforeB[0].ID
+	}
+	if beforeC[0].ID > maxID {
+		maxID = beforeC[0].ID
 	}
 	if err := history.Close(); err != nil {
 		t.Fatal(err)
@@ -308,17 +319,21 @@ func TestPersistentRunHistorySurvivesRestartWithGenerationsAndIds(t *testing.T) 
 	}
 	gotA := reopened.List("a")
 	gotB := reopened.List("b")
+	gotC := reopened.List("c")
 	if len(gotA) != 1 || gotA[0].ID != beforeA[0].ID || gotA[0].Generation != 1 {
 		t.Fatalf("restored a = %+v, want %+v", gotA, beforeA)
 	}
 	if len(gotB) != 1 || gotB[0].ID != beforeB[0].ID || gotB[0].Error != "line one line two" {
 		t.Fatalf("restored b = %+v, want %+v", gotB, beforeB)
 	}
+	if len(gotC) != 1 || gotC[0].Origin != automations.AutomationOriginIntegration || gotC[0].TriggerName != "inst-air/category" {
+		t.Fatalf("restored c = %+v, want %+v", gotC, beforeC)
+	}
 	reopened.Record(automations.AutomationRun{
-		AutomationID: "c", TriggerName: "action", At: base.Add(3 * time.Second),
+		AutomationID: "d", TriggerName: "action", At: base.Add(3 * time.Second),
 		Origin: automations.AutomationOriginDevice, Outcome: automations.AutomationOutcomeSuccess,
 	})
-	if got := reopened.List("c"); len(got) != 1 || got[0].ID <= maxID {
+	if got := reopened.List("d"); len(got) != 1 || got[0].ID <= maxID {
 		t.Fatalf("new id after restart = %+v, want > %d", got, maxID)
 	}
 	// Removing an automation deletes its persisted entry; clearing another persists its generation.

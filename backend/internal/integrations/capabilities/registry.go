@@ -89,6 +89,58 @@ func (r *Registry) Sources(resource model.Resource) ([]model.SourceReference, er
 	return provider.Sources(resource)
 }
 
+// SignalProvider exposes the bounded scalar signals a capability allows automations to read.
+// It is optional: capabilities without it simply contribute no automation signals.
+type SignalProvider interface {
+	// Signals returns capability-owned descriptors for one contract version.
+	Signals() []model.SignalDescriptor
+	// ReadSignal extracts one declared signal from a validated projected resource. The bool is
+	// false when the resource currently has no usable value for that signal (for example a null
+	// provider field); it is never a zero-value substitute.
+	ReadSignal(resource model.Resource, signal string) (model.SignalValue, bool, error)
+}
+
+// SignalDescriptors returns an owned copy of the capability's automation signals. A capability
+// without a signal provider returns an empty list; an unsupported capability fails closed.
+func (r *Registry) SignalDescriptors(capability string) ([]model.SignalDescriptor, error) {
+	handler, err := r.Resolve(capability)
+	if err != nil {
+		return nil, err
+	}
+	provider, ok := handler.(SignalProvider)
+	if !ok {
+		return []model.SignalDescriptor{}, nil
+	}
+	return model.CloneSignalDescriptors(provider.Signals()), nil
+}
+
+// ReadSignal validates the signal against the owning capability's descriptors and dispatches
+// typed extraction. Unknown capability or signal identifiers fail closed; a declared signal
+// whose value is absent returns ok=false with no error.
+func (r *Registry) ReadSignal(resource model.Resource, signal string) (model.SignalValue, bool, error) {
+	handler, err := r.Resolve(resource.ContractVersion)
+	if err != nil {
+		return model.SignalValue{}, false, err
+	}
+	provider, ok := handler.(SignalProvider)
+	if !ok || !declaresSignal(provider.Signals(), signal) {
+		return model.SignalValue{}, false, model.Fail("unknown_signal", "This integration signal is not supported.")
+	}
+	return provider.ReadSignal(resource, signal)
+}
+
+func declaresSignal(descriptors []model.SignalDescriptor, signal string) bool {
+	if signal == "" {
+		return false
+	}
+	for _, descriptor := range descriptors {
+		if descriptor.ID == signal {
+			return true
+		}
+	}
+	return false
+}
+
 // Registry is an immutable capability lookup. Registration happens once at composition time;
 // workers only read it. Duplicate/invalid registrations fail rather than replace an adapter.
 type Registry struct{ handlers map[string]Handler }

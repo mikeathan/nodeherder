@@ -112,6 +112,15 @@ review corrections added dependency-only darkening steps so they now fail pre-fi
   not reopened, consistent with `docs/sdd/README.md` branch-scope guidance.
 - No exceptions requested.
 
+## Addendum (2026-12-19, spec 131): publication-primary integration triggers
+
+Spec 131 adds an integration publication primary input beside device telemetry and the sun
+timer. `IntegrationTrigger.AffectedBy` is always false and its name is excluded from the
+device dependency index; only the runtime's post-commit publication dispatcher or a manual run
+executes it, through the same condition gate. No `AffectedBy` change, device-state selection
+state/cache, or device-payload execution path is added; the invariant in
+`backend/docs/architecture.md#automation-routing` remains authoritative.
+
 ## Completion
 
 Acceptance evidence is recorded in `tasks.md`. The automation invariant has one

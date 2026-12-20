@@ -2,6 +2,7 @@ package automations
 
 import (
 	"node-herder/models/devices"
+	integrationmodel "node-herder/models/integrations"
 	"sync"
 )
 
@@ -71,11 +72,20 @@ type runContext struct {
 	*DeviceContext
 	exposes map[string]*devices.Entity
 	manual  bool
+	signals IntegrationSignalSource
+	// overlays carries the triggering publication snapshot for an integration run so conditions
+	// and interpolations for that instance use the exact value that started the run. Other
+	// instance references resolve through the live fresh runtime read.
+	overlays map[string]integrationmodel.Resource
 }
 
 // NewRunContext returns the context for one run over persistent state.
 func NewRunContext(state *DeviceContext, exposes map[string]*devices.Entity, manual bool) AutomationContext {
-	return &runContext{DeviceContext: state, exposes: exposes, manual: manual}
+	return newRunContext(state, exposes, manual, nil, nil)
+}
+
+func newRunContext(state *DeviceContext, exposes map[string]*devices.Entity, manual bool, signals IntegrationSignalSource, overlays map[string]integrationmodel.Resource) AutomationContext {
+	return &runContext{DeviceContext: state, exposes: exposes, manual: manual, signals: signals, overlays: overlays}
 }
 
 func (r *runContext) GetDevicePayload(name string) (*devices.Entity, bool) {
@@ -85,4 +95,32 @@ func (r *runContext) GetDevicePayload(name string) (*devices.Entity, bool) {
 
 func (r *runContext) IsManualTrigger() bool {
 	return r.manual
+}
+
+// integrationSignal resolves one signal descriptor and fresh typed value. The triggering
+// instance's publication overlay wins over the live read; any missing/stale/error result is
+// unavailable rather than an error passed to conditions.
+func (r *runContext) integrationSignal(instanceID, signal string) (integrationmodel.SignalDescriptor, integrationmodel.SignalValue, bool) {
+	if r == nil || r.signals == nil {
+		return integrationmodel.SignalDescriptor{}, integrationmodel.SignalValue{}, false
+	}
+	descriptors, err := r.signals.SignalDescriptors(instanceID)
+	if err != nil {
+		return integrationmodel.SignalDescriptor{}, integrationmodel.SignalValue{}, false
+	}
+	descriptor, ok := findSignalDescriptor(descriptors, signal)
+	if !ok {
+		return integrationmodel.SignalDescriptor{}, integrationmodel.SignalValue{}, false
+	}
+	var value integrationmodel.SignalValue
+	var present bool
+	if resource, overlaid := r.overlays[instanceID]; overlaid {
+		value, present, err = r.signals.ReadResourceSignal(instanceID, resource, signal)
+	} else {
+		value, present, err = r.signals.ReadSignal(instanceID, signal)
+	}
+	if err != nil || !present {
+		return integrationmodel.SignalDescriptor{}, integrationmodel.SignalValue{}, false
+	}
+	return descriptor, value, true
 }

@@ -25,7 +25,7 @@ to compatible clients.
 ## What you can do
 
 - View device state, availability, exposes, and controls in grouped dashboards.
-- Create device-triggered and scheduled automations with conditions and actions.
+- Create device-triggered, sun-based, integration-signal and scheduled automations with conditions, actions and notifications.
 - [Explore sensor history](docs/history.md) with zoom, daily sample statistics and CSV export; configure retention and quiet noisy readings with category defaults.
 - Inspect hub logs and manage bridge joining and device settings.
 - Query metrics through HTTP or MCP; connect an external assistant service with conversation history.

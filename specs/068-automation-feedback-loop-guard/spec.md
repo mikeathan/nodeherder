@@ -105,3 +105,16 @@ no device update — primary-property or dependency-only — can start a sun
 trigger's actions. Missed occurrences while the hub is down are never
 replayed. The `specs/104-sun-based-triggers/plan.md` rule check records
 NH-02 evidence; `backend/docs/architecture.md` carries the matching note.
+
+## Addendum (2026-12-19, spec 131): publication-primary integration triggers
+
+Spec 131 adds `IntegrationTrigger` without changing this spec's rule: its
+`AffectedBy` always returns false, its composite `<instanceId>/<signal>` name is excluded from
+the device dependency index, and device telemetry can never select or execute it. Its only
+execution paths are the runtime's committed integration publication dispatcher (index-specific
+trigger evaluation with a memory-only first-observation baseline, no restart replay) and the
+existing manual-run bypass (`EvaluateTrigger`), both through the same condition gate.
+Integration conditions depend on no device property and never widen `AffectedBy`. No device
+update — primary-property or dependency-only — can start an integration trigger's actions.
+The `specs/131-integration-signals-in-automations/plan.md` rule check records NH-02 evidence;
+`backend/docs/architecture.md` carries the matching note.

@@ -26,6 +26,10 @@ func newTriggerDependencies(triggers TriggerList) *triggerDependencies {
 			// so none of them belong in the device index (skipping them also
 			// avoids needless run-context work on those properties).
 			continue
+		case *IntegrationTrigger:
+			// Publication-primary (spec 131, ADR-001): the composite trigger/instance signal
+			// is never a device property and must not select from device telemetry.
+			continue
 		default:
 			inputs.fallback = true
 			inputs.names[trigger.GetName()] = struct{}{}
@@ -42,7 +46,7 @@ func (d *triggerDependencies) addCondition(condition Condition) {
 	switch c := condition.(type) {
 	case *ExposeCondition:
 		d.names[c.Name] = struct{}{}
-	case *TimeCondition: // No device-state dependency.
+	case *TimeCondition, *IntegrationCondition: // No device-state dependency.
 	default:
 		d.fallback = true
 	}

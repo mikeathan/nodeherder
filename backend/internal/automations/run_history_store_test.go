@@ -562,3 +562,35 @@ func TestPersistentRunHistoryClearAllRollbackKeepsPendingDeletions(t *testing.T)
 		t.Fatal(err)
 	}
 }
+
+func TestRunHistoryStoreRestoresIntegrationOrigin(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "automation-history.db")
+	store, err := OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history, err := NewPersistentRunHistory(store)
+	if err != nil {
+		t.Fatal(err)
+	}
+	history.Record(AutomationRun{
+		AutomationID: "host-1", TriggerName: "inst-air/category",
+		Origin: AutomationOriginIntegration, Outcome: AutomationOutcomeSuccess,
+	})
+	if err := history.Close(); err != nil {
+		t.Fatal(err)
+	}
+	reopenedStore, err := OpenRunHistoryStoreAt(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	reopened, err := NewPersistentRunHistory(reopenedStore)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = reopened.Close() }()
+	records := reopened.List("host-1")
+	if len(records) != 1 || records[0].Origin != AutomationOriginIntegration || records[0].TriggerName != "inst-air/category" {
+		t.Fatalf("restored integration record = %+v", records)
+	}
+}

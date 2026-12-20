@@ -5,9 +5,10 @@ const originLabels: Record<AutomationOrigin, string> = {
   device: 'Device',
   manual: 'Manual',
   sun: 'Sun',
+  integration: 'Integration',
 };
 
-const HISTORY_ORIGINS = new Set(['device', 'manual', 'sun']);
+const HISTORY_ORIGINS = new Set(['device', 'manual', 'sun', 'integration']);
 const HISTORY_OUTCOMES = new Set(['success', 'failure']);
 
 /**
