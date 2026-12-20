@@ -1,6 +1,6 @@
 # Plan: Frontend and UI
 
-Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-06 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEUI-08 by [spec 117](../../specs/117-automation-operations-and-accessibility/spec.md) (local checks; maintainer review pending) | Updated: 2026-12-14
+Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-06 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEUI-08 by [spec 117](../../specs/117-automation-operations-and-accessibility/spec.md), and FEUI-10 global search by [spec 136](../../specs/136-global-search-command-palette/spec.md) (local checks; maintainer review pending); FEUI-10 system health by [spec 082](../../specs/082-system-health/spec.md); bulk device actions remain open | Updated: 2026-12-20
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Frontend/UI (FEUI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -88,8 +88,9 @@ failing on serious/critical violations; triage existing violations first.
 decision before any migration; no migration is planned here.
 
 **FEUI-10.** System health page fed by FEAT-01; global search (devices, automations, settings) as a
-command palette; bulk enable/disable/assign-area in the Devices lens. Each is its own spec with FE-04
-keyboard/viewport verification.
+command palette (global search implemented locally by [spec 136](../../specs/136-global-search-command-palette/spec.md),
+including integrations; bulk actions remain open); bulk enable/disable/assign-area in the Devices lens.
+Each is its own spec with FE-04 keyboard/viewport verification.
 
 ## Constitution check
 

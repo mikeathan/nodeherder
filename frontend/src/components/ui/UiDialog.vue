@@ -207,8 +207,8 @@
       flex: 1 1 auto;
     }
   }
-  @media (max-width: 719px) {
-    .nh-dialog-head :deep(.nh-btn) { min-width: 44px; min-height: 44px; }
+  @media (pointer: coarse), (max-width: 719px) {
+    .nh-dialog-head :deep(.nh-btn) { min-width: var(--nh-touch-h); min-height: var(--nh-touch-h); }
   }
   /* Match the entity layout breakpoint, including phone landscape and tablets. */
   @media (max-width: 899px) {

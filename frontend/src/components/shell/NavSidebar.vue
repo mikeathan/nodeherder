@@ -4,6 +4,7 @@
   import { RouteName } from '@/types/router';
   import { useSession } from '@/composables/useSession';
   import { usePermitJoin } from '@/composables/usePermitJoin';
+  import { useGlobalSearchPanel } from '@/composables/useGlobalSearchPanel';
   import { confirm } from '@/composables/useConfirm';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import AppLogo from '@/components/ui/AppLogo.vue';
@@ -16,6 +17,7 @@
   // card or a Home shortcut. The route survives, so those entry points and deep links still work.
   const navItems = () => availableNavItems(NAV_ITEMS);
   const { signOut } = useSession();
+  const { show: showSearch } = useGlobalSearchPanel();
   const permit = usePermitJoin();
   const version = __APP_VERSION__;
 
@@ -38,6 +40,10 @@
     <RouterLink :to="{ name: RouteName.GroupDashboard }" class="nh-brand" @click="$emit('navigate')">
       <AppLogo :size="42" :version="version" />
     </RouterLink>
+    <!-- Keep the drawer open behind the dialog so closing search returns focus here. -->
+    <button type="button" class="nh-nav-item nh-nav-search" @click="showSearch">
+      <UiIcon name="search" /><span>Search</span>
+    </button>
     <ul class="nh-nav-list">
       <li v-for="item in navItems()" :key="item.route">
         <RouterLink
@@ -127,7 +133,11 @@
   .nh-nav-item.is-on {
     color: var(--nh-accent-strong);
   }
+  .nh-nav-search {
+    display: none;
+  }
   @media (max-width: 960px) {
     .nh-nav-item { min-height: max(44px, var(--nh-ctl-h)); }
+    .nh-nav-search { display: flex; }
   }
 </style>

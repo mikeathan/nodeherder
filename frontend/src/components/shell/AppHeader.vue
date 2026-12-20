@@ -5,6 +5,7 @@
   import { RouteName } from '@/types/router';
   import { useSession } from '@/composables/useSession';
   import { useThemeSettings } from '@/composables/useThemeSettings';
+  import { useGlobalSearchPanel, GLOBAL_SEARCH_ARIA_KEYSHORTCUTS } from '@/composables/useGlobalSearchPanel';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import AppLogo from '@/components/ui/AppLogo.vue';
@@ -19,6 +20,7 @@
   const route = useRoute();
   const { user } = useSession();
   const { mode, toggleMode } = useThemeSettings();
+  const { show: showSearch } = useGlobalSearchPanel();
   const title = computed(() => (route.meta.title as string | undefined) ?? '');
 </script>
 
@@ -31,6 +33,13 @@
     <div class="nh-header-title">{{ title }}</div>
     <DefaultViewButton />
     <div class="nh-header-actions">
+      <UiButton
+        class="nh-header-search"
+        variant="ghost"
+        icon="search"
+        label="Command palette"
+        :aria-keyshortcuts="GLOBAL_SEARCH_ARIA_KEYSHORTCUTS"
+        @click="showSearch" />
       <SystemHealthIndicator />
       <ConnectionStatus />
       <NotificationBell />
@@ -88,8 +97,15 @@
   .nh-header-logo {
     text-decoration: none;
   }
+  @media (pointer: coarse) {
+    .nh-header-search {
+      min-width: var(--nh-touch-h);
+      min-height: var(--nh-touch-h);
+    }
+  }
   @media (max-width: 960px) {
     /* Keep the two utility shortcuts and the page title; appearance lives in Settings. */
+    .nh-header-search,
     .nh-header-palette,
     .nh-user {
       display: none;

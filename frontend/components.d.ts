@@ -94,6 +94,7 @@ declare module 'vue' {
     FreshnessLabel: typeof import('./src/components/entity/FreshnessLabel.vue')['default']
     FuelResults: typeof import('./src/components/integrations/fuel/FuelResults.vue')['default']
     GeneralSettings: typeof import('./src/components/hub/settings/GeneralSettings.vue')['default']
+    GlobalSearchDialog: typeof import('./src/components/shell/GlobalSearchDialog.vue')['default']
     GoogleIcon: typeof import('./src/components/icons/GoogleIcon.vue')['default']
     GroupDashboard: typeof import('./src/components/home/GroupDashboard.vue')['default']
     HistoryCanvas: typeof import('./src/components/chart/history/HistoryCanvas.vue')['default']

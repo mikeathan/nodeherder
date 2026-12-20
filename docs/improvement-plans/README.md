@@ -53,7 +53,9 @@ lightweight path. Nothing here records approval, ratification or an exception.
    (spec 115), and row failure visibility/cleanup/accessibility operations (spec 117);
    ESPHome transport hardening and ignored-frame diagnostics are in spec 119; OpenAPI
    CI lint and verification rollout checks are in spec 120 (local checks; external rollout
-   gates and maintainer review remain).
+   gates and maintainer review remain). FEUI-10 global search/command palette is implemented
+   locally by [spec 136](../../specs/136-global-search-command-palette/spec.md) (local
+   checks; bulk device actions remain open).
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.
 

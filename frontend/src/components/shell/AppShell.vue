@@ -17,6 +17,7 @@
   import AppHeader from './AppHeader.vue';
   import StatusBanners from './StatusBanners.vue';
   import AppearanceDrawer from './AppearanceDrawer.vue';
+  import GlobalSearchDialog from './GlobalSearchDialog.vue';
 
   const route = useRoute();
   const isPanel = computed(() => route.meta.layout === 'panel');
@@ -76,6 +77,7 @@
   </div>
 
   <AppearanceDrawer :open="appearanceOpen" @close="appearanceOpen = false" />
+  <GlobalSearchDialog v-if="!isPanel" />
   <UiConfirmHost />
   <DialogHost />
   <Notifications />

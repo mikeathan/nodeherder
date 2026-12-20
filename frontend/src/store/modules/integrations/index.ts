@@ -16,6 +16,8 @@ export interface ConnectionsState {
   instanceRemovals: number;
   catalog: ConnectionCatalog | null;
   instances: ConnectionInstance[];
+  /** True once a successful instance-list read has populated `instances` (including empty lists). */
+  instancesLoaded: boolean;
   current: ConnectionInstance | null;
   setup: ConnectionSetup | null;
   drafts: Record<string, ProviderDraft>;
@@ -31,6 +33,7 @@ export const IntegrationsModule: Module<ConnectionsState, RootState> = {
     instanceRemovals: 0,
     catalog: null,
     instances: [],
+    instancesLoaded: false,
     current: null,
     setup: null,
     drafts: {},
@@ -60,6 +63,7 @@ export const IntegrationsModule: Module<ConnectionsState, RootState> = {
       state.boardReturn = null;
       state.catalog = null;
       state.instances = [];
+      state.instancesLoaded = false;
       state.current = null;
       state.setup = null;
       state.drafts = {};
@@ -77,6 +81,7 @@ export const IntegrationsModule: Module<ConnectionsState, RootState> = {
     },
     instances(state, value: ConnectionInstance[]) {
       state.instances = value;
+      state.instancesLoaded = true;
     },
     /** Remove deleted private data and fence any earlier instance-list response. */
     forgetInstance(state, id: string) {
