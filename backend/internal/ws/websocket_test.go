@@ -579,6 +579,10 @@ func TestWebSocketDisconnectPreservesEventContract(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer remaining.Close()
+	// Dial returns after the handshake, but the server registers the session on its hub
+	// goroutine afterwards. Wait for it to be broadcast-visible before testing disconnect
+	// cleanup, otherwise a loaded runner can broadcast before registration and time out.
+	awaitFanoutSessions(t, socket, 1)
 	closing, _, err := websocket.DefaultDialer.Dial(url+"/closing", nil)
 	if err != nil {
 		t.Fatal(err)
