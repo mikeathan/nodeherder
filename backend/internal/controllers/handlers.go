@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"node-herder/internal/automations"
+	"node-herder/internal/meshmap"
 	"node-herder/internal/services"
 	"node-herder/internal/ws"
 	"node-herder/models/devices"
@@ -195,6 +196,32 @@ type bridgeDeviceRenameResponseHandler struct {
 
 func newBridgeDeviceRenameResponseHandler(ws ws.EventHub) *bridgeDeviceRenameResponseHandler {
 	return &bridgeDeviceRenameResponseHandler{topic: "bridge/response/device/rename", ws: ws}
+}
+
+type bridgeNetworkMapResponseHandler struct {
+	topic   string
+	service *meshmap.Service
+}
+
+func newBridgeNetworkMapResponseHandler(service *meshmap.Service) *bridgeNetworkMapResponseHandler {
+	return &bridgeNetworkMapResponseHandler{topic: "bridge/response/networkmap", service: service}
+}
+
+// ProcessPayload hands one raw bridge map response to the mesh map service.
+// The service validates/bounds the payload and records a bounded failure category;
+// the returned error is already sanitized and never contains payload text.
+func (b *bridgeNetworkMapResponseHandler) ProcessPayload(id string, connType string, payload []byte) error {
+	if !strings.HasPrefix(id, b.topic) {
+		return nil
+	}
+	if b.service == nil {
+		return nil
+	}
+	if err := b.service.HandleResponse(payload); err != nil {
+		utils.LogWarnf("zigbee network map response rejected: %v", err)
+		return err
+	}
+	return nil
 }
 
 type BridgeResponse struct {

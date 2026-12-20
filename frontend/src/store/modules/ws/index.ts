@@ -270,6 +270,7 @@ const mutationEvents = new Map([
   ['spatialTargets', 'hub/updateSpatialTargets'],
   // Validated wireless observation snapshot; unknown facets are ignored, not rejected (spec 064).
   ['observations', 'observations/setSnapshot'],
+  ['zigbeeNetworkMap', 'zigbee-map/acceptedState'],
   ['bridgeConfig', 'hub/setBridgeSettings'], ['deviceAdded', 'hub/addDevice'],
   ['dashboardGroups', 'hub/setDashboardGroups'], ['mcpStatus', 'hub/setMCPStatus'],
   ['systemHealth', 'hub/setSystemHealth'],

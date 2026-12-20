@@ -130,6 +130,28 @@ test('automation history clear returns counts and broadcasts convergence', async
   assert.deepEqual(empty, { runs: 0, automations: 0 });
 });
 
+test('zigbee mesh map fixture reads state and broadcasts refresh progress', async () => {
+  const read = await fetch(`${base}/api/zigbee/network-map`);
+  assert.equal(read.status, 200);
+  assert.equal(read.headers.get('cache-control'), 'private, no-store');
+  const initial = await read.json();
+  assert.equal(initial.status, 'ready');
+  assert.equal(initial.map.nodes.length, 4);
+  assert.equal(initial.map.links.length, 3);
+
+  frames = frames.filter((frame) => frame.type !== 'zigbeeNetworkMap');
+  const started = await post('/api/zigbee/network-map/refresh');
+  assert.equal(started.status, 'requesting');
+  const requested = await waitFor('zigbeeNetworkMap', (payload) => payload.status === 'requesting');
+  assert.ok(requested.payload.requestedAt);
+  const conflict = await fetch(`${base}/api/zigbee/network-map/refresh`, { method: 'POST' });
+  assert.equal(conflict.status, 409);
+  assert.deepEqual(await conflict.json(), { error: 'request_in_progress' });
+  const ready = await waitFor('zigbeeNetworkMap', (payload) => payload.status === 'ready' && payload.updatedAt !== initial.updatedAt);
+  assert.equal(ready.payload.map.nodes.length, 4);
+  await post('/api/__test/reset');
+});
+
 test('observation control publishes the new state and versions increase', async () => {
   const first = await post('/api/__test/reset');
   frames = [];

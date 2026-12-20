@@ -115,6 +115,9 @@ const (
 	// SystemHealth carries a read-only aggregate health snapshot. It is requested
 	// with loadSystemHealth and pushed only when the operator-visible state changes.
 	SystemHealth = "systemHealth"
+	// ZigbeeNetworkMap carries the bounded mesh map request state and latest
+	// validated snapshot. It is requested through HTTP and pushed on state changes.
+	ZigbeeNetworkMap = "zigbeeNetworkMap"
 )
 
 type EventHub interface {

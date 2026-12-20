@@ -441,7 +441,7 @@ func TestEmptyAuthorityAcceptsOnlyBridgeTopics(t *testing.T) {
 	if !ok {
 		t.Fatal("client does not expose KnowsTopic")
 	}
-	for _, topic := range []string{"bridge/devices", "bridge/state", "bridge/response/permit_join"} {
+	for _, topic := range []string{"bridge/devices", "bridge/state", "bridge/response/permit_join", "bridge/response/networkmap"} {
 		if !known.KnowsTopic(topic) {
 			t.Fatalf("bridge topic %q was not accepted", topic)
 		}

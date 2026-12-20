@@ -138,6 +138,23 @@ describe('ws inbound routing', () => {
     expect(store.getters['hub/systemHealth']().status).toBe('ok');
   });
 
+  test('validated zigbeeNetworkMap updates mesh state and malformed payloads are ignored', () => {
+    const s = FakeSocket.last!;
+    const map = {
+      status: 'ready',
+      map: {
+        nodes: [{ id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: '', manufacturer: '' }],
+        links: [],
+      },
+      updatedAt: '2026-12-20T12:00:00Z',
+    };
+    s.receive('zigbeeNetworkMap', map);
+    expect(store.getters['zigbee-map/state']).toEqual(map);
+    s.receive('zigbeeNetworkMap', { status: 'ready', map: [] });
+    expect(store.getters['zigbee-map/state']).toEqual(map);
+    store.commit('zigbee-map/clear');
+  });
+
   test('operationSuccess and operationFailed raise alerts', () => {
     const before = store.getters['alerts/messages']().length;
     FakeSocket.last!.receive('operationFailed', 'boom');

@@ -84,6 +84,7 @@ produce a reply.
 | `dashboardGroups` | Group map | Load, import or save result |
 | `mcpStatus` | MCP status (normally `{ enabled }`) | Load/start/stop/restart |
 | `systemHealth` | Health snapshot | Load and operator-visible state changes |
+| `zigbeeNetworkMap` | Validated map state (`status`, optional bounded `map`, `requestedAt`/`updatedAt` timestamps and bounded `error`; spec 137) | Requesting, success, failure and timeout changes |
 | `operationSuccess` | `null` | Acknowledged mutation with no result payload |
 | `operationFailed` | Error string | Rejected mutation; targeted when correlated |
 | `deviceConfigSaveResult` | `{ requestId, deviceId, success, error? }` | Correlated device-settings save; targeted to the requester |

@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 134 spec directories on 2026-12-20.
+Generated from 135 spec directories on 2026-12-20.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -143,6 +143,7 @@ Generated from 134 spec directories on 2026-12-20.
 | 134 | [Device attention alerts for low battery and offline recovery](134-device-attention-alerts/spec.md) | Implemented (local checks; maintainer review pending) |
 | 135 | [AI vision integration — camera platform, event-gated CV, exercise analysis, selective AI](135-ai-vision-integration/spec.md) | Draft — planning and research gates only |
 | 136 | [Global search and command palette](136-global-search-command-palette/spec.md) | Implemented (local checks; maintainer review pending) |
+| 137 | [Zigbee mesh network map and diagnostics](137-zigbee-mesh-network-map/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

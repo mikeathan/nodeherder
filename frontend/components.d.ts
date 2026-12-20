@@ -243,6 +243,7 @@ declare module 'vue' {
     WeatherResults: typeof import('./src/components/integrations/weather/WeatherResults.vue')['default']
     WeatherStatGrid: typeof import('./src/components/integrations/weather/WeatherStatGrid.vue')['default']
     WirelessViewer: typeof import('./src/components/wireless/WirelessViewer.vue')['default']
+    ZigbeeMeshMap: typeof import('./src/components/zigbee/ZigbeeMeshMap.vue')['default']
   }
   export interface GlobalDirectives {
     Tooltip: typeof import('primevue/tooltip')['default']
