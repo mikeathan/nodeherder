@@ -2,7 +2,7 @@ import { effectScope, nextTick } from 'vue';
 import { store } from '@/store';
 import { useGlobalSearch } from '@/composables/useGlobalSearch';
 import { searchCandidates } from '@/domain/global-search';
-import { SETTINGS_SECTIONS } from '@/components/hub/settings/sections';
+import { SETTINGS_GROUP_LABELS, SETTINGS_SECTIONS } from '@/components/hub/settings/sections';
 import { RouteName } from '@/types/router';
 import type { Device } from '@/types/device';
 import type { Automation } from '@/types/automation.type';
@@ -137,11 +137,27 @@ test('builds navigation candidates from loaded devices, automations, integration
 
   const settings = candidates.filter((item) => item.category === 'setting');
   expect(settings).toHaveLength(SETTINGS_SECTIONS.length);
+  for (const section of SETTINGS_SECTIONS) {
+    const result = settings.find((item) => item.id === section.id)!;
+    const label = SETTINGS_GROUP_LABELS[section.group];
+    expect(result.description).toBe(`${label} settings`);
+    expect(result.keywords).toEqual(expect.arrayContaining([section.id, section.title, label]));
+  }
   expect(settings.find((item) => item.id === 'storage')).toMatchObject({
     title: 'Storage & retention',
+    description: 'Hub settings',
     to: { name: RouteName.Settings, query: { section: 'storage' } },
   });
+  expect(settings.find((item) => item.id === 'groups')).toMatchObject({
+    description: 'Devices settings',
+    to: { name: RouteName.Settings, query: { section: 'groups' } },
+  });
+  expect(settings.find((item) => item.id === 'assistant')).toMatchObject({
+    description: 'Services settings',
+    to: { name: RouteName.Settings, query: { section: 'assistant' } },
+  });
   expect(settings.find((item) => item.id === 'appearance')?.to).toEqual({ name: RouteName.Settings });
+  expect(settings.find((item) => item.id === 'appearance')?.description).toBe('This browser settings');
   scope.stop();
 });
 

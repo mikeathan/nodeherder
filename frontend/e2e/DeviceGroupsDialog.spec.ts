@@ -36,6 +36,12 @@ test('Groups entry lives in Settings and the All devices filter panel', async ({
 
   await page.goto('/settings?section=groups');
   await expect(page.getByRole('heading', { level: 2, name: 'Groups', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'Devices', exact: true })
+  ).toHaveAttribute('aria-current', 'true');
+  await expect(
+    page.getByRole('navigation', { name: 'Devices settings' }).getByRole('link', { name: 'Groups', exact: true })
+  ).toHaveAttribute('aria-current', 'page');
   await expect(page.locator('.nh-settings-body').getByRole('button', { name: 'Groups', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Manage groups' }).click();
   await expect(page.getByRole('dialog', { name: 'Groups' })).toBeVisible();

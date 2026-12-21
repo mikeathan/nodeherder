@@ -1,62 +1,98 @@
 import { test, expect, signIn, waitForContentReady, resetMockState, APP_WS_URL } from './support/fixtures';
 
-// Spec 059 US-01: one rail, two scopes, stable ids and browser-back-safe links.
+// Spec 145: categories drive the primary nav; the active category exposes section tabs.
 test.beforeEach(async ({ page }) => {
   await resetMockState(page);
 });
-test('settings rail groups sections and keeps the open one in the URL', async ({ page }) => {
+test('settings categories and section tabs keep the open section in the URL', async ({ page }) => {
   await signIn(page, '/settings');
-  const rail = page.getByRole('navigation', { name: 'Settings sections' });
+  const categories = page.getByRole('navigation', { name: 'Settings categories' });
+  const catLinks = categories.getByRole('link');
 
-  await expect(rail.getByRole('heading')).toHaveCount(0);
-  await expect(rail.getByText('This browser', { exact: true })).toBeVisible();
-  await expect(rail.getByText('Hub', { exact: true })).toBeVisible();
-  const hubGroup = rail.getByRole('list', { name: 'Hub' });
-  await expect(hubGroup.getByRole('link')).toHaveText([
-    /Hub & MQTT/,
-    /Device defaults/,
-    /Groups/,
-    /ESPHome devices/,
-    /Zigbee network/,
-    /System health/,
-    /Storage & retention/,
-    /Logs & diagnostics/,
-    /MCP server/,
-    /Assistant/,
-    /Notifications/,
+  await expect(catLinks).toHaveText(['This browser', 'Devices', 'Hub', 'Services']);
+  await expect(categories.getByRole('link', { name: 'This browser', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('navigation', { name: 'This browser settings' }).getByRole('link')).toHaveText([
+    'Appearance',
+    'Data & cleanup',
   ]);
-
-  await expect(rail.getByRole('link', { name: 'Appearance' })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Appearance', exact: true })).toHaveAttribute('aria-current', 'page');
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.getByRole('heading', { level: 2, name: 'Appearance', exact: true })).toHaveCount(1);
 
-  await rail.getByRole('link', { name: /Logs & diagnostics/ }).click();
+  await categories.getByRole('link', { name: 'Devices', exact: true }).click();
+  const devicesTabs = page.getByRole('navigation', { name: 'Devices settings' });
+  await expect(devicesTabs.getByRole('link')).toHaveText([
+    'Device defaults',
+    'Groups',
+    'ESPHome devices',
+    'Zigbee network',
+  ]);
+  await expect(page).toHaveURL(/section=device-defaults$/);
+  await expect(categories.getByRole('link', { name: 'Devices', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(page.getByRole('heading', { level: 2, name: 'Device defaults', exact: true })).toHaveCount(1);
+
+  await devicesTabs.getByRole('link', { name: 'Groups', exact: true }).click();
+  await expect(page).toHaveURL(/section=groups$/);
+  await expect(devicesTabs.getByRole('link', { name: 'Groups', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { level: 2, name: 'Groups', exact: true })).toHaveCount(1);
+
+  await categories.getByRole('link', { name: 'Hub', exact: true }).click();
+  const hubTabs = page.getByRole('navigation', { name: 'Hub settings' });
+  await expect(hubTabs.getByRole('link')).toHaveText([
+    'Hub & MQTT',
+    'System health',
+    'Storage & retention',
+    'Logs & diagnostics',
+  ]);
+  await hubTabs.getByRole('link', { name: /Logs & diagnostics/ }).click();
   await expect(page).toHaveURL(/section=logger$/);
-  await expect(rail.getByRole('link', { name: /Logs & diagnostics/ })).toHaveAttribute('aria-current', 'page');
+  await expect(categories.getByRole('link', { name: 'Hub', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(hubTabs.getByRole('link', { name: /Logs & diagnostics/ })).toHaveAttribute('aria-current', 'page');
   await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
+
+  await categories.getByRole('link', { name: 'Services', exact: true }).click();
+  await expect(page.getByRole('navigation', { name: 'Services settings' }).getByRole('link')).toHaveText([
+    'Notifications',
+    'MCP server',
+    'Assistant',
+  ]);
+  await expect(categories.getByRole('link', { name: 'Services', exact: true })).toHaveAttribute('aria-current', 'true');
+
+  await categories.getByRole('link', { name: 'This browser', exact: true }).click();
+  await expect(page).toHaveURL(/\/settings$/);
+  await expect(categories.getByRole('link', { name: 'This browser', exact: true })).toHaveAttribute('aria-current', 'true');
+  await expect(
+    page.getByRole('navigation', { name: 'This browser settings' }).getByRole('link', { name: 'Appearance', exact: true })
+  ).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { level: 2, name: 'Appearance', exact: true })).toHaveCount(1);
 });
 
 test('each section is reachable by URL and exposes exactly one section heading', { tag: '@smoke' }, async ({ page }) => {
-  const sections: [string, string][] = [
-    ['appearance', 'Appearance'],
-    ['general', 'Hub & MQTT'],
-    ['device-defaults', 'Device defaults'],
-    ['groups', 'Groups'],
-    ['esphome', 'ESPHome devices'],
-    ['zigbee-network', 'Zigbee network'],
-    ['system', 'System health'],
-    ['storage', 'Storage & retention'],
-    ['logger', 'Logs & diagnostics'],
-    ['cleanup', 'Data & cleanup'],
-    ['mcp', 'MCP server'],
-    ['assistant', 'Assistant'],
-    ['notifications', 'Notifications'],
+  const sections: [string, string, string][] = [
+    ['appearance', 'Appearance', 'This browser'],
+    ['general', 'Hub & MQTT', 'Hub'],
+    ['device-defaults', 'Device defaults', 'Devices'],
+    ['groups', 'Groups', 'Devices'],
+    ['esphome', 'ESPHome devices', 'Devices'],
+    ['zigbee-network', 'Zigbee network', 'Devices'],
+    ['system', 'System health', 'Hub'],
+    ['storage', 'Storage & retention', 'Hub'],
+    ['logger', 'Logs & diagnostics', 'Hub'],
+    ['cleanup', 'Data & cleanup', 'This browser'],
+    ['mcp', 'MCP server', 'Services'],
+    ['assistant', 'Assistant', 'Services'],
+    ['notifications', 'Notifications', 'Services'],
   ];
-  for (const [id, heading] of sections) {
+  for (const [id, heading, group] of sections) {
     await signIn(page, `/settings?section=${id}`);
     await expect(page.getByRole('heading', { level: 1, name: 'Settings' })).toBeVisible();
     await expect(page.getByRole('heading', { level: 2, name: heading, exact: true })).toHaveCount(1);
-    await expect(page.getByRole('navigation', { name: 'Settings sections' }).getByRole('link', { name: heading })).toHaveAttribute('aria-current', 'page');
+    await expect(
+      page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: group, exact: true })
+    ).toHaveAttribute('aria-current', 'true');
+    await expect(
+      page.getByRole('navigation', { name: `${group} settings` }).getByRole('link', { name: heading, exact: true })
+    ).toHaveAttribute('aria-current', 'page');
   }
 });
 
@@ -157,26 +193,95 @@ test('notifications section saves channel and alert types and reports test deliv
 test('retired and unknown section ids resolve instead of failing', async ({ page }) => {
   await signIn(page, '/settings?section=history');
   await expect(page.getByRole('heading', { level: 2, name: 'Storage & retention' })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'Hub', exact: true })
+  ).toHaveAttribute('aria-current', 'true');
+  await expect(
+    page.getByRole('navigation', { name: 'Hub settings' }).getByRole('link', { name: 'Storage & retention', exact: true })
+  ).toHaveAttribute('aria-current', 'page');
   await page.goto('/settings?section=system');
   await expect(page.getByRole('heading', { level: 2, name: 'System health' })).toBeVisible();
   await page.goto('/settings?section=does-not-exist');
   await expect(page.getByRole('heading', { level: 2, name: 'Appearance' })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'This browser', exact: true })
+  ).toHaveAttribute('aria-current', 'true');
 });
 
-test('rail is keyboard operable and scrolls horizontally on a phone', { tag: '@responsive' }, async ({ page }) => {
+test('categories and section tabs are keyboard operable and scroll horizontally on a phone', { tag: '@responsive' }, async ({ page }) => {
   await signIn(page, '/settings');
-  const rail = page.getByRole('navigation', { name: 'Settings sections' });
-  const assistant = rail.getByRole('link', { name: 'Assistant' });
+  const categories = page.getByRole('navigation', { name: 'Settings categories' });
+  const first = categories.getByRole('link', { name: 'This browser', exact: true });
+  await first.focus();
+  await expect(first).toBeFocused();
+  await page.keyboard.press('Tab');
+  const devices = categories.getByRole('link', { name: 'Devices', exact: true });
+  await expect(devices).toBeFocused();
+  await expect(devices).toHaveCSS('outline-style', 'solid');
+  await expect(devices).toHaveCSS('outline-offset', '-2px');
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/section=device-defaults$/);
+  await expect(devices).toHaveAttribute('aria-current', 'true');
+
+  await page.keyboard.press('Tab');
+  const hub = categories.getByRole('link', { name: 'Hub', exact: true });
+  await expect(hub).toBeFocused();
+  const services = categories.getByRole('link', { name: 'Services', exact: true });
+  await page.keyboard.press('Tab');
+  await expect(services).toBeFocused();
+  await page.keyboard.press('Tab');
+  const deviceDefaultsTab = page
+    .getByRole('navigation', { name: 'Devices settings' })
+    .getByRole('link', { name: 'Device defaults', exact: true });
+  await expect(deviceDefaultsTab).toBeFocused();
+  await expect(deviceDefaultsTab).toHaveCSS('outline-style', 'solid');
+  await expect(deviceDefaultsTab).toHaveCSS('outline-offset', '-2px');
+
+  await services.focus();
+  await services.press('Enter');
+  await expect(page).toHaveURL(/section=notifications$/);
+  await expect(services).toHaveAttribute('aria-current', 'true');
+  const activeCategoryStyle = await services.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { weight: Number(style.fontWeight), background: style.backgroundColor };
+  });
+  expect(activeCategoryStyle.weight).toBeGreaterThan(500);
+  expect(activeCategoryStyle.background).not.toBe('rgba(0, 0, 0, 0)');
+
+  const tabs = page.getByRole('navigation', { name: 'Services settings' });
+  const assistant = tabs.getByRole('link', { name: 'Assistant', exact: true });
   await assistant.focus();
   await expect(assistant).toBeFocused();
   await assistant.press('Enter');
   await expect(page).toHaveURL(/section=assistant$/);
   await expect(assistant).toHaveAttribute('aria-current', 'page');
+  const activeTabStyle = await assistant.evaluate((el) => {
+    const style = getComputedStyle(el);
+    return { weight: Number(style.fontWeight), border: style.borderBottomColor };
+  });
+  const inactiveTabStyle = await tabs
+    .getByRole('link', { name: 'Notifications', exact: true })
+    .evaluate((el) => {
+      const style = getComputedStyle(el);
+      return { weight: Number(style.fontWeight), border: style.borderBottomColor };
+    });
+  expect(activeTabStyle.weight).toBeGreaterThan(inactiveTabStyle.weight);
+  expect(activeTabStyle.border).not.toBe(inactiveTabStyle.border);
 
-  await page.setViewportSize({ width: 390, height: 844 });
-  const box = await rail.boundingBox();
-  expect(box!.height).toBeLessThan(140);
-  expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  for (const width of [360, 390]) {
+    await page.setViewportSize({ width, height: 844 });
+    const categoriesBox = await categories.boundingBox();
+    expect(categoriesBox!.height).toBeLessThan(80);
+    const servicesBox = await services.boundingBox();
+    expect(servicesBox!.x).toBeGreaterThanOrEqual(0);
+    expect(servicesBox!.x + servicesBox!.width).toBeLessThanOrEqual(width + 1);
+    const tabsBox = await tabs.boundingBox();
+    expect(tabsBox!.height).toBeLessThan(80);
+    const assistantBox = await assistant.boundingBox();
+    expect(assistantBox!.x).toBeGreaterThanOrEqual(0);
+    expect(assistantBox!.x + assistantBox!.width).toBeLessThanOrEqual(width + 1);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth)).toBe(false);
+  }
 });
 
 test('no settings section nests a card inside another card', async ({ page }) => {

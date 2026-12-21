@@ -54,6 +54,27 @@ test('global search finds a device and a settings section from header or drawer'
   await expect(page.getByRole('heading', { name: 'Storage & retention', level: 2 })).toBeVisible();
 });
 
+test('search by a settings category label opens its category and section tab', async ({ page }) => {
+  await signIn(page, '/groupdashboard');
+  await openSearch(page);
+  const dialog = page.getByRole('dialog', { name: 'Search' });
+  const input = dialog.getByRole('combobox', { name: INPUT_NAME });
+  await input.fill('Devices');
+  const settingOption = dialog.getByRole('option', { name: /Groups/ });
+  await expect(settingOption).toBeVisible();
+  await expect(settingOption).toContainText('Devices settings');
+  await settingOption.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/settings\?section=groups$/);
+  await expect(page.getByRole('heading', { level: 2, name: 'Groups', exact: true })).toBeVisible();
+  await expect(
+    page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'Devices', exact: true })
+  ).toHaveAttribute('aria-current', 'true');
+  await expect(
+    page.getByRole('navigation', { name: 'Devices settings' }).getByRole('link', { name: 'Groups', exact: true })
+  ).toHaveAttribute('aria-current', 'page');
+});
+
 test('keyboard shortcut opens the palette, arrows move the active option, Escape restores focus', async ({ page }) => {
   await signIn(page, '/groupdashboard');
   const trigger = page.getByRole('button', { name: 'Command palette', exact: true });
