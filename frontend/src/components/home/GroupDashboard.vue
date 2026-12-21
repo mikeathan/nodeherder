@@ -158,7 +158,6 @@
   <div class="nh-home" :class="{ 'is-editing': editing && lens === 'rooms' }">
     <UiPageHeader title="Home" :subtitle="subtitle">
       <template #actions>
-        <UiButton v-if="!editing" icon="groups" @click="groupsOpen = true">Groups</UiButton>
         <UiButton v-if="!editing" icon="panel" :to="panelLink">Panel mode</UiButton>
         <template v-if="lens === 'rooms'">
           <template v-if="editing">

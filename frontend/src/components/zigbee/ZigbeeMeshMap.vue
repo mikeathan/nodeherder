@@ -1,24 +1,31 @@
 <script setup lang="ts">
   /*
-   * Zigbee mesh network map (spec 137). Reads the hub's in-memory map state,
+   * Zigbee mesh network map (specs 137 and 142). Reads the hub's in-memory map state,
    * requests a fresh map only on explicit action, and renders the validated
-   * topology with diagnostics, details and a keyboard-operable node list.
+   * topology with diagnostics, details, a keyboard-operable node list and transient
+   * zoom/pan/centre view controls.
    */
-  import { computed, onMounted, ref, watch } from 'vue';
+  import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { store } from '@/store';
   import { useHub } from '@/composables/useHub';
   import type { DeviceMap } from '@/types/device';
   import type { ZigbeeMapNode, ZigbeeNetworkMapState, ZigbeeNodeType } from '@/types/zigbee-network-map';
   import {
+    DEFAULT_MESH_VIEWPORT,
+    MESH_MAX_ZOOM,
+    MESH_MIN_ZOOM,
     WEAK_LINK_LQI,
     layoutMeshMap,
     meshMapErrorText,
     nodeDisplayName,
     nodeTypeLabel,
+    panMeshViewport,
     shortNodeLabel,
     summarizeMeshMap,
     weakMeshLinks,
+    zoomMeshViewport,
   } from '@/domain/zigbee/mesh-map';
+  import type { MeshViewport } from '@/domain/zigbee/mesh-map';
   import { formatWithUnit } from '@/utils/units';
   import { RouteName } from '@/types/router';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -29,6 +36,26 @@
   import RelativeTime from '@/components/ui/RelativeTime.vue';
 
   const MISSING = '—';
+  const ZOOM_STEP = 1.25;
+  const KEY_PAN_STEP = 60;
+  const DRAG_THRESHOLD_PX = 4;
+  const KEY_PAN: Readonly<Record<string, readonly [number, number]>> = {
+    ArrowLeft: [-1, 0],
+    ArrowRight: [1, 0],
+    ArrowUp: [0, -1],
+    ArrowDown: [0, 1],
+  };
+
+  interface PanDrag {
+    pointerId: number;
+    startClientX: number;
+    startClientY: number;
+    startViewBoxX: number;
+    startViewBoxY: number;
+    viewX: number;
+    viewY: number;
+    moved: boolean;
+  }
 
   const data = computed(() => store.getters['zigbee-map/state'] as ZigbeeNetworkMapState | null);
   const loaded = computed(() => store.getters['zigbee-map/loaded'] as boolean);
@@ -51,6 +78,18 @@
   const unmatchedNodes = computed(() => nodes.value.filter((node) => !deviceMap.value[node.id]));
 
   const selectedId = ref<string | null>(null);
+  const svgRef = ref<SVGSVGElement | null>(null);
+  const view = ref<MeshViewport>({ ...DEFAULT_MESH_VIEWPORT });
+  const panning = ref(false);
+  let panDrag: PanDrag | null = null;
+  let suppressNodeClick = false;
+  const viewTransform = computed(() => {
+    const state = view.value;
+    return `translate(${state.x} ${state.y}) scale(${state.zoom})`;
+  });
+  const zoomPercent = computed(() => Math.round(view.value.zoom * 100));
+  const canZoomIn = computed(() => view.value.zoom < MESH_MAX_ZOOM - 1e-6);
+  const canZoomOut = computed(() => view.value.zoom > MESH_MIN_ZOOM + 1e-6);
   const selectedNode = computed(() => nodes.value.find((node) => node.id === selectedId.value) ?? null);
   const selectedDevice = computed(() => (selectedNode.value ? deviceMap.value[selectedNode.value.id] : undefined));
   const selectedLinks = computed(() => {
@@ -103,6 +142,11 @@
     { immediate: true }
   );
 
+  // A fresh topology snapshot should start centred rather than hidden offscreen.
+  watch(currentMap, () => {
+    view.value = { ...DEFAULT_MESH_VIEWPORT };
+  });
+
   async function runPrimary(): Promise<void> {
     if (loadError.value) {
       await store.dispatch('zigbee-map/load');
@@ -114,6 +158,164 @@
   /** Select a node by id so details and linked neighbour lists update together. */
   function selectNode(id: string): void {
     selectedId.value = id;
+  }
+
+  /** Convert client coordinates to the SVG viewBox; null when the SVG or screen transform is unavailable. */
+  function clientToViewBox(clientX: number, clientY: number): { x: number; y: number } | null {
+    const svg = svgRef.value;
+    const ctm = svg?.getScreenCTM();
+    if (!svg || !ctm) return null;
+    const point = svg.createSVGPoint();
+    point.x = clientX;
+    point.y = clientY;
+    const mapped = point.matrixTransform(ctm.inverse());
+    return { x: mapped.x, y: mapped.y };
+  }
+
+  /** Zoom one step around the canvas centre, keeping node selection unchanged. */
+  function zoomBy(factor: number): void {
+    const current = layout.value;
+    if (!current) return;
+    view.value = zoomMeshViewport(
+      view.value,
+      view.value.zoom * factor,
+      { x: current.width / 2, y: current.height / 2 },
+      current.width,
+      current.height
+    );
+  }
+
+  /** Return the map to the centred 100% overview. */
+  function resetView(): void {
+    view.value = { ...DEFAULT_MESH_VIEWPORT };
+  }
+
+  /** Pan the viewport by a delta in viewBox units. */
+  function panBy(dx: number, dy: number): void {
+    const current = layout.value;
+    if (!current) return;
+    view.value = panMeshViewport(view.value, dx, dy, current.width, current.height);
+  }
+
+  /** Wheel zoom anchors on the pointer position so the inspected node stays under the cursor. */
+  function onWheel(event: WheelEvent): void {
+    const current = layout.value;
+    if (!current || event.deltaY === 0) return;
+    event.preventDefault();
+    const focus = clientToViewBox(event.clientX, event.clientY) ?? {
+      x: current.width / 2,
+      y: current.height / 2,
+    };
+    const factor = event.deltaY < 0 ? ZOOM_STEP : 1 / ZOOM_STEP;
+    view.value = zoomMeshViewport(
+      view.value,
+      view.value.zoom * factor,
+      focus,
+      current.width,
+      current.height
+    );
+  }
+
+  function removePanListeners(): void {
+    window.removeEventListener('pointermove', onPointerMove);
+    window.removeEventListener('pointerup', onPointerEnd);
+    window.removeEventListener('pointercancel', onPointerEnd);
+  }
+
+  function finishPan(pointerId: number, moved: boolean): void {
+    if (!panDrag || panDrag.pointerId !== pointerId) return;
+    panDrag = null;
+    panning.value = false;
+    // A completed drag must not also select the node under the pointer release.
+    if (moved) suppressNodeClick = true;
+    removePanListeners();
+  }
+
+  function onPointerDown(event: PointerEvent): void {
+    if (!layout.value || panDrag || (event.pointerType === 'mouse' && event.button !== 0)) return;
+    const start = clientToViewBox(event.clientX, event.clientY);
+    if (!start) return;
+    suppressNodeClick = false;
+    panDrag = {
+      pointerId: event.pointerId,
+      startClientX: event.clientX,
+      startClientY: event.clientY,
+      startViewBoxX: start.x,
+      startViewBoxY: start.y,
+      viewX: view.value.x,
+      viewY: view.value.y,
+      moved: false,
+    };
+    // Window listeners catch releases outside the SVG and avoid stale drag state.
+    window.addEventListener('pointermove', onPointerMove);
+    window.addEventListener('pointerup', onPointerEnd);
+    window.addEventListener('pointercancel', onPointerEnd);
+  }
+
+  function onPointerMove(event: PointerEvent): void {
+    if (!panDrag || event.pointerId !== panDrag.pointerId || !layout.value) return;
+    if (event.pointerType === 'mouse' && (event.buttons & 1) === 0) {
+      finishPan(event.pointerId, panDrag.moved);
+      return;
+    }
+    const clientDx = event.clientX - panDrag.startClientX;
+    const clientDy = event.clientY - panDrag.startClientY;
+    if (!panDrag.moved && Math.hypot(clientDx, clientDy) < DRAG_THRESHOLD_PX) return;
+    if (!panDrag.moved) {
+      panDrag.moved = true;
+      panning.value = true;
+    }
+    const point = clientToViewBox(event.clientX, event.clientY);
+    const dx = point ? point.x - panDrag.startViewBoxX : clientDx;
+    const dy = point ? point.y - panDrag.startViewBoxY : clientDy;
+    view.value = panMeshViewport(
+      { zoom: view.value.zoom, x: panDrag.viewX, y: panDrag.viewY },
+      dx,
+      dy,
+      layout.value.width,
+      layout.value.height
+    );
+    event.preventDefault();
+  }
+
+  function onPointerEnd(event: PointerEvent): void {
+    if (!panDrag || event.pointerId !== panDrag.pointerId) return;
+    finishPan(event.pointerId, panDrag.moved);
+  }
+
+  onBeforeUnmount(removePanListeners);
+
+  /** Suppress the click that follows a pan drag, otherwise select the clicked node. */
+  function onNodeClick(id: string): void {
+    if (suppressNodeClick) {
+      suppressNodeClick = false;
+      return;
+    }
+    selectNode(id);
+  }
+
+  function onCanvasKeydown(event: KeyboardEvent): void {
+    if (!layout.value || event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === '+' || event.key === '=') {
+      event.preventDefault();
+      zoomBy(ZOOM_STEP);
+      return;
+    }
+    if (event.key === '-' || event.key === '_') {
+      event.preventDefault();
+      zoomBy(1 / ZOOM_STEP);
+      return;
+    }
+    if (event.key === '0') {
+      event.preventDefault();
+      resetView();
+      return;
+    }
+    const direction = KEY_PAN[event.key];
+    if (direction) {
+      event.preventDefault();
+      panBy(direction[0] * KEY_PAN_STEP, direction[1] * KEY_PAN_STEP);
+    }
   }
 
   /** Keyboard activation matches click on SVG nodes. */
@@ -228,38 +430,70 @@
 
       <UiCard title="Topology" icon="network">
         <div class="nh-mesh-canvas-wrap">
+          <div class="nh-mesh-view-bar">
+            <p id="nh-mesh-view-hint" class="nh-mesh-view-hint">
+              Drag to pan · scroll to zoom · focus the map for arrow keys, +/− and 0
+            </p>
+            <div class="nh-mesh-view-controls" role="group" aria-label="Map view controls">
+              <UiButton
+                size="sm"
+                variant="ghost"
+                icon="zoomOut"
+                label="Zoom out"
+                :disabled="!canZoomOut"
+                @click="zoomBy(1 / ZOOM_STEP)" />
+              <span class="nh-mesh-zoom" aria-live="polite">{{ zoomPercent }}%</span>
+              <UiButton
+                size="sm"
+                variant="ghost"
+                icon="zoomIn"
+                label="Zoom in"
+                :disabled="!canZoomIn"
+                @click="zoomBy(ZOOM_STEP)" />
+              <UiButton size="sm" variant="ghost" icon="centre" label="Centre map" @click="resetView" />
+            </div>
+          </div>
           <svg
+            ref="svgRef"
             class="nh-mesh-svg"
+            :class="{ 'is-panning': panning }"
             :viewBox="`0 0 ${layout.width} ${layout.height}`"
             role="group"
+            tabindex="0"
+            aria-describedby="nh-mesh-view-hint"
             :aria-label="`Zigbee mesh topology with ${summary.nodeCount} nodes and ${summary.linkCount} links`"
-            preserveAspectRatio="xMidYMid meet">
-            <g class="nh-mesh-svg-links" aria-hidden="true">
-              <line
-                v-for="(link, index) in layout.links"
-                :key="linkKey(link.source.id, link.target.id, index)"
-                :x1="link.source.x"
-                :y1="link.source.y"
-                :x2="link.target.x"
-                :y2="link.target.y"
-                :class="{ 'is-weak': link.weak, 'is-selected': selectedId === link.source.id || selectedId === link.target.id }" />
-            </g>
-            <g class="nh-mesh-svg-nodes">
-              <g
-                v-for="item in layout.nodes"
-                :key="item.id"
-                class="nh-mesh-node"
-                :class="[`is-${item.node.type}`, { 'is-selected': selectedId === item.id }]"
-                :transform="`translate(${item.x}, ${item.y})`"
-                role="button"
-                tabindex="0"
-                :aria-label="nodeAria(item.node)"
-                :aria-pressed="selectedId === item.id"
-                :data-node-id="item.id"
-                @click="selectNode(item.id)"
-                @keydown="onNodeKeydown($event, item.id)">
-                <circle :r="nodeRadius(item.node.type)" />
-                <text v-if="showNodeLabel(item.node)" y="-18" text-anchor="middle" aria-hidden="true">{{ shortNodeLabel(item.node) }}</text>
+            preserveAspectRatio="xMidYMid meet"
+            @pointerdown="onPointerDown"
+            @wheel="onWheel"
+            @keydown="onCanvasKeydown">
+            <g class="nh-mesh-viewport" :transform="viewTransform">
+              <g class="nh-mesh-svg-links" aria-hidden="true">
+                <line
+                  v-for="(link, index) in layout.links"
+                  :key="linkKey(link.source.id, link.target.id, index)"
+                  :x1="link.source.x"
+                  :y1="link.source.y"
+                  :x2="link.target.x"
+                  :y2="link.target.y"
+                  :class="{ 'is-weak': link.weak, 'is-selected': selectedId === link.source.id || selectedId === link.target.id }" />
+              </g>
+              <g class="nh-mesh-svg-nodes">
+                <g
+                  v-for="item in layout.nodes"
+                  :key="item.id"
+                  class="nh-mesh-node"
+                  :class="[`is-${item.node.type}`, { 'is-selected': selectedId === item.id }]"
+                  :transform="`translate(${item.x}, ${item.y})`"
+                  role="button"
+                  tabindex="0"
+                  :aria-label="nodeAria(item.node)"
+                  :aria-pressed="selectedId === item.id"
+                  :data-node-id="item.id"
+                  @click="onNodeClick(item.id)"
+                  @keydown="onNodeKeydown($event, item.id)">
+                  <circle :r="nodeRadius(item.node.type)" />
+                  <text v-if="showNodeLabel(item.node)" y="-18" text-anchor="middle" aria-hidden="true">{{ shortNodeLabel(item.node) }}</text>
+                </g>
               </g>
             </g>
           </svg>
@@ -452,6 +686,30 @@
     gap: 0.6rem;
     min-width: 0;
   }
+  .nh-mesh-view-bar {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem 0.75rem;
+  }
+  .nh-mesh-view-hint {
+    margin: 0;
+    color: var(--nh-text-muted);
+    font-size: 0.75rem;
+  }
+  .nh-mesh-view-controls {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+  }
+  .nh-mesh-zoom {
+    min-width: 2.8rem;
+    text-align: center;
+    color: var(--nh-text-muted);
+    font: 600 0.75rem var(--nh-font-mono);
+    font-variant-numeric: tabular-nums;
+  }
   .nh-mesh-svg {
     display: block;
     width: 100%;
@@ -462,6 +720,19 @@
     border-radius: var(--nh-radius-m);
     background: var(--nh-surface-2);
     overflow: hidden;
+    cursor: grab;
+    touch-action: none;
+    user-select: none;
+  }
+  .nh-mesh-svg.is-panning {
+    cursor: grabbing;
+  }
+  .nh-mesh-svg.is-panning .nh-mesh-node {
+    cursor: grabbing;
+  }
+  .nh-mesh-svg:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 2px;
   }
   .nh-mesh-svg-links line {
     stroke: var(--nh-border-strong);
