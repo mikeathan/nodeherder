@@ -7,15 +7,20 @@ import {
   clampMeshZoom,
   isWeakMeshLink,
   layoutMeshMap,
+  meshConnectionKey,
+  meshConnections,
   meshMapErrorText,
+  meshNeighborIds,
   nodeDisplayName,
   nodeTypeLabel,
   panMeshViewport,
+  placeMeshLabels,
   shortNodeLabel,
   summarizeMeshMap,
   weakMeshLinks,
   zoomMeshViewport,
 } from '@/domain/zigbee/mesh-map';
+import type { MeshLayout } from '@/domain/zigbee/mesh-map';
 import type { ZigbeeMap } from '@/types/zigbee-network-map';
 
 function fixture(): ZigbeeMap {
@@ -164,4 +169,176 @@ test('layout falls back to a highest-degree root without a coordinator', () => {
   const center = layout.nodes.filter((node) => node.depth === 0).map((node) => node.id);
   expect(center).toEqual(['0x0000000000000001']);
   expect(layout.links.every((link) => link.source.id !== link.target.id)).toBe(true);
+});
+
+function reciprocalMap(): ZigbeeMap {
+  return {
+    nodes: [
+      { id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: '', manufacturer: '' },
+      { id: '0x0000000000000001', networkAddress: 1, type: 'router', friendlyName: 'Router A', model: '', manufacturer: '' },
+      { id: '0x0000000000000002', networkAddress: 2, type: 'end_device', friendlyName: 'Kitchen temperature sensor', model: '', manufacturer: '' },
+    ],
+    links: [
+      { source: '0x0000000000000001', target: '0x0000000000000002', lqi: 38 },
+      { source: '0x0000000000000002', target: '0x0000000000000001', lqi: 160 },
+      { source: '0x0000000000000000', target: '0x0000000000000001', lqi: 200 },
+      { source: '0x0000000000000001', target: '0x0000000000000000', lqi: 190 },
+    ],
+  };
+}
+
+test('reciprocal and duplicate link records are grouped into one deterministic connection', () => {
+  const map = reciprocalMap();
+  expect(meshConnectionKey(map.nodes[0].id, map.nodes[1].id)).toBe(
+    meshConnectionKey(map.nodes[1].id, map.nodes[0].id)
+  );
+  const connections = meshConnections(map);
+  expect(connections).toHaveLength(2);
+  const kitchen = connections.find((connection) => connection.source.id === '0x0000000000000001' && connection.target.id === '0x0000000000000002');
+  expect(kitchen).toMatchObject({ lqi: 38, maxLqi: 160, weak: true });
+  expect(kitchen?.directions.map((direction) => direction.lqi)).toEqual([38, 160]);
+  expect(connections).toEqual(meshConnections({ ...map, nodes: [...map.nodes].reverse(), links: [...map.links].reverse() }));
+  expect(summarizeMeshMap(map)).toMatchObject({ nodeCount: 3, linkCount: 2, weakLinkCount: 1 });
+  const weak = weakMeshLinks(map);
+  expect(weak).toHaveLength(1);
+  expect(weak[0]).toMatchObject({ lqi: 38, maxLqi: 160 });
+  expect(weak[0].directions).toHaveLength(2);
+  expect(layoutMeshMap(map).links).toHaveLength(2);
+});
+
+test('layout places a leaf near its strongest backbone parent and groups isolated nodes outward', () => {
+  const map: ZigbeeMap = {
+    nodes: [
+      { id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: '', manufacturer: '' },
+      { id: '0x0000000000000001', networkAddress: 1, type: 'router', friendlyName: 'Hall router', model: '', manufacturer: '' },
+      { id: '0x0000000000000002', networkAddress: 2, type: 'router', friendlyName: 'Attic router', model: '', manufacturer: '' },
+      { id: '0x0000000000000003', networkAddress: 3, type: 'end_device', friendlyName: 'Attic temperature', model: '', manufacturer: '' },
+      { id: '0x0000000000000004', networkAddress: 4, type: 'unknown', friendlyName: 'Loose sensor', model: '', manufacturer: '' },
+    ],
+    links: [
+      { source: '0x0000000000000000', target: '0x0000000000000001', lqi: 190 },
+      { source: '0x0000000000000000', target: '0x0000000000000002', lqi: 180 },
+      { source: '0x0000000000000003', target: '0x0000000000000001', lqi: 210 },
+      { source: '0x0000000000000003', target: '0x0000000000000002', lqi: 25 },
+    ],
+  };
+  const layout = layoutMeshMap(map);
+  const byId = new Map(layout.nodes.map((node) => [node.id, node]));
+  const coord = byId.get('0x0000000000000000')!;
+  const hall = byId.get('0x0000000000000001')!;
+  const attic = byId.get('0x0000000000000002')!;
+  const leaf = byId.get('0x0000000000000003')!;
+  const isolated = byId.get('0x0000000000000004')!;
+  expect(coord).toMatchObject({ x: 500, y: 350, depth: 0 });
+  expect(Math.hypot(leaf.x - hall.x, leaf.y - hall.y)).toBeLessThan(
+    Math.hypot(leaf.x - attic.x, leaf.y - attic.y)
+  );
+  const normalizedRadius = (node: { x: number; y: number }) =>
+    Math.hypot((node.x - coord.x) / 390, (node.y - coord.y) / 270);
+  expect(normalizedRadius(isolated)).toBeGreaterThan(normalizedRadius(leaf));
+  expect(layout).toEqual(layoutMeshMap({ ...map, nodes: [...map.nodes].reverse(), links: [...map.links].reverse() }));
+});
+
+test('labels avoid collisions in the overview, prioritize focused nodes and keep focused names', () => {
+  const map = reciprocalMap();
+  const layout = layoutMeshMap(map);
+  const overview = placeMeshLabels(layout);
+  expect(overview).toHaveLength(3);
+  expect(overview.filter((label) => label.visible).length).toBeGreaterThanOrEqual(1);
+  expect(overview.find((label) => label.id === '0x0000000000000002')?.text).toBe('Kitchen temperature sen…');
+
+  const selectedId = '0x0000000000000002';
+  const neighbors = meshNeighborIds(layout, selectedId);
+  expect(neighbors).toEqual(['0x0000000000000001']);
+  const focused = placeMeshLabels(layout, { selectedId, neighborIds: neighbors });
+  expect(focused.find((label) => label.id === selectedId)).toMatchObject({
+    visible: true,
+    focused: true,
+    text: 'Kitchen temperature sensor',
+  });
+  expect(focused.find((label) => label.id === '0x0000000000000001')).toMatchObject({ visible: true, focused: true });
+  expect(focused.find((label) => label.id === '0x0000000000000000')).toMatchObject({ visible: false, focused: false });
+});
+
+test('label placement hides colliding overview labels and always reveals selected long names', () => {
+  const longName = 'Kitchen temperature sensor with a very long descriptive household name over fifty characters';
+  const stackedNodes = Array.from({ length: 5 }, (_, index) => ({
+    id: `0x000000000000000${index}`,
+    node: {
+      id: `0x000000000000000${index}`,
+      networkAddress: index,
+      type: index === 0 ? ('coordinator' as const) : ('router' as const),
+      friendlyName: index === 2 ? longName : `Stacked label ${index}`,
+      model: '',
+      manufacturer: '',
+    },
+    x: 500,
+    y: 350,
+    depth: 0,
+    linked: false,
+  }));
+  const stacked: MeshLayout = { width: 1000, height: 700, nodes: stackedNodes, links: [] };
+  const overview = placeMeshLabels(stacked);
+  expect(overview.find((label) => label.id === stackedNodes[0].id)?.visible).toBe(true);
+  expect(overview.filter((label) => label.visible)).toHaveLength(4);
+  expect(overview.filter((label) => !label.visible)).toHaveLength(1);
+  expect(placeMeshLabels(stacked)).toEqual(overview);
+
+  const selectedId = stackedNodes[2].id;
+  const focused = placeMeshLabels(stacked, { selectedId, neighborIds: [stackedNodes[0].id] });
+  expect(focused.find((label) => label.id === selectedId)).toMatchObject({ visible: true, focused: true, text: longName });
+  expect(focused.find((label) => label.id === stackedNodes[0].id)).toMatchObject({ visible: true, focused: true });
+  expect(focused.filter((label) => label.visible)).toHaveLength(2);
+});
+
+test('routers outside the coordinator component are grouped on the isolated ring', () => {
+  const map: ZigbeeMap = {
+    nodes: [
+      { id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: '', manufacturer: '' },
+      { id: '0x0000000000000001', networkAddress: 1, type: 'router', friendlyName: 'Linked router A', model: '', manufacturer: '' },
+      { id: '0x0000000000000002', networkAddress: 2, type: 'router', friendlyName: 'Linked router B', model: '', manufacturer: '' },
+      { id: '0x0000000000000003', networkAddress: 3, type: 'router', friendlyName: 'Isolated router', model: '', manufacturer: '' },
+      { id: '0x0000000000000004', networkAddress: 4, type: 'router', friendlyName: 'Disconnected router', model: '', manufacturer: '' },
+    ],
+    links: [
+      { source: '0x0000000000000000', target: '0x0000000000000001', lqi: 180 },
+      { source: '0x0000000000000001', target: '0x0000000000000002', lqi: 150 },
+    ],
+  };
+  const layout = layoutMeshMap(map);
+  const byId = new Map(layout.nodes.map((node) => [node.id, node]));
+  const linkedB = byId.get('0x0000000000000002')!;
+  const isolated = byId.get('0x0000000000000003')!;
+  const disconnected = byId.get('0x0000000000000004')!;
+  const normalizedRadius = (node: { x: number; y: number }) => Math.hypot((node.x - 500) / 390, (node.y - 350) / 270);
+  expect(normalizedRadius(isolated)).toBeGreaterThan(normalizedRadius(linkedB));
+  expect(normalizedRadius(disconnected)).toBeGreaterThan(normalizedRadius(linkedB));
+  expect(isolated).not.toMatchObject({ x: disconnected.x, y: disconnected.y });
+  expect(layout).toEqual(layoutMeshMap({ ...map, nodes: [...map.nodes].reverse(), links: [...map.links].reverse() }));
+});
+
+test('dense single-coordinator leaves receive unique in-bounds deterministic positions', () => {
+  const leaves = Array.from({ length: 80 }, (_, index) => ({
+    id: `0x00000000000001${index.toString(16).padStart(2, '0')}`,
+    networkAddress: index + 10,
+    type: 'end_device' as const,
+    friendlyName: `Dense leaf ${String(index).padStart(2, '0')}`,
+    model: '',
+    manufacturer: '',
+  }));
+  const map: ZigbeeMap = {
+    nodes: [
+      { id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: '', manufacturer: '' },
+      { id: '0x0000000000000001', networkAddress: 1, type: 'router', friendlyName: 'Central router', model: '', manufacturer: '' },
+      ...leaves,
+    ],
+    links: [
+      { source: '0x0000000000000000', target: '0x0000000000000001', lqi: 200 },
+      ...leaves.map((leaf) => ({ source: '0x0000000000000001', target: leaf.id, lqi: 120 })),
+    ],
+  };
+  const layout = layoutMeshMap(map);
+  expect(new Set(layout.nodes.map((node) => `${node.x},${node.y}`)).size).toBe(layout.nodes.length);
+  expect(layout.nodes.every((node) => node.x >= 0 && node.x <= layout.width && node.y >= 0 && node.y <= layout.height)).toBe(true);
+  expect(layout).toEqual(layoutMeshMap({ ...map, nodes: [...map.nodes].reverse(), links: [...map.links].reverse() }));
 });

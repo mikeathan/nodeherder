@@ -1,31 +1,41 @@
 <script setup lang="ts">
   /*
-   * Zigbee mesh network map (specs 137 and 142). Reads the hub's in-memory map state,
+   * Zigbee mesh network map (specs 137, 142 and 143). Reads the hub's in-memory map state,
    * requests a fresh map only on explicit action, and renders the validated
-   * topology with diagnostics, details, a keyboard-operable node list and transient
-   * zoom/pan/centre view controls.
+   * topology with diagnostics, details, a keyboard-operable node list, transient
+   * zoom/pan/centre view controls and focus/trace presentation.
    */
   import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { store } from '@/store';
   import { useHub } from '@/composables/useHub';
   import type { DeviceMap } from '@/types/device';
-  import type { ZigbeeMapNode, ZigbeeNetworkMapState, ZigbeeNodeType } from '@/types/zigbee-network-map';
+  import type { ZigbeeMapNode, ZigbeeNetworkMapState } from '@/types/zigbee-network-map';
   import {
     DEFAULT_MESH_VIEWPORT,
     MESH_MAX_ZOOM,
     MESH_MIN_ZOOM,
     WEAK_LINK_LQI,
     layoutMeshMap,
+    meshConnections,
     meshMapErrorText,
+    meshNeighborIds,
+    meshNodeRadius,
     nodeDisplayName,
     nodeTypeLabel,
     panMeshViewport,
+    placeMeshLabels,
     shortNodeLabel,
     summarizeMeshMap,
     weakMeshLinks,
     zoomMeshViewport,
   } from '@/domain/zigbee/mesh-map';
-  import type { MeshViewport } from '@/domain/zigbee/mesh-map';
+  import type {
+    MeshConnectionDirection,
+    MeshLabelPlacement,
+    MeshLayoutLink,
+    MeshViewport,
+    WeakMeshLink,
+  } from '@/domain/zigbee/mesh-map';
   import { formatWithUnit } from '@/utils/units';
   import { RouteName } from '@/types/router';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -57,6 +67,15 @@
     moved: boolean;
   }
 
+  interface SelectedLinkRow {
+    key: string;
+    other: ZigbeeMapNode;
+    lqi: number;
+    maxLqi: number;
+    weak: boolean;
+    directions: MeshConnectionDirection[];
+  }
+
   const data = computed(() => store.getters['zigbee-map/state'] as ZigbeeNetworkMapState | null);
   const loaded = computed(() => store.getters['zigbee-map/loaded'] as boolean);
   const loading = computed(() => store.getters['zigbee-map/loading'] as boolean);
@@ -72,17 +91,21 @@
   const isRequesting = computed(() => status.value === 'requesting');
   const updatedAt = computed(() => data.value?.updatedAt ?? null);
   const layout = computed(() => (currentMap.value ? layoutMeshMap(currentMap.value) : null));
+  const connections = computed(() => (currentMap.value ? meshConnections(currentMap.value) : []));
   const summary = computed(() => summarizeMeshMap(currentMap.value));
   const weakLinks = computed(() => weakMeshLinks(currentMap.value));
   const nodes = computed(() => layout.value?.nodes.map((item) => item.node) ?? []);
   const unmatchedNodes = computed(() => nodes.value.filter((node) => !deviceMap.value[node.id]));
 
   const selectedId = ref<string | null>(null);
+  const tracedConnectionKey = ref<string | null>(null);
   const svgRef = ref<SVGSVGElement | null>(null);
   const view = ref<MeshViewport>({ ...DEFAULT_MESH_VIEWPORT });
   const panning = ref(false);
   let panDrag: PanDrag | null = null;
   let suppressNodeClick = false;
+  let suppressCanvasClick = false;
+  let suppressResetTimer: number | null = null;
   const viewTransform = computed(() => {
     const state = view.value;
     return `translate(${state.x} ${state.y}) scale(${state.zoom})`;
@@ -92,25 +115,51 @@
   const canZoomOut = computed(() => view.value.zoom > MESH_MIN_ZOOM + 1e-6);
   const selectedNode = computed(() => nodes.value.find((node) => node.id === selectedId.value) ?? null);
   const selectedDevice = computed(() => (selectedNode.value ? deviceMap.value[selectedNode.value.id] : undefined));
-  const selectedLinks = computed(() => {
-    const map = currentMap.value;
+  const neighborIds = computed(() => {
+    const currentLayout = layout.value;
+    const selected = selectedId.value;
+    if (!currentLayout || !selected) return [];
+    return meshNeighborIds(currentLayout, selected);
+  });
+  const neighborSet = computed(() => new Set(neighborIds.value));
+  const labels = computed<MeshLabelPlacement[]>(() => {
+    const currentLayout = layout.value;
+    if (!currentLayout) return [];
+    return placeMeshLabels(currentLayout, { selectedId: selectedId.value, neighborIds: neighborIds.value });
+  });
+  const visibleLabels = computed(() => labels.value.filter((label) => label.visible));
+  const baseLinks = computed<MeshLayoutLink[]>(() => {
+    const links = layout.value?.links ?? [];
+    const selected = selectedId.value;
+    if (!selected) return links;
+    return links.filter((link) => !isLinkIncident(link, selected));
+  });
+  const focusedLinks = computed<MeshLayoutLink[]>(() => {
+    const links = layout.value?.links ?? [];
+    const selected = selectedId.value;
+    if (!selected) return [];
+    return links.filter((link) => isLinkIncident(link, selected));
+  });
+  const selectedLinks = computed<SelectedLinkRow[]>(() => {
     const selected = selectedNode.value;
-    if (!map || !selected) return [];
-    const byId = new Map(map.nodes.map((node) => [node.id, node]));
-    return map.links
-      .filter((link) => link.source === selected.id || link.target === selected.id)
-      .map((link, index) => {
-        const other = byId.get(link.source === selected.id ? link.target : link.source);
-        return other
-          ? {
-              other,
-              lqi: link.lqi,
-              weak: link.lqi < WEAK_LINK_LQI,
-              key: `${link.source}-${link.target}-${index}`,
-            }
-          : null;
-      })
-      .filter((row): row is NonNullable<typeof row> => row !== null);
+    if (!selected) return [];
+    return connections.value
+      .filter((connection) => connection.source.id === selected.id || connection.target.id === selected.id)
+      .map((connection) => ({
+        key: connection.key,
+        other: connection.source.id === selected.id ? connection.target : connection.source,
+        lqi: connection.lqi,
+        maxLqi: connection.maxLqi,
+        weak: connection.weak,
+        directions: connection.directions,
+      }))
+      .sort(
+        (a, b) =>
+          Number(b.weak) - Number(a.weak) ||
+          a.lqi - b.lqi ||
+          nodeDisplayName(a.other).localeCompare(nodeDisplayName(b.other)) ||
+          a.other.id.localeCompare(b.other.id)
+      );
   });
 
   const primaryDisabled = computed(
@@ -137,7 +186,17 @@
   watch(
     nodes,
     (list) => {
-      if (selectedId.value && !list.some((node) => node.id === selectedId.value)) selectedId.value = null;
+      if (selectedId.value && !list.some((node) => node.id === selectedId.value)) clearFocus();
+    },
+    { immediate: true }
+  );
+
+  watch(
+    connections,
+    (list) => {
+      if (tracedConnectionKey.value && !list.some((connection) => connection.key === tracedConnectionKey.value)) {
+        tracedConnectionKey.value = null;
+      }
     },
     { immediate: true }
   );
@@ -155,9 +214,26 @@
     await store.dispatch('zigbee-map/refresh');
   }
 
-  /** Select a node by id so details and linked neighbour lists update together. */
-  function selectNode(id: string): void {
+  /** True when the link touches the given node in either direction. */
+  function isLinkIncident(link: Pick<MeshLayoutLink, 'source' | 'target'>, nodeId: string): boolean {
+    return link.source.id === nodeId || link.target.id === nodeId;
+  }
+
+  /** Focus a node and optionally trace one connection; passing no key clears the trace. */
+  function selectNode(id: string, traceKey: string | null = null): void {
     selectedId.value = id;
+    tracedConnectionKey.value = traceKey;
+  }
+
+  /** Clear node/connection focus and restore the full overview. */
+  function clearFocus(): void {
+    selectedId.value = null;
+    tracedConnectionKey.value = null;
+  }
+
+  /** Focus a weak-link source node and trace that exact connection on the map. */
+  function traceWeakLink(row: WeakMeshLink): void {
+    selectNode(row.source.id, row.key);
   }
 
   /** Convert client coordinates to the SVG viewBox; null when the SVG or screen transform is unavailable. */
@@ -226,8 +302,17 @@
     if (!panDrag || panDrag.pointerId !== pointerId) return;
     panDrag = null;
     panning.value = false;
-    // A completed drag must not also select the node under the pointer release.
-    if (moved) suppressNodeClick = true;
+    // A completed drag must not also select/clear the node under the pointer release.
+    if (moved) {
+      suppressNodeClick = true;
+      suppressCanvasClick = true;
+      if (suppressResetTimer !== null) window.clearTimeout(suppressResetTimer);
+      suppressResetTimer = window.setTimeout(() => {
+        suppressResetTimer = null;
+        suppressNodeClick = false;
+        suppressCanvasClick = false;
+      }, 0);
+    }
     removePanListeners();
   }
 
@@ -236,6 +321,7 @@
     const start = clientToViewBox(event.clientX, event.clientY);
     if (!start) return;
     suppressNodeClick = false;
+    suppressCanvasClick = false;
     panDrag = {
       pointerId: event.pointerId,
       startClientX: event.clientX,
@@ -283,15 +369,46 @@
     finishPan(event.pointerId, panDrag.moved);
   }
 
-  onBeforeUnmount(removePanListeners);
+  onBeforeUnmount(() => {
+    removePanListeners();
+    if (suppressResetTimer !== null) {
+      window.clearTimeout(suppressResetTimer);
+      suppressResetTimer = null;
+    }
+  });
 
   /** Suppress the click that follows a pan drag, otherwise select the clicked node. */
   function onNodeClick(id: string): void {
     if (suppressNodeClick) {
       suppressNodeClick = false;
+      suppressCanvasClick = false;
       return;
     }
     selectNode(id);
+  }
+
+  /** Clicking empty canvas clears focus; drag-generated clicks are ignored. */
+  function onCanvasClick(event: MouseEvent): void {
+    const target = event.target as Element | null;
+    if (target?.closest?.('.nh-mesh-node')) return;
+    if (suppressCanvasClick) {
+      suppressCanvasClick = false;
+      suppressNodeClick = false;
+      return;
+    }
+    if (selectedId.value !== null) clearFocus();
+  }
+
+  /** Clear focus with Escape from anywhere inside the map section, including its lists and toolbar. */
+  function onSectionKeydown(event: KeyboardEvent): void {
+    if (event.key !== 'Escape' || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey) return;
+    const target = event.target as HTMLElement | null;
+    if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT' || target.isContentEditable)) {
+      return;
+    }
+    if (selectedId.value === null) return;
+    event.preventDefault();
+    clearFocus();
   }
 
   function onCanvasKeydown(event: KeyboardEvent): void {
@@ -326,15 +443,48 @@
     }
   }
 
-  function nodeRadius(type: ZigbeeNodeType): number {
-    if (type === 'coordinator') return 14;
-    if (type === 'router') return 11;
-    if (type === 'end_device') return 9;
-    return 8;
+  /** Focus/neighbour/dim classes for node markers while a node is selected. */
+  function nodeFocusClass(id: string): Record<string, boolean> {
+    const selected = selectedId.value;
+    if (!selected) return {};
+    return {
+      'is-neighbor': id !== selected && neighborSet.value.has(id),
+      'is-dimmed': id !== selected && !neighborSet.value.has(id),
+    };
   }
 
-  function showNodeLabel(node: ZigbeeMapNode): boolean {
-    return (layout.value?.nodes.length ?? 0) <= 60 || node.type === 'coordinator';
+  /** Link presentation classes shared by the base and focused SVG layers. */
+  function linkClass(link: MeshLayoutLink): Record<string, boolean> {
+    const selected = selectedId.value;
+    const incident = selected !== null && isLinkIncident(link, selected);
+    return {
+      'is-weak': link.weak,
+      'is-focused': incident,
+      'is-traced': tracedConnectionKey.value === link.key,
+      'is-dimmed': selected !== null && !incident,
+    };
+  }
+
+  /** Arrow between grouped weak-link endpoints; reciprocal pairs show both directions. */
+  function connectionArrow(row: WeakMeshLink): string {
+    const forward = row.directions.some(
+      (direction) => direction.source.id === row.source.id && direction.target.id === row.target.id
+    );
+    const reverse = row.directions.some(
+      (direction) => direction.source.id === row.target.id && direction.target.id === row.source.id
+    );
+    if (forward && reverse) return '↔';
+    return forward ? '→' : '←';
+  }
+
+  /** Direction arrow relative to the currently selected node in details. */
+  function detailDirectionArrow(sourceId: string): string {
+    return sourceId === selectedId.value ? '→' : '←';
+  }
+
+  /** Direction arrow relative to a weak-link row's displayed source endpoint. */
+  function weakDirectionArrow(row: WeakMeshLink, sourceId: string): string {
+    return sourceId === row.source.id ? '→' : '←';
   }
 
   function nodeAria(node: ZigbeeMapNode): string {
@@ -352,14 +502,10 @@
   function lqiText(lqi: number): string {
     return formatWithUnit(lqi, 'LQI', { digits: 0 });
   }
-
-  function linkKey(source: string, target: string, index: number): string {
-    return `${source}-${target}-${index}`;
-  }
 </script>
 
 <template>
-  <section class="nh-zigbee-map" aria-label="Zigbee mesh map">
+  <section class="nh-zigbee-map" aria-label="Zigbee mesh map" @keydown="onSectionKeydown">
     <div class="nh-mesh-head">
       <div class="nh-mesh-title">
         <h2>Mesh map</h2>
@@ -432,7 +578,7 @@
         <div class="nh-mesh-canvas-wrap">
           <div class="nh-mesh-view-bar">
             <p id="nh-mesh-view-hint" class="nh-mesh-view-hint">
-              Drag to pan · scroll to zoom · focus the map for arrow keys, +/− and 0
+              Select a node to focus its links · drag to pan · scroll to zoom · focus the map for arrow keys, +/−, 0 and Escape
             </p>
             <div class="nh-mesh-view-controls" role="group" aria-label="Map view controls">
               <UiButton
@@ -451,6 +597,13 @@
                 :disabled="!canZoomIn"
                 @click="zoomBy(ZOOM_STEP)" />
               <UiButton size="sm" variant="ghost" icon="centre" label="Centre map" @click="resetView" />
+              <UiButton
+                v-if="selectedNode"
+                size="sm"
+                variant="ghost"
+                icon="close"
+                label="Clear focus"
+                @click="clearFocus" />
             </div>
           </div>
           <svg
@@ -463,37 +616,58 @@
             aria-describedby="nh-mesh-view-hint"
             :aria-label="`Zigbee mesh topology with ${summary.nodeCount} nodes and ${summary.linkCount} links`"
             preserveAspectRatio="xMidYMid meet"
+            @click="onCanvasClick"
             @pointerdown="onPointerDown"
             @wheel="onWheel"
             @keydown="onCanvasKeydown">
             <g class="nh-mesh-viewport" :transform="viewTransform">
-              <g class="nh-mesh-svg-links" aria-hidden="true">
+              <g class="nh-mesh-svg-links nh-mesh-svg-links-base" aria-hidden="true">
                 <line
-                  v-for="(link, index) in layout.links"
-                  :key="linkKey(link.source.id, link.target.id, index)"
+                  v-for="link in baseLinks"
+                  :key="link.key"
                   :x1="link.source.x"
                   :y1="link.source.y"
                   :x2="link.target.x"
                   :y2="link.target.y"
-                  :class="{ 'is-weak': link.weak, 'is-selected': selectedId === link.source.id || selectedId === link.target.id }" />
+                  :class="linkClass(link)" />
+              </g>
+              <g v-if="focusedLinks.length" class="nh-mesh-svg-links nh-mesh-svg-links-focus" aria-hidden="true">
+                <line
+                  v-for="link in focusedLinks"
+                  :key="link.key"
+                  :x1="link.source.x"
+                  :y1="link.source.y"
+                  :x2="link.target.x"
+                  :y2="link.target.y"
+                  :class="linkClass(link)" />
               </g>
               <g class="nh-mesh-svg-nodes">
                 <g
                   v-for="item in layout.nodes"
                   :key="item.id"
                   class="nh-mesh-node"
-                  :class="[`is-${item.node.type}`, { 'is-selected': selectedId === item.id }]"
+                  :class="[`is-${item.node.type}`, { 'is-selected': selectedId === item.id }, nodeFocusClass(item.id)]"
                   :transform="`translate(${item.x}, ${item.y})`"
                   role="button"
                   tabindex="0"
                   :aria-label="nodeAria(item.node)"
                   :aria-pressed="selectedId === item.id"
                   :data-node-id="item.id"
-                  @click="onNodeClick(item.id)"
+                  @click.stop="onNodeClick(item.id)"
                   @keydown="onNodeKeydown($event, item.id)">
-                  <circle :r="nodeRadius(item.node.type)" />
-                  <text v-if="showNodeLabel(item.node)" y="-18" text-anchor="middle" aria-hidden="true">{{ shortNodeLabel(item.node) }}</text>
+                  <circle :r="meshNodeRadius(item.node.type)" />
                 </g>
+              </g>
+              <g class="nh-mesh-svg-labels" aria-hidden="true">
+                <text
+                  v-for="label in visibleLabels"
+                  :key="label.id"
+                  :x="label.x"
+                  :y="label.y"
+                  :text-anchor="label.anchor"
+                  :class="{ 'is-focused': label.focused, 'is-selected': label.id === selectedId }">
+                  {{ label.text }}
+                </text>
               </g>
             </g>
           </svg>
@@ -502,8 +676,10 @@
             <li><span class="nh-mesh-swatch is-router" aria-hidden="true" />Router</li>
             <li><span class="nh-mesh-swatch is-end_device" aria-hidden="true" />End device</li>
             <li><span class="nh-mesh-swatch is-unknown" aria-hidden="true" />Unknown type</li>
-            <li><span class="nh-mesh-line-swatch" aria-hidden="true" />Link</li>
+            <li><span class="nh-mesh-line-swatch" aria-hidden="true" />Link (one per connected pair)</li>
             <li><span class="nh-mesh-line-swatch is-weak" aria-hidden="true" />Weak link (LQI below {{ WEAK_LINK_LQI }})</li>
+            <li><span class="nh-mesh-line-swatch is-focus" aria-hidden="true" />Focused link</li>
+            <li><span class="nh-mesh-line-swatch is-traced" aria-hidden="true" />Traced link</li>
           </ul>
         </div>
       </UiCard>
@@ -555,8 +731,16 @@
             <ul v-else class="nh-mesh-link-list">
               <li v-for="row in selectedLinks" :key="row.key">
                 <button type="button" class="nh-mesh-link-row" @click="selectNode(row.other.id)">
-                  <span class="nh-mesh-link-name">{{ nodeDisplayName(row.other) }}</span>
-                  <span class="nh-mesh-lqi">{{ lqiText(row.lqi) }}</span>
+                  <span class="nh-mesh-link-name">
+                    {{ nodeDisplayName(row.other) }}
+                    <small v-if="row.directions.length > 1" class="nh-mesh-link-directions">
+                      <template v-for="(direction, index) in row.directions" :key="`${direction.source.id}-${direction.target.id}-${index}`">
+                        <span v-if="index"> · </span>
+                        <span>{{ detailDirectionArrow(direction.source.id) }} {{ lqiText(direction.lqi) }}</span>
+                      </template>
+                    </small>
+                  </span>
+                  <span v-if="row.directions.length === 1" class="nh-mesh-lqi">{{ lqiText(row.lqi) }}</span>
                   <UiChip v-if="row.weak" tone="warn">Weak</UiChip>
                 </button>
               </li>
@@ -600,13 +784,23 @@
               {{ weakLinks.length }} link{{ weakLinks.length === 1 ? '' : 's' }} below {{ WEAK_LINK_LQI }} LQI, lowest first.
             </p>
             <ul class="nh-mesh-link-list">
-              <li v-for="(row, index) in weakLinks" :key="`${row.source.id}-${row.target.id}-${row.lqi}-${index}`">
+              <li v-for="row in weakLinks" :key="row.key">
                 <button
                   type="button"
                   class="nh-mesh-link-row"
-                  @click="selectNode(row.source.id)">
-                  <span class="nh-mesh-link-name">{{ nodeDisplayName(row.source) }} → {{ nodeDisplayName(row.target) }}</span>
-                  <span class="nh-mesh-lqi">{{ lqiText(row.lqi) }}</span>
+                  :class="{ 'is-traced': tracedConnectionKey === row.key }"
+                  :aria-pressed="tracedConnectionKey === row.key"
+                  @click="traceWeakLink(row)">
+                  <span class="nh-mesh-link-name">
+                    {{ nodeDisplayName(row.source) }} {{ connectionArrow(row) }} {{ nodeDisplayName(row.target) }}
+                    <small v-if="row.directions.length > 1" class="nh-mesh-link-directions">
+                      <template v-for="(direction, index) in row.directions" :key="`${direction.source.id}-${direction.target.id}-${index}`">
+                        <span v-if="index"> · </span>
+                        <span>{{ weakDirectionArrow(row, direction.source.id) }} {{ lqiText(direction.lqi) }}</span>
+                      </template>
+                    </small>
+                  </span>
+                  <span v-if="row.directions.length === 1" class="nh-mesh-lqi">{{ lqiText(row.lqi) }}</span>
                   <UiChip tone="warn">Weak</UiChip>
                 </button>
               </li>
@@ -736,21 +930,41 @@
   }
   .nh-mesh-svg-links line {
     stroke: var(--nh-border-strong);
-    stroke-width: 2;
+    stroke-width: 1.5;
     stroke-linecap: round;
+    opacity: 0.5;
   }
   .nh-mesh-svg-links line.is-weak {
     stroke: var(--nh-warn);
-    stroke-dasharray: 6 5;
-    stroke-width: 3;
+    stroke-dasharray: 5 4;
+    stroke-width: 1.8;
+    opacity: 0.85;
   }
-  .nh-mesh-svg-links line.is-selected {
+  .nh-mesh-svg-links-base line.is-dimmed {
+    opacity: 0.12;
+  }
+  .nh-mesh-svg-links-focus line {
     stroke: var(--nh-accent);
-    stroke-width: 3;
+    stroke-width: 2.5;
+    opacity: 1;
+  }
+  .nh-mesh-svg-links-focus line.is-weak {
+    stroke: var(--nh-warn);
+    stroke-dasharray: 5 4;
+    stroke-width: 2.5;
+    opacity: 1;
+  }
+  .nh-mesh-svg-links-focus line.is-traced {
+    stroke: var(--nh-focus);
+    stroke-width: 4;
+    opacity: 1;
   }
   .nh-mesh-node {
     cursor: pointer;
     outline: none;
+  }
+  .nh-mesh-node.is-dimmed:not(:focus-visible) {
+    opacity: 0.22;
   }
   .nh-mesh-node circle {
     stroke: var(--nh-surface);
@@ -768,6 +982,10 @@
   .nh-mesh-node.is-unknown circle {
     fill: var(--nh-text-muted);
   }
+  .nh-mesh-node.is-neighbor circle {
+    stroke: var(--nh-accent);
+    stroke-width: 3;
+  }
   .nh-mesh-node.is-selected circle {
     stroke: var(--nh-focus);
     stroke-width: 3;
@@ -783,6 +1001,12 @@
     stroke: var(--nh-surface-2);
     stroke-width: 3px;
     pointer-events: none;
+  }
+  .nh-mesh-svg text.is-focused {
+    font-weight: 700;
+  }
+  .nh-mesh-svg text.is-selected {
+    fill: var(--nh-accent);
   }
   .nh-mesh-legend {
     display: flex;
@@ -830,7 +1054,13 @@
     border-top: 2px solid var(--nh-border-strong);
   }
   .nh-mesh-line-swatch.is-weak {
-    border-top: 3px dashed var(--nh-warn);
+    border-top: 2px dashed var(--nh-warn);
+  }
+  .nh-mesh-line-swatch.is-focus {
+    border-top: 3px solid var(--nh-accent);
+  }
+  .nh-mesh-line-swatch.is-traced {
+    border-top: 4px solid var(--nh-focus);
   }
   .nh-mesh-panels {
     display: grid;
@@ -922,6 +1152,10 @@
     outline: 2px solid var(--nh-focus);
     outline-offset: 1px;
   }
+  .nh-mesh-link-row.is-traced {
+    border-color: var(--nh-focus);
+    background: var(--nh-surface-2);
+  }
   .nh-mesh-node-row.is-selected {
     border-color: var(--nh-accent);
     background: var(--nh-accent-soft);
@@ -946,6 +1180,12 @@
     min-width: 0;
     overflow-wrap: anywhere;
     font-size: 0.82rem;
+  }
+  .nh-mesh-link-directions {
+    display: block;
+    margin-top: 0.1rem;
+    color: var(--nh-text-muted);
+    font-size: 0.72rem;
   }
   .nh-mesh-lqi {
     color: var(--nh-text-muted);
