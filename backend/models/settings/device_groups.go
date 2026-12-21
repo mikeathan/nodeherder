@@ -104,7 +104,6 @@ func DeviceGroupsETag(layout DeviceGroupsLayout) string {
 // assigned only when they appear in exactly one area. Home cards remain untouched.
 func DeviceGroupsFromHome(layout HomeLayout) DeviceGroupsLayout {
 	groups := make([]DeviceGroupEntry, 0)
-	groupIDs := make([]string, 0)
 	deviceAreas := map[string]map[string]bool{}
 	for _, block := range layout.Blocks {
 		if block.Kind != "group" {
@@ -115,7 +114,6 @@ func DeviceGroupsFromHome(layout HomeLayout) DeviceGroupsLayout {
 			groupID = block.ID
 		}
 		groups = append(groups, DeviceGroupEntry{ID: groupID, Name: block.Name})
-		groupIDs = append(groupIDs, groupID)
 		for _, card := range block.Cards {
 			if card.DeviceID == "" {
 				continue

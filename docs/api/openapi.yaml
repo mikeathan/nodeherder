@@ -3051,7 +3051,6 @@ components:
             - type: 'null'
         error:
           type: object
-          nullable: true
           properties:
             code:
               type: string
