@@ -8,17 +8,21 @@
 import { defineAsyncComponent, type Component } from 'vue';
 import type { IconName } from '@/components/ui/icons';
 
-/** Scope a section is saved in; drives the rail captions. */
+/** Scope a section is saved in; drives the category rail and grouped tabs. */
 export const SETTINGS_GROUPS = {
   browser: 'browser',
+  devices: 'devices',
   hub: 'hub',
+  services: 'services',
 } as const;
 
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[keyof typeof SETTINGS_GROUPS];
 
 export const SETTINGS_GROUP_LABELS: Readonly<Record<SettingsGroup, string>> = {
   browser: 'This browser',
+  devices: 'Devices',
   hub: 'Hub',
+  services: 'Services',
 };
 
 export type SettingsSectionId =
@@ -40,7 +44,7 @@ export interface SettingsSection {
   id: SettingsSectionId;
   title: string;
   group: SettingsGroup;
-  /** Rail glyph, chosen per section rather than reused from navigation or integrations. */
+  /** Section glyph for its tab, chosen per section rather than reused from navigation or integrations. */
   icon: IconName;
   content: Component;
 }
@@ -61,39 +65,39 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     content: defineAsyncComponent(() => import('@/components/hub/settings/CleanupSection.vue')),
   },
   {
-    id: 'general',
-    title: 'Hub & MQTT',
-    group: SETTINGS_GROUPS.hub,
-    icon: 'zigbee',
-    content: defineAsyncComponent(() => import('@/components/hub/settings/GeneralSettings.vue')),
-  },
-  {
     id: 'device-defaults',
     title: 'Device defaults',
-    group: SETTINGS_GROUPS.hub,
+    group: SETTINGS_GROUPS.devices,
     icon: 'settingsDevices',
     content: defineAsyncComponent(() => import('@/components/hub/settings/DeviceDefaultsSection.vue')),
   },
   {
     id: 'groups',
     title: 'Groups',
-    group: SETTINGS_GROUPS.hub,
+    group: SETTINGS_GROUPS.devices,
     icon: 'settingsGroups',
     content: defineAsyncComponent(() => import('@/components/hub/settings/GroupsSection.vue')),
   },
   {
     id: 'esphome',
     title: 'ESPHome devices',
-    group: SETTINGS_GROUPS.hub,
+    group: SETTINGS_GROUPS.devices,
     icon: 'settingsEsphome',
     content: defineAsyncComponent(() => import('@/components/hub/settings/ESPHomeDevicesSection.vue')),
   },
   {
     id: 'zigbee-network',
     title: 'Zigbee network',
-    group: SETTINGS_GROUPS.hub,
+    group: SETTINGS_GROUPS.devices,
     icon: 'settingsZigbeeNetwork',
     content: defineAsyncComponent(() => import('@/components/hub/settings/ZigbeeNetworkSection.vue')),
+  },
+  {
+    id: 'general',
+    title: 'Hub & MQTT',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'zigbee',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/GeneralSettings.vue')),
   },
   {
     id: 'system',
@@ -117,25 +121,25 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     content: defineAsyncComponent(() => import('@/components/hub/settings/LoggerSettings.vue')),
   },
   {
+    id: 'notifications',
+    title: 'Notifications',
+    group: SETTINGS_GROUPS.services,
+    icon: 'bell',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/NotificationsSettings.vue')),
+  },
+  {
     id: 'mcp',
     title: 'MCP server',
-    group: SETTINGS_GROUPS.hub,
+    group: SETTINGS_GROUPS.services,
     icon: 'settingsServer',
     content: defineAsyncComponent(() => import('@/components/hub/settings/MCPSettings.vue')),
   },
   {
     id: 'assistant',
     title: 'Assistant',
-    group: SETTINGS_GROUPS.hub,
+    group: SETTINGS_GROUPS.services,
     icon: 'settingsAssistant',
     content: defineAsyncComponent(() => import('@/components/hub/settings/AssistantSettings.vue')),
-  },
-  {
-    id: 'notifications',
-    title: 'Notifications',
-    group: SETTINGS_GROUPS.hub,
-    icon: 'bell',
-    content: defineAsyncComponent(() => import('@/components/hub/settings/NotificationsSettings.vue')),
   },
 ] as const;
 
@@ -148,11 +152,23 @@ export const SETTINGS_SECTION_ALIASES: Readonly<Record<string, SettingsSectionId
   'mcp-server': 'mcp',
 };
 
-/** Sections in rail order, grouped for rendering. */
+/**
+ * Group sections into the ordered Settings categories for the category rail and tabs.
+ * Filters the supplied list without mutating it and preserves each category's relative
+ * section order.
+ *
+ * @param sections Sections to partition; defaults to the registry.
+ * @returns Category entries in display order with labels and their matching sections.
+ */
 export function groupSettingsSections(
   sections: readonly SettingsSection[] = SETTINGS_SECTIONS
 ): { group: SettingsGroup; label: string; sections: SettingsSection[] }[] {
-  const order = [SETTINGS_GROUPS.browser, SETTINGS_GROUPS.hub];
+  const order = [
+    SETTINGS_GROUPS.browser,
+    SETTINGS_GROUPS.devices,
+    SETTINGS_GROUPS.hub,
+    SETTINGS_GROUPS.services,
+  ];
   return order.map((group) => ({
     group,
     label: SETTINGS_GROUP_LABELS[group],

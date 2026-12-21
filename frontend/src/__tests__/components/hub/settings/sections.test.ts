@@ -1,53 +1,59 @@
 import {
-  SETTINGS_GROUP_LABELS,
   SETTINGS_SECTIONS,
   groupSettingsSections,
   resolveSettingsSection,
   sectionQueryValue,
 } from '@/components/hub/settings/sections';
 
-test('sections use stable literal ids in rail order', () => {
+test('sections use stable literal ids in category order', () => {
   expect(SETTINGS_SECTIONS.map((section) => section.id)).toEqual([
     'appearance',
     'cleanup',
-    'general',
     'device-defaults',
     'groups',
     'esphome',
     'zigbee-network',
+    'general',
     'system',
     'storage',
     'logger',
+    'notifications',
     'mcp',
     'assistant',
-    'notifications',
   ]);
 });
 
-test('every section names its own icon so the rail never reuses a nav or integration glyph', () => {
+test('every section names its own icon so navigation never reuses a nav or integration glyph', () => {
   const icons = SETTINGS_SECTIONS.map((section) => section.icon);
   expect(new Set(icons).size).toBe(icons.length);
   // These glyphs already mean Integrations, Console or Assistant elsewhere in the shell.
   expect(icons).not.toEqual(expect.arrayContaining(['schedule', 'chart', 'console', 'secure', 'assistant', 'connections']));
 });
 
-test('appearance is browser scoped and hub sections are grouped after it', () => {
+test('sections are grouped by purpose with Groups under Devices', () => {
   const groups = groupSettingsSections();
-  expect(groups.map((group) => group.label)).toEqual([SETTINGS_GROUP_LABELS.browser, SETTINGS_GROUP_LABELS.hub]);
+  expect(groups.map((group) => group.label)).toEqual([
+    'This browser',
+    'Devices',
+    'Hub',
+    'Services',
+  ]);
   expect(groups[0].sections.map((section) => section.id)).toEqual(['appearance', 'cleanup']);
   expect(groups[1].sections.map((section) => section.id)).toEqual([
-    'general',
     'device-defaults',
     'groups',
     'esphome',
     'zigbee-network',
+  ]);
+  expect(groups[2].sections.map((section) => section.id)).toEqual([
+    'general',
     'system',
     'storage',
     'logger',
-    'mcp',
-    'assistant',
-    'notifications',
   ]);
+  expect(groups[3].sections.map((section) => section.id)).toEqual(['notifications', 'mcp', 'assistant']);
+  expect(groups.flatMap((group) => group.sections)).toHaveLength(SETTINGS_SECTIONS.length);
+  expect(groups.map((group) => group.group)).toEqual(['browser', 'devices', 'hub', 'services']);
 });
 
 test('retired ids resolve to their replacements while system is a real section', () => {

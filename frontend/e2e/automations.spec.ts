@@ -427,6 +427,16 @@ test.describe('automations', () => {
     await expect(ui.editor.summary(page)).toContainText('When the sun sets, 30 minutes earlier');
     await expect(ui.editor.summary(page)).toContainText('send a notification “Lamp on”');
     await expect(ui.editor.sunOffset(page)).toHaveValue('-30');
+
+    await page.getByRole('link', { name: /Hub & MQTT/ }).click();
+    await expect(page).toHaveURL(/\/settings\?section=general$/);
+    await expect(page.getByRole('heading', { level: 2, name: 'Hub & MQTT', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'Hub', exact: true })
+    ).toHaveAttribute('aria-current', 'true');
+    await expect(
+      page.getByRole('navigation', { name: 'Hub settings' }).getByRole('link', { name: 'Hub & MQTT', exact: true })
+    ).toHaveAttribute('aria-current', 'page');
   });
 
   test('editor groups settings, health and readable layout on every width', { tag: '@responsive' }, async ({ page }) => {
@@ -610,6 +620,30 @@ test.describe('automations', () => {
     await expect(maintenance.getByRole('link', { name: 'Logs & diagnostics', exact: true })).toBeVisible();
     await expect(page.getByText('History and archived log deletion stay on the hub roadmap')).toHaveCount(0);
 
+    await maintenance.getByRole('link', { name: 'Storage & retention', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\?section=storage$/);
+    await expect(page.getByRole('heading', { level: 2, name: 'Storage & retention', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'Hub', exact: true })
+    ).toHaveAttribute('aria-current', 'true');
+    await expect(
+      page.getByRole('navigation', { name: 'Hub settings' }).getByRole('link', { name: 'Storage & retention', exact: true })
+    ).toHaveAttribute('aria-current', 'page');
+
+    await page.goto('/settings?section=cleanup');
+    await expect(page.getByRole('heading', { level: 2, name: 'Data & cleanup', exact: true })).toBeVisible();
+    await maintenance.getByRole('link', { name: 'Logs & diagnostics', exact: true }).click();
+    await expect(page).toHaveURL(/\/settings\?section=logger$/);
+    await expect(page.getByRole('heading', { level: 2, name: 'Logs & diagnostics', exact: true })).toBeVisible();
+    await expect(
+      page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'Hub', exact: true })
+    ).toHaveAttribute('aria-current', 'true');
+    await expect(
+      page.getByRole('navigation', { name: 'Hub settings' }).getByRole('link', { name: 'Logs & diagnostics', exact: true })
+    ).toHaveAttribute('aria-current', 'page');
+
+    await page.goto('/settings?section=cleanup');
+    await expect(page.getByRole('heading', { level: 2, name: 'Data & cleanup', exact: true })).toBeVisible();
     await page.getByRole('button', { name: 'Clear history' }).click();
     const confirmDialog = page.getByRole('dialog', { name: 'Clear all automation run history?' });
     await expect(confirmDialog).toContainText('Permanently removes 5 saved run records across 2 automations');
