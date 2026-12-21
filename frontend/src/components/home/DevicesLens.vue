@@ -10,6 +10,7 @@
   import { RouteName } from '@/types/router';
   import { presentationStatusOf, useHub } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
+  import { useDeviceGroups } from '@/composables/useDeviceGroups';
   import { DEFAULT_FILTERS, DeviceFilters, DeviceSortKey, filterDevices, sortDevices } from '@/domain/network';
   import { freshnessMode } from '@/domain/devices/freshness';
   import { deviceIcon } from '@/components/ui/icons';
@@ -29,8 +30,10 @@
 
   const STATUS_VALUES: readonly DeviceFilters['status'][] = ['all', 'online', 'quiet', 'stale', 'not-reporting', 'starting', 'unknown', 'offline', 'disabled', 'attention'];
   const POWER_VALUES: readonly DeviceFilters['power'][] = ['all', 'battery', 'mains'];
+  const emit = defineEmits<{ (e: 'manage-groups'): void }>();
 
   const { devices, initialized, isDeviceDisabled } = useHub();
+  const { layout: groupsLayout, groups, assignments } = useDeviceGroups();
   const now = useNow();
   const route = useRoute();
   const router = useRouter();
@@ -43,10 +46,12 @@
   function filtersFromQuery(query: LocationQuery): DeviceFilters {
     const status = queryString(query.status);
     const power = queryString(query.power);
+    const group = queryString(query.group);
     return {
       query: queryString(query.q),
       protocol: queryString(query.protocol) || 'all',
       power: POWER_VALUES.includes(power as DeviceFilters['power']) ? (power as DeviceFilters['power']) : 'all',
+      group: group || 'all',
       status: STATUS_VALUES.includes(status as DeviceFilters['status']) ? (status as DeviceFilters['status']) : 'all',
     };
   }
@@ -60,12 +65,21 @@
   const layout = ref<DeviceLayout>(layoutFromQuery(route.query));
   const sort = ref<{ key: DeviceSortKey; ascending: boolean }>({ key: 'name', ascending: true });
 
-  const shown = computed(() => filterDevices(devices.value, filters.value, (d) => isDeviceDisabled(d.id)));
+  const shown = computed(() =>
+    filterDevices(
+      devices.value,
+      filters.value,
+      (d) => isDeviceDisabled(d.id),
+      now.value,
+      (id) => assignments.value[id] ?? ''
+    )
+  );
   const rows = computed(() => sortDevices(shown.value, sort.value.key, sort.value.ascending));
   const activeFilterCount = computed(() => [
     filters.value.status !== 'all',
     filters.value.protocol !== 'all',
     filters.value.power !== 'all',
+    filters.value.group !== 'all',
     filters.value.query.trim() !== '',
   ].filter(Boolean).length);
   const filterSummary = computed(() => {
@@ -88,6 +102,8 @@
     else delete query.protocol;
     if (f.power !== 'all') query.power = f.power;
     else delete query.power;
+    if (f.group !== 'all') query.group = f.group;
+    else delete query.group;
     if (nextLayout === 'cards') delete query.layout;
     else query.layout = nextLayout;
     return query;
@@ -117,9 +133,22 @@
       const nextFilters = filtersFromQuery(query);
       const nextLayout = layoutFromQuery(query);
       if (JSON.stringify(nextFilters) !== JSON.stringify(filters.value)) filters.value = nextFilters;
+      normalizeGroupFilter();
       if (nextLayout !== layout.value) layout.value = nextLayout;
     }
   );
+
+  function normalizeGroupFilter(list = groups.value): void {
+    if (filters.value.group === 'all' || filters.value.group === 'ungrouped') return;
+    // Until the accepted layout arrives, keep a deep-linked group ID so reload can resolve it.
+    if (!groupsLayout.value) return;
+    if (!list.some((group) => group.id === filters.value.group)) {
+      filters.value = { ...filters.value, group: 'all' };
+    }
+  }
+
+  // A deleted or preloaded stale group cannot remain an active filter.
+  watch(groups, (list) => normalizeGroupFilter(list), { immediate: true });
 
   const columns: { key: DeviceSortKey; label: string; class?: string }[] = [
     { key: 'name', label: 'Device' },
@@ -162,9 +191,10 @@
         </div>
       </div>
       <div v-if="layout !== 'map'" id="nh-device-filters" class="nh-filter-body" :class="{ 'is-open': filtersOpen }">
-        <DeviceFilterBar v-model="filters" :devices="devices" :shown="shown.length" />
+        <DeviceFilterBar v-model="filters" :devices="devices" :shown="shown.length" :groups="groups" />
       </div>
       <div class="nh-lens-tools">
+        <UiButton size="sm" icon="groups" label="Groups" @click="emit('manage-groups')">Groups</UiButton>
         <ESPHomeDeviceActions v-if="layout !== 'map'" />
         <div class="nh-view-toggle" role="group" aria-label="Device layout">
           <UiButton

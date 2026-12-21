@@ -23,6 +23,30 @@ test('layout parsing owns references and preserves false panel choices and empty
   expect(parseHomeLayout({ version: 1, revision: 0, etag: '', blocks: [] }).blocks).toEqual([]);
 });
 
+test('group blocks accept an optional canonical group binding and card blocks reject one', () => {
+  const raw = valid();
+  (raw.blocks[0] as Record<string, unknown>).group_id = 'attic';
+  expect(parseHomeLayout(raw).blocks[0].group_id).toBe('attic');
+  expect(() =>
+    parseHomeLayout({
+      version: 1,
+      revision: 0,
+      etag: '',
+      blocks: [{ id: 'card', kind: 'card', name: '', group_id: 'attic', cards: [{ id: 'one', kind: 'device', panel: true, device_id: 'lamp', expose: 'state' }] }],
+    })
+  ).toThrow();
+});
+
+test('two Home blocks cannot bind the same derived canonical group', () => {
+  const raw = valid();
+  raw.blocks.push({ id: 'second', kind: 'group', name: 'Second', group_id: 'kitchen', cards: [] } as never);
+  expect(() => parseHomeLayout(raw)).toThrow();
+  const explicit = valid();
+  (explicit.blocks[0] as Record<string, unknown>).group_id = 'attic';
+  explicit.blocks.push({ ...explicit.blocks[0], id: 'second', name: 'Second', group_id: 'attic' } as never);
+  expect(() => parseHomeLayout(explicit)).toThrow();
+});
+
 test('presence cards decode with a device reference and no expose', () => {
   const raw = valid();
   raw.blocks[0].cards.push({ id: 'presence', kind: 'presence', panel: true, device_id: 'radar' } as never);

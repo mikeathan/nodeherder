@@ -50,6 +50,13 @@ describe('filter and sort', () => {
     expect(filterDevices(list, { ...DEFAULT_FILTERS, status: 'disabled' }, (d) => d.id === 'z3').map((d) => d.id)).toEqual(['z3']);
     expect(filterDevices(list, { ...DEFAULT_FILTERS, status: 'online' }, (d) => d.id === 'z3').map((d) => d.id)).toEqual(['z1']);
   });
+  test('group filter composes with other filters and distinguishes Ungrouped', () => {
+    const groupOf = (id: string) => ({ z1: 'attic', z2: 'living' })[id] ?? '';
+    expect(filterDevices(list, { ...DEFAULT_FILTERS, group: 'attic' }, never, NOW, groupOf).map((d) => d.id)).toEqual(['z1']);
+    expect(filterDevices(list, { ...DEFAULT_FILTERS, group: 'living', status: 'offline' }, never, NOW, groupOf).map((d) => d.id)).toEqual(['z2']);
+    expect(filterDevices(list, { ...DEFAULT_FILTERS, group: 'ungrouped' }, never, NOW, groupOf).map((d) => d.id)).toEqual(['z3']);
+    expect(filterDevices(list, { ...DEFAULT_FILTERS, group: 'missing' }, never, NOW, groupOf)).toEqual([]);
+  });
   test('not-reporting is separate from offline and included in attention', () => {
     const notReporting = device('nr', { availability: 'unknown' as never, last_seen: ago(22 * 60 * 1000) });
     const starting = device('st', { availability: 'unknown' as never, last_seen: ago(2 * 60 * 1000) });

@@ -337,8 +337,12 @@ func isWritableExpose(expose *devices.Entity) bool {
 	return expose.AccessMode == bridge.WriteAccessMode || expose.AccessMode == bridge.ReadWriteAccessMode
 }
 
+// restoreAvailability treats an accepted state report as liveness evidence for
+// restored (unknown) and locally expired (offline) devices. It marks the device
+// online, carries the availability transition on the normal update package so the
+// broadcast/persistence path records it, and resumes local timeout monitoring.
 func (d *DeviceLifetimeService) restoreAvailability(live *devices.UpdatePackage) {
-	if d.device.GetAvailability() != devices.OfflineAvailability {
+	if d.device.GetAvailability() == devices.OnlineAvailability {
 		return
 	}
 	d.device.SetAvailability(devices.OnlineAvailability)

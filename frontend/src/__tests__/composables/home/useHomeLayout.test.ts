@@ -61,7 +61,7 @@ test('one page polls projections without per-card requests, overlaps or editing 
   const home = scope.run(() => useHomeLayout({ pauseRefresh: editing }))!;
   mockMounted.forEach((fn) => fn());
   await flush();
-  expect(dispatch.mock.calls.map((call) => call[0])).toEqual(['home/read', 'integrations/readInstances']);
+  expect(dispatch.mock.calls.map((call) => call[0])).toEqual(['home/read', 'integrations/readInstances', 'groups/read']);
   let finish!: () => void;
   dispatch.mockImplementation(
     () =>
@@ -70,15 +70,15 @@ test('one page polls projections without per-card requests, overlaps or editing 
       })
   );
   jest.advanceTimersByTime(180_000);
-  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(dispatch).toHaveBeenCalledTimes(4);
   windowEvents.dispatchEvent(new Event('focus'));
-  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(dispatch).toHaveBeenCalledTimes(4);
   finish();
   await flush();
   editing.value = true;
   jest.advanceTimersByTime(60_000);
   windowEvents.dispatchEvent(new Event('focus'));
-  expect(dispatch).toHaveBeenCalledTimes(3);
+  expect(dispatch).toHaveBeenCalledTimes(4);
 });
 
 test('unmount aborts transport and releases timers, focus and visibility listeners', async () => {
@@ -92,7 +92,7 @@ test('unmount aborts transport and releases timers, focus and visibility listene
   windowEvents.dispatchEvent(new Event('focus'));
   documentEvents.dispatchEvent(new Event('visibilitychange'));
   jest.advanceTimersByTime(120_000);
-  expect(dispatch).toHaveBeenCalledTimes(2);
+  expect(dispatch).toHaveBeenCalledTimes(3);
   expect(await home.save(home.layout.value)).toBe(false);
 });
 

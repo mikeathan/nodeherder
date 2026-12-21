@@ -69,18 +69,131 @@ func (s *AppConfigCache) commitHomeLocked(layout HomeLayout, revision uint64) (H
 		return HomeLayout{}, err
 	}
 	layout = layout.Clone()
+	groups, err := s.deviceGroupsLocked()
+	if err != nil {
+		return HomeLayout{}, err
+	}
+	materializeGroups := s.appConfig.DeviceGroups == nil
+	byID := make(map[string]DeviceGroupEntry, len(groups.Groups))
+	for _, group := range groups.Groups {
+		byID[group.ID] = group
+	}
+	for index := range layout.Blocks {
+		block := &layout.Blocks[index]
+		if block.Kind != "group" || block.GroupID == "" {
+			continue
+		}
+		group, ok := byID[block.GroupID]
+		if !ok {
+			return HomeLayout{}, homeFailure("invalid_input", "That device group no longer exists. Reload Home and try again.")
+		}
+		block.Name = group.Name
+	}
 	layout.Revision = revision + 1
 	layout.ETag = HomeETag(layout)
 	candidate := *s.appConfig
 	candidate.Hub = cloneHubConfig(s.appConfig.Hub)
 	candidate.Hub.DashboardGroups = layout.DeviceGroups()
 	candidate.HomeLayout = &layout
+	if materializeGroups {
+		// Freeze the derived migration in the same transaction as the first Home edit so later
+		// card/area curation cannot rewrite canonical group membership.
+		candidate.DeviceGroups = &groups
+	}
 	if err := s.store.SaveAppConfig(&candidate); err != nil {
 		return HomeLayout{}, homeFailure("storage_error", "Home could not be saved. The previous layout is still active.")
 	}
 	// Keep the AppConfig pointer shared with DeviceConfigCache, publishing only owned fields.
 	s.appConfig.Hub = candidate.Hub
 	s.appConfig.HomeLayout = &layout
+	if materializeGroups {
+		s.appConfig.DeviceGroups = &groups
+	}
+	return layout.Clone(), nil
+}
+
+// LoadDeviceGroups reads the private revisioned group allocation, deriving a read-only
+// migration from the Home areas when no groups have been saved yet.
+func (s *AppConfigCache) LoadDeviceGroups() (DeviceGroupsLayout, error) {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	return s.deviceGroupsLocked()
+}
+
+func (s *AppConfigCache) deviceGroupsLocked() (DeviceGroupsLayout, error) {
+	var groups DeviceGroupsLayout
+	if s.appConfig.DeviceGroups != nil {
+		groups = s.appConfig.DeviceGroups.Clone()
+	} else {
+		home, err := s.homeLayoutLocked()
+		if err != nil {
+			return DeviceGroupsLayout{}, err
+		}
+		groups = DeviceGroupsFromHome(home)
+	}
+	if groups.Version != DeviceGroupsVersion {
+		return DeviceGroupsLayout{}, groupSchemaError(groups.Version)
+	}
+	if err := groups.Validate(); err != nil {
+		return DeviceGroupsLayout{}, err
+	}
+	groups.ETag = DeviceGroupsETag(groups)
+	return groups, nil
+}
+
+// SaveDeviceGroups atomically persists the group list and one-group-per-device assignments under
+// the settings cache lock. Bound Home blocks keep their cards but synchronise renames/bindings
+// (deleted groups unbind), so both private aggregates commit in one repository transaction.
+func (s *AppConfigCache) SaveDeviceGroups(layout DeviceGroupsLayout, expected string) (DeviceGroupsLayout, error) {
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	current, err := s.deviceGroupsLocked()
+	if err != nil {
+		return DeviceGroupsLayout{}, err
+	}
+	if expected == "" {
+		return DeviceGroupsLayout{}, homeFailure("precondition_required", "Reload groups before saving them.")
+	}
+	if expected != current.ETag {
+		return DeviceGroupsLayout{}, homeFailure("revision_conflict", "Groups changed in another session. Reload and try again.")
+	}
+	return s.commitDeviceGroupsLocked(layout, current.Revision)
+}
+
+func (s *AppConfigCache) commitDeviceGroupsLocked(layout DeviceGroupsLayout, revision uint64) (DeviceGroupsLayout, error) {
+	if err := layout.Validate(); err != nil {
+		return DeviceGroupsLayout{}, err
+	}
+	home, err := s.homeLayoutLocked()
+	if err != nil {
+		return DeviceGroupsLayout{}, err
+	}
+	updatedHome, homeChanged := syncHomeGroups(home, layout)
+	if homeChanged {
+		updatedHome.Revision = home.Revision + 1
+		updatedHome.ETag = HomeETag(updatedHome)
+		if err := updatedHome.Validate(); err != nil {
+			return DeviceGroupsLayout{}, err
+		}
+	}
+	layout = layout.Clone()
+	layout.Revision = revision + 1
+	layout.ETag = DeviceGroupsETag(layout)
+	candidate := *s.appConfig
+	candidate.Hub = cloneHubConfig(s.appConfig.Hub)
+	candidate.DeviceGroups = &layout
+	if homeChanged {
+		candidate.HomeLayout = &updatedHome
+		candidate.Hub.DashboardGroups = updatedHome.DeviceGroups()
+	}
+	if err := s.store.SaveAppConfig(&candidate); err != nil {
+		return DeviceGroupsLayout{}, homeFailure("storage_error", "Groups could not be saved. The previous groups are still active.")
+	}
+	s.appConfig.Hub = candidate.Hub
+	s.appConfig.DeviceGroups = &layout
+	if homeChanged {
+		s.appConfig.HomeLayout = &updatedHome
+	}
 	return layout.Clone(), nil
 }
 
@@ -90,6 +203,7 @@ func (s *AppConfigCache) commitHomeLocked(layout HomeLayout, revision uint64) (H
 func (s *AppConfigCache) publicSnapshotLocked() *AppConfig {
 	config := *s.appConfig
 	config.HomeLayout = nil
+	config.DeviceGroups = nil
 	config.ObservationIdentities = nil
 	config.Hub = cloneHubConfig(config.Hub)
 	config.Bridge = cloneBridgeConfig(config.Bridge)

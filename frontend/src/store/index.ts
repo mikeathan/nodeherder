@@ -11,6 +11,7 @@ import { AuthModule as auth } from './modules/auth';
 import { AssistantModule as assistant } from './modules/assistant/index';
 import { IntegrationsModule as integrations } from './modules/integrations';
 import { HomeModule as home } from './modules/home';
+import { GroupsModule as groups } from './modules/groups';
 import { ObservationsModule as observations } from './modules/observations';
 import { ZigbeeMapModule as zigbeeMap } from './modules/zigbee-map';
 import { NotificationsModule as notifications } from './modules/notifications';
@@ -73,6 +74,7 @@ export const store = createStore<RootState>({
       commit('console/clear');
       commit('integrations/clear');
       commit('home/clear');
+      commit('groups/clear');
       commit('observations/clear');
       commit('zigbee-map/clear');
       commit('notifications/clear');
@@ -90,6 +92,7 @@ export const store = createStore<RootState>({
     assistant,
     integrations,
     home,
+    groups,
     observations,
     'zigbee-map': zigbeeMap,
     notifications,

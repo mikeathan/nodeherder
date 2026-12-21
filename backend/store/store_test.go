@@ -208,6 +208,56 @@ func TestHasDeviceFriendlyNameTracksRenameRemovalAndProviders(t *testing.T) {
 	}
 }
 
+func TestHasDeviceFriendlyNameAcceptsPersistedDeviceBeforeBridgeRefresh(t *testing.T) {
+	repo := repository.NewMemoryDeviceRepo()
+	device := devices.NewDevice("0x0000000000000004")
+	device.FriendlyName = "Attic smoke alarm"
+	device.ConnectionType = "mqtt"
+	if _, err := repo.Store(device.Id, device); err != nil {
+		t.Fatal(err)
+	}
+	app, err := store.NewAppStore(repo, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !app.HasDeviceFriendlyName(device.FriendlyName) {
+		t.Fatal("persisted MQTT device was not accepted before bridge/devices arrived")
+	}
+	if app.HasDeviceFriendlyName("Unknown retained topic") {
+		t.Fatal("unknown topic was accepted")
+	}
+	wifi := devices.NewDevice("wifi-device")
+	wifi.FriendlyName = "HTTP sensor"
+	wifi.ConnectionType = "http"
+	if _, err := repo.Store(wifi.Id, wifi); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed, err := store.NewAppStore(repo, nil, nil, nil); err != nil {
+		t.Fatal(err)
+	} else if refreshed.HasDeviceFriendlyName(wifi.FriendlyName) {
+		t.Fatal("non-MQTT stored device was accepted as an MQTT topic")
+	}
+	provider := devices.NewDevice("provider-uuid")
+	provider.Provider = "esphome"
+	provider.FriendlyName = "Provider lamp"
+	if _, err := repo.Store(provider.Id, provider); err != nil {
+		t.Fatal(err)
+	}
+	refreshed, err := store.NewAppStore(repo, nil, nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.HasDeviceFriendlyName(provider.FriendlyName) {
+		t.Fatal("persisted provider device was accepted as an MQTT topic")
+	}
+	if err := refreshed.StoreBridgeInfoList(nil); err != nil {
+		t.Fatal(err)
+	}
+	if refreshed.HasDeviceFriendlyName(device.FriendlyName) {
+		t.Fatal("stored device removed from bridge list was re-accepted by topic authority")
+	}
+}
+
 func TestHasDeviceFriendlyNameAcceptsActiveBridgeWithoutStoredDevice(t *testing.T) {
 	app, err := store.NewAppStore(repository.NewMemoryDeviceRepo(), nil, nil, nil)
 	if err != nil {

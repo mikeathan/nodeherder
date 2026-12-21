@@ -2069,6 +2069,44 @@ func TestBrokerManagedAvailabilitySuspendsLocalTimeout(t *testing.T) {
 	}
 }
 
+func TestUpdateRestoresUnknownAvailabilityAndMissingLastSeen(t *testing.T) {
+	state := utils_test.CreateEntity("state", "enum", "OFF")
+	device := utils_test.CreateDeviceWithExposes("restored-online", "Restored sensor", []*devices.Entity{state})
+	device.SetAvailability(devices.UnknownAvailability)
+	device.SetLastSeen("2026-12-19T20:00:00Z")
+	before := time.Now().Add(-time.Second)
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	var updates []*devices.UpdatePackage
+	service := services.NewDeviceLifetimeService(device, &devices.DeviceRequestEvents{
+		AvailabilityTimeout:         time.Hour,
+		OnDeviceUpdated:             func(_ *devices.Device, p *devices.UpdatePackage) { updates = append(updates, p) },
+		OnDeviceAutomationTriggered: func(*devices.Device, map[string]interface{}) {},
+	}, cache, mocks.NewMockAutomationDeviceQuerier(), utils.NewRealClock())
+	t.Cleanup(service.Close)
+
+	service.Update(map[string]interface{}{"state": "ON"})
+
+	if got := device.GetAvailability(); got != devices.OnlineAvailability {
+		t.Fatalf("availability after report = %q, want online", got)
+	}
+	if len(updates) != 1 {
+		t.Fatalf("updates = %d, want 1", len(updates))
+	}
+	if updates[0].Availability != devices.OnlineAvailability {
+		t.Fatalf("update availability = %q, want online", updates[0].Availability)
+	}
+	if updates[0].Data["state"] != "ON" {
+		t.Fatalf("update state = %v, want ON", updates[0].Data["state"])
+	}
+	seen, err := time.Parse(time.RFC3339, device.GetLastSeen())
+	if err != nil {
+		t.Fatalf("last_seen %q is not RFC3339: %v", device.GetLastSeen(), err)
+	}
+	if seen.Before(before) || seen.After(time.Now()) {
+		t.Fatalf("last_seen %v was not refreshed to receipt time", seen)
+	}
+}
+
 func TestAvailabilityBeforeFirstStateAllowsNormalUpdateAndAutomation(t *testing.T) {
 	state := utils_test.CreateEntity("state", "enum", "OFF")
 	device := utils_test.CreateDeviceWithExposes("bridge-prestate", "Prestate", []*devices.Entity{state})

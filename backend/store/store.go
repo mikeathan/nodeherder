@@ -130,6 +130,12 @@ func NewAppStore(devices devices.Repository, metrics metrics.Repository, config 
 		isDirtyCallbacks: []AppStoreDirtyFlagCallback{},
 		deviceRevisions:  make(map[string]uint64),
 	}
+	// Seed topic authority from persisted devices so retained MQTT frames delivered
+	// before bridge/devices after a restart are not dropped as unknown topics. The first
+	// bridge refresh switches to bridge-only authority.
+	if devices != nil {
+		app.deviceIdMapper.SeedPersistedDevices()
+	}
 	if config != nil {
 		// Hub state embeds the configuration, so a settings save must invalidate it just like a
 		// device write does (spec 075 AC-18). The listener only bumps a counter: it runs while

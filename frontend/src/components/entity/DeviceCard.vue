@@ -40,9 +40,13 @@
       <span class="nh-dcard-t">
         <b>{{ device.friendly_name }}</b>
         <small>{{ device.description || device.id }}</small>
+        <DeviceStatusChip
+          v-if="presentation !== 'online'"
+          class="nh-dcard-status"
+          :device="device"
+          :presentation="presentation" />
+        <span v-else class="sr-only">{{ PRESENTATION_LABEL[presentation] }}</span>
       </span>
-      <DeviceStatusChip v-if="presentation !== 'online'" :device="device" :presentation="presentation" />
-      <span v-else class="sr-only">{{ PRESENTATION_LABEL[presentation] }}</span>
       <UiIcon name="chevronRight" class="nh-muted" />
     </RouterLink>
     <div v-if="presentation === 'offline' || presentation === 'disabled'" class="nh-overlay">
@@ -100,20 +104,35 @@
     color: var(--nh-accent);
     flex: none;
   }
+  /* The name owns a full row; the status chip shares only the description row so it
+     never reduces the title to a few truncated characters. */
   .nh-dcard-t {
     flex: 1;
     min-width: 0;
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    column-gap: 0.5rem;
+    row-gap: 0.15rem;
+  }
+  .nh-dcard-t b {
+    grid-column: 1 / -1;
   }
   .nh-dcard-t b,
   .nh-dcard-t small {
+    min-width: 0;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .nh-dcard-t small {
     color: var(--nh-text-muted);
+  }
+  .nh-dcard-t :deep(.nh-dcard-status) {
+    grid-column: 2;
+    grid-row: 2;
+    justify-self: end;
+    align-self: center;
   }
   .nh-dcard-rows {
     padding: 0;

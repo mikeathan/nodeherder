@@ -168,6 +168,37 @@ test('offline device card keeps the red state cue and overlay', { tag: '@respons
   await expect(chip).toBeVisible();
 });
 
+test('not-reporting card keeps a normal device name readable beside the status chip', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((d: { id: string }) => d.id === MOCK.livingRoomLight.id);
+    device.friendly_name = 'Attic smoke alarm';
+    device.availability = 'unknown';
+    device.last_seen = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
+    await route.fulfill({ response, json: state });
+  });
+  await signIn(page, '/groupdashboard?lens=devices');
+  const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+  const name = card.locator('.nh-dcard-t b');
+  const chip = card.locator('.nh-dcard-head .nh-chip');
+  await expect(name).toHaveText('Attic smoke alarm');
+  await expect(chip).toContainText('Not reporting');
+  expect(await name.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  const nameBox = await name.boundingBox();
+  const chipBox = await chip.boundingBox();
+  expect(nameBox && chipBox).toBeTruthy();
+  if (nameBox && chipBox) {
+    expect(nameBox.width).toBeGreaterThan(chipBox.width);
+    const overlaps =
+      nameBox.x < chipBox.x + chipBox.width &&
+      nameBox.x + nameBox.width > chipBox.x &&
+      nameBox.y < chipBox.y + chipBox.height &&
+      nameBox.y + nameBox.height > chipBox.y;
+    expect(overlaps).toBe(false);
+  }
+});
+
 test('long device names keep the not-reporting card header stable', { tag: '@responsive' }, async ({ page }) => {
   const longName = 'Test Light with an unusually long living room ceiling name';
   await page.route('**/api/hubstate', async (route) => {
@@ -206,6 +237,18 @@ test('long device names keep the not-reporting card header stable', { tag: '@res
     await expect(name).toBeVisible();
     await expect(chip).toBeVisible();
     await expectColorToken(icon, '--nh-warn-strong');
+    const nameBox = await name.boundingBox();
+    const chipBox = await chip.boundingBox();
+    expect(nameBox && chipBox).toBeTruthy();
+    if (nameBox && chipBox) {
+      expect(nameBox.width).toBeGreaterThan(chipBox.width);
+      const overlaps =
+        nameBox.x < chipBox.x + chipBox.width &&
+        nameBox.x + nameBox.width > chipBox.x &&
+        nameBox.y < chipBox.y + chipBox.height &&
+        nameBox.y + nameBox.height > chipBox.y;
+      expect(overlaps).toBe(false);
+    }
   }
 });
 

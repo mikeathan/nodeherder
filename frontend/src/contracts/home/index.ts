@@ -69,6 +69,7 @@ interface LayoutMembership {
   blockIds: Set<string>;
   cardIds: Set<string>;
   areaNames: Set<string>;
+  groupIds: Set<string>;
 }
 
 function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock {
@@ -87,13 +88,18 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
     membership.cardIds.add(card.id);
     cards.push(card);
   }
-  if (raw.kind === 'card' && cards.length === 1 && raw.name === '') return { id, kind: 'card', name: '', cards };
+  if (raw.kind === 'card' && cards.length === 1 && raw.name === '' && raw.group_id === undefined)
+    return { id, kind: 'card', name: '', cards };
   if (raw.kind !== 'group') throw new Error('Invalid Home block kind');
   const name = readAreaName(raw.name);
   const key = name.toLowerCase();
   if (membership.areaNames.has(key)) throw new Error('Duplicate Home group name');
   membership.areaNames.add(key);
-  return { id, kind: 'group', name, cards };
+  const groupId = raw.group_id === undefined ? undefined : readReference(raw.group_id);
+  const derivedGroupId = groupId || id;
+  if (membership.groupIds.has(derivedGroupId)) throw new Error('Duplicate Home group binding');
+  membership.groupIds.add(derivedGroupId);
+  return { id, kind: 'group', name, ...(groupId ? { group_id: groupId } : {}), cards };
 }
 
 /** Decode an owned layout at ingress. Reject malformed/duplicate/oversized membership before it
@@ -105,7 +111,7 @@ export function parseHomeLayout(value: unknown): HomeLayout {
   }
   if (!Array.isArray(raw.blocks) || raw.blocks.length > HOME_LAYOUT_LIMITS.blocks)
     throw new Error('Invalid Home blocks');
-  const membership: LayoutMembership = { blockIds: new Set(), cardIds: new Set(), areaNames: new Set() };
+  const membership: LayoutMembership = { blockIds: new Set(), cardIds: new Set(), areaNames: new Set(), groupIds: new Set() };
   const blocks = raw.blocks.map((value) => readHomeBlock(value, membership));
   const etag = readBoundedText(raw.etag, HOME_LAYOUT_LIMITS.referenceBytes, true);
   return { version: 1, revision: Number(raw.revision), etag, blocks };

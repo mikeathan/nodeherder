@@ -116,6 +116,20 @@ export function nameHomeArea(layout: HomeLayout, name: string, id?: string): Hom
   return next;
 }
 
+/** Create one group-bound Home area with explicit stable identity, preserving curated cards. */
+export function addHomeGroupArea(
+  layout: HomeLayout,
+  id: string,
+  name: string,
+  groupId: string = id
+): HomeLayout {
+  const next = cloneHome(layout);
+  if (!next.blocks.some((block) => block.id === id)) {
+    next.blocks.push({ id, kind: 'group', name: name.trim(), group_id: groupId, cards: [] });
+  }
+  return next;
+}
+
 /** Remove one block and its placements from the proposal; no source is modified. */
 export function withoutHomeBlock(layout: HomeLayout, id: string): HomeLayout {
   const next = cloneHome(layout);
