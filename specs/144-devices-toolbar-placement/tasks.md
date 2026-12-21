@@ -1,6 +1,6 @@
 # Tasks: Declutter the All devices toolbar and place configuration controls
 
-Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: in progress
+Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md) | Status: complete (local checks; maintainer review pending)
 
 Each task maps to requirement/acceptance IDs or a constitutional gate.
 
@@ -24,4 +24,4 @@ Each task maps to requirement/acceptance IDs or a constitutional gate.
 - [x] T010 — Run focused frontend checks: section unit test, lint, build, type-check:e2e; gate: NH-05; done: recorded in `plan.md` (unit 6/6 pass, lint 0 errors, build pass, type-check:e2e pass; full Jest has the 6 pre-existing environment/locale failures recorded in spec 141).
 - [x] T011 — Run affected Playwright suites desktop+mobile: `DevicesLens`, `DeviceGroupsDialog`, `ZigbeeMeshMap`, `Settings`, `devices`, `home`, `overview`; gate: NH-05; done: recorded in `plan.md` (81/81 and 26/26 pass after fixes).
 - [x] T012 — Independent reviewer review, fix findings, run final desktop/mobile PR verification and record actual results; gates: NH-01/NH-05/FE-04; depends: T010, T011; done: reviewer blocker/major findings resolved; full desktop 313 passed/10 skipped, mobile 126 passed/1 skipped/1 unrelated timeout that passes alone; results recorded in `plan.md`.
-- [ ] T013 — Commit, push branch and open PR with version-bump decision and verification summary; gates: NH-01/NH-05; depends: T012; done: PR opened.
+- [x] T013 — Commit, push branch and open PR with version-bump decision and verification summary; gates: NH-01/NH-05; depends: T012; done: PR #183 opened (https://github.com/mikeathan/nodeherder/pull/183).

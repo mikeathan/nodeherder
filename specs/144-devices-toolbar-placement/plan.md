@@ -297,5 +297,5 @@ were addressed (dialog keyboard stack, filter-summary overflow, segmented focus
 ring/touch height, layout sweep section coverage, UiEmpty heading level, redirect
 scope, missing regression tests, documentation/version). Maintainer review and
 CI remain pending. Version bump is **MINOR** (`3.24.0`) for the new Settings
-sections/URL contract. PR opened from branch `feat/devices-toolbar-placement`;
-record the PR link in the handoff comment when available.
+sections/URL contract. PR: https://github.com/mikeathan/nodeherder/pull/183
+(branch `feat/devices-toolbar-placement`).
