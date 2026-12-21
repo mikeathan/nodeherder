@@ -507,12 +507,6 @@
 <template>
   <section class="nh-zigbee-map" aria-label="Zigbee mesh map" @keydown="onSectionKeydown">
     <div class="nh-mesh-head">
-      <div class="nh-mesh-title">
-        <h2>Mesh map</h2>
-        <p class="nh-mesh-sub">
-          On-demand topology from Zigbee2MQTT. Maps are kept in memory until the hub restarts.
-        </p>
-      </div>
       <div class="nh-mesh-actions">
         <span v-if="updatedAt" class="nh-mesh-updated">
           Map received <RelativeTime :value="updatedAt" />
@@ -560,6 +554,7 @@
       v-else-if="!hasMap"
       icon="network"
       title="No mesh map yet"
+      :heading-level="3"
       :text="isRequesting ? 'Waiting for Zigbee2MQTT to return the mesh topology.' : 'Load a map to see Zigbee2MQTT’s coordinator, routers, end devices and links. Nothing is recorded until you ask for it.'" />
 
     <template v-else-if="layout">
@@ -840,17 +835,8 @@
     display: flex;
     flex-wrap: wrap;
     align-items: flex-start;
-    justify-content: space-between;
+    justify-content: flex-end;
     gap: 0.75rem;
-  }
-  .nh-mesh-title h2 {
-    margin: 0;
-    font-size: 1.15rem;
-  }
-  .nh-mesh-sub {
-    margin: 0.25rem 0 0;
-    color: var(--nh-text-muted);
-    font-size: 0.85rem;
   }
   .nh-mesh-actions {
     display: flex;

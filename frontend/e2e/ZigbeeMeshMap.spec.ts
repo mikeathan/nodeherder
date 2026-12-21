@@ -2,7 +2,7 @@ import AxeBuilder from '@axe-core/playwright';
 import { test, expect, signIn, waitForContentReady, APP_WS_URL } from './support/fixtures';
 import { MOCK } from './support/mock';
 
-const MAP_PATH = '/groupdashboard?lens=devices&layout=map';
+const MAP_PATH = '/settings?section=zigbee-network';
 
 function readyState() {
   return {
@@ -149,7 +149,8 @@ test('mesh map layout renders validated topology, diagnostics and device navigat
   await signIn(page, MAP_PATH);
   const map = page.locator('.nh-zigbee-map');
   await expect(map).toBeVisible();
-  await expect(map.getByRole('heading', { name: 'Mesh map', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Zigbee network', exact: true })).toBeVisible();
+  await expect(page.getByText(/On-demand topology from Zigbee2MQTT/)).toBeVisible();
   await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
   await expect(map.getByText('3 links', { exact: true })).toBeVisible();
   await expect(map.locator('.nh-mesh-node')).toHaveCount(4);
@@ -413,7 +414,8 @@ test('idle mesh map exposes an explicit load action and keeps topology out of br
   await signIn(page, MAP_PATH);
   await expect.poll(() => typeof send).toBe('function');
   const mapRegion = page.locator('.nh-zigbee-map');
-  await expect(mapRegion.getByRole('heading', { name: 'No mesh map yet', exact: true })).toBeVisible();
+  await expect(mapRegion.getByRole('heading', { level: 3, name: 'No mesh map yet', exact: true })).toBeVisible();
+  await expect(page.locator('.nh-settings-body h2')).toHaveCount(1);
   expect(refreshes).toBe(0);
 
   await page.getByRole('button', { name: 'Load map', exact: true }).click();

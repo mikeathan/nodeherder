@@ -85,6 +85,7 @@ declare module 'vue' {
     EntityViewDialog: typeof import('./src/components/dialogs/EntityViewDialog.vue')['default']
     ESPHomeAddDialog: typeof import('./src/components/device/esphome/ESPHomeAddDialog.vue')['default']
     ESPHomeDeviceActions: typeof import('./src/components/device-list/esphome/ESPHomeDeviceActions.vue')['default']
+    ESPHomeDevicesSection: typeof import('./src/components/hub/settings/ESPHomeDevicesSection.vue')['default']
     ESPHomeManageDialog: typeof import('./src/components/device/esphome/ESPHomeManageDialog.vue')['default']
     EvidenceTimeline: typeof import('./src/components/wireless/EvidenceTimeline.vue')['default']
     ExposeControl: typeof import('./src/components/entity/ExposeControl.vue')['default']
@@ -98,6 +99,7 @@ declare module 'vue' {
     GlobalSearchDialog: typeof import('./src/components/shell/GlobalSearchDialog.vue')['default']
     GoogleIcon: typeof import('./src/components/icons/GoogleIcon.vue')['default']
     GroupDashboard: typeof import('./src/components/home/GroupDashboard.vue')['default']
+    GroupsSection: typeof import('./src/components/hub/settings/GroupsSection.vue')['default']
     HistoryCanvas: typeof import('./src/components/chart/history/HistoryCanvas.vue')['default']
     HistoryChart: typeof import('./src/components/chart/history/HistoryChart.vue')['default']
     HistoryList: typeof import('./src/components/assistant/history/HistoryList.vue')['default']
@@ -245,6 +247,7 @@ declare module 'vue' {
     WeatherStatGrid: typeof import('./src/components/integrations/weather/WeatherStatGrid.vue')['default']
     WirelessViewer: typeof import('./src/components/wireless/WirelessViewer.vue')['default']
     ZigbeeMeshMap: typeof import('./src/components/zigbee/ZigbeeMeshMap.vue')['default']
+    ZigbeeNetworkSection: typeof import('./src/components/hub/settings/ZigbeeNetworkSection.vue')['default']
   }
   export interface GlobalDirectives {
     Tooltip: typeof import('primevue/tooltip')['default']

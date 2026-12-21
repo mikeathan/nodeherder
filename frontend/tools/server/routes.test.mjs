@@ -152,6 +152,34 @@ test('zigbee mesh map fixture reads state and broadcasts refresh progress', asyn
   await post('/api/__test/reset');
 });
 
+test('fixture reset restores notification config, counters and broadcasts the change', async () => {
+  await post('/api/system/notify/config', {
+    enabled: true,
+    serverUrl: 'https://ntfy.sh',
+    topic: 'home-reset-test',
+    healthAlerts: false,
+    deviceOfflineAlerts: true,
+    deviceBatteryAlerts: true,
+  });
+  await post('/api/system/notify/test', {});
+  const saved = await (await fetch(`${base}/api/system/notify/status`)).json();
+  assert.equal(saved.configured, true);
+  assert.equal(saved.sentCount, 1);
+
+  frames = [];
+  await post('/api/__test/reset');
+  const notified = await waitFor('appConfig', (payload) => payload.hub?.notify?.enabled === false);
+  assert.equal(notified.payload.hub.notify.topic, '');
+  const status = await (await fetch(`${base}/api/system/notify/status`)).json();
+  assert.deepEqual(status, {
+    configured: false,
+    lastSentAt: null,
+    lastError: '',
+    sentCount: 0,
+    suppressedCount: 0,
+  });
+});
+
 test('observation control publishes the new state and versions increase', async () => {
   const first = await post('/api/__test/reset');
   frames = [];

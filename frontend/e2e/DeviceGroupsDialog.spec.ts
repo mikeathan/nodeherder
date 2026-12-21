@@ -3,30 +3,80 @@ import { APP_ORIGIN } from './support/ports';
 import { MOCK } from './support/mock';
 
 const groupSelect = (page: import('@playwright/test').Page) => page.getByRole('combobox', { name: 'Group' });
+const openFilters = async (page: import('@playwright/test').Page) => {
+  const toggle = page.locator('.nh-filter-toggle');
+  if ((await toggle.getAttribute('aria-expanded')) !== 'true') await toggle.click();
+  await expect(page.locator('#nh-device-filters')).toBeVisible();
+  return toggle;
+};
 const openGroups = async (page: import('@playwright/test').Page) => {
   const dialog = page.getByRole('dialog', { name: 'Groups' });
-  await page.locator('.nh-lens-tools').getByRole('button', { name: 'Groups', exact: true }).click();
+  await openFilters(page);
+  await page.locator('#nh-device-filters').getByRole('button', { name: 'Manage groups' }).click();
   await expect(dialog).toBeVisible();
   return dialog;
 };
 
-test('Groups entry appears only once in All devices and not on other Home views', async ({ page }) => {
+test('Groups entry lives in Settings and the All devices filter panel', async ({ page }) => {
   await signIn(page, '/groupdashboard');
   const groupsButton = page.getByRole('button', { name: 'Groups', exact: true });
   await expect(page.getByRole('tab', { name: 'Rooms' })).toHaveAttribute('aria-selected', 'true');
   await expect(groupsButton).toHaveCount(0);
 
   await page.getByRole('tab', { name: 'All devices' }).click();
-  await expect(groupsButton).toHaveCount(1);
-  await expect(groupsButton).toBeVisible();
+  await expect(groupsButton).toHaveCount(0);
+  await expect(page.locator('.nh-lens-toolbar').getByRole('button', { name: 'Manage groups' })).toHaveCount(0);
+  const toggle = await openFilters(page);
+  await expect(page.locator('#nh-device-filters').getByRole('button', { name: 'Manage groups' })).toBeVisible();
+  await toggle.click();
+  await expect(page.locator('#nh-device-filters')).toBeHidden();
 
   await page.getByRole('tab', { name: 'Needs a look' }).click();
   await expect(groupsButton).toHaveCount(0);
+
+  await page.goto('/settings?section=groups');
+  await expect(page.getByRole('heading', { level: 2, name: 'Groups', exact: true })).toBeVisible();
+  await expect(page.locator('.nh-settings-body').getByRole('button', { name: 'Groups', exact: true })).toHaveCount(0);
+  await page.getByRole('button', { name: 'Manage groups' }).click();
+  await expect(page.getByRole('dialog', { name: 'Groups' })).toBeVisible();
+});
+
+test('Settings group changes refresh the All devices group filter', async ({ page }) => {
+  await signIn(page, '/settings?section=groups');
+  await page.getByRole('button', { name: 'Manage groups' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Groups' });
+  await dialog.getByRole('button', { name: /New group/ }).click();
+  await dialog.getByLabel('New group name').fill('Settings Loft');
+  await dialog.getByRole('button', { name: 'Create', exact: true }).click();
+  await expect(dialog.getByRole('heading', { name: 'Settings Loft' })).toBeVisible();
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(dialog).toBeHidden();
+
+  await page.goto('/groupdashboard?lens=devices');
+  await openFilters(page);
+  await expect(groupSelect(page).locator('option', { hasText: 'Settings Loft' })).toHaveCount(1);
+});
+
+test('confirm over a Settings-hosted group dialog receives Escape and focus trapping', async ({ page }) => {
+  await signIn(page, '/settings?section=groups');
+  await page.getByRole('button', { name: 'Manage groups' }).click();
+  const manager = page.getByRole('dialog', { name: 'Groups' });
+  await manager.getByRole('button', { name: /Test Area 2/ }).click();
+  await manager.getByRole('button', { name: 'Delete', exact: true }).click();
+  const confirm = page.getByRole('dialog', { name: 'Delete Test Area 2?' });
+  await expect(confirm).toBeVisible();
+  await expect(confirm.getByRole('button', { name: 'Delete group', exact: true })).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(confirm.getByRole('button', { name: 'Close' })).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toBeHidden();
+  await expect(manager).toBeVisible();
 });
 
 test('Devices group filter narrows cards and keeps the selection across reload', async ({ page }) => {
   await signIn(page, '/groupdashboard?lens=devices');
   await expect(page.locator('.nh-dcard').first()).toBeVisible();
+  await openFilters(page);
   await expect(groupSelect(page).locator('option', { hasText: 'Test Area 2' })).toHaveCount(1);
 
   await groupSelect(page).selectOption({ label: 'Test Area 2' });
@@ -156,7 +206,6 @@ test('Home area create, rename and delete stay unified with canonical groups', a
 test('mobile Groups dialog fits without horizontal overflow', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/groupdashboard?lens=devices');
-  await page.locator('.nh-filter-toggle').click();
   const dialog = await openGroups(page);
   await expect(dialog.getByRole('button', { name: /Ungrouped/ })).toBeVisible();
   await dialog.getByRole('button', { name: /Ungrouped/ }).click();

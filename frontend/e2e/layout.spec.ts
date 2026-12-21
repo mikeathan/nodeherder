@@ -7,14 +7,14 @@ const PATHS = ['/overview', '/groupdashboard', '/devicedashboard', '/devicelist'
 
 // Spec 059 AC-16 / spec 117: every registered settings section fits without a horizontal scroll.
 const SETTINGS_SECTIONS = [
-  'appearance', 'cleanup', 'general', 'device-defaults', 'system',
-  'storage', 'logger', 'mcp', 'assistant', 'notifications',
+  'appearance', 'cleanup', 'general', 'device-defaults', 'groups', 'esphome', 'zigbee-network',
+  'system', 'storage', 'logger', 'mcp', 'assistant', 'notifications',
 ];
 
 test.describe('responsive layout', () => {
   test('no horizontal overflow on any main screen', { tag: '@responsive' }, async ({ page }) => {
-    // Broad 18-page sweep: keep it on the PR lane with a longer budget instead of a nightly variant.
-    test.slow();
+    // Broad main-screen sweep: keep it on the PR lane with an explicit budget instead of a nightly variant.
+    test.setTimeout(120_000);
     await signIn(page);
     for (const path of [...PATHS, ...SETTINGS_SECTIONS.map((id) => `/settings?section=${id}`)]) {
       await page.goto(path);
@@ -104,7 +104,7 @@ test('mobile hamburger keeps all destinations without a bottom bar or reserved s
 
 test('main routes have no serious or critical automated accessibility violations', async ({ page }) => {
   // FEUI-08: desktop only (the mobile project filters to @responsive/@smoke).
-  test.slow();
+  test.setTimeout(120_000);
   await signIn(page);
   const routes = [
     ...PATHS,

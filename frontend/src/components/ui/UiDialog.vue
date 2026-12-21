@@ -1,9 +1,17 @@
+<script lang="ts">
+  // Dialogs teleport into body; a later-opened dialog (for example a confirm over a manager)
+  // must stack above earlier ones regardless of where its host component mounted. The same
+  // stack routes Escape and focus trapping to the visually topmost dialog.
+  let nextDialogZ = 1100;
+  const openDialogLayers: symbol[] = [];
+</script>
+
 <script setup lang="ts">
   /*
    * Modal dialog: labelled, Escape and backdrop close it, focus moves inside on open, Tab is
    * kept inside, and focus returns to the opener on close. A bottom sheet on phones unless the caller requests a full-screen view.
    */
-  import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, ref, useId, watch } from 'vue';
   import UiButton from './UiButton.vue';
 
   const props = withDefaults(
@@ -21,6 +29,9 @@
   const emit = defineEmits<{ (e: 'close'): void; (e: 'back'): void }>();
 
   const titleId = useId();
+  const dialogId = Symbol();
+  const layerZ = ref(1100);
+  const layerStyle = computed(() => ({ '--nh-dialog-z': String(layerZ.value) }));
   const panel = ref<HTMLElement | null>(null);
   let opener: HTMLElement | null = null;
   let previousOverflow: string | null = null;
@@ -74,10 +85,25 @@
     items[index].focus();
   }
 
+  function raiseLayer() {
+    lowerLayer();
+    openDialogLayers.push(dialogId);
+    nextDialogZ += 2;
+    layerZ.value = nextDialogZ;
+  }
+
+  function lowerLayer() {
+    const index = openDialogLayers.indexOf(dialogId);
+    if (index >= 0) openDialogLayers.splice(index, 1);
+  }
+
+  function isTopLayer(): boolean {
+    return openDialogLayers[openDialogLayers.length - 1] === dialogId;
+  }
+
   // Pending controls may lose focus when disabled; Escape must still dismiss the modal.
   function onDocumentKeydown(event: KeyboardEvent) {
-    const dialogs = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
-    if (dialogs[dialogs.length - 1] !== panel.value) return;
+    if (!isTopLayer()) return;
     onKeydown(event);
   }
 
@@ -85,6 +111,7 @@
     () => props.open,
     async (open) => {
       if (open) {
+        raiseLayer();
         previousOverflow = document.body.style.overflow;
         document.body.style.overflow = 'hidden';
         document.addEventListener('keydown', onDocumentKeydown, true);
@@ -95,6 +122,7 @@
         const target = panel.value?.querySelector<HTMLElement>('[autofocus]') ?? panel.value;
         target?.focus();
       } else {
+        lowerLayer();
         unlockScroll();
         opener?.focus?.();
         opener = null;
@@ -103,6 +131,7 @@
     { immediate: true }
   );
   onBeforeUnmount(() => {
+    lowerLayer();
     unlockScroll();
     opener?.focus?.();
   });
@@ -110,7 +139,7 @@
 
 <template>
   <Teleport to="body">
-    <div v-if="open" class="nh-dialog-root">
+    <div v-if="open" class="nh-dialog-root" :style="layerStyle">
       <div class="nh-dialog-backdrop" @click="close" />
       <div
         ref="panel"
@@ -137,7 +166,7 @@
     position: fixed;
     inset: 0;
     background: rgb(0 0 0 / 0.45);
-    z-index: 1100;
+    z-index: var(--nh-dialog-z, 1100);
     animation: nh-fade var(--nh-motion);
   }
   .nh-dialog {
@@ -145,7 +174,7 @@
     left: 50%;
     top: 50%;
     transform: translate(-50%, -50%);
-    z-index: 1101;
+    z-index: calc(var(--nh-dialog-z, 1100) + 1);
     width: min(30rem, calc(100vw - 2rem));
     max-height: calc(100dvh - 2rem);
     display: flex;

@@ -3,13 +3,15 @@
   import UiIcon from './UiIcon.vue';
   import { IconName } from './icons';
 
-  defineProps<{ icon?: IconName; title: string; text?: string; tone?: 'default' | 'error' }>();
+  withDefaults(defineProps<{ icon?: IconName; title: string; text?: string; tone?: 'default' | 'error'; headingLevel?: 2 | 3 }>(), {
+    headingLevel: 2,
+  });
 </script>
 
 <template>
   <div class="nh-empty" :class="{ 'is-error': tone === 'error' }" :role="tone === 'error' ? 'alert' : undefined">
     <UiIcon :name="icon ?? 'info'" />
-    <h2>{{ title }}</h2>
+    <component :is="`h${headingLevel}`">{{ title }}</component>
     <p v-if="text">{{ text }}</p>
     <div v-if="$slots.default" class="nh-inline"><slot /></div>
   </div>
@@ -30,7 +32,7 @@
     height: 2.5rem;
     color: var(--nh-accent);
   }
-  .nh-empty h2 {
+  .nh-empty :is(h2, h3) {
     color: var(--nh-text);
     font-size: 1.05rem;
   }
