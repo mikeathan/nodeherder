@@ -1,13 +1,20 @@
 import {
+  DEFAULT_MESH_VIEWPORT,
+  MESH_MAX_ZOOM,
+  MESH_MIN_ZOOM,
   WEAK_LINK_LQI,
+  clampMeshViewport,
+  clampMeshZoom,
   isWeakMeshLink,
   layoutMeshMap,
   meshMapErrorText,
   nodeDisplayName,
   nodeTypeLabel,
+  panMeshViewport,
   shortNodeLabel,
   summarizeMeshMap,
   weakMeshLinks,
+  zoomMeshViewport,
 } from '@/domain/zigbee/mesh-map';
 import type { ZigbeeMap } from '@/types/zigbee-network-map';
 
@@ -121,6 +128,27 @@ test('many coordinator nodes receive unique coordinates instead of colliding at 
   const layout = layoutMeshMap({ nodes, links: [] });
   expect(new Set(layout.nodes.map((node) => `${node.x},${node.y}`)).size).toBe(nodes.length);
   expect(layout.nodes.every((node) => node.depth === 0)).toBe(true);
+});
+
+test('viewport zoom is bounded and keeps the focus point anchored', () => {
+  expect(DEFAULT_MESH_VIEWPORT).toEqual({ zoom: 1, x: 0, y: 0 });
+  expect(MESH_MIN_ZOOM).toBeLessThan(MESH_MAX_ZOOM);
+  expect(clampMeshZoom(0.1)).toBe(MESH_MIN_ZOOM);
+  expect(clampMeshZoom(99)).toBe(MESH_MAX_ZOOM);
+  expect(clampMeshZoom(Number.NaN)).toBe(DEFAULT_MESH_VIEWPORT.zoom);
+
+  const zoomed = zoomMeshViewport(DEFAULT_MESH_VIEWPORT, 2, { x: 600, y: 350 }, 1000, 700);
+  expect(zoomed).toEqual({ zoom: 2, x: -600, y: -350 });
+  // The same layout point under the focus stays fixed when zooming back out.
+  expect(zoomMeshViewport(zoomed, 1, { x: 600, y: 350 }, 1000, 700)).toEqual(DEFAULT_MESH_VIEWPORT);
+});
+
+test('viewport pan clamps to map edges and stays centred when zoomed out', () => {
+  const zoomed = { zoom: 2, x: 0, y: 0 };
+  expect(panMeshViewport(zoomed, -400, -500, 1000, 700)).toEqual({ zoom: 2, x: -400, y: -500 });
+  expect(panMeshViewport(zoomed, 100, 100, 1000, 700)).toEqual(zoomed);
+  expect(panMeshViewport(zoomed, -5000, -5000, 1000, 700)).toEqual({ zoom: 2, x: -1000, y: -700 });
+  expect(clampMeshViewport({ zoom: 0.5, x: -999, y: 999 }, 1000, 700)).toEqual({ zoom: 0.5, x: 250, y: 175 });
 });
 
 test('layout falls back to a highest-degree root without a coordinator', () => {

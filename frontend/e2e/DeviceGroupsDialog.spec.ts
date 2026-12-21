@@ -10,6 +10,20 @@ const openGroups = async (page: import('@playwright/test').Page) => {
   return dialog;
 };
 
+test('Groups entry appears only once in All devices and not on other Home views', async ({ page }) => {
+  await signIn(page, '/groupdashboard');
+  const groupsButton = page.getByRole('button', { name: 'Groups', exact: true });
+  await expect(page.getByRole('tab', { name: 'Rooms' })).toHaveAttribute('aria-selected', 'true');
+  await expect(groupsButton).toHaveCount(0);
+
+  await page.getByRole('tab', { name: 'All devices' }).click();
+  await expect(groupsButton).toHaveCount(1);
+  await expect(groupsButton).toBeVisible();
+
+  await page.getByRole('tab', { name: 'Needs a look' }).click();
+  await expect(groupsButton).toHaveCount(0);
+});
+
 test('Devices group filter narrows cards and keeps the selection across reload', async ({ page }) => {
   await signIn(page, '/groupdashboard?lens=devices');
   await expect(page.locator('.nh-dcard').first()).toBeVisible();
@@ -115,9 +129,8 @@ test('Home area create, rename and delete stay unified with canonical groups', a
   await page.getByRole('button', { name: 'Rename', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Office', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-
-  const dialog = page.getByRole('dialog', { name: 'Groups' });
-  await page.getByRole('button', { name: 'Groups', exact: true }).click();
+  await page.getByRole('tab', { name: 'All devices' }).click();
+  const dialog = await openGroups(page);
   await expect(dialog.getByRole('button', { name: /Office/ })).toBeVisible();
   await expect(dialog.getByRole('button', { name: /Study/ })).toHaveCount(0);
   await dialog.getByRole('button', { name: /Office/ }).click();
@@ -126,6 +139,7 @@ test('Home area create, rename and delete stay unified with canonical groups', a
   await dialog.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(dialog.getByRole('heading', { name: 'Studio' })).toBeVisible();
   await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rooms' }).click();
   await expect(page.getByRole('heading', { name: 'Studio', exact: true })).toBeVisible();
 
   await page.getByRole('button', { name: 'Edit layout' }).click();
@@ -133,9 +147,10 @@ test('Home area create, rename and delete stay unified with canonical groups', a
   await page.getByRole('button', { name: 'Delete area', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Studio', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Done', exact: true }).click();
-  await page.getByRole('button', { name: 'Groups', exact: true }).click();
-  await expect(dialog.getByRole('button', { name: /Studio/ })).toBeVisible();
-  await expect(dialog.getByRole('button', { name: /Office/ })).toHaveCount(0);
+  await page.getByRole('tab', { name: 'All devices' }).click();
+  const reopened = await openGroups(page);
+  await expect(reopened.getByRole('button', { name: /Studio/ })).toBeVisible();
+  await expect(reopened.getByRole('button', { name: /Office/ })).toHaveCount(0);
 });
 
 test('mobile Groups dialog fits without horizontal overflow', { tag: '@responsive' }, async ({ page }) => {

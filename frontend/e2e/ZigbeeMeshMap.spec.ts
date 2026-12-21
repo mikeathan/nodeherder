@@ -52,6 +52,172 @@ test('mesh map layout renders validated topology, diagnostics and device navigat
   await expect(page).toHaveURL(new RegExp(`/devicepage/${MOCK.livingRoomLight.id}$`));
 });
 
+test('mesh map zooms, pans and centres while keeping node selection usable', async ({ page }) => {
+  await signIn(page, MAP_PATH);
+  const map = page.locator('.nh-zigbee-map');
+  const svg = map.locator('.nh-mesh-svg');
+  const viewport = map.locator('.nh-mesh-viewport');
+  const zoom = map.locator('.nh-mesh-zoom');
+  await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
+  await expect(zoom).toHaveText('100%');
+  await expect(viewport).toHaveAttribute('transform', 'translate(0 0) scale(1)');
+
+  await map.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(zoom).toHaveText('125%');
+  await expect(viewport).toHaveAttribute('transform', 'translate(-125 -87.5) scale(1.25)');
+
+  const box = await svg.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) throw new Error('mesh map SVG is not visible');
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + box.width * 0.5 - 80, box.y + box.height * 0.5 - 40, { steps: 4 });
+  await page.mouse.up();
+  const panned = await viewport.getAttribute('transform');
+  const match = panned?.match(/^translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)$/);
+  expect(match).toBeTruthy();
+  expect(Number(match?.[1])).toBeLessThan(-125);
+  expect(Number(match?.[2])).toBeLessThan(-87.5);
+  expect(Number(match?.[3])).toBeCloseTo(1.25);
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(0);
+  await expect(map.locator('.nh-mesh-node[aria-pressed="true"]')).toHaveCount(0);
+  await expect(map.getByRole('heading', { name: 'Coordinator', exact: true })).toHaveCount(0);
+
+  const coordinatorNode = map.locator('.nh-mesh-node[data-node-id="0x0000000000000000"]');
+  await coordinatorNode.click();
+  await expect(map.getByRole('heading', { name: 'Coordinator', exact: true })).toBeVisible();
+
+  await map.getByRole('button', { name: 'Centre map', exact: true }).click();
+  await expect(zoom).toHaveText('100%');
+  await expect(viewport).toHaveAttribute('transform', 'translate(0 0) scale(1)');
+
+  await map.getByRole('button', { name: 'Zoom out', exact: true }).click();
+  await expect(zoom).toHaveText('80%');
+  await expect(viewport).toHaveAttribute('transform', 'translate(100 70) scale(0.8)');
+  await map.getByRole('button', { name: 'Centre map', exact: true }).click();
+
+  await svg.focus();
+  await page.keyboard.press('=');
+  await expect(zoom).toHaveText('125%');
+  await page.keyboard.press('ArrowLeft');
+  expect(await viewport.getAttribute('transform')).toMatch(/^translate\(-/);
+  await page.keyboard.press('0');
+  await expect(zoom).toHaveText('100%');
+  await expect(viewport).toHaveAttribute('transform', 'translate(0 0) scale(1)');
+});
+
+test('mesh map wheel zoom anchors on the pointer without scrolling and enforces zoom limits', async ({ page }) => {
+  await signIn(page, MAP_PATH);
+  const map = page.locator('.nh-zigbee-map');
+  const svg = map.locator('.nh-mesh-svg');
+  const viewport = map.locator('.nh-mesh-viewport');
+  const zoom = map.locator('.nh-mesh-zoom');
+  const zoomIn = map.getByRole('button', { name: 'Zoom in', exact: true });
+  const zoomOut = map.getByRole('button', { name: 'Zoom out', exact: true });
+  const centre = map.getByRole('button', { name: 'Centre map', exact: true });
+  await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
+  const box = await svg.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) throw new Error('mesh map SVG is not visible');
+  const target = { x: Math.round(box.x + box.width * 0.25), y: Math.round(box.y + box.height * 0.25) };
+  const focus = await svg.evaluate((element, point) => {
+    const svgElement = element as SVGSVGElement;
+    const ctm = svgElement.getScreenCTM();
+    if (!ctm) return null;
+    const svgPoint = svgElement.createSVGPoint();
+    svgPoint.x = point.x;
+    svgPoint.y = point.y;
+    const mapped = svgPoint.matrixTransform(ctm.inverse());
+    return { x: mapped.x, y: mapped.y };
+  }, target);
+  expect(focus).not.toBeNull();
+  if (!focus) throw new Error('could not resolve SVG pointer coordinates');
+
+  await page.evaluate(() => {
+    const state = window as unknown as { nhMeshWheelPrevented?: boolean };
+    state.nhMeshWheelPrevented = false;
+    window.addEventListener(
+      'wheel',
+      (event) => {
+        state.nhMeshWheelPrevented = event.defaultPrevented;
+      },
+      { passive: true }
+    );
+  });
+  const scrollBefore = await page.evaluate(() => window.scrollY);
+  await page.mouse.move(target.x, target.y);
+  await page.mouse.wheel(0, -120);
+  await expect(zoom).toHaveText('125%');
+  expect(
+    await page.evaluate(() => (window as unknown as { nhMeshWheelPrevented?: boolean }).nhMeshWheelPrevented)
+  ).toBe(true);
+  expect(await page.evaluate(() => window.scrollY)).toBe(scrollBefore);
+  const wheelMatch = (await viewport.getAttribute('transform'))?.match(
+    /^translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)$/
+  );
+  expect(wheelMatch).toBeTruthy();
+  expect(Number(wheelMatch?.[1])).toBeCloseTo(-0.25 * focus.x, 2);
+  expect(Number(wheelMatch?.[2])).toBeCloseTo(-0.25 * focus.y, 2);
+
+  await centre.click();
+  for (let i = 0; i < 7; i += 1) await zoomIn.click();
+  await expect(zoom).toHaveText('400%');
+  await expect(zoomIn).toBeDisabled();
+  await centre.click();
+  for (let i = 0; i < 4; i += 1) await zoomOut.click();
+  await expect(zoom).toHaveText('50%');
+  await expect(zoomOut).toBeDisabled();
+});
+
+test('mesh map view resets when a new map snapshot arrives', async ({ page }) => {
+  let send: ((data: string) => void) | undefined;
+  await page.routeWebSocket(APP_WS_URL, (route) => {
+    route.connectToServer();
+    send = (data) => route.send(data);
+  });
+  await signIn(page, MAP_PATH);
+  const map = page.locator('.nh-zigbee-map');
+  const viewport = map.locator('.nh-mesh-viewport');
+  const zoom = map.locator('.nh-mesh-zoom');
+  await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
+  await expect.poll(() => typeof send).toBe('function');
+  await map.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(zoom).toHaveText('125%');
+  await expect(viewport).toHaveAttribute('transform', 'translate(-125 -87.5) scale(1.25)');
+
+  const next = readyState();
+  next.updatedAt = '2026-12-20T12:05:00Z';
+  send!(JSON.stringify({ type: 'zigbeeNetworkMap', payload: next }));
+  await expect(zoom).toHaveText('100%');
+  await expect(viewport).toHaveAttribute('transform', 'translate(0 0) scale(1)');
+});
+
+test('mesh map ignores stale pointer drag after release outside the map', async ({ page }) => {
+  await signIn(page, MAP_PATH);
+  const map = page.locator('.nh-zigbee-map');
+  const svg = map.locator('.nh-mesh-svg');
+  const viewport = map.locator('.nh-mesh-viewport');
+  await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
+  await map.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  const zoomed = 'translate(-125 -87.5) scale(1.25)';
+  await expect(viewport).toHaveAttribute('transform', zoomed);
+  const box = await svg.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) throw new Error('mesh map SVG is not visible');
+
+  const start = { x: box.x + 1, y: box.y + box.height / 2 };
+  const hitsSvg = await page.evaluate(({ x, y }) => {
+    return Boolean(document.elementFromPoint(x, y)?.closest('.nh-mesh-svg'));
+  }, start);
+  expect(hitsSvg).toBe(true);
+  await page.mouse.move(start.x, start.y);
+  await page.mouse.down();
+  await page.mouse.move(box.x - 1, start.y);
+  await page.mouse.up();
+  await page.mouse.move(box.x + box.width * 0.5, box.y + box.height * 0.5, { steps: 4 });
+  await expect(viewport).toHaveAttribute('transform', zoomed);
+});
+
 test('mesh map requests on demand, keeps the previous map on timeout and rejects malformed pushes', async ({ page }) => {
   let send: ((data: string) => void) | undefined;
   await page.routeWebSocket(APP_WS_URL, (route) => {

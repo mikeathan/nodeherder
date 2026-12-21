@@ -1,7 +1,7 @@
 /*
- * Pure presentation logic for the Zigbee mesh map (spec 137): counts, weak-link
- * diagnostics, readable error text and deterministic topology layout. No store,
- * transport or DOM dependencies.
+ * Pure presentation logic for the Zigbee mesh map (specs 137 and 142): counts,
+ * weak-link diagnostics, readable error text, deterministic topology layout and
+ * bounded viewport zoom/pan math. No store, transport or DOM dependencies.
  */
 import { LOW_LINK_QUALITY } from '@/domain/devices';
 import type { ZigbeeMap, ZigbeeMapLink, ZigbeeMapNode, ZigbeeNodeType } from '@/types/zigbee-network-map';
@@ -166,6 +166,77 @@ export const MESH_LAYOUT_WIDTH = 1000;
 /** Fixed SVG viewBox height for the deterministic topology layout. */
 export const MESH_LAYOUT_HEIGHT = 700;
 const MAX_LAYOUT_RING = 4;
+
+/** Minimum and maximum zoom multipliers for the mesh map viewport. */
+export const MESH_MIN_ZOOM = 0.5;
+export const MESH_MAX_ZOOM = 4;
+
+/** Transient map viewport transform: viewBox point = (x + zoom * layoutX, y + zoom * layoutY). */
+export interface MeshViewport {
+  zoom: number;
+  x: number;
+  y: number;
+}
+
+/** Default centred map viewport at 100% zoom. */
+export const DEFAULT_MESH_VIEWPORT: Readonly<MeshViewport> = { zoom: 1, x: 0, y: 0 };
+
+/** Clamp a requested zoom multiplier to finite supported bounds. */
+export function clampMeshZoom(zoom: number): number {
+  if (!Number.isFinite(zoom)) return DEFAULT_MESH_VIEWPORT.zoom;
+  return Math.min(MESH_MAX_ZOOM, Math.max(MESH_MIN_ZOOM, zoom));
+}
+
+function clampViewportAxis(value: number, viewport: number, content: number): number {
+  if (!(viewport > 0) || !(content > 0)) return 0;
+  const safe = Number.isFinite(value) ? value : 0;
+  if (content <= viewport) return (viewport - content) / 2;
+  return Math.min(0, Math.max(viewport - content, safe));
+}
+
+/** Clamp translation so the layout stays covered or centred within the viewBox. */
+export function clampMeshViewport(view: MeshViewport, width: number, height: number): MeshViewport {
+  const zoom = clampMeshZoom(view.zoom);
+  return {
+    zoom,
+    x: clampViewportAxis(view.x, width, width * zoom),
+    y: clampViewportAxis(view.y, height, height * zoom),
+  };
+}
+
+/** Zoom around a viewBox-space focus point, preserving the layout point under that focus. */
+export function zoomMeshViewport(
+  view: MeshViewport,
+  nextZoom: number,
+  focus: { x: number; y: number },
+  width: number,
+  height: number
+): MeshViewport {
+  const base = clampMeshViewport(view, width, height);
+  const zoom = clampMeshZoom(nextZoom);
+  const ratio = zoom / base.zoom;
+  return clampMeshViewport(
+    {
+      zoom,
+      x: focus.x - (focus.x - base.x) * ratio,
+      y: focus.y - (focus.y - base.y) * ratio,
+    },
+    width,
+    height
+  );
+}
+
+/** Translate the viewport by a viewBox-space delta, clamped to the layout bounds. */
+export function panMeshViewport(
+  view: MeshViewport,
+  dx: number,
+  dy: number,
+  width: number,
+  height: number
+): MeshViewport {
+  const base = clampMeshViewport(view, width, height);
+  return clampMeshViewport({ zoom: base.zoom, x: base.x + dx, y: base.y + dy }, width, height);
+}
 
 /**
  * Layouts nodes in concentric rings by BFS depth from the coordinator (or the
