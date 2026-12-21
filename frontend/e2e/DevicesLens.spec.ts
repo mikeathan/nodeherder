@@ -9,21 +9,34 @@ async function expectHiddenStatusChip(card: Locator): Promise<void> {
 }
 
 // Spec 072: the mobile All devices lens starts compact; filters expand on demand.
-test('mobile All devices keeps filters collapsed until requested', { tag: '@responsive' }, async ({ page }) => {
+test('All devices keeps filters collapsed until requested and shows one compact toolbar', { tag: '@responsive' }, async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/groupdashboard?lens=devices');
 
+  const toolbar = page.locator('.nh-lens-toolbar');
   const toggle = page.locator('.nh-filter-toggle');
   await expect(toggle).toBeVisible();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
   await expect(page.locator('#nh-device-filters')).toBeHidden();
+  await expect(page.getByRole('search')).toBeVisible();
+  await expect(page.getByRole('search').getByRole('searchbox')).toBeVisible();
   await expect(page.locator('.nh-dcards .nh-dcard').first()).toBeVisible();
+
+  await expect(toolbar.getByRole('button', { name: 'Groups', exact: true })).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: 'Add ESPHome device' })).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: 'Manage ESPHome' })).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: 'Mesh map' })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /New area|Edit layout|Add cards to Home/ })).toHaveCount(0);
+  const layout = toolbar.getByRole('group', { name: 'Device layout' });
+  await expect(layout.getByRole('button')).toHaveCount(2);
+  await expect(layout.getByRole('button', { name: 'Cards', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(layout.getByRole('button', { name: 'Table', exact: true })).toHaveAttribute('aria-pressed', 'false');
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#nh-device-filters')).toBeVisible();
-  await expect(page.getByRole('search')).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Status' })).toBeVisible();
+  await expect(page.locator('#nh-device-filters').getByRole('button', { name: 'Manage groups' })).toBeVisible();
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');
@@ -34,7 +47,64 @@ test('mobile deep links with active filters open the panel', { tag: '@responsive
   await page.setViewportSize({ width: 390, height: 844 });
   await signIn(page, '/groupdashboard?lens=devices&status=offline');
   await expect(page.locator('.nh-filter-toggle')).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('.nh-filter-toggle .nh-filter-count-badge')).toHaveText('1');
   await expect(page.getByRole('combobox', { name: 'Status' }).locator('option:checked')).toHaveText('Offline');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('toolbar search updates results and keeps the filter summary when collapsed', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  const toolbar = page.locator('.nh-lens-toolbar');
+  const search = toolbar.getByRole('searchbox', { name: 'Search devices' });
+  await search.fill('smoke');
+  await expect(page).toHaveURL(/q=smoke/);
+  await expect(page.locator('.nh-dcard')).toHaveCount(1);
+  await expect(page.locator('.nh-dcard')).toContainText(MOCK.smokeAlarm.name);
+  await expect(toolbar.locator('.nh-filter-count-badge')).toHaveText('1');
+  await expect(toolbar.locator('.nh-filter-count')).toContainText('1 of 13');
+  await expect(page.locator('#nh-device-filters')).toBeHidden();
+
+  await search.fill('');
+  await expect(page).not.toHaveURL(/q=/);
+  await toolbar.locator('.nh-filter-toggle').click();
+  await page.getByRole('combobox', { name: 'Status' }).selectOption({ label: 'Offline' });
+  await expect(page).toHaveURL(/status=offline/);
+  await toolbar.locator('.nh-filter-toggle').click();
+  await expect(page.locator('#nh-device-filters')).toBeHidden();
+  await expect(toolbar.locator('.nh-filter-count-badge')).toHaveText('1');
+  await expect(toolbar.locator('.nh-filter-count')).toContainText('of 13');
+});
+
+test('long search query keeps the toolbar inside a phone viewport', { tag: '@responsive' }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const longQuery = 'very-long-device-name-'.repeat(12);
+  await signIn(page, `/groupdashboard?lens=devices&q=${encodeURIComponent(longQuery)}`);
+  await expect(page.locator('.nh-lens-toolbar .nh-filter-count-badge')).toHaveText('1');
+  await page.locator('.nh-filter-toggle').click();
+  for (const width of [390, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
+test('device toolbar filters and view switch are keyboard operable', { tag: '@responsive' }, async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  const toggle = page.locator('.nh-filter-toggle');
+  await toggle.focus();
+  await expect(toggle).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.locator('#nh-device-filters')).toBeVisible();
+  await page.keyboard.press('Space');
+  await expect(toggle).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.locator('#nh-device-filters')).toBeHidden();
+
+  const table = page.getByRole('group', { name: 'Device layout' }).getByRole('button', { name: 'Table', exact: true });
+  await table.focus();
+  await expect(table).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/layout=table/);
+  await expect(table).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('table header and row column counts match', async ({ page }) => {
@@ -370,18 +440,24 @@ test('card status stays readable in dark mode', async ({ page }) => {
   }
 });
 
-test('device lens view switch includes the URL-backed mesh map layout', async ({ page }) => {
+test('device lens has one Cards/Table view switch and redirects the retired mesh map layout', async ({ page }) => {
   await signIn(page, '/groupdashboard?lens=devices');
-  await page.getByRole('button', { name: 'Mesh map', exact: true }).click();
-  await expect(page).toHaveURL(/layout=map/);
-  await expect(page.locator('.nh-zigbee-map')).toBeVisible();
-  await expect(page.locator('.nh-filter-toggle')).toHaveCount(0);
-  await page.reload();
-  await expect(page.getByRole('button', { name: 'Mesh map', exact: true })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.locator('.nh-zigbee-map')).toBeVisible();
+  const layout = page.locator('.nh-lens-toolbar').getByRole('group', { name: 'Device layout' });
+  await expect(layout.getByRole('button')).toHaveCount(2);
+  await expect(layout.getByRole('button', { name: 'Cards', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: 'Table', exact: true }).click();
   await expect(page).toHaveURL(/layout=table/);
   await expect(page.locator('.nh-table')).toBeVisible();
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Table', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Cards', exact: true }).click();
+  await expect(page).not.toHaveURL(/layout=/);
+  await expect(page.locator('.nh-zigbee-map')).toHaveCount(0);
+
+  await page.goto('/groupdashboard?lens=devices&layout=map');
+  await expect(page).toHaveURL(/\/settings\?section=zigbee-network$/);
+  await expect(page.locator('.nh-zigbee-map')).toBeVisible();
+  await expect(page.locator('.nh-settings-body')).toHaveClass(/is-wide/);
 });
 
 test('not-reporting devices stay visible in the table layout', async ({ page }) => {

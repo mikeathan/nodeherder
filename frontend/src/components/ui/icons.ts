@@ -5,12 +5,12 @@
  * changes (FR-08). Colours come from kind-* CSS classes, never from here.
  */
 import {
-  mdiAccessPointNetwork, mdiAccountCircleOutline, mdiAirFilter, mdiAlarmLight, mdiAlertCircleOutline, mdiAlertOutline,
+  mdiAccessPointNetwork, mdiAccountCircleOutline, mdiAccountGroupOutline, mdiAirFilter, mdiAlarmLight, mdiAlertCircleOutline, mdiAlertOutline,
   mdiApi, mdiArrowDown, mdiArrowLeft, mdiArrowRight, mdiArrowUp, mdiBattery, mdiBatteryAlertVariantOutline, mdiBellOutline, mdiBlur, mdiBrightness6, mdiCalendarClock,
-  mdiCancel, mdiChartLine, mdiCheck, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiChevronUp, mdiClockOutline,
+  mdiCancel, mdiChartLine, mdiCheck, mdiChip, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiChevronUp, mdiClockOutline,
   mdiClose, mdiCodeJson, mdiCogOutline, mdiCompassOutline, mdiConsoleLine, mdiContentCopy, mdiCreationOutline, mdiCubeOutline, mdiDevices, mdiDownload,
   mdiDatabaseClock, mdiDoorOpen, mdiDotsVertical, mdiDragVertical, mdiExportVariant, mdiEyeOffOutline, mdiEyeOutline, mdiFlashOutline, mdiFlower, mdiFormatAlignJustify, mdiFormatListBulleted, mdiGasStation, mdiGauge, mdiGestureTapButton,
-  mdiGoogle, mdiHarddisk, mdiHeartPulse, mdiHelpCircleOutline, mdiHistory, mdiHomeGroup, mdiHomeOutline, mdiImageFilterCenterFocus, mdiImport, mdiInformationOutline, mdiLanDisconnect, mdiLeaf,
+  mdiGoogle, mdiHarddisk, mdiHeartPulse, mdiHelpCircleOutline, mdiHistory, mdiHomeGroup, mdiHomeOutline, mdiImageFilterCenterFocus, mdiImport, mdiInformationOutline, mdiLanConnect, mdiLanDisconnect, mdiLeaf,
   mdiLinkVariant, mdiLightbulbOnOutline, mdiLightbulbOutline, mdiLightningBolt, mdiLockOutline, mdiLogout, mdiMagnify, mdiMagnifyMinusOutline, mdiMagnifyPlusOutline, mdiMenu, mdiMinus,
   mdiMotionSensor, mdiPaletteOutline, mdiPause, mdiPencilOutline, mdiPlay, mdiPlus, mdiPowerPlugOutline, mdiRadar, mdiRefresh,
   mdiPin, mdiPinOutline, mdiPower, mdiPuzzleOutline, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiSignal, mdiSmokeDetectorVariant, mdiSync, mdiTabletDashboard,
@@ -111,6 +111,9 @@ export const ICONS = {
   settingsServer: mdiServerNetwork,
   settingsAssistant: mdiApi,
   settingsRetention: mdiHistory,
+  settingsGroups: mdiAccountGroupOutline,
+  settingsEsphome: mdiChip,
+  settingsZigbeeNetwork: mdiLanConnect,
   // identity
   user: mdiAccountCircleOutline,
   google: mdiGoogle,

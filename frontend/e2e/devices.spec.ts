@@ -26,7 +26,7 @@ test.describe('devices', () => {
       if (method === 'DELETE') item = null;
       await route.fulfill({ status: method === 'POST' ? 201 : 200, json: { data: method === 'GET' ? (item ? [item] : []) : item ?? { removed: true }, error: null } });
     });
-    await signIn(page, '/devicedashboard');
+    await signIn(page, '/settings?section=esphome');
     await page.getByRole('button', { name: 'Add ESPHome device' }).click();
     const add = page.getByRole('dialog', { name: 'Add ESPHome device' });
     await add.getByLabel('Name').fill('Radar');
@@ -62,7 +62,7 @@ test.describe('devices', () => {
         error: null,
       },
     }));
-    await signIn(page, '/devicedashboard');
+    await signIn(page, '/settings?section=esphome');
     await page.getByRole('button', { name: 'Manage ESPHome' }).click();
     const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });
     const radar = dialog.locator('.nh-provider-row').filter({ hasText: 'Radar' });
@@ -85,7 +85,7 @@ test.describe('devices', () => {
     await page.route(`**/api${ESPHOME_DEVICES_PATH}`, (route) => fail
       ? route.fulfill({ status: 503, json: { data: null, error: { code: 'unavailable' } } })
       : route.fulfill({ json: { data: [], error: null } }));
-    await signIn(page, '/devicedashboard');
+    await signIn(page, '/settings?section=esphome');
     await page.getByRole('button', { name: 'Manage ESPHome' }).click();
     const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });
     await expect(dialog).toContainText('no matching saved connection settings');
@@ -115,7 +115,7 @@ test.describe('devices', () => {
       await route.fulfill({ json: { data: [{ id: 'fixture', name: 'Radar', address: '192.168.1.2', port: 6053, status: 'online' }], error: null } });
     });
     try {
-      await signIn(page, '/devicedashboard');
+      await signIn(page, '/settings?section=esphome');
       const open = page.getByRole('button', { name: 'Manage ESPHome' });
       await open.click();
       const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });
@@ -1040,7 +1040,7 @@ test('ESPHome polling retains rows and does not erase a save failure', async ({ 
     reads++;
     await route.fulfill({ status: failLoad ? 503 : 200, json: { data: failLoad ? null : [{ id: 'fixture', name: 'Radar', address: '192.168.1.2', port: 6053 }], error: failLoad ? { code: 'unavailable' } : null } });
   });
-  await signIn(page, '/devicedashboard');
+  await signIn(page, '/settings?section=esphome');
   await page.clock.install();
   await page.getByRole('button', { name: 'Manage ESPHome' }).click();
   const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });
@@ -1067,7 +1067,7 @@ test('ESPHome save completion cannot clear a reopened edit draft', async ({ page
     await route.fulfill({ json: { data: [{ id: 'fixture', name: 'Radar', address: '192.168.1.2', port: 6053 }], error: null } });
   });
   try {
-    await signIn(page, '/devicedashboard');
+    await signIn(page, '/settings?section=esphome');
     const open = page.getByRole('button', { name: 'Manage ESPHome' });
     await open.click();
     const dialog = page.getByRole('dialog', { name: 'Manage ESPHome devices' });

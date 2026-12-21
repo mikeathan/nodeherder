@@ -114,6 +114,10 @@ export const router = createRouter({
 });
 
 router.beforeEach((to) => {
+  // Spec 144: the mesh map moved out of the device lens into Settings; keep old links working.
+  if (to.name === RouteName.GroupDashboard && to.query.lens === 'devices' && to.query.layout === 'map') {
+    return { name: RouteName.Settings, query: { section: 'zigbee-network' } };
+  }
   const isAuthenticated = store.getters['auth/isAuthenticated']();
   if (to.meta.requiresAuth && !isAuthenticated) {
     return { name: RouteName.Login, query: to.fullPath !== '/' ? { redirect: to.fullPath } : undefined };

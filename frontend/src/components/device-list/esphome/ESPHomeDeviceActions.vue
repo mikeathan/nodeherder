@@ -1,5 +1,5 @@
 <script setup lang="ts">
-  /* ESPHome entry points in the Devices header: add flow plus management dialog. */
+  /* ESPHome settings entry points (spec 144): add flow plus management dialog. */
   import { ref } from 'vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import ESPHomeAddDialog from '@/components/device/esphome/ESPHomeAddDialog.vue';

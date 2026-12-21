@@ -1,6 +1,9 @@
-import { test, expect, signIn, waitForContentReady, APP_WS_URL } from './support/fixtures';
+import { test, expect, signIn, waitForContentReady, resetMockState, APP_WS_URL } from './support/fixtures';
 
 // Spec 059 US-01: one rail, two scopes, stable ids and browser-back-safe links.
+test.beforeEach(async ({ page }) => {
+  await resetMockState(page);
+});
 test('settings rail groups sections and keeps the open one in the URL', async ({ page }) => {
   await signIn(page, '/settings');
   const rail = page.getByRole('navigation', { name: 'Settings sections' });
@@ -12,6 +15,9 @@ test('settings rail groups sections and keeps the open one in the URL', async ({
   await expect(hubGroup.getByRole('link')).toHaveText([
     /Hub & MQTT/,
     /Device defaults/,
+    /Groups/,
+    /ESPHome devices/,
+    /Zigbee network/,
     /System health/,
     /Storage & retention/,
     /Logs & diagnostics/,
@@ -35,6 +41,9 @@ test('each section is reachable by URL and exposes exactly one section heading',
     ['appearance', 'Appearance'],
     ['general', 'Hub & MQTT'],
     ['device-defaults', 'Device defaults'],
+    ['groups', 'Groups'],
+    ['esphome', 'ESPHome devices'],
+    ['zigbee-network', 'Zigbee network'],
     ['system', 'System health'],
     ['storage', 'Storage & retention'],
     ['logger', 'Logs & diagnostics'],
@@ -171,7 +180,7 @@ test('rail is keyboard operable and scrolls horizontally on a phone', { tag: '@r
 });
 
 test('no settings section nests a card inside another card', async ({ page }) => {
-  for (const id of ['appearance', 'cleanup', 'device-defaults', 'storage', 'logger', 'mcp', 'assistant', 'notifications']) {
+  for (const id of ['appearance', 'cleanup', 'device-defaults', 'groups', 'esphome', 'zigbee-network', 'storage', 'logger', 'mcp', 'assistant', 'notifications']) {
     await signIn(page, `/settings?section=${id}`);
     await waitForContentReady(page);
     const nested = await page.evaluate(() => document.querySelectorAll('.nh-card .nh-card').length);

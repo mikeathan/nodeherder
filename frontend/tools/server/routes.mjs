@@ -25,6 +25,15 @@ import { CORS_ORIGIN } from './config.mjs';
 /** Increases on every fixture state change, so a test can prove which snapshot it observed. */
 let fixtureVersion = 0;
 
+const defaultNotifyConfig = () => ({
+  enabled: false,
+  serverUrl: 'https://ntfy.sh',
+  topic: '',
+  healthAlerts: true,
+  deviceOfflineAlerts: false,
+  deviceBatteryAlerts: false,
+});
+
 const meshMapFixture = () => ({
   nodes: [
     { id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: 'CC1352P_2', manufacturer: 'Texas Instruments' },
@@ -46,6 +55,12 @@ let meshMapState = {
 let meshMapTimer = null;
 
 export function registerRoutes(app) {
+  // Notification fixture state (spec 105): stateful config + counters so the settings
+  // section can save, test-send and read status against the mock hub.
+  let notifyConfig = defaultNotifyConfig();
+  let notifySent = 0;
+  let notifySuppressed = 0;
+  let notifyLastSentAt = null;
   registerHomeRoutes(app, () => hubStatePayload);
   app.get('/api/__test/health', (_req, res) =>
     res.json({ fixture: 'nodeherder-node-browser', run_id: process.env.NODEHERDER_E2E_RUN_ID ?? 'manual-mock' })
@@ -55,6 +70,14 @@ export function registerRoutes(app) {
   app.post('/api/__test/reset', (_req, res) => {
     resetObservationDecisions();
     resetSystemHealth();
+    notifyConfig = defaultNotifyConfig();
+    notifySent = 0;
+    notifySuppressed = 0;
+    notifyLastSentAt = null;
+    if (hubStatePayload?.config?.hub) {
+      hubStatePayload.config.hub.notify = notifyConfig;
+      broadcastMessage('appConfig', hubStatePayload.config);
+    }
     if (meshMapTimer) clearTimeout(meshMapTimer);
     meshMapTimer = null;
     meshMapState = { status: 'ready', map: meshMapFixture(), updatedAt: new Date().toISOString() };
@@ -300,17 +323,6 @@ export function registerRoutes(app) {
   app.delete('/api/system/backup/restore/staged', (_req, res) => res.json({ staged: false }));
   // Notification stubs (spec 105): stateful config + counters so the settings
   // section can save, test-send and read status against the mock hub.
-  let notifyConfig = {
-    enabled: false,
-    serverUrl: 'https://ntfy.sh',
-    topic: '',
-    healthAlerts: true,
-    deviceOfflineAlerts: false,
-    deviceBatteryAlerts: false,
-  };
-  let notifySent = 0;
-  let notifySuppressed = 0;
-  let notifyLastSentAt = null;
   app.get('/api/system/notify/status', (_req, res) => res.json({
     configured: notifyConfig.enabled && Boolean(notifyConfig.topic),
     lastSentAt: notifyLastSentAt,

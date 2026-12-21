@@ -41,6 +41,11 @@
   .nh-seg button:last-child {
     border-right: 0;
   }
+  /* The rounded container clips a normal outset focus ring. */
+  .nh-seg button:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: -2px;
+  }
   .nh-seg button[aria-pressed='true'] {
     background: var(--nh-accent-strong);
     color: var(--nh-accent-contrast);
@@ -49,5 +54,12 @@
   .nh-seg button:disabled {
     opacity: 0.5;
     cursor: not-allowed;
+  }
+  @media (pointer: coarse) {
+    .nh-seg button {
+      min-height: var(--nh-touch-h);
+      min-width: var(--nh-touch-h);
+      padding: 0 0.8rem;
+    }
   }
 </style>

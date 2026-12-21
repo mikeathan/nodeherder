@@ -26,6 +26,9 @@ export type SettingsSectionId =
   | 'cleanup'
   | 'general'
   | 'device-defaults'
+  | 'groups'
+  | 'esphome'
+  | 'zigbee-network'
   | 'system'
   | 'storage'
   | 'logger'
@@ -70,6 +73,27 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: SETTINGS_GROUPS.hub,
     icon: 'settingsDevices',
     content: defineAsyncComponent(() => import('@/components/hub/settings/DeviceDefaultsSection.vue')),
+  },
+  {
+    id: 'groups',
+    title: 'Groups',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'settingsGroups',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/GroupsSection.vue')),
+  },
+  {
+    id: 'esphome',
+    title: 'ESPHome devices',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'settingsEsphome',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/ESPHomeDevicesSection.vue')),
+  },
+  {
+    id: 'zigbee-network',
+    title: 'Zigbee network',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'settingsZigbeeNetwork',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/ZigbeeNetworkSection.vue')),
   },
   {
     id: 'system',

@@ -100,7 +100,7 @@
         </div>
       </nav>
 
-      <div class="nh-settings-body">
+      <div class="nh-settings-body" :class="{ 'is-wide': current.id === 'zigbee-network' }">
         <component :is="current.content" :key="current.id" />
       </div>
     </div>
@@ -117,6 +117,10 @@
   .nh-settings-body {
     max-width: 56rem;
     min-width: 0;
+  }
+  /* The mesh map benefits from the full content column on desktop (spec 144). */
+  .nh-settings-body.is-wide {
+    max-width: none;
   }
   .nh-vtabs {
     position: sticky;
