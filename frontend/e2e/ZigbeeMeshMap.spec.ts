@@ -24,6 +24,127 @@ function readyState() {
   };
 }
 
+function denseState() {
+  return {
+    status: 'ready',
+    map: {
+      nodes: [
+        { id: '0x0000000000000000', networkAddress: 0, type: 'coordinator', friendlyName: 'Coordinator', model: 'CC1352P_2', manufacturer: 'Texas Instruments' },
+        { id: '0x0000000000000001', networkAddress: 1, type: 'router', friendlyName: 'Living Room Light', model: 'Bulb', manufacturer: 'Ikea' },
+        { id: '0x0000000000000002', networkAddress: 2, type: 'router', friendlyName: 'Kitchen power socket', model: 'Plug', manufacturer: 'Acme' },
+        { id: '0x0000000000000003', networkAddress: 3, type: 'end_device', friendlyName: 'Attic room temperature', model: 'Sensor', manufacturer: 'Acme' },
+        { id: '0x0000000000000004', networkAddress: 4, type: 'end_device', friendlyName: 'Attic smoke alarm', model: 'Alarm', manufacturer: 'Acme' },
+      ],
+      links: [
+        { source: '0x0000000000000000', target: '0x0000000000000001', lqi: 200 },
+        { source: '0x0000000000000001', target: '0x0000000000000000', lqi: 190 },
+        { source: '0x0000000000000001', target: '0x0000000000000003', lqi: 38 },
+        { source: '0x0000000000000003', target: '0x0000000000000001', lqi: 150 },
+        { source: '0x0000000000000000', target: '0x0000000000000002', lqi: 120 },
+        { source: '0x0000000000000002', target: '0x0000000000000004', lqi: 80 },
+      ],
+    },
+    updatedAt: '2026-12-20T12:00:00Z',
+  };
+}
+
+test('dense mesh map groups reciprocal links and focuses a traced weak connection', async ({ page }) => {
+  const dense = denseState();
+  await page.route(/\/api\/zigbee\/network-map$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(dense) })
+  );
+  await signIn(page, MAP_PATH);
+  const map = page.locator('.nh-zigbee-map');
+  await expect(map.getByText('5 nodes', { exact: true })).toBeVisible();
+  await expect(map.getByText('4 links', { exact: true })).toBeVisible();
+  await expect(map.getByText('1 weak link', { exact: true })).toBeVisible();
+  await expect(map.locator('.nh-mesh-svg-links line')).toHaveCount(4);
+  await expect(map.locator('.nh-mesh-svg-links line.is-weak')).toHaveCount(1);
+
+  const weakRow = map.locator('.nh-mesh-link-row', { hasText: 'Attic room temperature' });
+  await expect(weakRow).toContainText('↔');
+  await expect(weakRow).toContainText('38 LQI');
+  await expect(weakRow).toContainText('150 LQI');
+  await weakRow.click();
+
+  await expect(map.getByRole('heading', { name: 'Living Room Light', exact: true })).toBeVisible();
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(1);
+  await expect(map.locator('.nh-mesh-node.is-neighbor')).toHaveCount(2);
+  await expect(map.locator('.nh-mesh-node.is-dimmed')).toHaveCount(2);
+  await expect(map.locator('.nh-mesh-svg-links-focus line')).toHaveCount(2);
+  await expect(map.locator('.nh-mesh-svg-links-focus line.is-traced')).toHaveCount(1);
+  await expect(map.locator('.nh-mesh-svg-links-base line.is-dimmed')).toHaveCount(2);
+  await expect(map.locator('.nh-mesh-svg-labels text')).toHaveCount(3);
+  await expect(map.getByRole('button', { name: 'Clear focus', exact: true })).toBeVisible();
+
+  // Focus stays on the weak-link row button; Escape must still clear the map focus.
+  await page.keyboard.press('Escape');
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(0);
+  await expect(map.locator('.nh-mesh-node.is-dimmed')).toHaveCount(0);
+  await expect(map.locator('.nh-mesh-svg-links-focus')).toHaveCount(0);
+  await expect(map.getByRole('button', { name: 'Clear focus', exact: true })).toHaveCount(0);
+
+  const coordinator = map.locator('.nh-mesh-node[data-node-id="0x0000000000000000"]');
+  await weakRow.click();
+  await expect(map.locator('.nh-mesh-svg-links-focus line.is-traced')).toHaveCount(1);
+  await coordinator.click();
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(1);
+  await expect(map.locator('.nh-mesh-svg-links-focus line.is-traced')).toHaveCount(0);
+  await map.locator('.nh-mesh-svg').click({ position: { x: 8, y: 8 } });
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(0);
+
+  await coordinator.focus();
+  await page.keyboard.press('Enter');
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(1);
+  await map.getByRole('button', { name: 'Clear focus', exact: true }).click();
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(0);
+});
+
+test('mesh map focus survives zoom and pan drags without accidental clearing', async ({ page }) => {
+  const dense = denseState();
+  await page.route(/\/api\/zigbee\/network-map$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(dense) })
+  );
+  await signIn(page, MAP_PATH);
+  const map = page.locator('.nh-zigbee-map');
+  const svg = map.locator('.nh-mesh-svg');
+  await map.locator('.nh-mesh-node[data-node-id="0x0000000000000001"]').click();
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(1);
+  await map.getByRole('button', { name: 'Zoom in', exact: true }).click();
+  await expect(map.locator('.nh-mesh-zoom')).toHaveText('125%');
+  const box = await svg.boundingBox();
+  expect(box).not.toBeNull();
+  if (!box) throw new Error('mesh map SVG is not visible');
+  await page.mouse.move(box.x + 12, box.y + box.height * 0.5);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 72, box.y + box.height * 0.5 - 20, { steps: 4 });
+  await page.mouse.up();
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(1);
+  await expect(map.locator('.nh-mesh-svg-links-focus line')).toHaveCount(2);
+});
+
+test('mesh map appearance of dense reciprocal and weak links stays accessible on a phone', { tag: '@responsive' }, async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  const dense = denseState();
+  await page.route(/\/api\/zigbee\/network-map$/, (route) =>
+    route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(dense) })
+  );
+  await signIn(page, MAP_PATH);
+  const map = page.locator('.nh-zigbee-map');
+  await expect(map.getByText('4 links', { exact: true })).toBeVisible();
+  await map.locator('.nh-mesh-link-row', { hasText: 'Attic room temperature' }).click();
+  await expect(map.getByRole('button', { name: 'Clear focus', exact: true })).toBeVisible();
+  await waitForContentReady(page);
+  const overflow = await page.evaluate(() => {
+    const scrollers = [document.documentElement, ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main'))];
+    return scrollers.map((element) => element.scrollWidth - element.clientWidth).filter((delta) => delta > 1);
+  });
+  expect(overflow).toEqual([]);
+  const results = await new AxeBuilder({ page }).analyze();
+  const serious = results.violations.filter((violation) => violation.impact === 'serious' || violation.impact === 'critical');
+  expect(serious).toEqual([]);
+});
+
 test('mesh map layout renders validated topology, diagnostics and device navigation', { tag: ['@smoke', '@responsive'] }, async ({ page }) => {
   await signIn(page, MAP_PATH);
   const map = page.locator('.nh-zigbee-map');
@@ -181,6 +302,8 @@ test('mesh map view resets when a new map snapshot arrives', async ({ page }) =>
   const zoom = map.locator('.nh-mesh-zoom');
   await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
   await expect.poll(() => typeof send).toBe('function');
+  await map.locator(`.nh-mesh-node[data-node-id="${MOCK.livingRoomLight.id}"]`).click();
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(1);
   await map.getByRole('button', { name: 'Zoom in', exact: true }).click();
   await expect(zoom).toHaveText('125%');
   await expect(viewport).toHaveAttribute('transform', 'translate(-125 -87.5) scale(1.25)');
@@ -190,6 +313,17 @@ test('mesh map view resets when a new map snapshot arrives', async ({ page }) =>
   send!(JSON.stringify({ type: 'zigbeeNetworkMap', payload: next }));
   await expect(zoom).toHaveText('100%');
   await expect(viewport).toHaveAttribute('transform', 'translate(0 0) scale(1)');
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(1);
+
+  const trimmed = {
+    ...readyState(),
+    map: { nodes: [readyState().map.nodes[0]], links: [] },
+    updatedAt: '2026-12-20T12:10:00Z',
+  };
+  send!(JSON.stringify({ type: 'zigbeeNetworkMap', payload: trimmed }));
+  await expect(map.locator('.nh-mesh-node.is-selected')).toHaveCount(0);
+  await expect(map.getByRole('button', { name: 'Clear focus', exact: true })).toHaveCount(0);
+  await expect(map.getByText('1 node', { exact: true })).toBeVisible();
 });
 
 test('mesh map ignores stale pointer drag after release outside the map', async ({ page }) => {
