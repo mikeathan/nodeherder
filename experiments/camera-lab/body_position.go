@@ -377,6 +377,9 @@ func (v *viewTracker) update(shape bodyShape, now time.Time) bool {
 	return changed
 }
 
+// needsSavedPosture is shown when nothing is saved for this position and view.
+const needsSavedPosture = "Slouching check is off"
+
 // describePosition combines the position with the posture check. The label names
 // only the position and stays put; the verdict says upright or slouching.
 // baseline is the one saved for this position and view. Without it there is
@@ -397,8 +400,12 @@ func describePosition(position bodyPosition, view bodyView, posture insightFeatu
 			}
 			return feature
 		}
-		feature.Verdict = "Upright or slouching: not known yet"
-		feature.Detail = fmt.Sprintf("Press Save %s once in this direction (%s).", position, view.words())
+		feature.Verdict = needsSavedPosture
+		posture := "Sit"
+		if position == positionStanding {
+			posture = "Stand"
+		}
+		feature.Detail = fmt.Sprintf("%s up straight and press Save %s. Needed once per direction; now %s.", posture, position, view.words())
 	} else if position == positionLying {
 		feature.Detail = "Posture is not checked while lying down."
 	} else {

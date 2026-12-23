@@ -983,7 +983,7 @@
         card.label.textContent = feature.label || '—';
         card.verdict.hidden = !feature.verdict;
         card.verdict.textContent = feature.verdict || '';
-        card.verdict.className = `insight-verdict ${feature.state === 'slouching' ? 'warn' : feature.state === 'good' ? 'ok' : ''}`;
+        card.verdict.className = `insight-verdict ${feature.state === 'good' ? 'ok' : 'warn'}`;
         card.detail.textContent = feature.detail || '';
         card.detail.title = feature.detail || '';
       }

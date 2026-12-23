@@ -63,7 +63,7 @@ func TestDescribePosition(t *testing.T) {
 		baseline       *postureBaseline
 		label, verdict string
 	}{
-		{"no judgement without a baseline", positionSitting, slouching, nil, "Sitting", "Upright or slouching: not known yet"},
+		{"no judgement without a baseline", positionSitting, slouching, nil, "Sitting", needsSavedPosture},
 		{"slouching", positionSitting, slouching, seated, "Sitting", "Slouching"},
 		{"upright", positionSitting, good, seated, "Sitting", "Upright"},
 		{"lying is not slouching", positionLying, slouching, nil, "Lying down", ""},

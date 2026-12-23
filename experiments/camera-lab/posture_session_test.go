@@ -94,7 +94,7 @@ func saveFrom(t *testing.T, saved *postureBaseline, position bodyPosition, pose 
 	return addBaseline(saved, baseline)
 }
 
-const notKnown = "Upright or slouching: not known yet"
+const notKnown = needsSavedPosture
 
 func TestSessionWithoutSavedPostures(t *testing.T) {
 	seatedKnees := loggedSitting.legsVisible(0.8)
