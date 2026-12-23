@@ -35,6 +35,7 @@ type insightsStatus struct {
 	ImageHeight     int                `json:"imageHeight,omitempty"`
 	Landmarks       []poseLandmark     `json:"landmarks,omitempty"`
 	Presence        insightFeature     `json:"presence"`
+	Pets            insightFeature     `json:"pets"`
 	Posture         insightFeature     `json:"posture"`
 	Gesture         insightFeature     `json:"gesture"`
 	HandGesture     insightFeature     `json:"handGesture"`
@@ -62,6 +63,7 @@ type insightManager struct {
 	updated         chan struct{} // closed and replaced on every change
 	waitingFor      string        // what startup still needs; empty once checks run
 	presence        insightFeature
+	pets            insightFeature
 	posture         insightFeature
 	gesture         insightFeature
 	handGesture     insightFeature
@@ -228,6 +230,7 @@ func (m *insightManager) startRunLocked() {
 	needPresence := cfg.InsightPresenceEnabled
 	needPose := cfg.InsightPostureEnabled || cfg.InsightGestureEnabled || cfg.InsightRestEnabled
 	m.presence = insightFeature{}
+	m.pets = insightFeature{}
 	m.posture = insightFeature{}
 	m.gesture = insightFeature{}
 	m.handGesture = insightFeature{}
@@ -367,6 +370,7 @@ func (m *insightManager) Status() insightsStatus {
 		status.Landmarks = nil
 	}
 	status.Presence = normalizeInsightFeature(m.presence, cfg.InsightPresenceEnabled, m.running, m.waitingFor)
+	status.Pets = normalizeInsightFeature(m.pets, cfg.InsightPresenceEnabled && len(petClasses(cfg.DetectorClasses)) > 0, m.running, m.waitingFor)
 	status.Posture = normalizeInsightFeature(m.posture, cfg.InsightPostureEnabled, m.running, m.waitingFor)
 	status.Gesture = normalizeInsightFeature(m.gesture, cfg.InsightGestureEnabled, m.running, m.waitingFor)
 	status.HandGesture = normalizeInsightFeature(m.handGesture, cfg.InsightGestureEnabled, m.running, m.waitingFor)
@@ -425,10 +429,11 @@ func timestampPtr(t time.Time) *time.Time {
 	return &utc
 }
 
-func (m *insightManager) setPresence(feature insightFeature) {
+func (m *insightManager) setPresence(presence, pets insightFeature) {
 	now := time.Now()
 	m.mu.Lock()
-	m.presence = feature
+	m.presence = presence
+	m.pets = pets
 	m.updatedAt = now
 	m.notifyLocked()
 	m.mu.Unlock()
@@ -458,6 +463,8 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 	ticker := time.NewTicker(time.Second)
 	defer ticker.Stop()
 	evaluator := &presenceEvaluator{}
+	pets := newPetsEvaluator(cfg.DetectorClasses)
+	classes := append([]string{"person"}, petClasses(cfg.DetectorClasses)...)
 	threshold := cfg.EventPersonThreshold
 	if threshold <= 0 || threshold >= 1 {
 		threshold = 0.4
@@ -481,46 +488,47 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 			if (lastFrameAt.IsZero() && now.Sub(started) > 10*time.Second) ||
 				(!lastFrameAt.IsZero() && now.Sub(lastFrameAt) > 10*time.Second) {
 				latest = nil
-				m.setPresence(insightFeature{
+				noFrames := insightFeature{
 					Enabled:   true,
 					State:     "error",
 					Label:     "No camera frames",
 					Detail:    "Waiting for camera frames on the vision stream.",
 					Error:     "camera frames unavailable",
 					UpdatedAt: timestampPtr(now),
-				})
+				}
+				m.setPresence(noFrames, noFrames)
 				continue
 			}
-			if latest == nil || now.Sub(checkedAt) < evaluator.checkInterval(m.activity.Quiet(now, presenceQuietAfter)) {
+			quiet := m.activity.Quiet(now, presenceQuietAfter)
+			if latest == nil || now.Sub(checkedAt) < min(evaluator.checkInterval(quiet), pets.checkInterval(quiet)) {
 				continue
 			}
 			checkedAt = now
 			frame := latest
 			latest = nil
-			result := m.shared.Detect(ctx, detectorURL, frame, threshold, []string{"person"}, cfg.DetectorClasses)
+			result := m.shared.Detect(ctx, detectorURL, frame, threshold, classes, cfg.DetectorClasses)
 			if ctx.Err() != nil {
 				return
 			}
 			if result.Status != "done" {
 				m.mu.Lock()
-				feature := m.presence
-				feature.Enabled = true
-				feature.Error = result.Error
-				feature.Detail = "Presence check failed: " + result.Error
-				if feature.Label == "" {
-					feature.State = "error"
-					feature.Label = "Detector unavailable"
+				for _, feature := range []*insightFeature{&m.presence, &m.pets} {
+					feature.Enabled = true
+					feature.Error = result.Error
+					feature.Detail = "Presence check failed: " + result.Error
+					if feature.Label == "" {
+						feature.State = "error"
+						feature.Label = "Detector unavailable"
+					}
+					feature.UpdatedAt = timestampPtr(now)
 				}
-				feature.UpdatedAt = timestampPtr(now)
-				m.presence = feature
 				m.updatedAt = now
 				m.mu.Unlock()
 				continue
 			}
 			evaluator.Update(now, result, cfg.Zones)
-			feature := evaluator.Feature(now)
-			feature.Error = ""
-			m.setPresence(feature)
+			pets.Update(now, result, cfg.Zones)
+			m.setPresence(evaluator.Feature(now), pets.Feature(now))
 		}
 	}
 }
@@ -1088,6 +1096,73 @@ func (p *presenceEvaluator) Feature(now time.Time) insightFeature {
 		Detail:    "No person detected in view.",
 		UpdatedAt: timestampPtr(now),
 	}
+}
+
+// petClasses lists the animals the detector is set to look for.
+func petClasses(classes []string) []string {
+	var pets []string
+	for _, class := range classes {
+		if class == "cat" || class == "dog" {
+			pets = append(pets, class)
+		}
+	}
+	return pets
+}
+
+// petsEvaluator applies the presence rules to each kind of animal. It shares the
+// person check's inference, so it costs no extra one.
+type petsEvaluator struct {
+	names []string
+	kinds []*presenceEvaluator // same order as names
+}
+
+func newPetsEvaluator(classes []string) *petsEvaluator {
+	pets := &petsEvaluator{names: petClasses(classes)}
+	for range pets.names {
+		pets.kinds = append(pets.kinds, &presenceEvaluator{})
+	}
+	return pets
+}
+
+func (p *petsEvaluator) checkInterval(sceneQuiet bool) time.Duration {
+	shortest := presenceAbsentRecheck
+	for _, kind := range p.kinds {
+		shortest = min(shortest, kind.checkInterval(sceneQuiet))
+	}
+	return shortest
+}
+
+func (p *petsEvaluator) Update(now time.Time, result personResult, zones []zoneRegion) {
+	for i, kind := range p.kinds {
+		kind.Update(now, result.only(p.names[i]), zones)
+	}
+}
+
+func (p *petsEvaluator) Feature(now time.Time) insightFeature {
+	var seen, details []string
+	checking := false
+	for i, kind := range p.kinds {
+		feature := kind.Feature(now)
+		checking = checking || feature.State == "waiting"
+		if !kind.present {
+			continue
+		}
+		name := capitalize(p.names[i])
+		seen = append(seen, name)
+		if kind.zone != "" {
+			details = append(details, fmt.Sprintf("%s in %s zone.", name, kind.zone))
+		} else {
+			details = append(details, name+" in view.")
+		}
+	}
+	feature := insightFeature{Enabled: true, State: "absent", Label: "None", Detail: "No " + strings.Join(p.names, " or ") + " in view.", UpdatedAt: timestampPtr(now)}
+	switch {
+	case len(seen) > 0:
+		feature.State, feature.Label, feature.Detail = "present", strings.Join(seen, " and "), strings.Join(details, " ")
+	case checking:
+		feature.State, feature.Label, feature.Detail = "waiting", "Checking…", "Confirming…"
+	}
+	return feature
 }
 
 func topPersonBox(result personResult) personBox {
@@ -1755,9 +1830,9 @@ func (r *restEvaluator) Update(obs restObservation, now time.Time) insightFeatur
 	if stillFor >= time.Minute {
 		return insightFeature{
 			Enabled:   true,
-			State:     "resting",
-			Label:     "Resting (still)",
-			Detail:    fmt.Sprintf("Still for %s — rest/inactivity detected.", formatDuration(stillFor)),
+			State:     "still",
+			Label:     "Still",
+			Detail:    fmt.Sprintf("Hardly moved for %s.", formatDuration(stillFor)),
 			UpdatedAt: timestampPtr(now),
 		}
 	}
@@ -1768,7 +1843,7 @@ func (r *restEvaluator) Update(obs restObservation, now time.Time) insightFeatur
 		Enabled:   true,
 		State:     "active",
 		Label:     "Active",
-		Detail:    fmt.Sprintf("Still for %s — no rest detected yet.", formatDuration(stillFor)),
+		Detail:    fmt.Sprintf("Last moved %s ago.", formatDuration(stillFor)),
 		UpdatedAt: timestampPtr(now),
 	}
 }
@@ -1827,7 +1902,7 @@ func (a *App) handleInsightsStream(w http.ResponseWriter, r *http.Request) {
 	for {
 		updated := a.insights.updates()
 		status := a.insights.Status()
-		states := strings.Join([]string{status.Presence.Label, status.Posture.Label, status.Posture.Verdict, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label}, "/")
+		states := strings.Join([]string{status.Presence.Label, status.Pets.Label, status.Posture.Label, status.Posture.Verdict, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label}, "/")
 		if status.Calibration != nil {
 			states += "/" + status.Calibration.State
 		}

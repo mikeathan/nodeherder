@@ -98,6 +98,8 @@ func TestExerciseHoldRules(t *testing.T) {
 	landmarks[12] = poseLandmark{X: 0.3, Y: 0.52, Visibility: 1}
 	landmarks[23] = poseLandmark{X: 0.6, Y: 0.5, Visibility: 1}
 	landmarks[24] = poseLandmark{X: 0.6, Y: 0.52, Visibility: 1}
+	landmarks[13] = poseLandmark{X: 0.3, Y: 0.65, Visibility: 1}
+	landmarks[14] = poseLandmark{X: 0.3, Y: 0.67, Visibility: 1}
 	plankDef, _ := exerciseDefinitionByName("plank")
 	valid, _, conf, ok := evaluateHold(plankDef, landmarks, 0, 0)
 	if !ok || conf < 0.9 || !valid {
@@ -382,6 +384,7 @@ func TestHoldRejectsGuessedLegs(t *testing.T) {
 	for joint, x := range map[int]float64{11: 0.3, 12: 0.3, 23: 0.6, 24: 0.6} {
 		landmarks[joint] = poseLandmark{X: x, Y: 0.5, Visibility: 1}
 	}
+	landmarks[13] = poseLandmark{X: 0.3, Y: 0.8, Visibility: 1}
 	plank, _ := exerciseDefinitionByName("plank")
 	if valid, _, _, _ := evaluateHold(plank, landmarks, 640, 360); valid {
 		t.Fatal("hidden legs counted as a plank")
@@ -413,5 +416,36 @@ func TestExerciseKeepsMeasuringTheSameSide(t *testing.T) {
 	}
 	if hidden := angle(&trackedSide{index: 0, chosen: true}, 0.3); hidden != first {
 		t.Fatalf("kept a hidden leg: %.0f°, want %.0f°", hidden, first)
+	}
+}
+
+func TestHoldsAreNotLyingFlat(t *testing.T) {
+	// Side view, head to the left: shoulder, elbow, wrist, hip, knee, ankle.
+	type pose [6][2]float64
+	flat := pose{{.30, .80}, {.37, .80}, {.44, .81}, {.50, .80}, {.62, .81}, {.75, .82}}
+	tests := map[string]struct {
+		pose          pose
+		plank, hollow bool
+	}{
+		"lying flat":           {pose: flat},
+		"lying, tilted camera": {pose: pose{{.30, .74}, {.37, .76}, {.44, .78}, {.50, .79}, {.62, .84}, {.75, .88}}},
+		"propped on elbows":    {pose: pose{{.32, .62}, {.32, .80}, {.25, .81}, {.50, .79}, {.62, .81}, {.75, .82}}},
+		"forearm plank":        {pose: pose{{.30, .62}, {.30, .80}, {.23, .81}, {.50, .64}, {.62, .70}, {.75, .77}}, plank: true},
+		"high plank":           {pose: pose{{.30, .50}, {.30, .65}, {.30, .80}, {.49, .58}, {.62, .68}, {.75, .77}}, plank: true},
+		"hollow hold":          {pose: pose{{.30, .74}, {.37, .74}, {.44, .72}, {.50, .80}, {.62, .75}, {.75, .70}}, hollow: true},
+	}
+	for name, test := range tests {
+		landmarks := make([]poseLandmark, 33)
+		for i, joint := range []int{11, 13, 15, 23, 25, 27} {
+			for side := range 2 {
+				landmarks[joint+side] = poseLandmark{X: test.pose[i][0], Y: test.pose[i][1], Visibility: 0.9}
+			}
+		}
+		for exercise, want := range map[string]bool{"plank": test.plank, "hollow_hold": test.hollow} {
+			definition, _ := exerciseDefinitionByName(exercise)
+			if got, _, _, _ := evaluateHold(definition, landmarks, 640, 360); got != want {
+				t.Errorf("%s as %s: got %v", name, exercise, got)
+			}
+		}
 	}
 }

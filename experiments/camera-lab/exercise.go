@@ -117,8 +117,8 @@ var exerciseDefinitions = []exerciseDefinition{
 		View:         "Upper body, front or side",
 	},
 	{
-		Name: "plank", Label: "Plank hold", Mode: exerciseModeHold, HoldRule: "horizontal",
-		Instructions: "Full body side view, roughly horizontal; hold steady. Timer counts valid hold time and longest hold.",
+		Name: "plank", Label: "Plank hold", Mode: exerciseModeHold, HoldRule: "plank",
+		Instructions: "Full body side view, held up on forearms or hands; hold steady. Timer counts valid hold time and longest hold.",
 		View:         "Full body, side view",
 	},
 	{
@@ -128,8 +128,8 @@ var exerciseDefinitions = []exerciseDefinition{
 		View:         "Full body, side or 45°",
 	},
 	{
-		Name: "hollow_hold", Label: "Hollow body hold", Mode: exerciseModeHold, HoldRule: "horizontal",
-		Instructions: "Full body side view, lying roughly horizontal and holding; timer counts valid hold time. Approximate posture check.",
+		Name: "hollow_hold", Label: "Hollow body hold", Mode: exerciseModeHold, HoldRule: "hollow",
+		Instructions: "Full body side view, on your back with shoulders and legs lifted; timer counts valid hold time. Approximate posture check.",
 		View:         "Full body, side view",
 	},
 }
@@ -1059,15 +1059,21 @@ func scaleLandmarks(landmarks []poseLandmark, width, height int) []poseLandmark 
 func evaluateHold(def exerciseDefinition, landmarks []poseLandmark, width, height int) (bool, float64, float64, bool) {
 	scaled := scaleLandmarks(landmarks, width, height)
 	switch def.HoldRule {
-	case "horizontal":
+	case "plank", "hollow":
 		// One side seen from shoulder to ankle is enough.
-		left := min(landmarks[11].Visibility, landmarks[23].Visibility, landmarks[25].Visibility, landmarks[27].Visibility)
-		right := min(landmarks[12].Visibility, landmarks[24].Visibility, landmarks[26].Visibility, landmarks[28].Visibility)
-		confidence := max(left, right)
+		side, confidence := 0, 0.0
+		for i := range 2 {
+			if seen := min(landmarks[11+i].Visibility, landmarks[23+i].Visibility, landmarks[25+i].Visibility, landmarks[27+i].Visibility); seen > confidence {
+				side, confidence = i, seen
+			}
+		}
 		if confidence < 0.35 || !torsoIsHorizontal(scaled) {
 			return false, 0, confidence, true
 		}
-		return true, 0, confidence, true
+		if def.HoldRule == "plank" {
+			return heldUpOnArms(scaled, side), 0, confidence, true
+		}
+		return liftedAtBothEnds(scaled, side), 0, confidence, true
 	case "knee_bent":
 		angle, confidence, ok := computeExerciseAngle(def, scaled, &trackedSide{})
 		if !ok {
@@ -1079,6 +1085,34 @@ func evaluateHold(def exerciseDefinition, landmarks []poseLandmark, width, heigh
 	default:
 		return false, 0, 0, false
 	}
+}
+
+// heldUpOnArms tells a plank from lying flat: shoulder and hip are well above the
+// supporting elbow or hand. side is 0 for left and 1 for right.
+func heldUpOnArms(landmarks []poseLandmark, side int) bool {
+	shoulder, hip := landmarks[11+side], landmarks[23+side]
+	torso := math.Hypot(shoulder.X-hip.X, shoulder.Y-hip.Y)
+	for _, support := range []poseLandmark{landmarks[13+side], landmarks[15+side]} {
+		if support.Visibility >= 0.35 && support.Y-shoulder.Y > 0.3*torso && support.Y-hip.Y > 0.2*torso {
+			return true
+		}
+	}
+	return false
+}
+
+// liftedAtBothEnds tells a hollow hold from lying flat: the hip hangs below the
+// line from shoulder to ankle. A tilted camera tilts the line along. Shoulders
+// carried by the elbows are only propped up.
+func liftedAtBothEnds(landmarks []poseLandmark, side int) bool {
+	shoulder, hip, ankle := landmarks[11+side], landmarks[23+side], landmarks[27+side]
+	length := ankle.X - shoulder.X
+	torso := math.Hypot(shoulder.X-hip.X, shoulder.Y-hip.Y)
+	elbow := landmarks[13+side]
+	if math.Abs(length) < 1e-6 || elbow.Visibility >= 0.35 && elbow.Y-shoulder.Y > 0.3*torso {
+		return false
+	}
+	lineY := shoulder.Y + (ankle.Y-shoulder.Y)*(hip.X-shoulder.X)/length
+	return hip.Y-lineY > 0.1*torso
 }
 
 func landmarkConfidence(landmarks []poseLandmark, indices ...int) float64 {

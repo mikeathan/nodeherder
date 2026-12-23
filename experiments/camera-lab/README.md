@@ -119,7 +119,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   Supported movement families:
   **squat, lunge, bicep curl, shoulder press, lateral raise, push-up, jumping jack,
   deadlift/RDL, row, triceps extension**, plus **timed holds** (plank, wall sit, hollow
-  hold) with valid-hold/longest-hold tracking. Each exercise has its own joint-angle or
+  hold) with valid-hold/longest-hold tracking. A plank must be held up on the arms and
+  a hollow hold lifted at both ends; lying flat does not count. Each exercise has its own joint-angle or
   hold rules and view/coverage instructions shown in the UI. Landmarks are ephemeral;
   only summaries are stored. Exercise sessions use the shared pose pipeline and stop
   when the session ends; stop stack stops the session. 2D pose measurements are
@@ -137,6 +138,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   - **Presence**: person detection once a second while something moves (every
     10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
+    A **Pets** card does the same for cats and dogs when the detector looks for them; it
+    reuses the same inference.
   - **Posture & ergonomics**: MediaPipe upper-body measurements over a short rolling
     window; reports at most one highest-priority correction hint at a time. Uses
     posture-guard-style calibrated deltas: shoulder tilt/drop/narrowing (hunching),
@@ -155,9 +158,9 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     its elbow and the hips, looks only at a crop around that hand, is lazy-loaded, and defaults to one hand to keep CPU low. Body-level
     dynamic gestures take display priority over static hand signs. Currently
     recognition/status only, no device actions mapped.
-  - **Rest / inactivity**: lying-still or 60 s+ inactivity detection (`Resting` /
-    `Active`); lying comes from the position check of Posture. Someone working quietly at a
-    desk also counts as still. Descriptive only, not medical sleep detection.
+  - **Rest / inactivity**: `Resting` when lying still, `Still` after 60 s without
+    much movement (for example at a desk), otherwise `Active`; lying comes from the position
+    check of Posture. Descriptive only, not medical sleep detection.
   - Pose-based insights and exercise sessions share one `/pose` inference stream.
     Live MJPEG view shows an ephemeral skeleton overlay colored by posture/gesture when
     pose features are enabled. `/api/insights/status` returns live states, findings and

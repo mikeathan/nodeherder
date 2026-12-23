@@ -240,8 +240,8 @@ func TestRestEvaluator(t *testing.T) {
 	evaluator = &restEvaluator{}
 	start = time.Now().UTC()
 	evaluator.Update(uprightObs, start)
-	if feature := evaluator.Update(uprightObs, start.Add(61*time.Second)); feature.State != "resting" || !strings.Contains(feature.Detail, "Still for") {
-		t.Fatalf("expected still rest, got %+v", feature)
+	if feature := evaluator.Update(uprightObs, start.Add(61*time.Second)); feature.State != "still" || feature.Label != "Still" {
+		t.Fatalf("sitting quietly is not resting, got %+v", feature)
 	}
 
 	moved := upright
@@ -503,7 +503,7 @@ func TestInsightsStreamPushesChangeAtOnce(t *testing.T) {
 		}
 	}
 	next("Starting")
-	app.insights.setPresence(insightFeature{State: "present", Label: "Present"})
+	app.insights.setPresence(insightFeature{State: "present", Label: "Present"}, insightFeature{})
 	if delay := next("Present"); delay > 500*time.Millisecond {
 		t.Fatalf("change took %s", delay)
 	}
@@ -735,5 +735,40 @@ func TestSlowDetectorStartDoesNotSkipTheModelWait(t *testing.T) {
 		ready <- true
 		t.Fatal("the checks started before the model had its time")
 	case <-time.After(150 * time.Millisecond):
+	}
+}
+
+func TestPetsShownApartFromPeople(t *testing.T) {
+	see := func(detections ...objectDetection) personResult {
+		result := personResult{Status: "done", ImageWidth: 640, ImageHeight: 360}
+		result.setDetections(detections)
+		return result
+	}
+	person := objectDetection{Label: "person", Confidence: 0.9, BBox: [4]float64{300, 40, 400, 340}}
+	cat := objectDetection{Label: "cat", Confidence: 0.7, BBox: [4]float64{80, 260, 170, 330}}
+	zones := []zoneRegion{{Name: "sofa", X1: 0.1, Y1: 0.7, X2: 0.3, Y2: 1}}
+	pets := newPetsEvaluator([]string{"person", "cat", "dog"})
+	now := time.Now()
+	for i, step := range []struct {
+		after  time.Duration
+		result personResult
+		label  string
+	}{
+		{time.Second, see(person), "None"},
+		{time.Second, see(person, cat), "Checking…"},
+		{time.Second, see(cat), "Cat"},
+		{10 * time.Second, see(person), "Cat"}, // briefly out of sight
+		{30 * time.Second, see(person), "None"},
+	} {
+		now = now.Add(step.after)
+		pets.Update(now, step.result, zones)
+		if feature := pets.Feature(now); feature.Label != step.label {
+			t.Fatalf("step %d: got %q want %q", i, feature.Label, step.label)
+		} else if step.label == "Cat" && feature.Detail != "Cat in sofa zone." {
+			t.Fatalf("step %d: %q", i, feature.Detail)
+		}
+	}
+	if status := newApp(Config{InsightPresenceEnabled: true, DetectorClasses: []string{"person"}}).insights.Status(); status.Pets.Enabled {
+		t.Fatal("the pets card shows although the detector does not look for pets")
 	}
 }

@@ -102,6 +102,19 @@ func (r *personResult) setDetections(detections []objectDetection) {
 	r.Detected = len(r.Boxes) > 0
 }
 
+// only returns the result as if label were the person looked for.
+func (r personResult) only(label string) personResult {
+	r.Boxes, r.Confidence = nil, 0
+	for _, detection := range r.Detections {
+		if detection.Label == label {
+			r.Boxes = append(r.Boxes, personBox{Confidence: detection.Confidence, BBox: detection.BBox})
+			r.Confidence = max(r.Confidence, detection.Confidence)
+		}
+	}
+	r.Detected = len(r.Boxes) > 0
+	return r
+}
+
 // labelConfidence returns the best confidence for a label; "" matches any label.
 func (r personResult) labelConfidence(label string) float64 {
 	best := 0.0

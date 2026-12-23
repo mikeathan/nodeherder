@@ -346,7 +346,7 @@
       <div id="insightError" class="bad" role="alert"></div>
       <div id="insightGrid" class="insight-grid"></div>
       <div class="bar">
-        <label class="insight-toggle"><input type="checkbox" id="insightTogglePresence"> Presence</label>
+        <label class="insight-toggle"><input type="checkbox" id="insightTogglePresence"> Presence and pets</label>
         <label class="insight-toggle"><input type="checkbox" id="insightTogglePosture"> Posture</label>
         <label class="insight-toggle"><input type="checkbox" id="insightToggleGesture"> Gestures</label>
         <label class="insight-toggle"><input type="checkbox" id="insightToggleRest"> Rest</label>
@@ -879,6 +879,7 @@
     // --- vision insights (presence, posture, gesture, rest) ---
     const INSIGHT_FEATURES = [
       { key: 'presence', title: 'Presence' },
+      { key: 'pets', title: 'Pets' },
       { key: 'posture', title: 'Posture' },
       { key: 'gesture', title: 'Gesture' },
       { key: 'rest', title: 'Rest / inactivity' },
@@ -889,7 +890,7 @@
       if (!feature || !feature.enabled || state === 'disabled' || state === 'idle' || state === 'waiting') return 'muted';
       if (state === 'error' || feature.error) return 'bad';
       if (state === 'slouching' || state === 'unknown') return 'warn';
-      if (state.startsWith('hand_') || ['present', 'sitting', 'standing', 'lying', 'visible'].includes(state) || state === 'good' || state === 'wave' || state === 'hands_up' || state === 'arm_out' || state === 'arms_out' || state === 'resting' || state === 'active') return 'ok';
+      if (state.startsWith('hand_') || ['present', 'sitting', 'standing', 'lying', 'visible'].includes(state) || state === 'good' || state === 'wave' || state === 'hands_up' || state === 'arm_out' || state === 'arms_out' || state === 'resting' || state === 'still' || state === 'active') return 'ok';
       return 'info';
     }
 
