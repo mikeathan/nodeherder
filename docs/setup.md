@@ -37,6 +37,22 @@ Zigbee2MQTT's MQTT/serial configuration. Existing Zigbee2MQTT configuration is b
 up before patching. The script regenerates credentials on every run and prints the
 password; avoid sharing its output. Restart affected services after credential changes.
 
+On a fresh or reset `DATA_ROOT`, run setup before starting the stack. `manage-stack.sh
+start`, `rebuild` and `restart` preflight the host before pulling or launching containers:
+
+- `${DATA_ROOT}/mqtt/config/mosquitto.conf` and `password.txt` must exist
+  (`password.txt` non-empty), and `${DATA_ROOT}/zigbee2mqtt-data/configuration.yaml`
+  must exist.
+- `backend/.env` must contain non-empty `MQTT_USER`, `MQTT_PASS` and `MQTT_URL` values.
+- `Z2M_DEVICE` must not be the example placeholder and must exist on the host.
+
+If anything is missing, the manager stops before Compose changes containers and lists
+all missing paths/keys together with the exact fix: run `./backend/scripts/setup-backend.sh`
+(and fix `DATA_ROOT` ownership if needed), or set `Z2M_DEVICE` to an available
+`/dev/serial/by-id/*` device. Credential values are never printed. `--dry-run`,
+`validate`, `status`, `logs`, `stop`, `down`, `pull` and `build` do not require these
+setup files.
+
 ## Notifications (optional)
 
 Settings → Notifications configures one ntfy channel used by automation
