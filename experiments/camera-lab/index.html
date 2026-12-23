@@ -284,6 +284,7 @@
       <button id="stackStart" class="primary">Start</button>
       <button id="stackStop" class="danger" disabled>Stop</button>
       <button id="logsToggle">Logs</button>
+      <button id="signOut">Sign out</button>
     </div>
   </header>
 
@@ -564,6 +565,12 @@
 
   <script>
     const $ = (id) => document.getElementById(id);
+    // Every request goes through here so an expired session returns to sign-in.
+    async function request(url, options) {
+      const res = await fetch(url, options);
+      if (res.status === 401) location.assign('/login');
+      return res;
+    }
     let stackRestreamer = false;
     let stackDetector = false;
     let motionRunning = false;
@@ -584,7 +591,7 @@
     }
 
     async function loadConfig() {
-      const res = await fetch('/api/config');
+      const res = await request('/api/config');
       const cfg = await res.json();
       $('config').textContent = `Camera ${cfg.host}${cfg.credentialsReady ? '' : ' · camera login missing: run setup'}`;
     }
@@ -625,7 +632,7 @@
 
     async function refreshStack(showError = true) {
       try {
-        const res = await fetch('/api/stack/status');
+        const res = await request('/api/stack/status');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         renderStackStatus(data);
@@ -648,7 +655,7 @@
       $('stackStatus').textContent = action === 'start' ? 'Starting vision stack and motion detection…' : 'Stopping vision stack…';
       syncStackButtons();
       try {
-        const res = await fetch(`/api/stack/${action}`, {
+        const res = await request(`/api/stack/${action}`, {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -685,7 +692,7 @@
     async function refreshLiveStatus() {
       if (!liveActive || liveView !== 'mjpeg') return;
       try {
-        const res = await fetch(`/api/stream/status?profile=${encodeURIComponent($('profileSelect').value)}`);
+        const res = await request(`/api/stream/status?profile=${encodeURIComponent($('profileSelect').value)}`);
         const status = await res.json();
         if (status.state === 'error') {
           $('liveStatus').textContent = `Error: ${status.error || 'stream failed'}`;
@@ -809,7 +816,7 @@
     async function refreshLiveOverlay() {
       if (!liveOverlayEnabled) return;
       try {
-        const res = await fetch('/api/live/overlay');
+        const res = await request('/api/live/overlay');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         renderLiveOverlay(data);
@@ -820,7 +827,7 @@
 
     async function setLiveOverlay(enabled) {
       try {
-        const res = await fetch(`/api/live/overlay?enabled=${enabled ? 1 : 0}`, {
+        const res = await request(`/api/live/overlay?enabled=${enabled ? 1 : 0}`, {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -847,7 +854,7 @@
       $('liveError').textContent = '';
       try {
         const profile = $('profileSelect').value;
-        const res = await fetch(`/api/snapshot?profile=${encodeURIComponent(profile)}&t=${Date.now()}`);
+        const res = await request(`/api/snapshot?profile=${encodeURIComponent(profile)}&t=${Date.now()}`);
         if (!res.ok) {
           let message = `HTTP ${res.status}`;
           try { message = (await res.json()).error || message; } catch (_) {}
@@ -1069,7 +1076,7 @@
       if (insightsRequestInFlight) return;
       insightsRequestInFlight = true;
       try {
-        const res = await fetch('/api/insights/status');
+        const res = await request('/api/insights/status');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         renderInsights(data, !insightSavePending);
@@ -1091,7 +1098,7 @@
         restEnabled: $('insightToggleRest').checked,
       };
       try {
-        const res = await fetch('/api/insights/settings', {
+        const res = await request('/api/insights/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Camera-Lab': '1' },
           body: JSON.stringify(payload),
@@ -1112,7 +1119,7 @@
       $('insightError').textContent = '';
       $('postureCalibrate').disabled = true;
       try {
-        const res = await fetch('/api/insights/calibrate', {
+        const res = await request('/api/insights/calibrate', {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -1440,7 +1447,7 @@
       if (!confirm(confirms)) return;
       $('eventsActionStatus').textContent = 'Deleting…';
       try {
-        const res = await fetch(`/api/events/delete?id=${encodeURIComponent(id)}`, {
+        const res = await request(`/api/events/delete?id=${encodeURIComponent(id)}`, {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -1463,7 +1470,7 @@
       if (!confirm(`Delete ${ids.length} filtered event(s)${suffix}?`)) return;
       $('eventsActionStatus').textContent = 'Deleting filtered events…';
       try {
-        const res = await fetch(`/api/events/delete?ids=${encodeURIComponent(ids.join(','))}`, {
+        const res = await request(`/api/events/delete?ids=${encodeURIComponent(ids.join(','))}`, {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -1481,7 +1488,7 @@
       $('eventsActionStatus').textContent = 'Capturing event…';
       $('eventsCapture').disabled = true;
       try {
-        const res = await fetch('/api/events/manual', {
+        const res = await request('/api/events/manual', {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -1501,7 +1508,7 @@
       if (!confirm(`Delete all ${currentEvents.length} events and their snapshots?`)) return;
       $('eventsActionStatus').textContent = 'Clearing…';
       try {
-        const res = await fetch('/api/events/clear', {
+        const res = await request('/api/events/clear', {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -1537,7 +1544,7 @@
 
     async function refreshMotion() {
       try {
-        const res = await fetch(`/api/events?revision=${encodeURIComponent(eventRevision)}`);
+        const res = await request(`/api/events?revision=${encodeURIComponent(eventRevision)}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         eventRevision = data.revision || '';
@@ -1601,7 +1608,7 @@
       $('probeStatus').textContent = 'Probing…';
       $('probeBtn').disabled = true;
       try {
-        const res = await fetch('/api/probe');
+        const res = await request('/api/probe');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         renderProbe(data);
@@ -1619,7 +1626,7 @@
       $('snapshotError').textContent = '';
       $('snapshotBtn').disabled = true;
       try {
-        const res = await fetch(`/api/snapshot?profile=${encodeURIComponent(profile)}&t=${Date.now()}`);
+        const res = await request(`/api/snapshot?profile=${encodeURIComponent(profile)}&t=${Date.now()}`);
         if (!res.ok) {
           let message = `HTTP ${res.status}`;
           try { message = (await res.json()).error || message; } catch (_) {}
@@ -1710,7 +1717,7 @@
       if (metricsBusy) return;
       metricsBusy = true;
       try {
-        const res = await fetch('/api/metrics');
+        const res = await request('/api/metrics');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         renderMetrics(data);
@@ -1729,8 +1736,8 @@
       logsBusy = true;
       try {
         const [labRes, stackRes] = await Promise.all([
-          fetch('/api/logs'),
-          fetch('/api/stack/logs'),
+          request('/api/logs'),
+          request('/api/stack/logs'),
         ]);
         const lab = await labRes.json();
         const stack = await stackRes.json();
@@ -1769,6 +1776,10 @@
       $('logsStatus').textContent = `Copied ${new Date().toLocaleTimeString()}`;
     }
     $('logsToggle').addEventListener('click', toggleLogs);
+    $('signOut').addEventListener('click', async () => {
+      await request('/logout', { method: 'POST', headers: { 'X-Camera-Lab': '1' } });
+      location.assign('/login');
+    });
     $('logsClose').addEventListener('click', () => { $('logPanel').hidden = true; });
     $('logsRefresh').addEventListener('click', loadLogs);
     $('logsCopy').addEventListener('click', copyLogs);
@@ -1790,7 +1801,7 @@
 
     async function loadExerciseTypes() {
       try {
-        const res = await fetch('/api/exercise/types');
+        const res = await request('/api/exercise/types');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         exerciseTypes = data.exercises || [];
@@ -1929,7 +1940,7 @@
 
     async function refreshExerciseStatus() {
       try {
-        const res = await fetch('/api/exercise/status');
+        const res = await request('/api/exercise/status');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         renderExerciseStatus(data);
@@ -1942,7 +1953,7 @@
       $('exerciseError').textContent = '';
       $('exerciseStart').disabled = true;
       try {
-        const res = await fetch('/api/exercise/start', {
+        const res = await request('/api/exercise/start', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Camera-Lab': '1' },
           body: JSON.stringify({ exercise: $('exerciseType').value }),
@@ -1961,7 +1972,7 @@
       $('exerciseError').textContent = '';
       $('exerciseStop').disabled = true;
       try {
-        const res = await fetch('/api/exercise/stop', {
+        const res = await request('/api/exercise/stop', {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -1979,7 +1990,7 @@
     async function refreshExerciseHistory() {
       $('exerciseHistoryStatus').textContent = 'Loading…';
       try {
-        const res = await fetch('/api/exercise/sessions');
+        const res = await request('/api/exercise/sessions');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         const sessions = data.sessions || [];
@@ -2038,7 +2049,7 @@
     async function deleteExerciseSession(id) {
       if (!confirm('Delete this exercise session summary?')) return;
       try {
-        const res = await fetch(`/api/exercise/sessions/delete?id=${encodeURIComponent(id)}`, {
+        const res = await request(`/api/exercise/sessions/delete?id=${encodeURIComponent(id)}`, {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -2119,7 +2130,7 @@
       $('settingsStatus').textContent = 'Loading…';
       $('settingsError').textContent = '';
       try {
-        const res = await fetch('/api/settings');
+        const res = await request('/api/settings');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         fillSettings(data);
@@ -2154,7 +2165,7 @@
       $('settingsError').textContent = '';
       $('settingsSave').disabled = true;
       try {
-        const res = await fetch('/api/settings', {
+        const res = await request('/api/settings', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Camera-Lab': '1' },
           body: JSON.stringify(readSettingsForm()),
@@ -2251,7 +2262,7 @@
     async function loadZoneSnapshot() {
       $('zoneError').textContent = '';
       try {
-        const res = await fetch(`/api/snapshot?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`);
+        const res = await request(`/api/snapshot?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`);
         if (!res.ok) {
           let message = `HTTP ${res.status}`;
           try { message = (await res.json()).error || message; } catch (_) {}

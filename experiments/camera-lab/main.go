@@ -20,7 +20,7 @@ import (
 	"time"
 )
 
-//go:embed index.html
+//go:embed index.html login.html
 var webFiles embed.FS
 
 type App struct {

@@ -49,8 +49,8 @@ go run .
 
 The first start asks for the camera address, the camera username and password, and a lab
 password for the web page (press Enter to have a strong one generated). It checks the
-login with the camera before saving. Open <http://127.0.0.1:8787/>, enter any username
-and the lab password, then press **Start**. Later starts ask nothing.
+login with the camera before saving. Open <http://127.0.0.1:8787/>, sign in with the
+lab password, then press **Start**. Later starts ask nothing.
 
 Run `go run . setup` to change any of these; Enter keeps the current value. A `.env` file
 is optional and only needed to override defaults (see `.env.example`).
@@ -243,7 +243,8 @@ variables take precedence.
   kept outside the project, in the user config folder. Both files are readable only by
   your user, and setup replaces the key each time it saves.
 - The lab password is never stored, only a salted PBKDF2 hash. Wrong passwords are slowed
-  to about one attempt per second.
+  to about one attempt per second. Signing in lasts 30 days on that browser; changing the
+  lab password and restarting the app signs everyone out.
 - Limit: the app must start unattended, so anyone who can already read files **as your
   user** (or root) can read both files. Use a camera account that has no other use.
 - Not running in a terminal (for example as a service)? Run `go run . setup` once first,
@@ -258,7 +259,7 @@ ssh -L 8787:127.0.0.1:8787 user@camera-host
 ```
 
 For LAN bind set `LISTEN_ADDR=0.0.0.0:8787` and open `http://<host-ip>:8787/`. The lab
-password is always required. Basic Auth over plain HTTP is not encrypted
+password is always required. Plain HTTP is not encrypted
 on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE` and
 `TLS_KEY_FILE` to serve the lab UI over HTTPS directly.
 
@@ -277,7 +278,7 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   the camera password to any local program.
 - `/api/stack/status` returns source names/model metadata only, never producer URLs.
 - Mutating actions (stack/motion start/stop) require a same-origin `X-Camera-Lab: 1`
-  header and are behind Basic Auth.
+  header and are behind the lab sign-in.
 - The person-detector model is YOLOX-Nano from release `0.1.1rc0` (Apache-2.0), pinned by
   URL and SHA-256 in `vision/person-detector/Dockerfile`; see
   `vision/person-detector/NOTICE.md`. MediaPipe Pose Landmarker Lite (Apache-2.0) and

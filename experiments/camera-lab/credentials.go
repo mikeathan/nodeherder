@@ -256,7 +256,7 @@ func runSetup(cfg Config, input *bufio.Reader) error {
 	if err := saveCredentials(path, keyPath, creds); err != nil {
 		return err
 	}
-	fmt.Fprintf(os.Stderr, "Saved. Key: %s\n", keyPath)
+	fmt.Fprintf(os.Stderr, "Saved. Key: %s\nThe web page asks only for the lab password. Restart the app if it is running.\n", keyPath)
 	removed, err := removeDotEnvCredentials(".env")
 	if err != nil {
 		return fmt.Errorf("remove the old camera login from .env: %w", err)

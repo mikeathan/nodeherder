@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"crypto/hmac"
 	"crypto/pbkdf2"
@@ -9,12 +10,13 @@ import (
 	"crypto/subtle"
 	"encoding/base64"
 	"encoding/json"
+	"html"
 	"net/http"
 	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"time"
 )
 
@@ -103,70 +105,127 @@ func hashPassword(password string) (passwordHash, error) {
 	return passwordHash{Salt: salt, Hash: hash}, err
 }
 
-// passwordVerifier checks the lab password sent with every request. The hash is
-// deliberately slow, so a password that passed once is remembered as a MAC under
-// a per-process key and later requests cost microseconds.
-type passwordVerifier struct {
-	expected passwordHash
-	macKey   []byte
-	accepted atomic.Pointer[[]byte]
-	slot     chan struct{} // allows one slow check at a time
+const (
+	sessionCookie   = "camera_lab_session"
+	sessionLifetime = 30 * 24 * time.Hour
+)
+
+// labAuth signs users in with the lab password. The password check is slow by
+// design, so it runs only at sign-in; later requests carry a signed cookie.
+type labAuth struct {
+	password passwordHash
+	slot     chan struct{} // allows one password check at a time
 	penalty  time.Duration // delay after a wrong password
 }
 
-func newPasswordVerifier(expected passwordHash) *passwordVerifier {
-	key := make([]byte, 32)
-	_, _ = rand.Read(key)
-	return &passwordVerifier{expected: expected, macKey: key, slot: make(chan struct{}, 1), penalty: time.Second}
+func newLabAuth(password passwordHash) *labAuth {
+	return &labAuth{password: password, slot: make(chan struct{}, 1), penalty: time.Second}
 }
 
-func (v *passwordVerifier) verify(ctx context.Context, password string) bool {
-	mac := hmac.New(sha256.New, v.macKey)
-	mac.Write([]byte(password))
-	sum := mac.Sum(nil)
-	remembered := func() bool {
-		accepted := v.accepted.Load()
-		return accepted != nil && hmac.Equal(*accepted, sum)
-	}
-	if remembered() {
-		return true
-	}
+func (l *labAuth) verifyPassword(ctx context.Context, password string) bool {
 	select {
-	case v.slot <- struct{}{}:
-		defer func() { <-v.slot }()
+	case l.slot <- struct{}{}:
+		defer func() { <-l.slot }()
 	case <-ctx.Done():
 		return false
 	}
-	if remembered() {
-		return true
-	}
-	hash, err := pbkdf2.Key(sha256.New, password, v.expected.Salt, labPasswordIterations, sha256.Size)
-	if err == nil && subtle.ConstantTimeCompare(hash, v.expected.Hash) == 1 {
-		v.accepted.Store(&sum)
+	hash, err := pbkdf2.Key(sha256.New, password, l.password.Salt, labPasswordIterations, sha256.Size)
+	if err == nil && subtle.ConstantTimeCompare(hash, l.password.Hash) == 1 {
 		return true
 	}
 	// Holding the slot limits guessing to about one attempt per second in total.
-	sleepContext(ctx, v.penalty)
+	sleepContext(ctx, l.penalty)
 	return false
 }
 
-// requireAuth protects every route with the lab password. The username is
-// ignored; startup guarantees that a password is configured.
+// sessionToken signs the expiry with the stored password hash. Sessions thus
+// survive a restart, and changing the lab password ends all of them.
+func (l *labAuth) sessionToken(expires time.Time) string {
+	expiry := strconv.FormatInt(expires.Unix(), 10)
+	mac := hmac.New(sha256.New, l.password.Hash)
+	mac.Write([]byte("camera-lab-session:" + expiry))
+	return expiry + "." + base64.RawURLEncoding.EncodeToString(mac.Sum(nil))
+}
+
+func (l *labAuth) validSession(r *http.Request, now time.Time) bool {
+	cookie, err := r.Cookie(sessionCookie)
+	if err != nil {
+		return false
+	}
+	expiry, _, _ := strings.Cut(cookie.Value, ".")
+	seconds, err := strconv.ParseInt(expiry, 10, 64)
+	if err != nil || now.Unix() >= seconds {
+		return false
+	}
+	return hmac.Equal([]byte(cookie.Value), []byte(l.sessionToken(time.Unix(seconds, 0))))
+}
+
+func (l *labAuth) setCookie(w http.ResponseWriter, r *http.Request, value string, maxAge int) {
+	http.SetCookie(w, &http.Cookie{
+		Name: sessionCookie, Value: value, Path: "/", MaxAge: maxAge,
+		HttpOnly: true, SameSite: http.SameSiteStrictMode, Secure: r.TLS != nil,
+	})
+}
+
+func (l *labAuth) handleLogin(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		serveLoginPage(w, http.StatusOK, "")
+	case http.MethodPost:
+		r.Body = http.MaxBytesReader(w, r.Body, 4<<10)
+		if !l.verifyPassword(r.Context(), r.PostFormValue("password")) {
+			serveLoginPage(w, http.StatusUnauthorized, "That is not the lab password. Use the one from setup, not the camera password.")
+			return
+		}
+		l.setCookie(w, r, l.sessionToken(time.Now().Add(sessionLifetime)), int(sessionLifetime.Seconds()))
+		http.Redirect(w, r, "/", http.StatusSeeOther)
+	default:
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+	}
+}
+
+func serveLoginPage(w http.ResponseWriter, status int, message string) {
+	page, err := webFiles.ReadFile("login.html")
+	if err != nil {
+		http.Error(w, "login page unavailable", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	_, _ = w.Write(bytes.Replace(page, []byte("{{message}}"), []byte(html.EscapeString(message)), 1))
+}
+
+// requireAuth protects every route with the lab password. Startup guarantees
+// that a password is configured.
 func (a *App) requireAuth(next http.Handler) http.Handler {
 	cfg := a.configSnapshot()
 	if !cfg.LabPassword.valid() {
 		return next
 	}
-	verifier := newPasswordVerifier(cfg.LabPassword)
+	auth := newLabAuth(cfg.LabPassword)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, password, ok := r.BasicAuth()
-		if !ok || password == "" || !verifier.verify(r.Context(), password) {
-			w.Header().Set("WWW-Authenticate", `Basic realm="Camera Lab (any username)", charset="UTF-8"`)
-			http.Error(w, "unauthorized", http.StatusUnauthorized)
+		if r.URL.Path == "/login" {
+			auth.handleLogin(w, r)
 			return
 		}
-		// Handlers and the restreamer proxy never need the password.
-		r.Header.Del("Authorization")
+		if !auth.validSession(r, time.Now()) {
+			if r.URL.Path == "/" {
+				http.Redirect(w, r, "/login", http.StatusSeeOther)
+				return
+			}
+			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "sign in required"})
+			return
+		}
+		if r.URL.Path == "/logout" {
+			if requireMutation(w, r) {
+				auth.setCookie(w, r, "", -1)
+				w.WriteHeader(http.StatusNoContent)
+			}
+			return
+		}
+		// Handlers and the restreamer proxy never need the session.
+		r.Header.Del("Cookie")
 		next.ServeHTTP(w, r)
 	})
 }

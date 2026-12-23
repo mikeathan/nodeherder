@@ -1,12 +1,14 @@
 package main
 
 import (
-	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestRedactSecrets(t *testing.T) {
@@ -37,56 +39,75 @@ func TestWriteJSONRedactsSecrets(t *testing.T) {
 	}
 }
 
-func TestRequireAuth(t *testing.T) {
+func TestSignIn(t *testing.T) {
 	hash, err := hashPassword("web-password")
 	if err != nil {
 		t.Fatalf("hash: %v", err)
 	}
 	forwarded := ""
 	handler := newApp(Config{LabPassword: hash}).requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		forwarded = r.Header.Get("Authorization")
+		forwarded = r.Header.Get("Cookie")
+		w.WriteHeader(http.StatusTeapot)
 	}))
-	get := func(password string) *httptest.ResponseRecorder {
-		request := httptest.NewRequest(http.MethodGet, "/", nil)
-		if password != "" {
-			request.SetBasicAuth("anyone", password)
+	send := func(method, path, password string, cookie *http.Cookie) *http.Response {
+		request := httptest.NewRequest(method, path, strings.NewReader(url.Values{"password": {password}}.Encode()))
+		request.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+		if cookie != nil {
+			request.AddCookie(cookie)
 		}
 		recorder := httptest.NewRecorder()
 		handler.ServeHTTP(recorder, request)
-		return recorder
+		return recorder.Result()
 	}
-	if rec := get(""); rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") == "" {
-		t.Fatalf("expected a login challenge, got %d", rec.Code)
+	if res := send(http.MethodGet, "/", "", nil); res.StatusCode != http.StatusSeeOther || res.Header.Get("Location") != "/login" {
+		t.Fatalf("page should lead to sign-in, got %d", res.StatusCode)
 	}
-	if rec := get("web-password"); rec.Code != http.StatusOK {
-		t.Fatalf("expected 200 with auth, got %d", rec.Code)
+	if res := send(http.MethodGet, "/api/config", "", nil); res.StatusCode != http.StatusUnauthorized {
+		t.Fatalf("API should reject, got %d", res.StatusCode)
 	}
-	if forwarded != "" {
-		t.Fatal("the lab password must not reach handlers or the restreamer")
+	if res := send(http.MethodGet, "/login", "", nil); res.StatusCode != http.StatusOK {
+		t.Fatalf("login page unavailable: %d", res.StatusCode)
 	}
-	if rec := get("wrong-password"); rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 for a wrong password, got %d", rec.Code)
+	if res := send(http.MethodPost, "/login", "wrong-password", nil); res.StatusCode != http.StatusUnauthorized || len(res.Cookies()) != 0 {
+		t.Fatalf("wrong password accepted: %d", res.StatusCode)
+	}
+	res := send(http.MethodPost, "/login", "web-password", nil)
+	if res.StatusCode != http.StatusSeeOther || len(res.Cookies()) != 1 {
+		t.Fatalf("sign-in failed: %d", res.StatusCode)
+	}
+	cookie := res.Cookies()[0]
+	if !cookie.HttpOnly || cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("session cookie is not protected: %+v", cookie)
+	}
+	if res := send(http.MethodGet, "/api/config", "", cookie); res.StatusCode != http.StatusTeapot || forwarded != "" {
+		t.Fatalf("session rejected or forwarded: %d %q", res.StatusCode, forwarded)
 	}
 }
 
-func TestPasswordVerifierRemembersOnlyTheRightPassword(t *testing.T) {
-	hash, err := hashPassword("web-password")
-	if err != nil {
-		t.Fatalf("hash: %v", err)
+func TestSessionValidity(t *testing.T) {
+	auth := newLabAuth(passwordHash{Salt: make([]byte, 16), Hash: []byte("first")})
+	changed := newLabAuth(passwordHash{Salt: make([]byte, 16), Hash: []byte("second")})
+	now := time.Now()
+	valid := auth.sessionToken(now.Add(time.Hour))
+	_, signature, _ := strings.Cut(valid, ".")
+	tests := []struct {
+		name  string
+		auth  *labAuth
+		token string
+		want  bool
+	}{
+		{"valid", auth, valid, true},
+		{"expired", auth, auth.sessionToken(now.Add(-time.Hour)), false},
+		{"extended expiry", auth, strconv.FormatInt(now.Add(48*time.Hour).Unix(), 10) + "." + signature, false},
+		{"password changed", changed, valid, false},
+		{"garbage", auth, "x", false},
 	}
-	verifier := newPasswordVerifier(hash)
-	verifier.penalty = 0
-	ctx := context.Background()
-	if !verifier.verify(ctx, "web-password") {
-		t.Fatal("right password rejected")
-	}
-	verifier.slot <- struct{}{} // a remembered password must not need the slow check
-	if !verifier.verify(ctx, "web-password") {
-		t.Fatal("remembered password rejected")
-	}
-	<-verifier.slot
-	if verifier.verify(ctx, "web-passwore") {
-		t.Fatal("wrong password accepted")
+	for _, test := range tests {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		request.AddCookie(&http.Cookie{Name: sessionCookie, Value: test.token})
+		if got := test.auth.validSession(request, now); got != test.want {
+			t.Errorf("%s: got %v want %v", test.name, got, test.want)
+		}
 	}
 }
 
