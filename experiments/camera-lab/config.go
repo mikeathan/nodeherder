@@ -81,7 +81,7 @@ func loadConfig() Config {
 		EventDataDir:            envOrDefault("EVENT_DATA_DIR", "data"),
 		EventRetentionHours:     envInt("EVENT_RETENTION_HOURS", 72),
 		EventMaxMediaMB:         envInt("EVENT_MAX_MEDIA_MB", 100),
-		EventMinFreeMB:          envInt("EVENT_MIN_FREE_MB", 500),
+		EventMinFreeMB:          envIntOrZero("EVENT_MIN_FREE_MB", 500),
 		StoreEventSnapshots:     envBool("STORE_EVENT_SNAPSHOTS", false),
 		EventCleanupIntervalMin: envInt("EVENT_CLEANUP_INTERVAL_MIN", 10),
 		StopStackOnExit:         envBool("STOP_STACK_ON_EXIT", true),

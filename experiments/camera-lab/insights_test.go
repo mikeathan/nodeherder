@@ -687,3 +687,53 @@ func TestBrokenModelIsShownAndDoesNotBlockForever(t *testing.T) {
 	wait(time.Hour, func(text string) bool { return strings.Contains(text, "gesture analyzer") })
 	wait(0, func(text string) bool { return text == "ready" })
 }
+
+// A detector that starts slowly must not use up the time its models get.
+func TestSlowDetectorStartDoesNotSkipTheModelWait(t *testing.T) {
+	var up atomic.Bool
+	var poses atomic.Int64
+	detector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pose" {
+			poses.Add(1)
+		}
+		if !up.Load() || r.URL.Path == "/pose" {
+			http.Error(w, "loading", http.StatusServiceUnavailable)
+			return
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer detector.Close()
+	cfg := Config{MotionStreamPath: "/x", DetectorURL: detector.URL, InsightPostureEnabled: true}
+	manager := newApp(cfg).insights
+	manager.modelWait = 400 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	ready := make(chan bool, 1)
+	go func() { ready <- manager.waitUntilReady(ctx, cfg) }()
+	defer func() { cancel(); <-ready }()
+	publish := func(until func() bool) {
+		t.Helper()
+		for range 200 {
+			manager.live.mu.Lock()
+			session := manager.live.sessions["/x"]
+			manager.live.mu.Unlock()
+			if session != nil {
+				manager.live.publish(session, []byte{1}, time.Now().Add(time.Hour))
+			}
+			if until() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("timed out")
+	}
+	started := time.Now()
+	publish(func() bool { return time.Since(started) > 600*time.Millisecond })
+	up.Store(true)
+	publish(func() bool { return poses.Load() >= 1 })
+	select {
+	case <-ready:
+		ready <- true
+		t.Fatal("the checks started before the model had its time")
+	case <-time.After(150 * time.Millisecond):
+	}
+}

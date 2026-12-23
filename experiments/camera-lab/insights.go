@@ -297,14 +297,16 @@ func (m *insightManager) waitUntilReady(ctx context.Context, cfg Config) bool {
 				return false
 			}
 			if err != nil {
-				if failingSince.IsZero() {
+				if errors.Is(err, errDetectorUnreachable) {
+					failingSince = time.Time{} // models can only fail once it answers
+				} else if failingSince.IsZero() {
 					failingSince = time.Now()
 				}
 				if text := redactSecrets(err.Error()); text != reason {
 					reason = text
 					log.Printf("insights: models not ready: %s", reason)
 				}
-				if errors.Is(err, errDetectorUnreachable) || time.Since(failingSince) < m.modelWait {
+				if failingSince.IsZero() || time.Since(failingSince) < m.modelWait {
 					m.setWaitingFor("The detection models are not ready yet: " + reason + ". Trying again…")
 					continue
 				}

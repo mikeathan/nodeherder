@@ -1459,14 +1459,14 @@
       body.appendChild(metaWrap);
       if ($('eventModal').hidden) modalOpener = document.activeElement;
       $('eventModal').hidden = false;
-      document.querySelector('main').inert = true;
+      for (const part of document.querySelectorAll('header, main')) part.inert = true;
       $('eventModalClose').focus();
     }
 
     function closeEventModal() {
       modalEventId = null;
       $('eventModal').hidden = true;
-      document.querySelector('main').inert = false;
+      for (const part of document.querySelectorAll('header, main')) part.inert = false;
       if (modalOpener && modalOpener.isConnected) modalOpener.focus();
       modalOpener = null;
     }

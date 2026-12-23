@@ -757,12 +757,16 @@ func (d *motionDetector) schedulePersonDetection(eventID int64, image []byte, bb
 	default:
 		d.mu.Lock()
 		d.detectorDropped++
+		changed := false
 		if saved, ok := d.byID[eventID]; ok && !saved.event.Person.Detected && !followUp {
 			saved.event.Person = personResult{Status: "dropped", Error: "detector busy"}
 			d.revision++
+			changed = true
 		}
 		d.mu.Unlock()
-		d.persist(eventID, nil)
+		if changed {
+			d.persist(eventID, nil)
+		}
 		log.Printf("detector: event id=%d dropped (detector busy) followUp=%v", eventID, followUp)
 	}
 }

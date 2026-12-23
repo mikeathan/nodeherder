@@ -374,6 +374,26 @@ func TestExerciseRejectsGuessedJoints(t *testing.T) {
 	}
 }
 
+func TestHoldRejectsGuessedLegs(t *testing.T) {
+	landmarks := make([]poseLandmark, 33)
+	for i := range landmarks {
+		landmarks[i] = poseLandmark{X: 0.5, Y: 0.5, Visibility: 0.03}
+	}
+	for joint, x := range map[int]float64{11: 0.3, 12: 0.3, 23: 0.6, 24: 0.6} {
+		landmarks[joint] = poseLandmark{X: x, Y: 0.5, Visibility: 1}
+	}
+	plank, _ := exerciseDefinitionByName("plank")
+	if valid, _, _, _ := evaluateHold(plank, landmarks, 640, 360); valid {
+		t.Fatal("hidden legs counted as a plank")
+	}
+	for _, joint := range []int{25, 27} {
+		landmarks[joint].Visibility = 0.9
+	}
+	if valid, _, _, _ := evaluateHold(plank, landmarks, 640, 360); !valid {
+		t.Fatal("one fully visible side is enough")
+	}
+}
+
 func TestExerciseKeepsMeasuringTheSameSide(t *testing.T) {
 	lunge, _ := exerciseDefinitionByName("lunge")
 	angle := func(side *trackedSide, leftKnee float64) float64 {

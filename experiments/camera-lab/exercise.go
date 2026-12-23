@@ -1060,7 +1060,10 @@ func evaluateHold(def exerciseDefinition, landmarks []poseLandmark, width, heigh
 	scaled := scaleLandmarks(landmarks, width, height)
 	switch def.HoldRule {
 	case "horizontal":
-		confidence := landmarkConfidence(landmarks, 11, 12, 23, 24, 25, 26, 27, 28)
+		// One side seen from shoulder to ankle is enough.
+		left := min(landmarks[11].Visibility, landmarks[23].Visibility, landmarks[25].Visibility, landmarks[27].Visibility)
+		right := min(landmarks[12].Visibility, landmarks[24].Visibility, landmarks[26].Visibility, landmarks[28].Visibility)
+		confidence := max(left, right)
 		if confidence < 0.35 || !torsoIsHorizontal(scaled) {
 			return false, 0, confidence, true
 		}
@@ -1195,7 +1198,7 @@ func computeExerciseAngle(def exerciseDefinition, landmarks []poseLandmark, kept
 		}
 		// The side measured so far comes first unless the other is clearly better.
 		preference := func(side int, confidence float64) float64 {
-			if kept.chosen && kept.index == side {
+			if kept.chosen && kept.index == side && confidence >= 0.35 {
 				return confidence + sideSwitchMargin
 			}
 			return confidence
