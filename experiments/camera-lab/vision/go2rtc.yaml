@@ -1,0 +1,20 @@
+# go2rtc prototype for camera-lab. Runs behind the lab app proxy; API is
+# published on host loopback only. Credentials come from Docker secret files
+# mounted under CREDENTIALS_DIRECTORY (/run/secrets), not container env vars.
+streams:
+  tapo_sub: rtsp://${CAMERA_USER}:${CAMERA_PASSWORD}@${CAMERA_HOST:192.168.50.169}:${CAMERA_RTSP_PORT:554}/stream2
+  tapo_main: rtsp://${CAMERA_USER}:${CAMERA_PASSWORD}@${CAMERA_HOST:192.168.50.169}:${CAMERA_RTSP_PORT:554}/stream1
+  tapo_jpeg: rtsp://${CAMERA_USER}:${CAMERA_PASSWORD}@${CAMERA_HOST:192.168.50.169}:${CAMERA_RTSP_PORT:554}/stream8
+
+api:
+  listen: ":1984"
+  # Only what the player and health check need. This disables /api/streams,
+  # /api/config and /api/log, which reveal the camera password or change config.
+  allow_paths: ["/", "/api", "/api/ws"]
+
+rtsp:
+  listen: ""
+
+webrtc:
+  listen: ""
+  ice_servers: []
