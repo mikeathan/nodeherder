@@ -206,16 +206,6 @@
     .settings-grid label { display: flex; flex-direction: column; gap: .22rem; font-size: .82rem; color: var(--muted-text); }
     .settings-grid label.settings-check { flex-direction: row; align-items: center; gap: .45rem; grid-column: 1 / -1; color: inherit; font-size: .86rem; }
     .settings-grid input:not([type="checkbox"]), .settings-grid select { width: 100%; }
-    .zone-editor { position: relative; display: inline-block; max-width: 100%; margin-top: .5rem; user-select: none; touch-action: none; cursor: crosshair; border-radius: 8px; overflow: hidden; }
-    .zone-editor img { display: block; max-width: 100%; max-height: 480px; }
-    .zone-overlay { position: absolute; inset: 0; }
-    .zone-rect { position: absolute; box-sizing: border-box; border: 2px solid; pointer-events: none; }
-    .zone-rect.ignore { border-color: var(--bad); background: rgba(224, 49, 49, .18); }
-    .zone-rect.zone { border-color: var(--accent); background: rgba(28, 126, 214, .15); }
-    .zone-label { position: absolute; top: 0; left: 0; font-size: .68rem; padding: 1px 4px; color: white; background: rgba(0, 0, 0, .65); border-radius: 0 0 3px 0; white-space: nowrap; }
-    .region-list { display: flex; flex-direction: column; gap: .25rem; margin-top: .5rem; font-size: .82rem; }
-    .region-row { display: flex; align-items: center; gap: .4rem; flex-wrap: wrap; }
-    .region-row button { padding: .15rem .45rem; font-size: .75rem; }
     .log-panel {
       position: fixed;
       right: 1rem;
@@ -459,7 +449,7 @@
     </section>
 
     <details class="diagnostics" id="settingsDetails">
-      <summary>Settings & zones</summary>
+      <summary>Settings</summary>
       <div class="settings-grid">
         <label>Motion sensitivity <select id="settingsSensitivity">
           <option value="low">Low: ignore small movement</option>
@@ -495,24 +485,6 @@
         <span id="settingsStatus" class="muted"></span>
       </div>
       <div id="settingsError" class="bad"></div>
-
-      <h3>Zones & privacy masks</h3>
-      <div class="muted">Load a snapshot, choose Ignore (privacy mask) or Zone, then drag a rectangle. Ignore regions are excluded from motion and blacked out in event snapshots and snapshot downloads; live streams/exercise preview remain unredacted. Presence names the zone a person is in. Changes start working after Save settings.</div>
-      <div class="bar">
-        <button id="zoneLoadSnapshot">Load snapshot</button>
-        <select id="zoneMode" aria-label="Region type">
-          <option value="ignore">Ignore / privacy mask</option>
-          <option value="zone">Zone</option>
-        </select>
-        <input id="zoneName" type="text" placeholder="Zone name" maxlength="64">
-      </div>
-      <div id="zoneError" class="bad"></div>
-      <div id="zoneEditor" class="zone-editor" hidden>
-        <img id="zoneImage" alt="Snapshot for zone editing">
-        <div id="zoneOverlay" class="zone-overlay"></div>
-      </div>
-      <div id="regionUnsaved" class="warn" role="status"></div>
-      <div id="regionList" class="region-list"></div>
     </details>
 
     <details class="diagnostics" id="diagnosticsDetails">
@@ -2132,15 +2104,7 @@
       if (insightsStatus) drawLiveSkeleton(insightsStatus);
     });
 
-    // --- settings + zones / privacy masks ---
-    let ignoreRegions = [];
-    function markRegionsUnsaved() {
-      $('regionUnsaved').textContent = 'Not active yet: press Save settings.';
-    }
-    let zones = [];
-    let zoneDrag = null;
-    let zoneImageURL = null;
-
+    // --- settings ---
     const settingsInputs = {
       motionThreshold: 'settingsMotionThreshold',
       motionPixelDelta: 'settingsMotionPixelDelta',
@@ -2184,15 +2148,10 @@
       $('settingsDetectorClasses').value = (data.detectorClasses || []).join(', ');
       $('settingsStoreSnapshots').checked = !!data.storeEventSnapshots;
       $('eventsSavePictures').checked = !!data.storeEventSnapshots;
-      ignoreRegions = (data.ignoreRegions || []).map((r) => ({ ...r }));
-      $('regionUnsaved').textContent = '';
-      zones = (data.zones || []).map((z) => ({ ...z }));
       $('insightTogglePresence').checked = !!data.presenceEnabled;
       $('insightTogglePosture').checked = !!data.postureEnabled;
       $('insightToggleGesture').checked = !!data.gestureEnabled;
       $('insightToggleRest').checked = !!data.restEnabled;
-      renderRegions();
-      renderZoneOverlay();
     }
 
     async function loadSettings() {
@@ -2220,8 +2179,6 @@
         .map((value) => value.trim().toLowerCase())
         .filter((value) => value.length > 0);
       data.storeEventSnapshots = $('settingsStoreSnapshots').checked;
-      data.ignoreRegions = ignoreRegions.map((r) => ({ ...r }));
-      data.zones = zones.map((z) => ({ ...z }));
       data.presenceEnabled = $('insightTogglePresence').checked;
       data.postureEnabled = $('insightTogglePosture').checked;
       data.gestureEnabled = $('insightToggleGesture').checked;
@@ -2280,151 +2237,10 @@
     }
     $('eventsSavePictures').addEventListener('change', savePictureToggle);
 
-    function makeRegionRect(region, kind, label, index) {
-      const div = document.createElement('div');
-      div.className = `zone-rect ${kind}`;
-      div.style.left = `${region.x1 * 100}%`;
-      div.style.top = `${region.y1 * 100}%`;
-      div.style.width = `${(region.x2 - region.x1) * 100}%`;
-      div.style.height = `${(region.y2 - region.y1) * 100}%`;
-      const span = document.createElement('span');
-      span.className = 'zone-label';
-      span.textContent = label;
-      div.appendChild(span);
-      return div;
-    }
-
-    function renderZoneOverlay() {
-      const overlay = $('zoneOverlay');
-      overlay.replaceChildren();
-      ignoreRegions.forEach((region, i) => overlay.appendChild(makeRegionRect(region, 'ignore', `ignore ${i + 1}`, i)));
-      zones.forEach((zone, i) => overlay.appendChild(makeRegionRect(zone, 'zone', zone.name || `zone ${i + 1}`, i)));
-      if (zoneDrag) {
-        const x1 = Math.min(zoneDrag.x1, zoneDrag.x2);
-        const x2 = Math.max(zoneDrag.x1, zoneDrag.x2);
-        const y1 = Math.min(zoneDrag.y1, zoneDrag.y2);
-        const y2 = Math.max(zoneDrag.y1, zoneDrag.y2);
-        overlay.appendChild(makeRegionRect({ x1, y1, x2, y2 }, zoneDrag.mode, zoneDrag.mode === 'ignore' ? 'ignore' : (zoneDrag.name || 'zone'), 0));
-      }
-    }
-
-    function renderRegions() {
-      const list = $('regionList');
-      list.replaceChildren();
-      if (ignoreRegions.length === 0 && zones.length === 0) {
-        list.textContent = 'No ignore regions or zones defined.';
-        return;
-      }
-      ignoreRegions.forEach((region, i) => {
-        const row = document.createElement('div');
-        row.className = 'region-row';
-        const text = document.createElement('span');
-        text.textContent = `Ignore ${i + 1}: [${region.x1.toFixed(2)}, ${region.y1.toFixed(2)}] – [${region.x2.toFixed(2)}, ${region.y2.toFixed(2)}]`;
-        const remove = document.createElement('button');
-        remove.textContent = 'Remove';
-        remove.addEventListener('click', () => {
-          ignoreRegions.splice(i, 1);
-          markRegionsUnsaved();
-          renderRegions();
-          renderZoneOverlay();
-        });
-        row.append(text, remove);
-        list.appendChild(row);
-      });
-      zones.forEach((zone, i) => {
-        const row = document.createElement('div');
-        row.className = 'region-row';
-        const text = document.createElement('span');
-        text.textContent = `Zone "${zone.name}": [${zone.x1.toFixed(2)}, ${zone.y1.toFixed(2)}] – [${zone.x2.toFixed(2)}, ${zone.y2.toFixed(2)}]`;
-        const remove = document.createElement('button');
-        remove.textContent = 'Remove';
-        remove.addEventListener('click', () => {
-          zones.splice(i, 1);
-          markRegionsUnsaved();
-          renderRegions();
-          renderZoneOverlay();
-        });
-        row.append(text, remove);
-        list.appendChild(row);
-      });
-    }
-
-    function zonePoint(ev) {
-      const rect = $('zoneEditor').getBoundingClientRect();
-      return {
-        x: Math.min(1, Math.max(0, (ev.clientX - rect.left) / rect.width)),
-        y: Math.min(1, Math.max(0, (ev.clientY - rect.top) / rect.height)),
-      };
-    }
-
-    async function loadZoneSnapshot() {
-      $('zoneError').textContent = '';
-      try {
-        const res = await request(`/api/snapshot?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`);
-        if (!res.ok) {
-          let message = `HTTP ${res.status}`;
-          try { message = (await res.json()).error || message; } catch (_) {}
-          throw new Error(message);
-        }
-        const blob = await res.blob();
-        if (zoneImageURL) URL.revokeObjectURL(zoneImageURL);
-        zoneImageURL = URL.createObjectURL(blob);
-        $('zoneImage').src = zoneImageURL;
-        $('zoneEditor').hidden = false;
-        renderZoneOverlay();
-      } catch (err) {
-        $('zoneError').textContent = 'Load snapshot failed: ' + err.message;
-      }
-    }
-
-    $('zoneEditor').addEventListener('pointerdown', (ev) => {
-      if (ev.button !== 0) return;
-      $('zoneEditor').setPointerCapture(ev.pointerId);
-      const point = zonePoint(ev);
-      zoneDrag = {
-        mode: $('zoneMode').value,
-        name: $('zoneName').value.trim(),
-        x1: point.x,
-        y1: point.y,
-        x2: point.x,
-        y2: point.y,
-      };
-      ev.preventDefault();
-    });
-    $('zoneEditor').addEventListener('pointermove', (ev) => {
-      if (!zoneDrag) return;
-      const point = zonePoint(ev);
-      zoneDrag.x2 = point.x;
-      zoneDrag.y2 = point.y;
-      renderZoneOverlay();
-    });
-    $('zoneEditor').addEventListener('pointercancel', () => { zoneDrag = null; renderZoneOverlay(); });
-    $('zoneEditor').addEventListener('pointerup', () => {
-      if (!zoneDrag) return;
-      const x1 = Math.min(zoneDrag.x1, zoneDrag.x2);
-      const x2 = Math.max(zoneDrag.x1, zoneDrag.x2);
-      const y1 = Math.min(zoneDrag.y1, zoneDrag.y2);
-      const y2 = Math.max(zoneDrag.y1, zoneDrag.y2);
-      if (x2 - x1 >= 0.01 && y2 - y1 >= 0.01) {
-        if (zoneDrag.mode === 'ignore') {
-          ignoreRegions.push({ x1, y1, x2, y2 });
-        } else {
-          const name = zoneDrag.name || $('zoneName').value.trim() || `Zone ${zones.length + 1}`;
-          zones.push({ name, x1, y1, x2, y2 });
-          $('zoneName').value = '';
-        }
-        markRegionsUnsaved();
-      }
-      zoneDrag = null;
-      renderRegions();
-      renderZoneOverlay();
-    });
-
     $('settingsSave').addEventListener('click', saveSettings);
     $('settingsReload').addEventListener('click', loadSettings);
     $('settingsSensitivity').addEventListener('change', applySensitivity);
     for (const key of Object.keys(SENSITIVITY.normal)) $(settingsInputs[key]).addEventListener('input', syncSensitivity);
-    $('zoneLoadSnapshot').addEventListener('click', loadZoneSnapshot);
 
     // --- boot + polling ---
     loadConfig();

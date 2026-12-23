@@ -168,12 +168,12 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     `POST /api/insights/calibrate?position=sitting|standing` records a good posture;
     `POST /api/insights/calibrate/reset` (**Reset**) forgets all of them.
     Ignore masks/privacy settings still apply to stored snapshots, not live previews.
-- **Settings & zones** (collapsible): motion sensitivity presets and runtime motion/person/retention settings persisted
-  to `settings.json` and applied without restarting the app, plus a snapshot-based
-  rectangle editor for **ignore/privacy masks** (excluded from motion and blacked out in
-  saved event snapshots and snapshot downloads; live MJPEG/H.264/exercise previews remain
-  unredacted) and named **zones** (Presence names the zone a person is in; zone events are a
-  later phase). Presence and the live boxes ignore masks.
+- **Settings** (collapsible): motion sensitivity presets and runtime motion/person/retention settings persisted
+  to `settings.json` and applied without restarting the app. The page has no editor for
+  **privacy masks** (`ignoreRegions`) and named **zones** (`zones`), but those in `settings.json`
+  still work: masks are excluded from motion and blacked out in saved event snapshots and
+  snapshot downloads, not in live previews, Presence or the live boxes; Presence names the zone
+  a person is in.
 - **Live view** has a mode selector:
   - **With boxes and skeleton** (MJPEG 640x360) with toggleable **Show live boxes** (boxes + confidence labels
     refreshed once per second via `/api/live/overlay`)

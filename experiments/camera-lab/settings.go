@@ -354,11 +354,12 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 			// The settings form does not carry the calibration; keep it.
 			settings.PostureBaseline = copyPostureBaseline(cfg.PostureBaseline)
 		}
+		// The page has no editor for these; an empty list still clears them.
 		if settings.IgnoreRegions == nil {
-			settings.IgnoreRegions = []regionRect{}
+			settings.IgnoreRegions = append([]regionRect{}, cfg.IgnoreRegions...)
 		}
 		if settings.Zones == nil {
-			settings.Zones = []zoneRegion{}
+			settings.Zones = append([]zoneRegion{}, cfg.Zones...)
 		}
 		if len(settings.DetectorClasses) == 0 {
 			settings.DetectorClasses = defaultDetectorClasses()

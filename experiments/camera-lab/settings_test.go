@@ -102,11 +102,13 @@ func TestBlobTriggerCanBeDisabled(t *testing.T) {
 	}
 }
 
-func TestSavingSettingsKeepsPostureBaseline(t *testing.T) {
+func TestSavingSettingsKeepsWhatThePageDoesNotEdit(t *testing.T) {
 	cfg := loadConfig()
 	cfg.SettingsFile = filepath.Join(t.TempDir(), "settings.json")
 	cfg.EventDataDir = ""
 	cfg.PostureBaseline = &postureBaseline{TorsoLeanDeg: 4}
+	cfg.IgnoreRegions = []regionRect{{X1: 0.1, Y1: 0.1, X2: 0.2, Y2: 0.2}}
+	cfg.Zones = []zoneRegion{{Name: "door", X1: 0.5, Y1: 0.5, X2: 0.9, Y2: 0.9}}
 	app := newApp(cfg)
 	body := `{"motionThreshold":0.05,"motionPixelDelta":25,"motionIntervalMs":1000,"motionWindowFrames":4,"motionBurstFrames":3,"motionBurstWindowMs":3500,"eventPersonThreshold":0.4,"overlayPersonThreshold":0.45,"eventRetentionHours":72,"motionMaxEvents":200,"eventMaxMediaMB":100}`
 	request := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(body))
@@ -119,5 +121,8 @@ func TestSavingSettingsKeepsPostureBaseline(t *testing.T) {
 	saved := app.configSnapshot()
 	if saved.MotionThreshold != 0.05 || saved.PostureBaseline == nil || saved.PostureBaseline.TorsoLeanDeg != 4 {
 		t.Fatalf("calibration lost by saving settings: %+v", saved.PostureBaseline)
+	}
+	if len(saved.IgnoreRegions) != 1 || len(saved.Zones) != 1 {
+		t.Fatalf("masks or zones lost by saving settings: %v %v", saved.IgnoreRegions, saved.Zones)
 	}
 }
