@@ -99,9 +99,20 @@ func TestPostureBaselineCompensatesCameraAngle(t *testing.T) {
 	if feature.State != "slouching" || !strings.Contains(feature.Detail, "Torso leans right") {
 		t.Fatalf("expected torso deviation from baseline, got %+v", feature)
 	}
+	if _, ok := evaluator.Baseline(); ok {
+		t.Fatal("one reading must not become a baseline")
+	}
+	later := time.Now().Add(2 * time.Second)
+	evaluator.Update(slouched, later)
 	candidate, ok := evaluator.Baseline()
 	if !ok || candidate.TorsoLeanDeg < 19 || candidate.TorsoLeanDeg > 21 {
 		t.Fatalf("unexpected baseline candidate: ok=%v candidate=%+v", ok, candidate)
+	}
+	moving := slouched
+	moving.TorsoLeanDeg = -40
+	evaluator.Update(moving, later.Add(500*time.Millisecond))
+	if _, ok := evaluator.Baseline(); ok {
+		t.Fatal("a moving person must not become a baseline")
 	}
 }
 
@@ -437,7 +448,11 @@ func TestPostureIgnoresDistanceChange(t *testing.T) {
 	evaluator := newPostureEvaluator(nil)
 	now := time.Now()
 	evaluator.Update(measurePosture(postureLandmarks(), 640, 360), now)
-	baseline, _ := evaluator.Baseline()
+	evaluator.Update(measurePosture(postureLandmarks(), 640, 360), now.Add(2*time.Second))
+	baseline, ok := evaluator.Baseline()
+	if !ok {
+		t.Fatal("no baseline")
+	}
 	calibrated := newPostureEvaluator(&baseline)
 
 	farther := postureLandmarks()

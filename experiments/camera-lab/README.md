@@ -142,7 +142,7 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     around 1–2 m with the torso filling a good part of the frame. Use **Save good
     sitting/standing posture** (the button names the position it sees) with a straight back to cancel camera tilt/overhead perspective. Add one per chair
     direction and one for standing (up to 8; the same direction is replaced). Each averages
-    ~3 s and persists in `settings.json`. Without a fitting baseline only the position is shown.
+    ~3 s of holding still, applies without restarting the checks and persists in `settings.json`. Without a fitting baseline only the position is shown.
   - **Gesture**: one merged Gesture card combines body-level pose gestures (hand
     raised, both hands up, wave, one arm out, both arms out) with static hand signs
     from the MediaPipe Gesture Recognizer (fist, open palm, pointing up, thumbs

@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 // bodyPose builds landmarks from pixel positions (x, y, depth) in 640x360.
 func bodyPose(ears, shoulders, hips, knees, ankles [3]float64) []poseLandmark {
@@ -61,8 +64,8 @@ func TestDescribePosition(t *testing.T) {
 		want     string
 	}{
 		{"no judgement without a baseline", positionSitting, slouching, nil, "Sitting"},
-		{"slouching against a baseline", positionSitting, slouching, seated, "Slouching"},
-		{"upright against a baseline", positionSitting, good, seated, "Sitting upright"},
+		{"slouching against a baseline", positionSitting, slouching, seated, "Sitting, slouching"},
+		{"upright against a baseline", positionSitting, good, seated, "Sitting"},
 		{"no baseline for this direction", positionStanding, slouching, nil, "Standing"},
 		{"lying is not slouching", positionLying, slouching, seated, "Lying down"},
 		{"legs hidden", positionUnclear, slouching, nil, "In view"},
@@ -107,10 +110,66 @@ func TestFacingTracker(t *testing.T) {
 		landmarks[12] = poseLandmark{X: 0.5 - test.x, Z: -test.z}
 		facing := &facingTracker{}
 		for range 10 {
-			facing.update(landmarks)
+			facing.update(landmarks, time.Now())
 		}
 		if turnBetween(facing.degrees(), test.want) > 1 {
 			t.Errorf("got %.0f° want %.0f°", facing.degrees(), test.want)
 		}
+	}
+}
+
+// Shapes logged with a real camera mounted high.
+func TestPositionFromLoggedShapes(t *testing.T) {
+	parts := bodyShape{HasTorso: true, HasHead: true, HasThighs: true}
+	tests := []struct {
+		name             string
+		hip, knee, drop  float64
+		torsoTilt, headT float64
+		want             bodyPosition
+	}{
+		{"standing", 169, 0, 0.48, 34, 37, positionStanding},
+		{"standing", 151, 0, 0.49, 35, 41, positionStanding},
+		{"standing, back to the camera", 147, 164, 0.48, 17, 42, positionStanding},
+		{"standing, back to the camera", 148, 159, 0.59, 7, 30, positionStanding},
+		{"sitting", 75, 0, 0.23, 36, 46, positionSitting},
+		{"sitting", 104, 0, 0.44, 71, 52, positionSitting},
+		{"sitting from the side", 151, 0, 0.11, 52, 33, positionSitting},
+		{"getting up", 150, 113, 0.54, 26, 40, positionUnclear},
+	}
+	for _, test := range tests {
+		shape := parts
+		shape.HipDeg, shape.KneeDeg, shape.HasKnees = test.hip, test.knee, test.knee > 0
+		shape.ThighDrop, shape.TorsoTilt, shape.HeadTilt = test.drop, test.torsoTilt, test.headT
+		if got := shape.position(); got != test.want {
+			t.Errorf("%s: got %q from %s", test.name, got, shape)
+		}
+	}
+}
+
+func TestPositionTrackerIgnoresSingleFrames(t *testing.T) {
+	sitting := bodyShape{HasTorso: true, HasThighs: true, HipDeg: 80, ThighDrop: 0.2}
+	standing := bodyShape{HasTorso: true, HasThighs: true, HipDeg: 170, ThighDrop: 0.8}
+	lying := bodyShape{HasTorso: true, HasThighs: true, HipDeg: 174, TorsoTilt: 90}
+	start := time.Now()
+	tracker := &positionTracker{}
+	at := func(ms int, shape bodyShape) bodyPosition {
+		tracker.update(shape, start.Add(time.Duration(ms)*time.Millisecond))
+		return tracker.current
+	}
+	at(0, lying)
+	if got := at(1000, lying); got != positionUnclear {
+		t.Fatalf("a bad start became %q", got)
+	}
+	at(1200, sitting)
+	if got := at(2000, sitting); got != positionSitting {
+		t.Fatalf("got %q", got)
+	}
+	at(2200, standing)
+	at(2400, sitting)
+	if got := at(3000, standing); got != positionSitting {
+		t.Fatalf("single frames changed the position to %q", got)
+	}
+	if got := at(3800, standing); got != positionStanding {
+		t.Fatalf("got %q", got)
 	}
 }

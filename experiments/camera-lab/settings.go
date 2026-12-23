@@ -427,7 +427,7 @@ func (a *App) updateInsightSettings(presence, posture, gesture, rest bool) (Conf
 }
 
 // setPostureBaseline persists the calibrated upright posture reference so it
-// survives restart; the insights worker is restarted with the new baseline.
+// survives a restart; the running checks use it at once.
 func (a *App) setPostureBaseline(baseline *postureBaseline) (Config, error) {
 	a.settingsMu.Lock()
 	defer a.settingsMu.Unlock()
@@ -444,6 +444,6 @@ func (a *App) setPostureBaseline(baseline *postureBaseline) (Config, error) {
 	applySettingsToConfig(&a.cfg, settings)
 	updated := a.cfg
 	a.cfgMu.Unlock()
-	a.insights.UpdateSettings(updated)
+	a.insights.SetPostureBaseline(updated.PostureBaseline)
 	return updated, nil
 }

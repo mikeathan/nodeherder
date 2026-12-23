@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"strings"
+	"time"
 )
 
 type bodyPosition string
@@ -140,13 +141,63 @@ func (b bodyShape) position() bodyPosition {
 	if !b.HasThighs {
 		return positionUnclear
 	}
+	// Seen from a high camera the thighs look short: standing people measured a
+	// drop of 0.47-0.59 with hips at 135-175°, seated people 0.2-0.44 at 55-105°.
 	switch {
-	case b.HipDeg <= 130, b.ThighDrop < 0.4:
+	case b.HipDeg <= 125, b.ThighDrop < 0.36:
 		return positionSitting
-	case b.HipDeg >= 150 && b.ThighDrop > 0.5 && (!b.HasKnees || b.KneeDeg >= 145):
+	case b.HipDeg >= 130 && b.ThighDrop > 0.42 && (!b.HasKnees || b.KneeDeg >= 135):
 		return positionStanding
 	}
 	return positionUnclear
+}
+
+const goodPostureDetail = "Good posture — matches the one you saved."
+
+// positionTracker changes position only after several frames agree; single
+// frames, above all the first ones, can be badly wrong.
+type positionTracker struct {
+	current bodyPosition
+	next    bodyPosition
+	since   time.Time
+	seenAt  time.Time
+}
+
+const (
+	positionAgree = 700 * time.Millisecond
+	// lyingAgree is longer: someone leaning back briefly looks stretched out.
+	lyingAgree = 3 * time.Second
+	// positionMemory bridges legs that are briefly hidden.
+	positionMemory = 5 * time.Second
+)
+
+// update reports whether the position changed.
+func (p *positionTracker) update(shape bodyShape, now time.Time) bool {
+	seen := shape.position()
+	if seen == positionUnclear {
+		p.next = positionUnclear
+		if !shape.HasThighs && p.current != positionUnclear && now.Sub(p.seenAt) > positionMemory {
+			p.current = positionUnclear
+			return true
+		}
+		return false
+	}
+	if seen == p.current {
+		p.next, p.seenAt = positionUnclear, now
+		return false
+	}
+	if seen != p.next {
+		p.next, p.since = seen, now
+	}
+	agree := positionAgree
+	if seen == positionLying {
+		agree = lyingAgree
+	}
+	if now.Sub(p.since) < agree {
+		return false
+	}
+	p.current, p.next, p.seenAt = seen, positionUnclear, now
+	return true
 }
 
 // describePosition combines the position with the posture check. baseline is the
@@ -169,16 +220,19 @@ func describePosition(position bodyPosition, posture insightFeature, baseline *p
 	case position == positionLying:
 		plain.Detail = "Posture is not checked while lying down."
 	case baseline == nil && name == "":
-		plain.Detail = "Legs or hips are hidden, so sitting and standing look the same."
+		plain.Detail = "Checking whether you are sitting or standing — keep your hips and knees in view."
 	case baseline == nil && calibrated:
 		plain.Detail = "Not saved for this direction yet. Straighten your back and press the Save button below."
 	case baseline == nil:
 		plain.Detail = "To check for slouching, straighten your back and press the Save button below."
-	default:
-		if posture.State == "good" && name != "" {
-			posture.Label = name + " upright"
+	case posture.State == "slouching":
+		if name != "" {
+			posture.Label = name + ", slouching"
 		}
 		return posture
+	default:
+		// The label stays the same, so saving a posture does not seem to change it.
+		plain.State, plain.Detail = "good", goodPostureDetail
 	}
 	return plain
 }
@@ -187,13 +241,18 @@ const (
 	// baselineReach is how far someone may turn before a baseline stops fitting.
 	baselineReach     = 45.0
 	maxOtherBaselines = 7
+	steadyTime        = 1500 * time.Millisecond
 )
 
 // facingTracker averages the direction the chest points to; a single depth
 // estimate is too noisy.
-type facingTracker struct{ x, z float64 }
+type facingTracker struct {
+	x, z    float64
+	anchor  float64
+	movedAt time.Time
+}
 
-func (f *facingTracker) update(landmarks []poseLandmark) {
+func (f *facingTracker) update(landmarks []poseLandmark, now time.Time) {
 	// The left shoulder appears on the right when the chest faces the camera.
 	x, z := landmarks[11].X-landmarks[12].X, landmarks[12].Z-landmarks[11].Z
 	size := math.Hypot(x, z)
@@ -203,7 +262,13 @@ func (f *facingTracker) update(landmarks []poseLandmark) {
 	const weight = 0.2
 	f.x += weight * (x/size - f.x)
 	f.z += weight * (z/size - f.z)
+	if f.movedAt.IsZero() || turnBetween(f.anchor, f.degrees()) > 25 {
+		f.anchor, f.movedAt = f.degrees(), now
+	}
 }
+
+// steady reports that nobody is turning, so that the direction can be saved.
+func (f *facingTracker) steady(now time.Time) bool { return now.Sub(f.movedAt) >= steadyTime }
 
 // degrees is 0 facing the camera, 90 or -90 from the side and 180 from behind.
 func (f *facingTracker) degrees() float64 { return math.Atan2(f.z, f.x) * 180 / math.Pi }
