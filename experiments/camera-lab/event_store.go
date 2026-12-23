@@ -26,6 +26,16 @@ type eventStore struct {
 	maxMediaBytes int64
 	minFreeBytes  int64
 	invalidLogged map[string]bool
+	// index and mediaBytes mirror the files on disk so status polling and
+	// cleanup never re-read them. The store is the only writer.
+	index      map[int64]storedEvent
+	mediaBytes int64
+}
+
+// storedEvent is the metadata retention and quota decisions need.
+type storedEvent struct {
+	time          time.Time
+	snapshotBytes int64
 }
 
 type eventStoreStats struct {
@@ -51,11 +61,15 @@ func newEventStore(dir string, retention time.Duration, maxEvents int, maxMediaB
 		maxMediaBytes: maxMediaBytes,
 		minFreeBytes:  minFreeBytes,
 		invalidLogged: map[string]bool{},
+		index:         map[int64]storedEvent{},
 	}
 	for _, path := range []string{store.dir, store.eventsDir, store.snapshotsDir} {
 		if err := os.MkdirAll(path, 0o700); err != nil {
 			return nil, err
 		}
+	}
+	if _, err := store.LoadEvents(); err != nil {
+		return nil, err
 	}
 	return store, nil
 }
@@ -75,7 +89,13 @@ func (s *eventStore) SaveEvent(event motionEvent) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return writeFileAtomic(s.eventPath(event.ID), data)
+	if err := writeFileAtomic(s.eventPath(event.ID), data); err != nil {
+		return err
+	}
+	entry := s.index[event.ID]
+	entry.time = event.Time
+	s.index[event.ID] = entry
+	return nil
 }
 
 func (s *eventStore) SaveSnapshot(id int64, snapshot []byte) error {
@@ -84,7 +104,14 @@ func (s *eventStore) SaveSnapshot(id int64, snapshot []byte) error {
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return writeFileAtomic(s.snapshotPath(id), snapshot)
+	if err := writeFileAtomic(s.snapshotPath(id), snapshot); err != nil {
+		return err
+	}
+	entry := s.index[id]
+	s.mediaBytes += int64(len(snapshot)) - entry.snapshotBytes
+	entry.snapshotBytes = int64(len(snapshot))
+	s.index[id] = entry
+	return nil
 }
 
 func (s *eventStore) LoadSnapshot(id int64) ([]byte, error) {
@@ -96,12 +123,19 @@ func (s *eventStore) LoadSnapshot(id int64) ([]byte, error) {
 func (s *eventStore) DeleteEvent(id int64) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if err := os.Remove(s.eventPath(id)); err != nil && !os.IsNotExist(err) {
-		return err
+	return s.deleteLocked(id)
+}
+
+// deleteLocked drops the index entry only once both files are gone, so a failed
+// delete is retried by the next cleanup.
+func (s *eventStore) deleteLocked(id int64) error {
+	for _, path := range []string{s.eventPath(id), s.snapshotPath(id)} {
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
 	}
-	if err := os.Remove(s.snapshotPath(id)); err != nil && !os.IsNotExist(err) {
-		return err
-	}
+	s.mediaBytes -= s.index[id].snapshotBytes
+	delete(s.index, id)
 	return nil
 }
 
@@ -125,13 +159,30 @@ func (s *eventStore) DeleteAll() error {
 			}
 		}
 	}
+	s.index = map[int64]storedEvent{}
+	s.mediaBytes = 0
 	return nil
 }
 
+// LoadEvents reads every event from disk, oldest first, and rebuilds the index.
 func (s *eventStore) LoadEvents() ([]motionEvent, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.loadEventsLocked()
+	events, err := s.loadEventsLocked()
+	if err != nil {
+		return nil, err
+	}
+	s.index = make(map[int64]storedEvent, len(events))
+	s.mediaBytes = 0
+	for _, event := range events {
+		entry := storedEvent{time: event.Time}
+		if info, err := os.Stat(s.snapshotPath(event.ID)); err == nil {
+			entry.snapshotBytes = info.Size()
+		}
+		s.mediaBytes += entry.snapshotBytes
+		s.index[event.ID] = entry
+	}
+	return events, nil
 }
 
 func (s *eventStore) loadEventsLocked() ([]motionEvent, error) {
@@ -181,85 +232,69 @@ func (s *eventStore) loadEventsLocked() ([]motionEvent, error) {
 func (s *eventStore) Cleanup(now time.Time) ([]int64, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	events, err := s.loadEventsLocked()
-	if err != nil {
-		return nil, err
+	ids := make([]int64, 0, len(s.index))
+	for id := range s.index {
+		ids = append(ids, id)
 	}
-	if len(events) == 0 {
-		return nil, nil
+	sort.Slice(ids, func(i, j int) bool {
+		a, b := s.index[ids[i]].time, s.index[ids[j]].time
+		if a.Equal(b) {
+			return ids[i] < ids[j]
+		}
+		return a.Before(b)
+	})
+	var removed []int64
+	var firstErr error
+	remove := func(id int64) {
+		if err := s.deleteLocked(id); err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
+			return
+		}
+		removed = append(removed, id)
 	}
-	remove := map[int64]bool{}
-	remaining := make([]motionEvent, 0, len(events))
+
+	keepFrom := 0
 	if s.retention > 0 {
 		cutoff := now.Add(-s.retention)
-		for _, event := range events {
-			if event.Time.Before(cutoff) {
-				remove[event.ID] = true
-			} else {
-				remaining = append(remaining, event)
-			}
-		}
-	} else {
-		remaining = append(remaining, events...)
-	}
-	if s.maxEvents > 0 && len(remaining) > s.maxEvents {
-		extra := len(remaining) - s.maxEvents
-		for _, event := range remaining[:extra] {
-			remove[event.ID] = true
-		}
-		remaining = remaining[extra:]
-	}
-	sizeOf := func(event motionEvent) int64 {
-		info, err := os.Stat(s.snapshotPath(event.ID))
-		if err != nil {
-			return 0
-		}
-		return info.Size()
-	}
-	if s.maxMediaBytes > 0 {
-		total := int64(0)
-		for _, event := range remaining {
-			total += sizeOf(event)
-		}
-		keepFrom := 0
-		for total > s.maxMediaBytes && keepFrom < len(remaining) {
-			total -= sizeOf(remaining[keepFrom])
-			remove[remaining[keepFrom].ID] = true
+		for keepFrom < len(ids) && s.index[ids[keepFrom]].time.Before(cutoff) {
 			keepFrom++
 		}
 	}
+	if s.maxEvents > 0 {
+		keepFrom = max(keepFrom, len(ids)-s.maxEvents)
+	}
+	for _, id := range ids[:keepFrom] {
+		remove(id)
+	}
+
+	// Only events with a snapshot free meaningful space; deleting metadata-only
+	// events would lose history without helping a full disk.
+	need := int64(0)
+	if s.maxMediaBytes > 0 {
+		need = s.mediaBytes - s.maxMediaBytes
+	}
 	if s.minFreeBytes > 0 {
 		if free, err := diskFreeBytes(s.dir); err == nil && free < s.minFreeBytes {
-			need := s.minFreeBytes - free
-			for _, event := range remaining {
-				if need <= 0 {
-					break
-				}
-				if remove[event.ID] {
-					continue
-				}
-				size := sizeOf(event)
-				if size == 0 {
-					size = 1
-				}
-				remove[event.ID] = true
-				need -= size
-			}
+			need = max(need, s.minFreeBytes-free)
 			log.Printf("storage: low disk guard active (free=%.1fMB min=%.1fMB)", float64(free)/(1024*1024), float64(s.minFreeBytes)/(1024*1024))
 		}
 	}
-	var removed []int64
-	for id := range remove {
-		_ = os.Remove(s.eventPath(id))
-		_ = os.Remove(s.snapshotPath(id))
-		removed = append(removed, id)
+	for _, id := range ids[keepFrom:] {
+		if need <= 0 {
+			break
+		}
+		if size := s.index[id].snapshotBytes; size > 0 {
+			need -= size
+			remove(id)
+		}
 	}
-	sort.Slice(removed, func(i, j int) bool { return removed[i] < removed[j] })
 	if len(removed) > 0 {
 		log.Printf("storage: cleanup removed %d event(s) (retention=%s maxEvents=%d maxMediaMB=%.1f)",
 			len(removed), s.retention, s.maxEvents, float64(s.maxMediaBytes)/(1024*1024))
 	}
-	return removed, nil
+	return removed, firstErr
 }
 
 func (s *eventStore) UpdateLimits(retention time.Duration, maxEvents int, maxMediaBytes, minFreeBytes int64) {
@@ -282,20 +317,10 @@ func (s *eventStore) UpdateLimits(retention time.Duration, maxEvents int, maxMed
 func (s *eventStore) Stats() eventStoreStats {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	events, _ := s.loadEventsLocked()
-	count := len(events)
-	var mediaBytes int64
-	if snapshotEntries, err := os.ReadDir(s.snapshotsDir); err == nil {
-		for _, entry := range snapshotEntries {
-			if info, err := entry.Info(); err == nil && !entry.IsDir() {
-				mediaBytes += info.Size()
-			}
-		}
-	}
 	free, _ := diskFreeBytes(s.dir)
 	return eventStoreStats{
-		Events:       count,
-		MediaMB:      float64(mediaBytes) / (1024 * 1024),
+		Events:       len(s.index),
+		MediaMB:      float64(s.mediaBytes) / (1024 * 1024),
 		DiskFreeMB:   float64(free) / (1024 * 1024),
 		LowDisk:      s.minFreeBytes > 0 && free > 0 && free < s.minFreeBytes,
 		RetentionH:   int(s.retention / time.Hour),

@@ -32,7 +32,7 @@ type liveOverlay struct {
 	detectorURL string
 	threshold   float64
 	classes     []string
-	client      *http.Client
+	shared      *sharedDetector
 
 	mu           sync.Mutex
 	enabled      bool
@@ -42,9 +42,14 @@ type liveOverlay struct {
 	errors       uint64
 	latest       liveDetection
 	lastLogError string
+	lastViewedAt time.Time
 }
 
-func newLiveOverlay(mgr *liveManager, cfg Config) *liveOverlay {
+// overlayViewTimeout pauses inference once no page asks for the boxes, so a
+// closed or hidden tab cannot keep the model running around the clock.
+const overlayViewTimeout = 10 * time.Second
+
+func newLiveOverlay(mgr *liveManager, cfg Config, shared *sharedDetector) *liveOverlay {
 	threshold := cfg.OverlayPersonThreshold
 	if threshold <= 0 || threshold > 1 {
 		threshold = 0.45
@@ -59,7 +64,7 @@ func newLiveOverlay(mgr *liveManager, cfg Config) *liveOverlay {
 		detectorURL: strings.TrimRight(cfg.DetectorURL, "/"),
 		threshold:   threshold,
 		classes:     classes,
-		client:      &http.Client{Timeout: 8 * time.Second},
+		shared:      shared,
 		latest:      liveDetection{Status: "disabled"},
 	}
 }
@@ -83,6 +88,7 @@ func (o *liveOverlay) Enable() {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	o.enabled = true
+	o.lastViewedAt = time.Now()
 	o.cancel = cancel
 	o.done = make(chan struct{})
 	o.latest = liveDetection{Enabled: true, Running: true, Status: "starting", Inferences: o.inferences, Errors: o.errors}
@@ -90,7 +96,7 @@ func (o *liveOverlay) Enable() {
 	path := o.cfg.MotionStreamPath
 	o.mu.Unlock()
 
-	frames, unsubscribe := o.mgr.subscribe(path)
+	frames, unsubscribe := o.mgr.subscribe(path, time.Second)
 	log.Printf("overlay: live person overlay enabled path=%s", path)
 	go func() {
 		defer close(done)
@@ -138,13 +144,17 @@ func (o *liveOverlay) run(ctx context.Context, frames <-chan []byte, unsubscribe
 			if pending == nil || time.Now().Before(retryAt) {
 				continue
 			}
+			o.mu.Lock()
+			if time.Since(o.lastViewedAt) > overlayViewTimeout {
+				o.mu.Unlock()
+				continue
+			}
 			frame := pending
 			pending = nil
-			o.mu.Lock()
 			threshold := o.threshold
 			classes := append([]string(nil), o.classes...)
 			o.mu.Unlock()
-			result := callPersonDetectorRequest(ctx, o.client, o.detectorURL, frame, nil, threshold, classes)
+			result := o.shared.Detect(ctx, o.detectorURL, frame, threshold, classes, []string{"person"})
 			now := time.Now()
 			o.mu.Lock()
 			detection := liveDetection{
@@ -194,9 +204,11 @@ func (o *liveOverlay) run(ctx context.Context, frames <-chan []byte, unsubscribe
 	}
 }
 
+// Status returns the latest boxes and marks the overlay as being viewed.
 func (o *liveOverlay) Status() liveDetection {
 	o.mu.Lock()
 	defer o.mu.Unlock()
+	o.lastViewedAt = time.Now()
 	if !o.enabled {
 		return liveDetection{Enabled: false, Running: false, Status: "disabled", Inferences: o.inferences, Errors: o.errors}
 	}

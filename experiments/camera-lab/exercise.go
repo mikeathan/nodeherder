@@ -233,6 +233,20 @@ type activeExercise struct {
 	longestHoldMs int64
 }
 
+// holdGrace tolerates brief tracking glitches without ending a hold.
+const holdGrace = time.Second
+
+// breakHold ends the current hold unless it was valid within holdGrace. The gap
+// itself is counted only if the hold resumes in time.
+func (a *activeExercise) breakHold(now time.Time) {
+	if a.holdActive && now.Sub(a.lastHoldAt) <= holdGrace {
+		return
+	}
+	a.holdActive = false
+	a.currentHoldMs = 0
+	a.lastHoldAt = time.Time{}
+}
+
 type exerciseManager struct {
 	cfg         Config
 	pose        *poseGateway
@@ -247,13 +261,7 @@ type exerciseManager struct {
 }
 
 func newExerciseManager(cfg Config, pose *poseGateway) *exerciseManager {
-	fps := cfg.ExerciseFPS
-	if fps < 1 {
-		fps = 4
-	}
-	if fps > 10 {
-		fps = 10
-	}
+	fps := clampPoseFPS(cfg.ExerciseFPS, 8)
 	maxSeconds := cfg.ExerciseMaxSeconds
 	if maxSeconds <= 0 {
 		maxSeconds = 600
@@ -381,7 +389,7 @@ func (m *exerciseManager) Start(exercise string) (exerciseStatus, error) {
 	}
 	m.active = active
 	m.lastStatus = exerciseStatus{}
-	samples, unsubscribe := m.pose.subscribe()
+	samples, unsubscribe := m.pose.subscribe(poseDemand{ActiveFPS: float64(m.fps), QuietFPS: float64(m.fps), Always: true})
 	m.mu.Unlock()
 
 	log.Printf("exercise: session %s started exercise=%s fps=%d", session.ID, exercise, m.fps)
@@ -466,12 +474,19 @@ func (m *exerciseManager) Sessions() []exerciseSession {
 	return result
 }
 
+// UpdateRetention applies a changed retention setting to the next cleanup.
+func (m *exerciseManager) UpdateRetention(hours int) {
+	m.mu.Lock()
+	m.cfg.EventRetentionHours = hours
+	m.mu.Unlock()
+}
+
 func (m *exerciseManager) CleanupSessions() {
+	m.mu.Lock()
 	var cutoff time.Time
 	if m.cfg.EventRetentionHours > 0 {
 		cutoff = time.Now().UTC().Add(-time.Duration(m.cfg.EventRetentionHours) * time.Hour)
 	}
-	m.mu.Lock()
 	var kept []exerciseSession
 	var removeIDs []string
 	for _, session := range m.sessions {
@@ -553,9 +568,7 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 				active.state = "error"
 				active.feedback = feedbackAnalyzeFail
 				active.landmarks = nil
-				active.holdActive = false
-				active.currentHoldMs = 0
-				active.lastHoldAt = time.Time{}
+				active.breakHold(sample.Time)
 				m.mu.Unlock()
 				continue
 			}
@@ -575,9 +588,7 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 				active.state = "no_pose"
 				active.feedback = feedbackPoseLost
 				active.landmarks = nil
-				active.holdActive = false
-				active.currentHoldMs = 0
-				active.lastHoldAt = time.Time{}
+				active.breakHold(sample.Time)
 				m.mu.Unlock()
 				continue
 			}
@@ -593,9 +604,7 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 				if !ok || confidence < 0.35 {
 					active.state = "low_confidence"
 					active.feedback = feedbackLowConf
-					active.holdActive = false
-					active.currentHoldMs = 0
-					active.lastHoldAt = time.Time{}
+					active.breakHold(sample.Time)
 					m.mu.Unlock()
 					continue
 				}
@@ -629,9 +638,7 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 					active.state = "holding"
 					active.feedback = feedbackHoldSteady
 				} else {
-					active.holdActive = false
-					active.currentHoldMs = 0
-					active.lastHoldAt = time.Time{}
+					active.breakHold(sample.Time)
 					active.state = "posture"
 					active.feedback = feedbackPosture
 				}
@@ -657,7 +664,8 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 				m.mu.Unlock()
 				continue
 			}
-			now := time.Now().UTC()
+			// Use capture time: inference latency must not distort rep durations.
+			now := sample.Time.UTC()
 			torsoDeg, torsoValid := 0.0, false
 			if definition.TorsoMaxDeg > 0 {
 				torsoDeg, torsoValid = torsoFormTilt(result.Landmarks, result.ImageWidth, result.ImageHeight)
@@ -723,12 +731,8 @@ func (m *exerciseManager) finish(active *activeExercise, status, errText string)
 	}
 	session.EndTime = &now
 	session.DurationMs = now.Sub(session.StartTime).Milliseconds()
-	if session.MinAngle > 0 {
-		session.MinAngle = round1(session.MinAngle)
-	}
-	if session.MaxAngle > 0 {
-		session.MaxAngle = round1(session.MaxAngle)
-	}
+	session.MinAngle = round1(active.minAngle)
+	session.MaxAngle = round1(active.maxAngle)
 	active.state = "stopped"
 	m.active = nil
 	if session.Mode == "" {
@@ -831,19 +835,14 @@ func (def exerciseDefinition) isGoodPeak(minAngle, maxAngle float64) bool {
 
 // medianAngleFilter suppresses single-frame pose-landmark glitches while keeping
 // the real movement trend. It needs three samples before rep transitions are
-// trusted and replaces implausible jumps relative to the current median with it.
+// trusted. A median of three already rejects one outlier of any size, and two
+// consecutive new values are accepted, so fast movements are followed.
 type medianAngleFilter struct {
 	samples [3]float64
 	count   int
 }
 
 func (f *medianAngleFilter) add(angle float64) float64 {
-	if f.count == len(f.samples) {
-		median := medianOfThree(f.samples[0], f.samples[1], f.samples[2])
-		if math.Abs(angle-median) > 60 {
-			angle = median
-		}
-	}
 	if f.count < len(f.samples) {
 		f.samples[f.count] = angle
 		f.count++
@@ -879,6 +878,10 @@ func medianOfThree(a, b, c float64) float64 {
 	return b
 }
 
+// repTrackerMaxGap restarts smoothing after tracking was lost, so angles from
+// before and after the gap are never blended or counted as one rep.
+const repTrackerMaxGap = 1500 * time.Millisecond
+
 // repTracker owns the rep state machine so smoothing, minimum rep duration and
 // form-quality judgment can be tested without the camera or pose HTTP sidecar.
 type repTracker struct {
@@ -893,6 +896,7 @@ type repTracker struct {
 	spread         medianAngleFilter
 	torsoBadStreak int
 	repTorsoFlag   bool
+	lastSampleAt   time.Time
 }
 
 type repUpdate struct {
@@ -910,6 +914,10 @@ func newRepTracker(def exerciseDefinition) *repTracker {
 }
 
 func (t *repTracker) update(rawAngle, rawExtra, confidence, torsoDeg float64, torsoValid bool, now time.Time) repUpdate {
+	if !t.lastSampleAt.IsZero() && now.Sub(t.lastSampleAt) > repTrackerMaxGap {
+		*t = *newRepTracker(t.def)
+	}
+	t.lastSampleAt = now
 	angle := t.angles.add(rawAngle)
 	extra := rawExtra
 	if t.def.JointAngle == "jumping_jack" {

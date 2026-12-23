@@ -51,7 +51,7 @@ func TestEventPersistenceRetentionAndDelete(t *testing.T) {
 		MotionWindowFrames:   4,
 		EventPersonThreshold: 0.40,
 	}
-	detector := newMotionDetector(cfg)
+	detector := newTestMotionDetector(cfg)
 	frame := encodeTestJPEG(t, func(x, y int) color.RGBA { return color.RGBA{100, 100, 100, 255} })
 	now := time.Now()
 
@@ -80,7 +80,7 @@ func TestEventPersistenceRetentionAndDelete(t *testing.T) {
 	}
 
 	// Reopen from disk: events and snapshots survive restart.
-	reloaded := newMotionDetector(cfg)
+	reloaded := newTestMotionDetector(cfg)
 	reloadedEvents := reloaded.Events()
 	if len(reloadedEvents) != 2 || reloadedEvents[0].ID != 3 {
 		t.Fatalf("unexpected reloaded events: %+v", reloadedEvents)
@@ -109,7 +109,7 @@ func TestEventPersistenceRetentionAndDelete(t *testing.T) {
 	if removed := reloaded.ClearEvents(); removed != 1 {
 		t.Fatalf("expected 1 cleared event, got %d", removed)
 	}
-	empty := newMotionDetector(cfg)
+	empty := newTestMotionDetector(cfg)
 	if len(empty.Events()) != 0 {
 		t.Fatalf("expected no events after clear, got %d", len(empty.Events()))
 	}
@@ -127,7 +127,7 @@ func TestEventPersistenceWithoutSnapshotsByDefault(t *testing.T) {
 		MotionWindowFrames:   4,
 		EventPersonThreshold: 0.40,
 	}
-	detector := newMotionDetector(cfg)
+	detector := newTestMotionDetector(cfg)
 	frame := encodeTestJPEG(t, func(x, y int) color.RGBA { return color.RGBA{100, 100, 100, 255} })
 	id, _ := detector.recordEventWithSource(frame, 0.05, time.Now(), 320, 180, "motion")
 	events := detector.Events()
@@ -142,5 +142,32 @@ func TestEventPersistenceWithoutSnapshotsByDefault(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "events", "1.json")); err != nil {
 		t.Fatalf("event metadata should be persisted: %v", err)
+	}
+}
+
+func TestCleanupUsesIndexAndSparesMetadataOnLowDisk(t *testing.T) {
+	now := time.Now().UTC()
+	// An unreachable free-space target keeps the low-disk guard active.
+	store, err := newEventStore(t.TempDir(), 72*time.Hour, 10, 100*1024*1024, 1<<62)
+	if err != nil {
+		t.Fatalf("new store: %v", err)
+	}
+	for id := int64(1); id <= 3; id++ {
+		if err := store.SaveEvent(motionEvent{ID: id, Time: now.Add(time.Duration(id) * time.Second)}); err != nil {
+			t.Fatalf("save event: %v", err)
+		}
+	}
+	if err := store.SaveSnapshot(2, make([]byte, 1024)); err != nil {
+		t.Fatalf("save snapshot: %v", err)
+	}
+	if stats := store.Stats(); stats.Events != 3 || stats.MediaMB != 1.0/1024 || !stats.LowDisk {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+	removed, err := store.Cleanup(now)
+	if err != nil || len(removed) != 1 || removed[0] != 2 {
+		t.Fatalf("only the event with a snapshot frees space, removed=%v err=%v", removed, err)
+	}
+	if stats := store.Stats(); stats.Events != 2 || stats.MediaMB != 0 {
+		t.Fatalf("index was not updated: %+v", stats)
 	}
 }

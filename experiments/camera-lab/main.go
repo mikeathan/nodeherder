@@ -78,14 +78,16 @@ func newApp(cfg Config) *App {
 		cfg:     cfg,
 		onvif:   newONVIFClient(cfg.User, cfg.Password),
 		live:    newLiveManager(cfg),
-		motion:  newMotionDetector(cfg),
 		metrics: newMetricsTracker(),
 		snapURI: map[string]snapshotEntry{},
 	}
-	app.overlay = newLiveOverlay(app.live, cfg)
-	app.pose = newPoseGateway(cfg, app.live)
+	activity := newSceneActivity()
+	shared := newSharedDetector()
+	app.motion = newMotionDetector(cfg, app.live, activity, shared)
+	app.overlay = newLiveOverlay(app.live, cfg, shared)
+	app.pose = newPoseGateway(cfg, app.live, activity)
 	app.exercise = newExerciseManager(cfg, app.pose)
-	app.insights = newInsightManager(cfg, app.live, app.pose)
+	app.insights = newInsightManager(cfg, app.live, app.pose, activity, shared)
 	target, err := url.Parse(cfg.RestreamerURL)
 	if err != nil {
 		app.restreamerProxy = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -251,14 +253,18 @@ func (a *App) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	token := r.URL.Query().Get("profile")
-	entry, err := a.resolveSnapshotEntry(token)
-	if err != nil {
-		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
-		return
+	cfg := a.configSnapshot()
+	entry := snapshotEntry{streamPath: cfg.MotionStreamPath, encoding: "JPEG"}
+	if token != "" || entry.streamPath == "" {
+		var err error
+		if entry, err = a.resolveSnapshotEntry(token); err != nil {
+			writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+			return
+		}
 	}
 	var data []byte
 	var contentType string
-	cfg := a.configSnapshot()
+	var err error
 	if entry.snapshotURI != "" {
 		data, contentType, err = fetchSnapshot(a.onvif, entry.snapshotURI)
 	} else {
@@ -274,7 +280,8 @@ func (a *App) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err == nil && len(cfg.IgnoreRegions) > 0 {
-		data = applyPrivacyMasks(data, cfg.IgnoreRegions)
+		data, err = applyPrivacyMasks(data, cfg.IgnoreRegions)
+		contentType = "image/jpeg"
 	}
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
@@ -330,7 +337,7 @@ func (a *App) handleStreamMJPEG(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	frames, unsubscribe := a.live.subscribe(path)
+	frames, unsubscribe := a.live.subscribe(path, 0)
 	defer unsubscribe()
 
 	w.Header().Set("Content-Type", "multipart/x-mixed-replace; boundary=frame")
@@ -391,10 +398,15 @@ func (a *App) handleEvents(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"status": a.motion.Status(),
-		"events": a.motion.Events(),
-	})
+	status := a.motion.Status()
+	// Pollers send the revision they already show and get only the status back
+	// while it is current. The start time tells restarts apart.
+	revision := fmt.Sprintf("%d-%d", a.metrics.started.UnixMilli(), status.Revision)
+	response := map[string]any{"status": status, "revision": revision}
+	if r.URL.Query().Get("revision") != revision {
+		response["events"] = a.motion.Events()
+	}
+	writeJSON(w, http.StatusOK, response)
 }
 
 func (a *App) handleLogs(w http.ResponseWriter, r *http.Request) {
@@ -464,8 +476,10 @@ func (a *App) handleEventManual(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	if len(cfg.IgnoreRegions) > 0 {
-		frame = applyPrivacyMasks(frame, cfg.IgnoreRegions)
+	frame, err = applyPrivacyMasks(frame, cfg.IgnoreRegions)
+	if err != nil {
+		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
+		return
 	}
 	eventID, detectorEnabled := a.motion.recordEventWithSource(frame, 0, time.Now(), width, height, "manual")
 	if detectorEnabled {
@@ -521,6 +535,11 @@ func (a *App) handleStreamStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 func (a *App) resolveJPEGPath(token string) (string, error) {
+	// The analyzers' stream is always JPEG, so previews without a profile share
+	// that session instead of probing ONVIF on every request.
+	if path := a.configSnapshot().MotionStreamPath; token == "" && path != "" {
+		return path, nil
+	}
 	if _, err := a.resolveSnapshotEntry(token); err != nil {
 		return "", err
 	}
@@ -574,8 +593,8 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 func main() {
 	setupLogCapture()
 	cfg := loadConfig()
-	if len(os.Args) > 1 && os.Args[1] == "encrypt" {
-		if err := runEncryptCommand(cfg); err != nil {
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		if err := runSetup(cfg, bufio.NewReader(os.Stdin)); err != nil {
 			log.Fatal(err)
 		}
 		return
@@ -586,8 +605,8 @@ func main() {
 			action = os.Args[2]
 		}
 		if action == "" || action == "up" || action == "start" || action == "logs" {
-			if err := loadCredentials(&cfg); err != nil {
-				log.Fatalf("load credentials: %v", err)
+			if err := loadCredentials(&cfg, action != "logs"); err != nil {
+				log.Fatal(err)
 			}
 		}
 		if err := runRestreamerCommand(cfg, action); err != nil {
@@ -595,7 +614,7 @@ func main() {
 		}
 		return
 	}
-	if err := loadCredentials(&cfg); err != nil {
+	if err := loadCredentials(&cfg, true); err != nil {
 		log.Fatal(err)
 	}
 	if settings, ok, err := loadSettingsFile(cfg.SettingsFile, settingsFromConfig(cfg)); err != nil {
@@ -603,12 +622,6 @@ func main() {
 	} else if ok {
 		applySettingsToConfig(&cfg, settings)
 		log.Printf("settings: loaded %s", cfg.SettingsFile)
-	}
-	if !isLoopbackListen(cfg.ListenAddr) && !cfg.hasWebAuth() {
-		log.Fatal("refusing to listen on a non-loopback address without web login credentials; run 'go run . encrypt' to set web login")
-	}
-	if !cfg.hasWebAuth() {
-		log.Printf("warning: web login disabled; listener is loopback-only")
 	}
 	app := newApp(cfg)
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -657,24 +670,36 @@ func main() {
 	}
 }
 
+// resumeWithStack starts analysis when the stack is already up. After a host
+// reboot the containers may start later than the app, so it retries for a while.
+func (a *App) resumeWithStack(ctx context.Context) {
+	for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); {
+		if a.motion.Status().Running {
+			return
+		}
+		status := a.stackStatus()
+		if status.Restreamer.Reachable && status.Detector.Reachable {
+			if err := a.motion.Start(); err != nil {
+				log.Printf("startup: could not resume motion detection: %s", err.Error())
+			} else {
+				log.Printf("startup: resumed motion detection with already-running stack")
+			}
+			a.insights.Start()
+			return
+		}
+		if !sleepContext(ctx, 10*time.Second) {
+			return
+		}
+	}
+}
+
 func (a *App) startBackground(ctx context.Context) {
 	interval := time.Duration(a.configSnapshot().EventCleanupIntervalMin) * time.Minute
 	if interval <= 0 {
 		interval = 10 * time.Minute
 	}
 	go func() {
-		// Resume motion detection if the stack is already running when the app starts.
-		status := a.stackStatus()
-		if status.Restreamer.Reachable && status.Detector.Reachable {
-			if !a.motion.Status().Running {
-				if err := a.motion.Start(); err != nil {
-					log.Printf("startup: could not resume motion detection: %s", err.Error())
-				} else {
-					log.Printf("startup: resumed motion detection with already-running stack")
-				}
-			}
-			a.insights.Start()
-		}
+		a.resumeWithStack(ctx)
 		ticker := time.NewTicker(interval)
 		defer ticker.Stop()
 		for {
@@ -705,58 +730,6 @@ func (a *App) shutdown(cfg Config) {
 			log.Printf("shutdown: vision stack stopped")
 		}
 	}
-}
-
-func loadCredentials(cfg *Config) error {
-	envHasPlaintext := cfg.hasCredentials()
-	if path := credentialsPath(); fileExists(path) {
-		creds, err := readEncryptedCredentials(path)
-		if err != nil {
-			return fmt.Errorf("load encrypted credentials: %w", err)
-		}
-		cfg.User, cfg.Password = creds.User, creds.Password
-		cfg.WebUser, cfg.WebPassword = creds.WebUser, creds.WebPassword
-		registerSecrets(creds.User, creds.Password)
-		registerSecrets(creds.WebUser, creds.WebPassword)
-		if envHasPlaintext || dotEnvHasPlaintextCredentials() {
-			log.Printf("warning: plaintext CAMERA_USER/CAMERA_PASSWORD still present in environment/.env; remove it now that encrypted credentials exist")
-		}
-		return nil
-	}
-	if cfg.hasCredentials() {
-		if !plaintextAllowed() {
-			return errors.New("plaintext CAMERA_USER/CAMERA_PASSWORD is disabled; run 'go run . encrypt', remove the plaintext values, or set CAMERA_ALLOW_PLAINTEXT=1 for a temporary run")
-		}
-		registerSecrets(cfg.User, cfg.Password)
-		log.Printf("warning: using plaintext CAMERA_USER/CAMERA_PASSWORD; run 'go run . encrypt' to store credentials encrypted")
-		if info, err := os.Stat(".env"); err == nil && info.Mode().Perm()&0o077 != 0 {
-			log.Printf("warning: .env is readable by group/others (mode %o); run chmod 600 .env", info.Mode().Perm())
-		}
-	}
-	registerSecrets(cfg.User, cfg.Password)
-	return nil
-}
-
-func dotEnvHasPlaintextCredentials() bool {
-	f, err := os.Open(".env")
-	if err != nil {
-		return false
-	}
-	defer f.Close()
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		line := strings.TrimSpace(scanner.Text())
-		key, value, ok := strings.Cut(line, "=")
-		if !ok || strings.HasPrefix(key, "#") {
-			continue
-		}
-		key = strings.TrimSpace(key)
-		value = strings.Trim(strings.TrimSpace(value), `"'`)
-		if (key == "CAMERA_USER" || key == "CAMERA_PASSWORD") && value != "" {
-			return true
-		}
-	}
-	return false
 }
 
 func fileExists(path string) bool {

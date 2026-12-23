@@ -50,7 +50,9 @@ type metricsTracker struct {
 }
 
 func newMetricsTracker() *metricsTracker {
-	return &metricsTracker{started: time.Now()}
+	now := time.Now()
+	// Counting from the start makes the first reading an average, not zero.
+	return &metricsTracker{started: now, prevTime: now}
 }
 
 func (m *metricsTracker) sample() appMetrics {
@@ -62,7 +64,7 @@ func (m *metricsTracker) sample() appMetrics {
 	rssMB := 0.0
 	if data, err := readProcSelfStatm(); err == nil && len(data) >= 2 {
 		if pages, err := strconv.Atoi(data[1]); err == nil {
-			rssMB = float64(pages*4096) / (1024 * 1024)
+			rssMB = float64(pages*os.Getpagesize()) / (1024 * 1024)
 		}
 	}
 	now := time.Now()
@@ -104,7 +106,7 @@ func (a *App) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	// tabs can poll at once; cache for a short window and serialize collection.
 	a.metricsMu.Lock()
 	defer a.metricsMu.Unlock()
-	if !a.metricsCacheAt.IsZero() && time.Since(a.metricsCacheAt) < 3*time.Second {
+	if !a.metricsCacheAt.IsZero() && time.Since(a.metricsCacheAt) < 10*time.Second {
 		writeJSON(w, http.StatusOK, a.metricsCache)
 		return
 	}

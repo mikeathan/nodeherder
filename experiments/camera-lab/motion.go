@@ -1,30 +1,28 @@
 package main
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"image"
-	"image/color"
-	"image/draw"
-	"image/jpeg"
-	"io"
 	"log"
 	"net/http"
-	"os"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
-	"syscall"
 	"time"
 )
 
 const (
-	motionGridWidth  = 64
-	motionGridHeight = 36
+	// motionFrameTimeout reports a stalled camera when no frame arrives.
+	motionFrameTimeout = 10 * time.Second
+	// maxEventDuration splits very long activity into separate events.
+	maxEventDuration = 5 * time.Minute
+	// Continuing events are re-examined at a slowing rate, so someone who stays
+	// in view costs about one inference per minute.
+	minRecheckInterval = 10 * time.Second
+	maxRecheckInterval = time.Minute
+	// maxGatingInterval is the slowest motion sampling that may gate insights.
+	maxGatingInterval = 2 * time.Second
 )
 
 type motionEvent struct {
@@ -35,6 +33,7 @@ type motionEvent struct {
 	Type          string       `json:"type,omitempty"`
 	Source        string       `json:"source,omitempty"`
 	Time          time.Time    `json:"time"`
+	EndTime       *time.Time   `json:"endTime,omitempty"`
 	Score         float64      `json:"score"`
 	Width         int          `json:"width,omitempty"`
 	Height        int          `json:"height,omitempty"`
@@ -82,6 +81,7 @@ type motionStatus struct {
 	StreamPath         string     `json:"streamPath"`
 	IntervalMs         int        `json:"intervalMs"`
 	Threshold          float64    `json:"threshold"`
+	Revision           uint64     `json:"revision"`
 	PixelDelta         int        `json:"pixelDelta"`
 	CooldownSeconds    int        `json:"cooldownSeconds"`
 	Samples            uint64     `json:"samples"`
@@ -90,8 +90,6 @@ type motionStatus struct {
 	LastScore          float64    `json:"lastScore"`
 	LastSampleAt       *time.Time `json:"lastSampleAt,omitempty"`
 	LastEventAt        *time.Time `json:"lastEventAt,omitempty"`
-	CPUPercent         float64    `json:"cpuPercent"`
-	RSSMB              float64    `json:"rssMB"`
 	Goroutines         int        `json:"goroutines"`
 	DetectorDropped    uint64     `json:"detectorDropped"`
 	DetectorErrors     uint64     `json:"detectorErrors"`
@@ -111,6 +109,9 @@ type motionStatus struct {
 
 type motionDetector struct {
 	cfg            Config
+	live           *liveManager
+	activity       *sceneActivity
+	shared         *sharedDetector
 	detectorURL    string
 	detectorClient *http.Client
 	detectQueue    chan struct{}
@@ -127,14 +128,10 @@ type motionDetector struct {
 	lastScore          float64
 	lastSampleAt       time.Time
 	lastEventAt        time.Time
-	prevGrid           []uint8
+	revision           uint64 // changes whenever the event list changes
 	events             []*savedMotionEvent
 	byID               map[int64]*savedMotionEvent
 	nextID             int64
-	cpuPercent         float64
-	rssMB              float64
-	prevCPUTotal       float64
-	prevCPUTime        time.Time
 	detectorDropped    uint64
 	detectorErrors     uint64
 	detectorInferences uint64
@@ -142,7 +139,7 @@ type motionDetector struct {
 	detectorLastMs     float64
 }
 
-func newMotionDetector(cfg Config) *motionDetector {
+func newMotionDetector(cfg Config, live *liveManager, activity *sceneActivity, shared *sharedDetector) *motionDetector {
 	if cfg.MotionIntervalMs < 250 {
 		cfg.MotionIntervalMs = 250
 	}
@@ -181,6 +178,9 @@ func newMotionDetector(cfg Config) *motionDetector {
 	}
 	detector := &motionDetector{
 		cfg:            cfg,
+		live:           live,
+		activity:       activity,
+		shared:         shared,
 		detectorURL:    strings.TrimRight(cfg.DetectorURL, "/"),
 		detectorClient: &http.Client{Timeout: 8 * time.Second},
 		detectQueue:    make(chan struct{}, 1),
@@ -249,9 +249,6 @@ func (d *motionDetector) Start() error {
 	d.done = make(chan struct{})
 	d.state = "starting"
 	d.errText = ""
-	d.prevGrid = nil
-	d.prevCPUTotal = 0
-	d.prevCPUTime = time.Time{}
 	done := d.done
 	interval := d.cfg.MotionIntervalMs
 	threshold := d.cfg.MotionThreshold
@@ -284,154 +281,213 @@ func (d *motionDetector) Stop() {
 }
 
 func (d *motionDetector) run(ctx context.Context) {
-	// Clear prevGrid at start; first sample establishes the baseline.
-	var burstEventID int64
-	var burstRemaining int
-	var burstUntil time.Time
-	var burstBox *[4]float64
 	d.mu.Lock()
 	cfg := d.cfg
 	d.mu.Unlock()
-	windowFrames := cfg.MotionWindowFrames
-	history := make([][]uint8, 0, windowFrames+1)
-	var errorBackoff time.Duration
 	interval := time.Duration(cfg.MotionIntervalMs) * time.Millisecond
+	frames, unsubscribe := d.live.subscribe(cfg.MotionStreamPath, interval)
+	defer unsubscribe()
+	sampler := newMotionSampler(d, cfg)
+	timeout := max(motionFrameTimeout, 3*interval)
+	stalled := time.NewTimer(timeout)
+	defer stalled.Stop()
+loop:
 	for {
-		if ctx.Err() != nil {
-			break
-		}
-		started := time.Now()
-		frame, err := fetchRTSPJPEGContext(ctx, cfg, cfg.MotionStreamPath)
-		if err != nil {
-			if ctx.Err() != nil {
-				break
+		select {
+		case <-ctx.Done():
+			break loop
+		case <-stalled.C:
+			message := d.live.status(cfg.MotionStreamPath).Error
+			if message == "" {
+				message = "camera frames unavailable"
 			}
-			d.recordError(err)
-			if errorBackoff == 0 {
-				errorBackoff = interval * 2
-			} else {
-				errorBackoff *= 2
-				if errorBackoff > 15*time.Second {
-					errorBackoff = 15 * time.Second
-				}
+			d.recordError(errors.New(message))
+			sampler.resetBaseline()
+			stalled.Reset(timeout)
+		case frame := <-frames:
+			stalled.Reset(timeout)
+			now := time.Now()
+			if err := sampler.sample(frame, now); err != nil {
+				d.recordError(err)
 			}
-			wait := interval
-			if errorBackoff > wait {
-				wait = errorBackoff
-			}
-			if !sleepContext(ctx, wait) {
-				break
-			}
-			continue
-		}
-		grid, width, height, err := gridFromJPEG(frame)
-		if err != nil {
-			if ctx.Err() != nil {
-				break
-			}
-			d.recordError(err)
-			if errorBackoff == 0 {
-				errorBackoff = interval * 2
-			} else {
-				errorBackoff *= 2
-				if errorBackoff > 15*time.Second {
-					errorBackoff = 15 * time.Second
-				}
-			}
-			if !sleepContext(ctx, interval) {
-				break
-			}
-			continue
-		}
-		errorBackoff = 0
-		now := time.Now()
-		instantScore := 0.0
-		var instantBox *[4]float64
-		hasBaseline := len(d.prevGrid) == len(grid)
-		if hasBaseline {
-			instantScore, instantBox = gridDiffWithBoxMasked(d.prevGrid, grid, cfg.MotionPixelDelta, cfg.IgnoreRegions)
-		}
-		windowScore := 0.0
-		var windowBox *[4]float64
-		if len(history) >= windowFrames {
-			windowScore, windowBox = gridDiffWithBoxMasked(history[0], grid, cfg.MotionPixelDelta, cfg.IgnoreRegions)
-		}
-		score, eventBBox := instantScore, instantBox
-		if windowScore > score {
-			score, eventBBox = windowScore, windowBox
-		}
-		history = append(history, grid)
-		if len(history) > windowFrames {
-			history = history[1:]
-		}
-		d.mu.Lock()
-		d.prevGrid = grid
-		d.mu.Unlock()
-
-		d.recordSample(score, now)
-		d.mu.Lock()
-		cooldown := time.Duration(cfg.MotionCooldownSeconds) * time.Second
-		lastEvent := d.lastEventAt
-		d.mu.Unlock()
-		if hasBaseline && score >= cfg.MotionThreshold && (lastEvent.IsZero() || now.Sub(lastEvent) >= cooldown) {
-			eventFrame := frame
-			if len(cfg.IgnoreRegions) > 0 {
-				eventFrame = applyPrivacyMasks(frame, cfg.IgnoreRegions)
-			}
-			if eventID, ok := d.recordEvent(eventFrame, score, now, width, height); ok {
-				log.Printf("motion: event id=%d detail instant=%.3f window=%.3f windowFrames=%d", eventID, instantScore, windowScore, windowFrames)
-				d.schedulePersonDetection(eventID, append([]byte(nil), eventFrame...), eventBBox, false)
-				if cfg.MotionBurstFrames > 1 {
-					burstEventID = eventID
-					burstRemaining = cfg.MotionBurstFrames - 1
-					burstUntil = now.Add(time.Duration(cfg.MotionBurstWindowMs) * time.Millisecond)
-					burstBox = eventBBox
-				}
-			}
-		} else if burstEventID != 0 && burstRemaining > 0 && now.Before(burstUntil) {
-			if d.eventDetected(burstEventID) {
-				burstEventID = 0
-				burstRemaining = 0
-				burstBox = nil
-			} else {
-				eventFrame := frame
-				if len(cfg.IgnoreRegions) > 0 {
-					eventFrame = applyPrivacyMasks(frame, cfg.IgnoreRegions)
-				}
-				d.schedulePersonDetection(burstEventID, append([]byte(nil), eventFrame...), burstBox, true)
-				burstRemaining--
-				if burstRemaining == 0 {
-					burstEventID = 0
-					burstBox = nil
-				}
-			}
-		} else if burstEventID != 0 && !now.Before(burstUntil) {
-			burstEventID = 0
-			burstRemaining = 0
-			burstBox = nil
-		}
-		d.updateProcStats(now)
-
-		wait := interval - time.Since(started)
-		if wait < 100*time.Millisecond {
-			wait = 100 * time.Millisecond
-		}
-		if !sleepContext(ctx, wait) {
-			break
 		}
 	}
+	sampler.finishEvent()
+
 	d.mu.Lock()
 	d.running = false
 	d.cancel = nil
 	d.state = "stopped"
 	d.errText = ""
-	if !d.lastSampleAt.IsZero() {
-		d.state = "stopped"
-	}
 	samples := d.samples
 	events := d.eventCount
 	d.mu.Unlock()
 	log.Printf("motion: detection stopped samples=%d events=%d", samples, events)
+}
+
+// motionSampler turns frames into events. Ongoing motion extends the open event
+// instead of creating a new one per cooldown. It is owned by the run goroutine.
+type motionSampler struct {
+	detector *motionDetector
+	cfg      Config
+	comparer *gridComparer
+	history  [][]uint8 // oldest first, at most MotionWindowFrames
+
+	eventID        int64 // zero when no event is open
+	startedAt      time.Time
+	lastMotionAt   time.Time
+	box            *[4]float64
+	burstRemaining int
+	burstUntil     time.Time
+	recheckAt      time.Time
+	recheckEvery   time.Duration
+}
+
+func newMotionSampler(d *motionDetector, cfg Config) *motionSampler {
+	return &motionSampler{detector: d, cfg: cfg, comparer: newGridComparer(cfg.IgnoreRegions)}
+}
+
+func (s *motionSampler) resetBaseline() { s.history = s.history[:0] }
+
+func (s *motionSampler) sample(frame []byte, now time.Time) error {
+	grid, width, height, err := gridFromJPEG(frame)
+	if err != nil {
+		return err
+	}
+	diff := s.compareWithHistory(grid)
+	s.detector.recordSample(diff.Score, now)
+	interval := time.Duration(s.cfg.MotionIntervalMs) * time.Millisecond
+	if interval <= maxGatingInterval {
+		s.detector.activity.Observe(now, diff.Stirring || diff.SceneChange, 3*interval+time.Second)
+	}
+
+	if s.eventID != 0 && !s.detector.eventExists(s.eventID) {
+		// Deleted by the user or by cleanup; ongoing motion needs a new event.
+		s.eventID = 0
+	}
+	moving := diff.triggers(s.cfg.MotionThreshold, s.cfg.MotionMinBlobCells)
+	quietGap := max(time.Duration(s.cfg.MotionCooldownSeconds)*time.Second, 3*time.Second)
+	if s.eventID != 0 && (now.Sub(s.lastMotionAt) > quietGap || now.Sub(s.startedAt) > maxEventDuration) {
+		s.finishEvent()
+	}
+	if moving {
+		s.lastMotionAt = now
+		s.box = diff.Box
+	}
+	switch {
+	case s.eventID == 0:
+		if !moving || !s.detector.cooldownElapsed(now) {
+			return nil
+		}
+		return s.startEvent(frame, diff, now, width, height)
+	case s.burstRemaining > 0 && now.Before(s.burstUntil):
+		s.burstRemaining--
+		if s.detector.eventDetected(s.eventID) {
+			s.burstRemaining = 0
+			return nil
+		}
+		return s.detectAgain(frame)
+	case moving && !now.Before(s.recheckAt):
+		s.recheckEvery = min(2*s.recheckEvery, maxRecheckInterval)
+		s.recheckAt = now.Add(s.recheckEvery)
+		return s.detectAgain(frame)
+	}
+	return nil
+}
+
+// compareWithHistory uses both the previous sample and the oldest one in the
+// window; the latter catches slow motion such as sitting down.
+func (s *motionSampler) compareWithHistory(grid []uint8) motionDiff {
+	var diff motionDiff
+	if count := len(s.history); count > 0 {
+		diff = s.comparer.compare(s.history[count-1], grid, s.cfg.MotionPixelDelta)
+		if count >= s.cfg.MotionWindowFrames && count > 1 && !diff.SceneChange {
+			if window := s.comparer.compare(s.history[0], grid, s.cfg.MotionPixelDelta); window.Score > diff.Score {
+				window.Stirring = window.Stirring || diff.Stirring
+				diff = window
+			}
+		}
+	}
+	if diff.SceneChange {
+		s.resetBaseline()
+	}
+	if len(s.history) >= s.cfg.MotionWindowFrames {
+		copy(s.history, s.history[1:])
+		s.history = s.history[:len(s.history)-1]
+	}
+	s.history = append(s.history, grid)
+	return diff
+}
+
+func (s *motionSampler) startEvent(frame []byte, diff motionDiff, now time.Time, width, height int) error {
+	masked, err := applyPrivacyMasks(frame, s.cfg.IgnoreRegions)
+	if err != nil {
+		return err
+	}
+	eventID, detectorEnabled := s.detector.recordEvent(masked, diff.Score, now, width, height)
+	s.eventID, s.startedAt = eventID, now
+	s.burstRemaining = 0
+	s.recheckEvery = max(time.Duration(s.cfg.MotionCooldownSeconds)*time.Second, minRecheckInterval)
+	s.recheckAt = now.Add(s.recheckEvery)
+	if detectorEnabled {
+		s.detector.schedulePersonDetection(eventID, masked, s.box, false)
+		s.burstRemaining = s.cfg.MotionBurstFrames - 1
+		s.burstUntil = now.Add(time.Duration(s.cfg.MotionBurstWindowMs) * time.Millisecond)
+	}
+	return nil
+}
+
+func (s *motionSampler) detectAgain(frame []byte) error {
+	masked, err := applyPrivacyMasks(frame, s.cfg.IgnoreRegions)
+	if err != nil {
+		return err
+	}
+	s.detector.schedulePersonDetection(s.eventID, masked, s.box, true)
+	return nil
+}
+
+func (s *motionSampler) finishEvent() {
+	if s.eventID == 0 {
+		return
+	}
+	s.detector.finishEvent(s.eventID, s.lastMotionAt)
+	s.eventID = 0
+	s.burstRemaining = 0
+}
+
+func (d *motionDetector) cooldownElapsed(now time.Time) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.lastEventAt.IsZero() || now.Sub(d.lastEventAt) >= time.Duration(d.cfg.MotionCooldownSeconds)*time.Second
+}
+
+func (d *motionDetector) eventExists(eventID int64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	_, ok := d.byID[eventID]
+	return ok
+}
+
+// finishEvent stores when the motion ended. Events deleted meanwhile are ignored.
+func (d *motionDetector) finishEvent(eventID int64, endedAt time.Time) {
+	d.mu.Lock()
+	saved, ok := d.byID[eventID]
+	if !ok {
+		d.mu.Unlock()
+		return
+	}
+	ended := endedAt.UTC()
+	saved.event.EndTime = &ended
+	d.revision++
+	event := saved.event
+	store := d.store
+	d.mu.Unlock()
+	if store == nil {
+		return
+	}
+	if err := store.SaveEvent(event); err != nil {
+		log.Printf("storage: finish event id=%d failed: %s", eventID, err.Error())
+	}
 }
 
 func (d *motionDetector) recordSample(score float64, now time.Time) {
@@ -502,7 +558,11 @@ func (d *motionDetector) recordEventWithSource(frame []byte, score float64, now 
 		}
 	}
 	d.eventCount++
-	d.lastEventAt = now
+	d.revision++
+	if source == "motion" {
+		// A manual capture must not suppress motion events during the cooldown.
+		d.lastEventAt = now
+	}
 	eventID := event.ID
 	detectorEnabled := d.detectorURL != ""
 	store := d.store
@@ -532,6 +592,7 @@ func (d *motionDetector) DeleteEvent(id int64) bool {
 	_, exists := d.byID[id]
 	delete(d.byID, id)
 	if exists {
+		d.revision++
 		kept := d.events[:0]
 		for _, saved := range d.events {
 			if saved.event.ID != id {
@@ -553,6 +614,7 @@ func (d *motionDetector) DeleteEvent(id int64) bool {
 func (d *motionDetector) ClearEvents() int {
 	d.mu.Lock()
 	count := len(d.events)
+	d.revision++
 	d.events = []*savedMotionEvent{}
 	d.byID = map[int64]*savedMotionEvent{}
 	store := d.store
@@ -621,6 +683,7 @@ func (d *motionDetector) removeEvents(ids []int64) {
 	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
+	d.revision++
 	for _, id := range ids {
 		delete(d.byID, id)
 	}
@@ -645,6 +708,7 @@ func (d *motionDetector) schedulePersonDetection(eventID int64, image []byte, bb
 		d.detectorDropped++
 		if saved, ok := d.byID[eventID]; ok && !saved.event.Person.Detected && !followUp {
 			saved.event.Person = personResult{Status: "dropped", Error: "detector busy"}
+			d.revision++
 		}
 		d.mu.Unlock()
 		log.Printf("detector: event id=%d dropped (detector busy) followUp=%v", eventID, followUp)
@@ -663,8 +727,13 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 	threshold := d.cfg.EventPersonThreshold
 	classes := append([]string(nil), d.cfg.DetectorClasses...)
 	detectorURL := d.detectorURL
+	masked := len(d.cfg.IgnoreRegions) > 0
 	d.mu.Unlock()
 	result := callPersonDetectorWithROI(d.detectorClient, detectorURL, image, bbox, threshold, classes)
+	if !masked {
+		// Masked frames hide areas that presence and live boxes still cover.
+		d.shared.Store(time.Now(), result, threshold, classes)
+	}
 	raw := result
 	logPrefix := fmt.Sprintf("detector: event id=%d", eventID)
 	if bbox != nil {
@@ -677,54 +746,33 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 		return
 	}
 	previous := saved.event.Person
-	attempts := previous.Attempts + 1
-	topScore := previous.TopScore
+	merged, betterView := mergeDetections(previous, result)
+	attempts, topScore := merged.Attempts, merged.TopScore
 	snapshotChanged := false
 	storeSnapshots := d.cfg.StoreEventSnapshots
 	if result.Status == "done" {
 		d.detectorInferences++
 		d.detectorLastMs = result.InferenceMs
-		if result.TopScore > topScore {
-			topScore = result.TopScore
-		}
-		if result.Detected && (!previous.Detected || result.Confidence >= previous.Confidence) {
-			if !previous.Detected {
-				d.detectorPersonHits++
-			}
-			saved.event.Width = result.ImageWidth
-			saved.event.Height = result.ImageHeight
-			if storeSnapshots {
-				saved.event.SnapshotBytes = len(image)
-				if d.store == nil {
-					saved.snapshot = append([]byte(nil), image...)
-				} else {
-					snapshotChanged = true
-				}
-			}
-			result.Attempts = attempts
-			result.TopScore = topScore
-			saved.event.Person = result
-		} else if previous.Detected {
-			previous.Attempts = attempts
-			previous.TopScore = topScore
-			saved.event.Person = previous
-		} else {
-			result.Attempts = attempts
-			result.TopScore = topScore
-			saved.event.Person = result
-		}
 	} else {
 		d.detectorErrors++
-		if previous.Detected {
-			previous.Attempts = attempts
-			previous.TopScore = topScore
-			saved.event.Person = previous
-		} else {
-			result.Attempts = attempts
-			result.TopScore = topScore
-			saved.event.Person = result
+	}
+	if merged.Detected && !previous.Detected {
+		d.detectorPersonHits++
+	}
+	if betterView {
+		saved.event.Width = result.ImageWidth
+		saved.event.Height = result.ImageHeight
+		if storeSnapshots {
+			saved.event.SnapshotBytes = len(image)
+			if d.store == nil {
+				saved.snapshot = append([]byte(nil), image...)
+			} else {
+				snapshotChanged = true
+			}
 		}
 	}
+	saved.event.Person = merged
+	d.revision++
 	best := saved.event.Person
 	updatedEvent := saved.event
 	store := d.store
@@ -747,148 +795,12 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 	}
 }
 
-func summarizeDetections(detections []objectDetection) string {
-	counts := map[string]int{}
-	var order []string
-	for _, detection := range detections {
-		if counts[detection.Label] == 0 {
-			order = append(order, detection.Label)
-		}
-		counts[detection.Label]++
-	}
-	if len(order) == 0 {
-		return "none"
-	}
-	parts := make([]string, 0, len(order))
-	for _, label := range order {
-		parts = append(parts, fmt.Sprintf("%s:%d", label, counts[label]))
-	}
-	return strings.Join(parts, ",")
-}
-
-func callPersonDetector(client *http.Client, baseURL string, image []byte) personResult {
-	return callPersonDetectorContext(context.Background(), client, baseURL, image)
-}
-
-func callPersonDetectorWithROI(client *http.Client, baseURL string, image []byte, bbox *[4]float64, threshold float64, classes []string) personResult {
-	return callPersonDetectorRequest(context.Background(), client, baseURL, image, bbox, threshold, classes)
-}
-
-func callPersonDetectorContext(ctx context.Context, client *http.Client, baseURL string, image []byte) personResult {
-	return callPersonDetectorRequest(ctx, client, baseURL, image, nil, 0, nil)
-}
-
-func callPersonDetectorRequest(ctx context.Context, client *http.Client, baseURL string, image []byte, bbox *[4]float64, threshold float64, classes []string) personResult {
-	url := strings.TrimRight(baseURL, "/") + "/detect"
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url, bytes.NewReader(image))
-	if err != nil {
-		return personResult{Status: "error", Error: redactSecrets(err.Error())}
-	}
-	req.Header.Set("Content-Type", "image/jpeg")
-	if bbox != nil {
-		req.Header.Set("X-Motion-BBox", fmt.Sprintf("%.4f,%.4f,%.4f,%.4f", bbox[0], bbox[1], bbox[2], bbox[3]))
-	}
-	if threshold > 0 {
-		req.Header.Set("X-Person-Threshold", fmt.Sprintf("%.4f", threshold))
-	}
-	if len(classes) > 0 {
-		req.Header.Set("X-Detect-Classes", strings.Join(classes, ","))
-	}
-	resp, err := client.Do(req)
-	if err != nil {
-		return personResult{Status: "error", Error: "detector unreachable"}
-	}
-	defer resp.Body.Close()
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 256<<10))
-	if err != nil {
-		return personResult{Status: "error", Error: "detector read failed"}
-	}
-	if resp.StatusCode != http.StatusOK {
-		message := fmt.Sprintf("detector returned HTTP %d", resp.StatusCode)
-		var errorBody struct {
-			Error string `json:"error"`
-		}
-		if json.Unmarshal(body, &errorBody) == nil && errorBody.Error != "" {
-			message += ": " + errorBody.Error
-		}
-		return personResult{Status: "error", Error: redactSecrets(message)}
-	}
-	var parsed struct {
-		Model          string            `json:"model"`
-		InferenceMs    float64           `json:"inferenceMs"`
-		ImageWidth     int               `json:"imageWidth"`
-		ImageHeight    int               `json:"imageHeight"`
-		Threshold      float64           `json:"threshold"`
-		TopPersonScore float64           `json:"topPersonScore"`
-		Passes         int               `json:"passes"`
-		Persons        []personBox       `json:"persons"`
-		Detections     []objectDetection `json:"detections"`
-	}
-	if err := json.Unmarshal(body, &parsed); err != nil {
-		return personResult{Status: "error", Error: "detector returned invalid JSON"}
-	}
-	detections := parsed.Detections
-	if len(detections) == 0 && len(parsed.Persons) > 0 {
-		for _, person := range parsed.Persons {
-			detections = append(detections, objectDetection{Label: "person", Confidence: person.Confidence, BBox: person.BBox})
-		}
-	}
-	personBoxes := make([]personBox, 0)
-	for _, detection := range detections {
-		if detection.Label == "person" {
-			personBoxes = append(personBoxes, personBox{Confidence: detection.Confidence, BBox: detection.BBox})
-		}
-	}
-	result := personResult{
-		Status:      "done",
-		Detected:    len(personBoxes) > 0,
-		Boxes:       personBoxes,
-		Detections:  detections,
-		Model:       parsed.Model,
-		InferenceMs: parsed.InferenceMs,
-		ImageWidth:  parsed.ImageWidth,
-		ImageHeight: parsed.ImageHeight,
-		TopScore:    parsed.TopPersonScore,
-		Passes:      parsed.Passes,
-		Threshold:   parsed.Threshold,
-	}
-	for _, box := range personBoxes {
-		if box.Confidence > result.Confidence {
-			result.Confidence = box.Confidence
-		}
-	}
-	return result
-}
-
-func (d *motionDetector) updateProcStats(now time.Time) {
-	var ru syscall.Rusage
-	cpuTotal := 0.0
-	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err == nil {
-		cpuTotal = float64(ru.Utime.Sec+ru.Stime.Sec) + float64(ru.Utime.Usec+ru.Stime.Usec)/1e6
-	}
-	rssMB := 0.0
-	if data, err := os.ReadFile("/proc/self/statm"); err == nil {
-		fields := strings.Fields(string(data))
-		if len(fields) >= 2 {
-			if pages, err := strconv.Atoi(fields[1]); err == nil {
-				rssMB = float64(pages*os.Getpagesize()) / (1024 * 1024)
-			}
-		}
-	}
-	d.mu.Lock()
-	defer d.mu.Unlock()
-	if !d.prevCPUTime.IsZero() && now.After(d.prevCPUTime) {
-		d.cpuPercent = (cpuTotal - d.prevCPUTotal) / now.Sub(d.prevCPUTime).Seconds() * 100
-		if d.cpuPercent < 0 {
-			d.cpuPercent = 0
-		}
-	}
-	d.prevCPUTotal = cpuTotal
-	d.prevCPUTime = now
-	d.rssMB = rssMB
-}
-
 func (d *motionDetector) Status() motionStatus {
+	// Read storage first: disk checks must not hold up frame processing.
+	var stats eventStoreStats
+	if d.store != nil {
+		stats = d.store.Stats()
+	}
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	status := motionStatus{
@@ -898,14 +810,13 @@ func (d *motionDetector) Status() motionStatus {
 		StreamPath:         d.cfg.MotionStreamPath,
 		IntervalMs:         d.cfg.MotionIntervalMs,
 		Threshold:          d.cfg.MotionThreshold,
+		Revision:           d.revision,
 		PixelDelta:         d.cfg.MotionPixelDelta,
 		CooldownSeconds:    d.cfg.MotionCooldownSeconds,
 		Samples:            d.samples,
 		Events:             d.eventCount,
 		RetainedEvents:     len(d.events),
 		LastScore:          d.lastScore,
-		CPUPercent:         d.cpuPercent,
-		RSSMB:              d.rssMB,
 		Goroutines:         runtime.NumGoroutine(),
 		DetectorDropped:    d.detectorDropped,
 		DetectorErrors:     d.detectorErrors,
@@ -919,7 +830,6 @@ func (d *motionDetector) Status() motionStatus {
 		MediaQuotaMB:       d.cfg.EventMaxMediaMB,
 	}
 	if d.store != nil {
-		stats := d.store.Stats()
 		status.StorageEvents = stats.Events
 		status.StorageMediaMB = stats.MediaMB
 		status.DiskFreeMB = stats.DiskFreeMB
@@ -971,194 +881,4 @@ func (d *motionDetector) Snapshot(id int64) ([]byte, bool) {
 		return nil, false
 	}
 	return data, true
-}
-
-func gridFromJPEG(data []byte) ([]uint8, int, int, error) {
-	img, err := jpeg.Decode(bytes.NewReader(data))
-	if err != nil {
-		return nil, 0, 0, errors.New("decode JPEG: " + err.Error())
-	}
-	bounds := img.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	if width <= 0 || height <= 0 {
-		return nil, 0, 0, errors.New("empty JPEG image")
-	}
-	grid := make([]uint8, motionGridWidth*motionGridHeight)
-	for gy := 0; gy < motionGridHeight; gy++ {
-		sy := bounds.Min.Y + (gy*height+height/2)/motionGridHeight
-		for gx := 0; gx < motionGridWidth; gx++ {
-			sx := bounds.Min.X + (gx*width+width/2)/motionGridWidth
-			r, g, b, _ := img.At(sx, sy).RGBA()
-			gray := (299*(r>>8) + 587*(g>>8) + 114*(b>>8)) / 1000
-			grid[gy*motionGridWidth+gx] = uint8(gray)
-		}
-	}
-	return grid, width, height, nil
-}
-
-func applyPrivacyMasks(frame []byte, regions []regionRect) []byte {
-	if len(regions) == 0 {
-		return frame
-	}
-	img, err := jpeg.Decode(bytes.NewReader(frame))
-	if err != nil {
-		return frame
-	}
-	bounds := img.Bounds()
-	width, height := bounds.Dx(), bounds.Dy()
-	canvas := image.NewRGBA(image.Rect(0, 0, width, height))
-	draw.Draw(canvas, canvas.Bounds(), img, bounds.Min, draw.Src)
-	black := image.NewUniform(color.RGBA{0, 0, 0, 255})
-	for _, region := range regions {
-		x1 := int(region.X1 * float64(width))
-		y1 := int(region.Y1 * float64(height))
-		x2 := int(region.X2 * float64(width))
-		y2 := int(region.Y2 * float64(height))
-		if x2 <= x1 || y2 <= y1 {
-			continue
-		}
-		draw.Draw(canvas, image.Rect(x1, y1, x2, y2), black, image.Point{}, draw.Src)
-	}
-	var buf bytes.Buffer
-	if err := jpeg.Encode(&buf, canvas, &jpeg.Options{Quality: 85}); err != nil {
-		return frame
-	}
-	return buf.Bytes()
-}
-
-func gridDiff(previous, current []uint8, pixelDelta int) float64 {
-	score, _ := gridDiffWithBox(previous, current, pixelDelta)
-	return score
-}
-
-func gridDiffWithBox(previous, current []uint8, pixelDelta int) (float64, *[4]float64) {
-	return gridDiffWithBoxMasked(previous, current, pixelDelta, nil)
-}
-
-func gridDiffWithBoxMasked(previous, current []uint8, pixelDelta int, ignores []regionRect) (float64, *[4]float64) {
-	if len(previous) == 0 || len(previous) != len(current) {
-		return 0, nil
-	}
-	changedMask := make([]bool, len(previous))
-	changed := 0
-	for i := range previous {
-		delta := int(previous[i]) - int(current[i])
-		if delta < 0 {
-			delta = -delta
-		}
-		if delta >= pixelDelta {
-			gx, gy := i%motionGridWidth, i/motionGridWidth
-			if ignoredGridCell(gx, gy, ignores) {
-				continue
-			}
-			changedMask[i] = true
-			changed++
-		}
-	}
-	score := float64(changed) / float64(len(previous))
-	if changed == 0 {
-		return score, nil
-	}
-	type component struct {
-		size                   int
-		minX, minY, maxX, maxY int
-	}
-	visited := make([]bool, len(previous))
-	var components []component
-	queue := make([]int, 0, changed)
-	for start := range changedMask {
-		if !changedMask[start] || visited[start] {
-			continue
-		}
-		visited[start] = true
-		queue = queue[:0]
-		queue = append(queue, start)
-		comp := component{minX: motionGridWidth, minY: motionGridHeight, maxX: -1, maxY: -1}
-		for len(queue) > 0 {
-			idx := queue[0]
-			queue = queue[1:]
-			comp.size++
-			gx, gy := idx%motionGridWidth, idx/motionGridWidth
-			if gx < comp.minX {
-				comp.minX = gx
-			}
-			if gx > comp.maxX {
-				comp.maxX = gx
-			}
-			if gy < comp.minY {
-				comp.minY = gy
-			}
-			if gy > comp.maxY {
-				comp.maxY = gy
-			}
-			for _, neighbor := range [][2]int{{gx - 1, gy}, {gx + 1, gy}, {gx, gy - 1}, {gx, gy + 1}} {
-				nx, ny := neighbor[0], neighbor[1]
-				if nx < 0 || nx >= motionGridWidth || ny < 0 || ny >= motionGridHeight {
-					continue
-				}
-				ni := ny*motionGridWidth + nx
-				if changedMask[ni] && !visited[ni] {
-					visited[ni] = true
-					queue = append(queue, ni)
-				}
-			}
-		}
-		components = append(components, comp)
-	}
-	if len(components) == 0 {
-		return score, nil
-	}
-	maxSize := 0
-	for _, comp := range components {
-		if comp.size > maxSize {
-			maxSize = comp.size
-		}
-	}
-	minSize := maxSize / 4
-	if minSize < 1 {
-		minSize = 1
-	}
-	minX, minY := motionGridWidth, motionGridHeight
-	maxX, maxY := -1, -1
-	for _, comp := range components {
-		if comp.size < minSize {
-			continue
-		}
-		if comp.minX < minX {
-			minX = comp.minX
-		}
-		if comp.minY < minY {
-			minY = comp.minY
-		}
-		if comp.maxX > maxX {
-			maxX = comp.maxX
-		}
-		if comp.maxY > maxY {
-			maxY = comp.maxY
-		}
-	}
-	if maxX < 0 {
-		return score, nil
-	}
-	box := [4]float64{
-		float64(minX) / motionGridWidth,
-		float64(minY) / motionGridHeight,
-		float64(maxX+1) / motionGridWidth,
-		float64(maxY+1) / motionGridHeight,
-	}
-	return score, &box
-}
-
-func ignoredGridCell(gx, gy int, ignores []regionRect) bool {
-	if len(ignores) == 0 {
-		return false
-	}
-	cx := (float64(gx) + 0.5) / motionGridWidth
-	cy := (float64(gy) + 0.5) / motionGridHeight
-	for _, region := range ignores {
-		if cx >= region.X1 && cx <= region.X2 && cy >= region.Y1 && cy <= region.Y2 {
-			return true
-		}
-	}
-	return false
 }

@@ -320,17 +320,28 @@ func TestHandGestureMappingAndDebounce(t *testing.T) {
 	}
 }
 
-func TestHandCandidateVisibility(t *testing.T) {
-	landmarks := make([]poseLandmark, 33)
-	landmarks[23] = poseLandmark{Y: 0.7}
-	landmarks[24] = poseLandmark{Y: 0.7}
-	landmarks[15] = poseLandmark{Y: 0.4, Visibility: 0.8}
-	if !handCandidateVisible(landmarks) {
-		t.Fatal("expected raised hand candidate")
+func TestRaisedHandRegion(t *testing.T) {
+	arm := func(elbowY, wristY float64) []poseLandmark {
+		landmarks := postureLandmarks()
+		landmarks[13] = poseLandmark{X: 0.35, Y: elbowY, Visibility: 0.9}
+		landmarks[15] = poseLandmark{X: 0.33, Y: wristY, Visibility: 0.9}
+		return landmarks
 	}
-	landmarks[15] = poseLandmark{Y: 0.9, Visibility: 0.8}
-	if handCandidateVisible(landmarks) {
+	region, raised := raisedHandRegion(arm(0.45, 0.25), 640, 360)
+	if !raised || region == nil {
+		t.Fatal("expected raised hand")
+	}
+	if region[0] > 0.33 || region[2] < 0.33 || region[1] > 0.22 || region[3] < 0.22 {
+		t.Fatalf("region misses the hand: %v", *region)
+	}
+	if _, raised := raisedHandRegion(arm(0.45, 0.47), 640, 360); raised {
+		t.Fatal("typing at a desk must not run the hand model")
+	}
+	if _, raised := raisedHandRegion(arm(0.45, 0.9), 640, 360); raised {
 		t.Fatal("hand below hips should be ignored")
+	}
+	if _, raised := raisedHandRegion(nil, 640, 360); raised {
+		t.Fatal("no pose means no hand")
 	}
 }
 
@@ -365,6 +376,10 @@ func TestEvaluatorsResetAfterInvalidObservation(t *testing.T) {
 	lying := restObservation{Valid: true, Lying: true, Width: 640, Height: 360}
 	rest.Update(lying, start)
 	rest.Update(restObservation{Valid: false}, start.Add(time.Second))
+	if !rest.haveCenter {
+		t.Fatal("a single missed pose must not restart the inactivity timer")
+	}
+	rest.Update(restObservation{Valid: false}, start.Add(restPoseGrace+time.Second))
 	if rest.haveCenter || !rest.lyingSince.IsZero() || !rest.lastMoveAt.IsZero() {
 		t.Fatalf("expected rest evaluator reset after invalid sample, got %+v", rest)
 	}
@@ -430,5 +445,62 @@ func TestUpdateInsightSettingsPersists(t *testing.T) {
 	reloaded, ok, err := loadSettingsFile(cfg.SettingsFile, settingsFromConfig(cfg))
 	if err != nil || !ok || reloaded.PostureBaseline == nil || reloaded.PostureBaseline.ShoulderTiltDeg != 8.5 {
 		t.Fatalf("posture baseline not persisted: ok=%v err=%v settings=%+v", ok, err, reloaded)
+	}
+}
+
+func TestPostureIgnoresDistanceChange(t *testing.T) {
+	evaluator := newPostureEvaluator(nil)
+	now := time.Now()
+	evaluator.Update(measurePosture(postureLandmarks(), 640, 360), now)
+	baseline, _ := evaluator.Baseline()
+	calibrated := newPostureEvaluator(&baseline)
+
+	farther := postureLandmarks()
+	for i := range farther {
+		farther[i].X = 0.3 + farther[i].X*0.6
+		farther[i].Y = 0.3 + farther[i].Y*0.6
+	}
+	if feature := calibrated.Update(measurePosture(farther, 640, 360), now); feature.State != "good" {
+		t.Fatalf("stepping back is not slouching: %+v", feature)
+	}
+	slumped := postureLandmarks()
+	for _, i := range []int{0, 7, 8, 11, 12} {
+		slumped[i].Y += 0.08
+	}
+	calibrated.Reset()
+	if feature := calibrated.Update(measurePosture(slumped, 640, 360), now); feature.State != "slouching" {
+		t.Fatalf("expected slumped torso to be reported: %+v", feature)
+	}
+}
+
+func TestRestNoticesSlowMovement(t *testing.T) {
+	evaluator := &restEvaluator{}
+	start := time.Now()
+	var feature insightFeature
+	for second := 0; second <= 90; second++ {
+		feature = evaluator.Update(restObservation{Valid: true, CenterX: 100 + float64(second), CenterY: 100, Width: 640, Height: 360}, start.Add(time.Duration(second)*time.Second))
+	}
+	if feature.State != "active" {
+		t.Fatalf("slow movement was reported as rest: %+v", feature)
+	}
+}
+
+func TestPresenceCheckInterval(t *testing.T) {
+	tests := []struct {
+		name      string
+		evaluator presenceEvaluator
+		quiet     bool
+		want      time.Duration
+	}{
+		{"motion", presenceEvaluator{known: true, present: true}, false, 0},
+		{"unknown", presenceEvaluator{}, true, 0},
+		{"confirming", presenceEvaluator{known: true, streak: 1}, true, 0},
+		{"present", presenceEvaluator{known: true, present: true, streak: 5}, true, presencePresentRecheck},
+		{"absent", presenceEvaluator{known: true}, true, presenceAbsentRecheck},
+	}
+	for _, test := range tests {
+		if got := test.evaluator.checkInterval(test.quiet); got != test.want {
+			t.Errorf("%s: got %s want %s", test.name, got, test.want)
+		}
 	}
 }

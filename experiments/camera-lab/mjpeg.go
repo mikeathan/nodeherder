@@ -8,20 +8,54 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/textproto"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
 )
 
-const maxJPEGFrameBytes = 8 << 20
+const (
+	maxJPEGFrameBytes = 8 << 20
+	// rtspReadBufferBytes holds several frames so paced reads need few syscalls.
+	rtspReadBufferBytes = 128 << 10
+	// defaultRTSPSessionTimeout is the RFC 2326 default when none is advertised.
+	defaultRTSPSessionTimeout = 60 * time.Second
+)
 
 // rtspJPEGStream is an active RTSP JPEG session reading RTP over TCP.
+// It is used by one goroutine; only Close may be called concurrently.
 type rtspJPEGStream struct {
 	conn       net.Conn
 	reader     *bufio.Reader
+	paced      *pacedReader
 	frame      []byte
 	frameValid bool
 	stopWatch  func() bool
+
+	session    string
+	uri        string
+	cseq       int
+	authorize  func(method, uri string) string
+	keepalive  time.Duration
+	lastSignal time.Time
+}
+
+// pacedReader pauses before a read when the previous one drained the socket,
+// trading a few milliseconds of latency for far fewer wakeups.
+type pacedReader struct {
+	source io.Reader
+	pause  time.Duration
+	full   bool
+}
+
+func (p *pacedReader) Read(buf []byte) (int, error) {
+	if p.pause > 0 && !p.full {
+		time.Sleep(p.pause)
+	}
+	n, err := p.source.Read(buf)
+	p.full = n == len(buf)
+	return n, err
 }
 
 // fetchRTSPJPEG pulls one complete JPEG frame from an RTSP JPEG track
@@ -37,10 +71,6 @@ func fetchRTSPJPEGContext(ctx context.Context, cfg Config, streamPath string) ([
 	}
 	defer stream.Close()
 	return stream.NextFrame()
-}
-
-func openRTSPJPEGStream(cfg Config, streamPath string) (*rtspJPEGStream, error) {
-	return openRTSPJPEGStreamContext(context.Background(), cfg, streamPath)
 }
 
 func openRTSPJPEGStreamContext(ctx context.Context, cfg Config, streamPath string) (*rtspJPEGStream, error) {
@@ -63,27 +93,42 @@ func openRTSPJPEGStreamContext(ctx context.Context, cfg Config, streamPath strin
 		return nil, err
 	}
 	_ = conn.SetDeadline(time.Now().Add(10 * time.Second))
-	reader := bufio.NewReader(conn)
+	paced := &pacedReader{source: conn}
+	reader := bufio.NewReaderSize(paced, rtspReadBufferBytes)
 	uri := fmt.Sprintf("rtsp://%s:%d%s", cfg.CameraHost, cfg.RTSPPort, streamPath)
 	cseq := 1
 
-	status, headers, body, err := rtspRequest(conn, reader, &cseq, "DESCRIBE", uri, map[string]string{"Accept": "application/sdp"})
+	// Digest responses are bound to a method and URI, so keep the challenge and
+	// sign each request instead of replaying the DESCRIBE authorization.
+	var challenge textproto.MIMEHeader
+	authorize := func(method, target string) string {
+		if challenge == nil {
+			return ""
+		}
+		return authHeader(challenge, method, target, cfg.User, cfg.Password)
+	}
+	request := func(method, target string, extra map[string]string) (int, textproto.MIMEHeader, string, error) {
+		send := func() (int, textproto.MIMEHeader, string, error) {
+			fields := map[string]string{}
+			for key, value := range extra {
+				fields[key] = value
+			}
+			return rtspRequest(conn, reader, &cseq, method, target, withAuth(fields, authorize(method, target)))
+		}
+		status, headers, body, err := send()
+		if err != nil || status != 401 {
+			return status, headers, body, err
+		}
+		challenge = headers
+		if authorize(method, target) == "" {
+			return status, headers, body, errors.New("RTSP authentication required")
+		}
+		return send()
+	}
+
+	status, headers, body, err := request("DESCRIBE", uri, map[string]string{"Accept": "application/sdp"})
 	if err != nil {
 		return fail(fmt.Errorf("describe failed: %w", err))
-	}
-	var auth string
-	if status == 401 {
-		auth = authHeader(headers, "DESCRIBE", uri, cfg.User, cfg.Password)
-		if auth == "" {
-			return fail(errors.New("RTSP authentication required"))
-		}
-		status, headers, body, err = rtspRequest(conn, reader, &cseq, "DESCRIBE", uri, map[string]string{
-			"Accept":        "application/sdp",
-			"Authorization": auth,
-		})
-		if err != nil {
-			return fail(fmt.Errorf("describe auth failed: %w", err))
-		}
 	}
 	if status != 200 {
 		return fail(fmt.Errorf("describe returned %d", status))
@@ -98,22 +143,16 @@ func openRTSPJPEGStreamContext(ctx context.Context, cfg Config, streamPath strin
 	}
 	setupURI := resolveControlURI(contentBase, videoControl)
 
-	status, headers, _, err = rtspRequest(conn, reader, &cseq, "SETUP", setupURI, withAuth(map[string]string{
+	status, headers, _, err = request("SETUP", setupURI, map[string]string{
 		"Transport": "RTP/AVP/TCP;unicast;interleaved=0-1",
-	}, auth))
-	if err == nil && status == 401 {
-		auth = authHeader(headers, "SETUP", setupURI, cfg.User, cfg.Password)
-		status, headers, _, err = rtspRequest(conn, reader, &cseq, "SETUP", setupURI, withAuth(map[string]string{
-			"Transport": "RTP/AVP/TCP;unicast;interleaved=0-1",
-		}, auth))
-	}
+	})
 	if err != nil {
 		return fail(fmt.Errorf("setup failed: %w", err))
 	}
 	if status != 200 {
 		return fail(fmt.Errorf("setup returned %d", status))
 	}
-	session := strings.Split(headers.Get("Session"), ";")[0]
+	session, sessionTimeout := parseRTSPSession(headers.Get("Session"))
 	if session == "" {
 		return fail(errors.New("no RTSP session in setup response"))
 	}
@@ -122,17 +161,10 @@ func openRTSPJPEGStreamContext(ctx context.Context, cfg Config, streamPath strin
 	if playURL == "" {
 		playURL = uri
 	}
-	status, headers, _, err = rtspRequest(conn, reader, &cseq, "PLAY", playURL, withAuth(map[string]string{
+	status, _, _, err = request("PLAY", playURL, map[string]string{
 		"Session": session,
 		"Range":   "npt=0.000-",
-	}, auth))
-	if err == nil && status == 401 {
-		auth = authHeader(headers, "PLAY", playURL, cfg.User, cfg.Password)
-		status, headers, _, err = rtspRequest(conn, reader, &cseq, "PLAY", playURL, withAuth(map[string]string{
-			"Session": session,
-			"Range":   "npt=0.000-",
-		}, auth))
-	}
+	})
 	if err != nil {
 		return fail(fmt.Errorf("play failed: %w", err))
 	}
@@ -141,7 +173,47 @@ func openRTSPJPEGStreamContext(ctx context.Context, cfg Config, streamPath strin
 	}
 	_ = conn.SetDeadline(time.Time{})
 
-	return &rtspJPEGStream{conn: conn, reader: reader, frameValid: true, stopWatch: stopWatch}, nil
+	return &rtspJPEGStream{
+		conn: conn, reader: reader, paced: paced, frameValid: true, stopWatch: stopWatch,
+		session: session, uri: playURL, cseq: cseq, authorize: authorize,
+		keepalive: sessionTimeout / 2, lastSignal: time.Now(),
+	}, nil
+}
+
+// parseRTSPSession splits "id;timeout=60" into the session ID and its timeout.
+func parseRTSPSession(value string) (string, time.Duration) {
+	id, params, _ := strings.Cut(value, ";")
+	timeout := defaultRTSPSessionTimeout
+	for _, param := range strings.Split(params, ";") {
+		key, raw, _ := strings.Cut(strings.TrimSpace(param), "=")
+		if !strings.EqualFold(key, "timeout") {
+			continue
+		}
+		if seconds, err := strconv.Atoi(strings.TrimSpace(raw)); err == nil && seconds > 0 {
+			timeout = time.Duration(seconds) * time.Second
+		}
+	}
+	return strings.TrimSpace(id), timeout
+}
+
+// SetPause trades up to this much latency for fewer wakeups; zero disables it.
+func (s *rtspJPEGStream) SetPause(pause time.Duration) { s.paced.pause = pause }
+
+// sendKeepalive refreshes the RTSP session on long-lived streams. The reply is
+// interleaved with RTP data and skipped by readInterleavedHeader.
+func (s *rtspJPEGStream) sendKeepalive(now time.Time) error {
+	if s.keepalive <= 0 || now.Sub(s.lastSignal) < s.keepalive {
+		return nil
+	}
+	s.lastSignal = now
+	message := fmt.Sprintf("OPTIONS %s RTSP/1.0\r\nCSeq: %d\r\nSession: %s\r\n", s.uri, s.cseq, s.session)
+	s.cseq++
+	if auth := s.authorize("OPTIONS", s.uri); auth != "" {
+		message += "Authorization: " + auth + "\r\n"
+	}
+	_ = s.conn.SetWriteDeadline(now.Add(5 * time.Second))
+	_, err := io.WriteString(s.conn, message+"\r\n")
+	return err
 }
 
 func (s *rtspJPEGStream) Close() error {
@@ -152,69 +224,86 @@ func (s *rtspJPEGStream) Close() error {
 }
 
 // NextFrame reads RTP packets until a complete JPEG frame has been reassembled.
+// The returned slice is reused by the next call; copy it to retain it.
 func (s *rtspJPEGStream) NextFrame() ([]byte, error) {
-	_ = s.conn.SetReadDeadline(time.Now().Add(12 * time.Second))
+	now := time.Now()
+	if err := s.sendKeepalive(now); err != nil {
+		return nil, fmt.Errorf("RTSP keepalive: %w", err)
+	}
+	_ = s.conn.SetReadDeadline(now.Add(12 * time.Second))
 	for {
-		channel, packet, err := readInterleaved(s.reader)
+		channel, length, err := readInterleavedHeader(s.reader)
 		if err != nil {
 			return nil, fmt.Errorf("read RTP: %w", err)
 		}
-		if channel != 0 || len(packet) < 20 {
-			continue
-		}
-		if packet[0]>>6 != 2 {
-			continue
-		}
-		marker := packet[1]&0x80 != 0
 		// RTP/JPEG: 12-byte RTP header, 8-byte JPEG header, then JPEG bytes
 		// at the fragment offset carried in JPEG header bytes 1..3.
-		offset := int(packet[13])<<16 | int(packet[14])<<8 | int(packet[15])
-		data := packet[20:]
+		if channel != 0 || length < 20 {
+			if _, err := s.reader.Discard(length); err != nil {
+				return nil, fmt.Errorf("read RTP: %w", err)
+			}
+			continue
+		}
+		var header [20]byte
+		if _, err := io.ReadFull(s.reader, header[:]); err != nil {
+			return nil, fmt.Errorf("read RTP: %w", err)
+		}
+		payload := length - len(header)
+		marker := header[1]&0x80 != 0
+		offset := int(header[13])<<16 | int(header[14])<<8 | int(header[15])
 		if offset == 0 {
 			s.frame = s.frame[:0]
 			s.frameValid = true
 		}
-		if s.frameValid {
-			if offset != len(s.frame) || len(s.frame)+len(data) > maxJPEGFrameBytes {
-				s.frameValid = false
-			} else {
-				s.frame = append(s.frame, data...)
-			}
-		}
-		if marker && s.frameValid && len(s.frame) >= 4 {
-			if s.frame[0] == 0xff && s.frame[1] == 0xd8 {
-				frame := append([]byte(nil), s.frame...)
-				s.frame = s.frame[:0]
-				s.frameValid = true
-				return frame, nil
-			}
+		if header[0]>>6 != 2 || offset != len(s.frame) || offset+payload > maxJPEGFrameBytes {
 			s.frameValid = false
+		}
+		if !s.frameValid {
+			if _, err := s.reader.Discard(payload); err != nil {
+				return nil, fmt.Errorf("read RTP: %w", err)
+			}
+			continue
+		}
+		s.frame = slices.Grow(s.frame, payload)[:offset+payload]
+		if _, err := io.ReadFull(s.reader, s.frame[offset:]); err != nil {
+			return nil, fmt.Errorf("read RTP: %w", err)
+		}
+		if !marker {
+			continue
+		}
+		// The next frame must start at offset zero whether or not this one was usable.
+		s.frameValid = false
+		if len(s.frame) >= 4 && s.frame[0] == 0xff && s.frame[1] == 0xd8 {
+			return s.frame, nil
 		}
 	}
 }
 
-func readInterleaved(reader *bufio.Reader) (byte, []byte, error) {
-	b, err := reader.ReadByte()
-	if err != nil {
-		return 0, nil, err
+// readInterleavedHeader returns the channel and payload length of the next RTP
+// packet, skipping RTSP responses (keepalive replies) interleaved with it.
+func readInterleavedHeader(reader *bufio.Reader) (byte, int, error) {
+	for {
+		b, err := reader.ReadByte()
+		if err != nil {
+			return 0, 0, err
+		}
+		if b == '$' {
+			var header [3]byte
+			if _, err := io.ReadFull(reader, header[:]); err != nil {
+				return 0, 0, err
+			}
+			return header[0], int(binary.BigEndian.Uint16(header[1:])), nil
+		}
+		if b != 'R' {
+			return 0, 0, fmt.Errorf("unexpected RTSP interleaved marker 0x%02x", b)
+		}
+		if err := reader.UnreadByte(); err != nil {
+			return 0, 0, err
+		}
+		if _, _, _, err := readRTSPResponse(reader); err != nil {
+			return 0, 0, fmt.Errorf("read RTSP response: %w", err)
+		}
 	}
-	if b != '$' {
-		return 0, nil, fmt.Errorf("unexpected RTSP interleaved marker 0x%02x", b)
-	}
-	channel, err := reader.ReadByte()
-	if err != nil {
-		return 0, nil, err
-	}
-	var lengthBytes [2]byte
-	if _, err := io.ReadFull(reader, lengthBytes[:]); err != nil {
-		return 0, nil, err
-	}
-	length := int(binary.BigEndian.Uint16(lengthBytes[:]))
-	packet := make([]byte, length)
-	if _, err := io.ReadFull(reader, packet); err != nil {
-		return 0, nil, err
-	}
-	return channel, packet, nil
 }
 
 func parseVideoControl(sdp string) string {

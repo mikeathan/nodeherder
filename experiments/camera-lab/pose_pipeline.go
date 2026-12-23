@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"net/http"
 	"strings"
 	"sync"
@@ -24,48 +25,133 @@ type poseSample struct {
 	Err      error
 }
 
+// poseDemand is the sampling a consumer needs. The gateway runs at the highest
+// rate any current subscriber asks for.
+type poseDemand struct {
+	ActiveFPS float64 // while the person moves
+	QuietFPS  float64 // while the person holds still
+	Always    bool    // never slow down (exercise sessions)
+}
+
+const (
+	// poseStillAfter is how long landmarks must hold still before slowing down.
+	poseStillAfter = 3 * time.Second
+	// poseMoveDistance is the normalized landmark travel that counts as movement.
+	poseMoveDistance = 0.02
+	// Empty-scene rechecks: slow while motion detection vouches for the room.
+	poseEmptyInterval      = time.Second
+	poseEmptyQuietInterval = 5 * time.Second
+	sceneQuietAfter        = 5 * time.Second
+)
+
 // poseGateway owns the single MediaPipe /pose stream so exercise, posture,
 // gesture and rest consumers share one camera subscription and one inference
 // per sample rather than multiplying CPU usage per feature.
 type poseGateway struct {
 	cfg         Config
 	live        *liveManager
+	activity    *sceneActivity
 	client      *http.Client
 	detectorURL string
-	fps         int
 
 	mu      sync.Mutex
-	subs    map[chan poseSample]struct{}
+	subs    map[chan poseSample]poseDemand
 	running bool
 	cancel  context.CancelFunc
 	done    chan struct{}
 }
 
-func newPoseGateway(cfg Config, live *liveManager) *poseGateway {
-	fps := cfg.ExerciseFPS
-	if cfg.InsightFPS > fps {
-		fps = cfg.InsightFPS
-	}
-	if fps < 1 {
-		fps = 6
-	}
-	if fps > 10 {
-		fps = 10
-	}
+func newPoseGateway(cfg Config, live *liveManager, activity *sceneActivity) *poseGateway {
 	return &poseGateway{
 		cfg:         cfg,
 		live:        live,
+		activity:    activity,
 		client:      &http.Client{Timeout: 10 * time.Second},
 		detectorURL: strings.TrimRight(cfg.DetectorURL, "/"),
-		fps:         fps,
-		subs:        map[chan poseSample]struct{}{},
+		subs:        map[chan poseSample]poseDemand{},
 	}
 }
 
-func (g *poseGateway) subscribe() (<-chan poseSample, func()) {
+func clampPoseFPS(fps, fallback int) int {
+	if fps < 1 {
+		fps = fallback
+	}
+	return min(fps, 10)
+}
+
+// posePace decides when the next inference is due from what the last one saw.
+type posePace struct {
+	misses      int
+	previous    []poseLandmark
+	lastMovedAt time.Time
+}
+
+func (p *posePace) observe(response poseResponse, now time.Time) {
+	if !response.PoseDetected || len(response.Landmarks) < 33 {
+		p.misses++
+		p.previous = nil
+		return
+	}
+	if p.previous == nil || poseMoved(p.previous, response.Landmarks) {
+		p.lastMovedAt = now
+		p.previous = response.Landmarks
+	}
+	p.misses = 0
+}
+
+// interval returns the delay before the next inference. sceneQuiet means motion
+// detection is running and has seen nothing recently.
+func (p *posePace) interval(demand poseDemand, now time.Time, sceneQuiet bool) time.Duration {
+	perSecond := func(fps float64) time.Duration { return time.Duration(float64(time.Second) / max(fps, 0.1)) }
+	active := perSecond(demand.ActiveFPS)
+	switch {
+	case p.misses >= 2 && demand.Always:
+		return max(active, 500*time.Millisecond)
+	case p.misses >= 2 && sceneQuiet:
+		return poseEmptyQuietInterval
+	case p.misses >= 2:
+		return max(active, poseEmptyInterval)
+	case p.misses == 0 && !demand.Always && now.Sub(p.lastMovedAt) >= poseStillAfter:
+		return max(active, perSecond(demand.QuietFPS))
+	}
+	return active
+}
+
+// poseFrameInterval requests frames only slightly faster than they are analyzed,
+// so an idle pipeline neither copies frames nor keeps the camera reader awake.
+func poseFrameInterval(sampling time.Duration) time.Duration {
+	return min(max(sampling/2, 100*time.Millisecond), time.Second)
+}
+
+// poseMoved compares head, shoulders, elbows, wrists and hips. The reference is
+// kept until movement is seen, so slow drift adds up and is not missed.
+func poseMoved(previous, current []poseLandmark) bool {
+	for _, index := range []int{0, 11, 12, 13, 14, 15, 16, 23, 24} {
+		a, b := previous[index], current[index]
+		if min(a.Visibility, b.Visibility) >= 0.5 && math.Hypot(a.X-b.X, a.Y-b.Y) > poseMoveDistance {
+			return true
+		}
+	}
+	return false
+}
+
+// demand merges what all subscribers need.
+func (g *poseGateway) demand() poseDemand {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	merged := poseDemand{}
+	for _, demand := range g.subs {
+		merged.ActiveFPS = max(merged.ActiveFPS, demand.ActiveFPS)
+		merged.QuietFPS = max(merged.QuietFPS, demand.QuietFPS)
+		merged.Always = merged.Always || demand.Always
+	}
+	return merged
+}
+
+func (g *poseGateway) subscribe(demand poseDemand) (<-chan poseSample, func()) {
 	ch := make(chan poseSample, 1)
 	g.mu.Lock()
-	g.subs[ch] = struct{}{}
+	g.subs[ch] = demand
 	if !g.running {
 		ctx, cancel := context.WithCancel(context.Background())
 		done := make(chan struct{})
@@ -107,73 +193,65 @@ func (g *poseGateway) subscribe() (<-chan poseSample, func()) {
 func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) {
 	defer close(done)
 	defer g.clearRun(done)
-	frames, unsubscribe := g.live.subscribe(path)
+	frames, unsubscribe := g.live.subscribe(path, poseFrameInterval(0))
 	defer unsubscribe()
-	activeInterval := time.Second / time.Duration(g.fps)
-	idleInterval := time.Second
-	interval := activeInterval
-	timer := time.NewTimer(interval)
+	wake, releaseWake := g.activity.Wake()
+	defer releaseWake()
+	timer := time.NewTimer(0)
 	defer timer.Stop()
-	resetTimer := func(duration time.Duration) {
-		if !timer.Stop() {
-			select {
-			case <-timer.C:
-			default:
-			}
-		}
-		timer.Reset(duration)
-	}
-	idleMisses := 0
-	started := time.Now()
+	pace := &posePace{}
+	interval := time.Duration(0)
+	sampledAt := time.Time{}
+	lastFrameAt := time.Now()
 	var latest []byte
-	var lastFrameAt time.Time
 	for {
 		select {
 		case <-ctx.Done():
 			return
-		case frame, ok := <-frames:
-			if !ok {
-				g.broadcast(poseSample{Time: time.Now(), Err: errors.New("camera stream unavailable")})
-				return
-			}
+		case frame := <-frames:
 			latest = frame
 			lastFrameAt = time.Now()
+			continue
+		case <-wake:
+			// Motion ends a slow recheck early; faster pacing is left alone.
+			if interval > poseEmptyInterval {
+				interval = poseEmptyInterval
+				g.live.setInterval(path, frames, poseFrameInterval(interval), time.Now())
+				timer.Reset(max(0, time.Until(sampledAt.Add(interval))))
+			}
+			continue
 		case <-timer.C:
-			now := time.Now()
-			if (lastFrameAt.IsZero() && now.Sub(started) > 10*time.Second) ||
-				(!lastFrameAt.IsZero() && now.Sub(lastFrameAt) > 10*time.Second) {
-				latest = nil
-				interval = idleInterval
-				g.broadcast(poseSample{Time: now, Err: errCameraFramesUnavailable})
-				resetTimer(interval)
-				continue
-			}
-			if latest == nil {
-				resetTimer(interval)
-				continue
-			}
-			frame := latest
-			latest = nil
-			response, err := requestPose(ctx, g.client, g.detectorURL, frame)
-			if ctx.Err() != nil {
-				return
-			}
-			if err == nil {
-				if response.PoseDetected {
-					idleMisses = 0
-					interval = activeInterval
-				} else {
-					idleMisses++
-					// Once the room is empty, back off pose inference to 1 fps
-					// and speed back up immediately when a pose returns.
-					if idleMisses >= 2 {
-						interval = idleInterval
-					}
-				}
-			}
-			g.broadcast(poseSample{Time: now, Response: response, Err: err})
-			resetTimer(interval)
 		}
+		now := time.Now()
+		if now.Sub(lastFrameAt) > 10*time.Second {
+			latest = nil
+			interval = time.Second
+			g.broadcast(poseSample{Time: now, Err: errCameraFramesUnavailable})
+			timer.Reset(interval)
+			continue
+		}
+		if latest == nil {
+			timer.Reset(50 * time.Millisecond)
+			continue
+		}
+		frame := latest
+		latest = nil
+		response, err := requestPose(ctx, g.client, g.detectorURL, frame)
+		if ctx.Err() != nil {
+			return
+		}
+		if err == nil {
+			pace.observe(response, now)
+			interval = pace.interval(g.demand(), now, g.activity.Quiet(now, sceneQuietAfter))
+		} else {
+			// Give a failing or restarting analyzer room to recover.
+			interval = time.Second
+		}
+		g.broadcast(poseSample{Time: now, Response: response, Err: err})
+		sampledAt = now
+		g.live.setInterval(path, frames, poseFrameInterval(interval), now)
+		// Measure from the sample start so inference time does not lower the rate.
+		timer.Reset(max(0, time.Until(now.Add(interval))))
 	}
 }
 

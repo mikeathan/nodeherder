@@ -12,15 +12,13 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"sort"
 	"strings"
 	"time"
 )
 
 type restreamerStatus struct {
-	Reachable bool     `json:"reachable"`
-	Error     string   `json:"error,omitempty"`
-	Sources   []string `json:"sources,omitempty"`
+	Reachable bool   `json:"reachable"`
+	Error     string `json:"error,omitempty"`
 }
 
 type detectorStatus struct {
@@ -83,8 +81,9 @@ func detectorStatusFor(detectorURL string) detectorStatus {
 }
 
 func restreamerStatusFor(restreamerURL string) restreamerStatus {
+	// go2rtc.yaml blocks /api/streams because it reveals the camera password.
 	client := &http.Client{Timeout: 3 * time.Second}
-	resp, err := client.Get(strings.TrimRight(restreamerURL, "/") + "/api/streams")
+	resp, err := client.Get(strings.TrimRight(restreamerURL, "/") + "/api")
 	if err != nil {
 		return restreamerStatus{Reachable: false, Error: "restreamer unreachable"}
 	}
@@ -92,21 +91,7 @@ func restreamerStatusFor(restreamerURL string) restreamerStatus {
 	if resp.StatusCode != http.StatusOK {
 		return restreamerStatus{Reachable: false, Error: fmt.Sprintf("restreamer returned HTTP %d", resp.StatusCode)}
 	}
-	body, err := io.ReadAll(io.LimitReader(resp.Body, 512<<10))
-	if err != nil {
-		return restreamerStatus{Reachable: false, Error: "read restreamer status failed"}
-	}
-	// Only return source names; never pass through producer URLs or config.
-	var streams map[string]json.RawMessage
-	if err := json.Unmarshal(body, &streams); err != nil {
-		return restreamerStatus{Reachable: false, Error: "restreamer returned invalid status"}
-	}
-	sources := make([]string, 0, len(streams))
-	for name := range streams {
-		sources = append(sources, name)
-	}
-	sort.Strings(sources)
-	return restreamerStatus{Reachable: true, Sources: sources}
+	return restreamerStatus{Reachable: true}
 }
 
 func (a *App) handleStackStart(w http.ResponseWriter, r *http.Request) {
@@ -230,7 +215,7 @@ func runRestreamerCommand(cfg Config, action string) error {
 		return err
 	}
 	if (action == "up" || action == "start") && !cfg.hasCredentials() {
-		return errors.New("camera credentials missing; set CAMERA_USER/CAMERA_PASSWORD or run 'go run . encrypt'")
+		return errSetupRequired
 	}
 
 	if action == "logs" {

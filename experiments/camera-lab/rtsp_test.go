@@ -1,6 +1,10 @@
 package main
 
-import "testing"
+import (
+	"net/http"
+	"strings"
+	"testing"
+)
 
 func TestParseSDP(t *testing.T) {
 	sdp := "v=0\r\nm=video 0 RTP/AVP 96\r\na=rtpmap:96 H264/90000\r\na=framesize:96 1920-1080\r\nm=audio 0 RTP/AVP 97\r\na=rtpmap:97 PCMA/8000\r\n"
@@ -39,4 +43,11 @@ func stringsContains(value, fragment string) bool {
 		}
 	}
 	return false
+}
+
+func TestAuthHeaderPrefersDigest(t *testing.T) {
+	challenge := http.Header{"Www-Authenticate": {`Basic realm="cam"`, `Digest realm="cam", nonce="n"`}}
+	if header := authHeader(challenge, "DESCRIBE", "rtsp://cam/", "user", "pass"); !strings.HasPrefix(header, "Digest ") {
+		t.Fatalf("password must not be sent in clear when Digest is offered: %q", header)
+	}
 }

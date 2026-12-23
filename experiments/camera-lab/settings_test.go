@@ -1,7 +1,10 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -89,5 +92,32 @@ func TestSettingsValidationAndPersistence(t *testing.T) {
 	bad.DetectorClasses = []string{}
 	if err := validateSettings(&bad); err == nil {
 		t.Fatal("expected empty detector classes to fail")
+	}
+}
+
+func TestBlobTriggerCanBeDisabled(t *testing.T) {
+	t.Setenv("MOTION_MIN_BLOB_CELLS", "0")
+	if got := loadConfig().MotionMinBlobCells; got != 0 {
+		t.Fatalf("explicit 0 must disable the trigger, got %d", got)
+	}
+}
+
+func TestSavingSettingsKeepsPostureBaseline(t *testing.T) {
+	cfg := loadConfig()
+	cfg.SettingsFile = filepath.Join(t.TempDir(), "settings.json")
+	cfg.EventDataDir = ""
+	cfg.PostureBaseline = &postureBaseline{TorsoLeanDeg: 4}
+	app := newApp(cfg)
+	body := `{"motionThreshold":0.05,"motionPixelDelta":25,"motionIntervalMs":1000,"motionWindowFrames":4,"motionBurstFrames":3,"motionBurstWindowMs":3500,"eventPersonThreshold":0.4,"overlayPersonThreshold":0.45,"eventRetentionHours":72,"motionMaxEvents":200,"eventMaxMediaMB":100}`
+	request := httptest.NewRequest(http.MethodPost, "/api/settings", strings.NewReader(body))
+	request.Header.Set("X-Camera-Lab", "1")
+	recorder := httptest.NewRecorder()
+	app.handleSettings(recorder, request)
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("save failed: %d %s", recorder.Code, recorder.Body)
+	}
+	saved := app.configSnapshot()
+	if saved.MotionThreshold != 0.05 || saved.PostureBaseline == nil || saved.PostureBaseline.TorsoLeanDeg != 4 {
+		t.Fatalf("calibration lost by saving settings: %+v", saved.PostureBaseline)
 	}
 }

@@ -29,12 +29,12 @@ person detector.
 - **Vision stack** (`vision/`): one Docker Compose stack with:
   - `go2rtc` — H.264/MSE preview from `/stream2`, loopback `127.0.0.1:1984`
   - `person-detector` — ONNX Runtime CPU + YOLOX-Nano, loopback `127.0.0.1:8095`
-- Reads credentials from an encrypted file, scrubs API/log output, and protects the web
-  UI with HTTP Basic Auth.
+- Stores the camera login encrypted, scrubs it from API/log output, and protects the web
+  page with one lab password.
 
 ## Prerequisites
 
-- Go 1.22+ for the lab app.
+- Go 1.24+ for the lab app.
 - Docker + Docker Compose for the optional vision stack.
 - A camera reachable on the LAN with a local **Camera Account** (Tapo: **Advanced
   Settings → Camera Account**) and ONVIF/third-party compatibility enabled if available.
@@ -44,22 +44,20 @@ person detector.
 From `experiments/camera-lab`:
 
 ```sh
-cp .env.example .env
-$EDITOR .env          # set CAMERA_HOST etc.; keep secrets out of .env
-go run . encrypt      # store camera + web credentials encrypted
 go run .
 ```
 
-Open <http://127.0.0.1:8787/>, sign in with the web login chosen during `encrypt`, and
-click **Run probe**.
+The first start asks for the camera address, the camera username and password, and a lab
+password for the web page (press Enter to have a strong one generated). It checks the
+login with the camera before saving. Open <http://127.0.0.1:8787/>, enter any username
+and the lab password, then press **Start**. Later starts ask nothing.
 
-On first use, `go run . encrypt` can import existing `CAMERA_USER`/`CAMERA_PASSWORD`
-values from `.env`; after it writes `.credentials.enc`, remove those two lines from
-`.env` and your shell environment.
+Run `go run . setup` to change any of these; Enter keeps the current value. A `.env` file
+is optional and only needed to override defaults (see `.env.example`).
 
 ### Vision stack
 
-Start/stop the whole stack from the UI (**Start stack** / **Stop stack**) or CLI:
+Start/stop the whole stack from the UI (**Start** / **Stop**) or CLI:
 
 ```sh
 go run . stack up
@@ -71,21 +69,28 @@ go run . stack down
 The first `up` builds the person-detector image (downloads pinned ONNX Runtime/NumPy/
 Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast.
 
-- The UI is one main page with two primary actions: **Start stack** (starts go2rtc,
+- The UI is one main page with two primary actions: **Start** (starts go2rtc,
   person detector **and motion detection automatically**) and **Start live view**.
-  **Stop stack** stops all of them.
+  **Stop** stops all of them.
 - Lifecycle: graceful shutdown stops motion/overlay/live sessions and the Docker stack
-  (`STOP_STACK_ON_EXIT=true`); app startup resumes motion automatically if the stack is
-  already running; camera/detector errors use reconnect backoff.
+  (`STOP_STACK_ON_EXIT=true`); app startup resumes motion automatically, waiting up to
+  5 minutes for the stack. For unattended use set `STOP_STACK_ON_EXIT=false`: otherwise a
+  clean reboot takes the stack down and detection waits for **Start**; camera/detector errors use reconnect backoff.
 - Events include `schemaVersion`, `cameraId`/`cameraName`, `type` and `source`
   (`motion`/`manual`); legacy event files load with defaults.
 - Event storage has periodic cleanup (`EVENT_CLEANUP_INTERVAL_MIN`), low-disk guard
   (`EVENT_MIN_FREE_MB`), and storage/disk stats in the motion status.
 - Motion detection compares current frames against both the previous sample and a
   ~`MOTION_WINDOW_FRAMES`-second-old reference to catch slow motion (e.g. sitting down).
+  Each grid cell is a brightness average, whole-frame brightness changes are cancelled,
+  and frames where nearly everything changes (IR switch) are ignored. One compact moving
+  area of `MOTION_MIN_BLOB_CELLS` also triggers, so a cat is not missed.
+- Continuous motion is one event with an end time (split every 5 minutes) instead of one
+  event per cooldown. Detection repeats at 10–60 s intervals while it lasts, and each
+  object keeps its best result.
 - Motion-triggered events run a bounded multi-frame burst (`MOTION_BURST_FRAMES`,
-  default 3 over ~3.5 s; stops once a person is detected); if full-frame inference
-  misses, the sidecar retries on a motion-ROI crop (up to ~2× zoom) to help with
+  default 3 over ~3.5 s; stops once a person is detected); if nothing found
+  overlaps the motion, the sidecar also looks at a motion-ROI crop (up to ~2× zoom) to help with
   seated/small/partially occluded people. Results show person confidence, boxes,
   inference time, attempts and top raw person score (`no person · top 38%` helps tune
   thresholds). Motion-triggered events use `EVENT_PERSON_THRESHOLD` (default `0.40`)
@@ -97,16 +102,16 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   **Store event snapshot images on disk** is enabled in Settings
   (`STORE_EVENT_SNAPSHOTS=true`). Existing stored snapshots are not deleted
   automatically when toggled off; use Delete/Clear all events to remove them.
-  UI has **List** and **Cards** views (remembered), person/source/time filters, a
+  UI has **List** and **Cards** views (remembered), object/source/time filters, a
   **Preview/Details** modal, snapshot **Download** when stored, per-event **Delete**,
   **Delete filtered**, **Clear all events**, and **Capture event** (manual trigger);
   events reload after restart.
-- **Exercise lab (pose monitoring)** (collapsible): on-demand sessions with MediaPipe
+- **Exercise**: on-demand sessions with MediaPipe
   Pose Landmarker Lite over MJPEG frames, skeleton overlay, live angle/confidence/
   inference/rep status, feedback (`Good rep!`, `Too shallow`, `Too fast — rep not
   counted`, pose/confidence guidance), and persisted session summaries (reps, good
   reps, duration, min/max angle, confidence, inference, per-rep quality) under
-  `data/exercises/`. Pose angles are median-filtered, implausible jumps ignored, and
+  `data/exercises/`. Pose angles are median-filtered, tracking gaps restart the filter, and
   the more visible side is used when one side is occluded; reps shorter than 600 ms
   are rejected. Good-rep depth thresholds are per-exercise lab defaults (`goodPeak`
   in `/api/exercise/types`); torso-lean form checks flag `sloppy` reps with the
@@ -123,7 +128,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
 - **Vision insights** (enabled once via checkboxes, no per-use mode switching): while
   the vision stack is running, enabled insights run automatically from one shared
   pipeline and update live cards/findings in the UI.
-  - **Presence**: low-rate person detection with 2-sample confirmation, 30 s absence
+  - **Presence**: person detection once a second while something moves (every
+    10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
   - **Posture & ergonomics**: MediaPipe upper-body measurements over a short rolling
     window; reports at most one highest-priority correction hint at a time. Uses
@@ -140,7 +146,7 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     up/down, victory, I love you). Raise/extend classification uses shoulder-width
     geometry; wave motion is measured relative to the shoulders. The static hand
     model runs only when gesture insight is enabled and pose indicates a hand above
-    the hips, is lazy-loaded, and defaults to one hand to keep CPU low. Body-level
+    its elbow and the hips, looks only at a crop around that hand, is lazy-loaded, and defaults to one hand to keep CPU low. Body-level
     dynamic gestures take display priority over static hand signs. Currently
     recognition/status only, no device actions mapped.
   - **Rest / inactivity**: lying-still or 60 s+ inactivity detection (`Resting` /
@@ -153,23 +159,21 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     ephemeral landmarks; `POST /api/insights/settings` saves the four feature toggles;
     `POST /api/insights/calibrate` captures the current upright posture as baseline.
     Ignore masks/privacy settings still apply to stored snapshots, not live previews.
-- **Settings & zones** (collapsible): runtime motion/person/retention settings persisted
+- **Settings & zones** (collapsible): motion sensitivity presets and runtime motion/person/retention settings persisted
   to `settings.json` and applied without restarting the app, plus a snapshot-based
   rectangle editor for **ignore/privacy masks** (excluded from motion and blacked out in
   saved event snapshots and snapshot downloads; live MJPEG/H.264/exercise previews remain
   unredacted) and named **zones** (saved; zone events are a later phase).
 - **Live view** has a mode selector:
-  - **MJPEG 640x360** with toggleable **Show live boxes** (boxes + confidence labels
+  - **With boxes and skeleton** (MJPEG 640x360) with toggleable **Show live boxes** (boxes + confidence labels
     refreshed once per second via `/api/live/overlay`)
-  - **H.264 (MSE)** via go2rtc with substream/mainstream source selector (requires stack)
+  - **High quality video** (H.264) via go2rtc with substream/mainstream source selector (requires stack)
   - **Save snapshot** downloads the current snapshot JPEG
-- **Runtime overview** at the top of the main page: fast-reading cards for lab CPU
-  (with usage bar), memory (lab RSS + container usage/limits), GPU (CPU-only status)
-  and running services/uptime; detailed container CPU/memory table sits beside Vision
-  stack. `/api/metrics` exposes the raw values.
+- **System** (collapsible): lab CPU, memory, GPU, uptime and container usage. It runs
+  `docker stats`, so it refreshes only while open. `/api/metrics` exposes the raw values.
 - **Diagnostics** (collapsible): probe results (TCP/RTSP/ONVIF), snapshot preview and
   profile details.
-- Event API: `GET /api/events`, `GET /api/events/snapshot?id=`,
+- Event API: `GET /api/events` (pass the returned `revision` to omit an unchanged list), `GET /api/events/snapshot?id=`,
   `POST /api/events/delete?id=`, `POST /api/events/clear` (mutations require
   `X-Camera-Lab: 1`).
 - **Logs** is a slide-out panel from the top bar, showing recent lab app events (motion
@@ -184,7 +188,7 @@ variables take precedence.
 
 | Variable | Default | Purpose |
 | --- | --- | --- |
-| `CAMERA_HOST` | `192.168.50.169` | Camera IP/hostname |
+| `CAMERA_HOST` | from setup | Camera IP/hostname; overrides the address given to setup |
 | `CAMERA_ID` | `camera-<host-with-dashes>` | Stable camera identifier stored on events |
 | `CAMERA_NAME` | camera host | Friendly camera name stored on events |
 | `CAMERA_RTSP_PORT` | `554` | RTSP port |
@@ -197,8 +201,8 @@ variables take precedence.
 | `DETECTOR_PORT` | `8095` | Host loopback port for detector |
 | `PERSON_THRESHOLD` | `0.45` | Sidecar default threshold (live overlay) |
 | `DETECTOR_CLASSES` | `person,cat,dog` | COCO-80 class allowlist requested per detection (editable in Settings) |
-| `EXERCISE_FPS` | `4` | Minimum shared pose sampling rate when exercise or pose insights are active (1–10) |
-| `INSIGHT_FPS` | `6` | Pose sampling target for posture/gesture/rest; shared pipeline uses the higher of `EXERCISE_FPS`/`INSIGHT_FPS` (1–10) |
+| `EXERCISE_FPS` | `8` | Pose sampling rate during an exercise session (1–10) |
+| `INSIGHT_FPS` | `6` | Pose rate for gestures while the person moves (1–10); posture/rest alone use at most 2 fps |
 | `EXERCISE_MAX_SECONDS` | `600` | Maximum exercise session duration |
 | `INSIGHT_PRESENCE_ENABLED` | `false` | Enable presence insight on stack start (also editable in UI) |
 | `INSIGHT_POSTURE_ENABLED` | `false` | Enable posture/ergonomics insight on stack start |
@@ -210,15 +214,14 @@ variables take precedence.
 | `MAX_CONCURRENT_INFERENCE` | `2` | Bounded sidecar inference concurrency |
 | `EVENT_PERSON_THRESHOLD` | `0.40` | Lower threshold for motion-triggered events |
 | `OVERLAY_PERSON_THRESHOLD` | `0.45` | Threshold for live overlay detection |
-| `ORT_INTRA_OP_THREADS` | `2` | ONNX Runtime CPU threads |
+| `ORT_INTRA_OP_THREADS` | `1` | ONNX Runtime CPU threads |
 | `CAMERA_CREDENTIALS_FILE` | `.credentials.enc` | Encrypted credential file path |
-| `CAMERA_LAB_PASSPHRASE_FILE` | unset | Root-readable passphrase file |
-| `CAMERA_LAB_PASSPHRASE` | unset | Passphrase in env (less preferred) |
-| `CAMERA_ALLOW_PLAINTEXT` | unset | `1` allows temporary plaintext env creds |
+| `CAMERA_LAB_KEY_FILE` | user config folder, `camera-lab/key` | Key that opens the credential file |
 | `MOTION_STREAM_PATH` | `/stream8` | RTSP JPEG path sampled for motion |
 | `MOTION_INTERVAL_MS` | `1000` | Sampling interval (min 250 ms) |
 | `MOTION_THRESHOLD` | `0.03` | Changed grid fraction to trigger |
 | `MOTION_PIXEL_DELTA` | `25` | Grayscale delta per cell (0–255) |
+| `MOTION_MIN_BLOB_CELLS` | `8` | Smallest connected moving area that triggers, in 64×36 grid cells (0 = off) |
 | `MOTION_COOLDOWN_SECONDS` | `10` | Minimum time between triggers |
 | `MOTION_MAX_EVENTS` | `200` | Maximum retained events |
 | `EVENT_DATA_DIR` | `data` | Persisted event metadata + snapshot directory |
@@ -234,16 +237,17 @@ variables take precedence.
 | `MOTION_BURST_WINDOW_MS` | `3500` | Follow-up window for burst frames |
 | `MOTION_WINDOW_FRAMES` | `4` | Also compare against a frame ~N samples old to catch slow motion |
 
-### Encrypted credentials and web login
+### How the login is protected
 
-`go run . encrypt` prompts for camera user/password, an encryption passphrase twice, and
-web login user/password twice. It writes `.credentials.enc` (`0600`) using AES-256-GCM
-with PBKDF2-HMAC-SHA256 (210,000 iterations, random salt/nonce). On startup the app
-prompts for the passphrase or reads `CAMERA_LAB_PASSPHRASE_FILE` /
-`CAMERA_LAB_PASSPHRASE`.
-
-Plaintext `CAMERA_USER`/`CAMERA_PASSWORD` are refused by default; `CAMERA_ALLOW_PLAINTEXT=1`
-is a temporary override that has no web login and is restricted to loopback listening.
+- The camera login is encrypted with AES-256-GCM in `.credentials.enc`. Its random key is
+  kept outside the project, in the user config folder. Both files are readable only by
+  your user, and setup replaces the key each time it saves.
+- The lab password is never stored, only a salted PBKDF2 hash. Wrong passwords are slowed
+  to about one attempt per second.
+- Limit: the app must start unattended, so anyone who can already read files **as your
+  user** (or root) can read both files. Use a camera account that has no other use.
+- Not running in a terminal (for example as a service)? Run `go run . setup` once first,
+  as the same user.
 
 ## Access from another machine
 
@@ -253,14 +257,14 @@ Recommended: keep `LISTEN_ADDR=127.0.0.1:8787` and tunnel:
 ssh -L 8787:127.0.0.1:8787 user@camera-host
 ```
 
-For LAN bind set `LISTEN_ADDR=0.0.0.0:8787` and open `http://<host-ip>:8787/`. The app
-refuses non-loopback binds without web login. Basic Auth over plain HTTP is not encrypted
+For LAN bind set `LISTEN_ADDR=0.0.0.0:8787` and open `http://<host-ip>:8787/`. The lab
+password is always required. Basic Auth over plain HTTP is not encrypted
 on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE` and
 `TLS_KEY_FILE` to serve the lab UI over HTTPS directly.
 
 ## Security notes
 
-- `.env` and `.credentials.enc` are ignored by git; encrypted file is `0600`.
+- `.env` and `.credentials.enc` are ignored by git.
 - Camera credentials are stored encrypted, scrubbed from JSON/error responses and logs,
   and passed to go2rtc only as Docker secrets under `/run/secrets` via
   `CREDENTIALS_DIRECTORY` — not container environment variables.
@@ -269,6 +273,8 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   accepts bounded JPEG bodies (max 5 MB). It runs read-only with a 512 MB memory limit.
 - The lab proxy only allows `/restreamer/stream.html`, its two JS assets and
   `/restreamer/api/ws`; go2rtc config/API endpoints remain blocked through the lab app.
+  `vision/go2rtc.yaml` also turns them off in go2rtc itself, because `/api/streams` shows
+  the camera password to any local program.
 - `/api/stack/status` returns source names/model metadata only, never producer URLs.
 - Mutating actions (stack/motion start/stop) require a same-origin `X-Camera-Lab: 1`
   header and are behind Basic Auth.
@@ -281,11 +287,11 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
 - The sidecar uses a threaded HTTP server with a bounded inference semaphore
   (`MAX_CONCURRENT_INFERENCE`, default 2); pose and gesture models are lazy-loaded
   (~1 s on first use). The shared pose pipeline uses MediaPipe VIDEO tracking mode,
-  runs at `max(EXERCISE_FPS, INSIGHT_FPS)` while a pose is present and backs off to
-  1 fps after two empty-room `poseDetected=false` samples; gesture inference is
-  demand-gated further to hand-above-hips candidates and uses VIDEO tracking too.
+  runs at the rate its current consumers need, slows down when the person holds still
+  and rechecks an empty, motionless room every 5 s; gesture inference runs only for a
+  raised hand, on a crop around it (IMAGE mode).
   For always-on deployments, lowering `INSIGHT_FPS` (e.g. to 4) cuts active CPU
-  further. Dashboard metrics poll every 10 s (Frigate-style 15 s cadence region).
+  further. Dashboard metrics poll every 15 s while **System** is open.
 - Runtime settings/zones persist in `settings.json` (`0600`, gitignored).
 - ONVIF Events are probe-reported only; native ONVIF event subscription is not wired yet
   (Tapo C250 topic support is unverified). Manual **Capture event** is available for
@@ -304,8 +310,12 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
 
 ## Troubleshooting
 
-- **App refuses plaintext credentials**: run `go run . encrypt`, remove
-  `CAMERA_USER`/`CAMERA_PASSWORD` from `.env`, then start normally.
+- **After updating this code**: run `go run . stack down && go run . stack up` once, so the
+  new detector image is built and go2rtc reads its new config.
+- **Asked to run setup**: credentials are missing, damaged or in the old passphrase format.
+  Run `go run . setup`; a camera login still in `.env` is imported and then removed there.
+- **Forgot the lab password**: run `go run . setup`, keep the camera values with Enter, and
+  type a new one.
 - **Stack won't start**: run `go run . stack logs`; make sure Docker is running and you
   started from `experiments/camera-lab`. First start can take a while to build the
   detector image and download the pinned model.
@@ -313,7 +323,7 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   or returned an error; check **Refresh status** and `go run . stack logs`. Detection is
   bounded to one concurrent call and drops extras.
 - **Snapshot black / 502**: ONVIF snapshot may be unsupported; check JPEG profile.
-- **Wrong credentials for stack**: `go run . stack down && go run . stack up`.
+- **Camera password changed**: `go run . setup`, then `go run . stack down && go run . stack up`.
 
 ## Design references (ideas and thresholds only; independently implemented)
 

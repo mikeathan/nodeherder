@@ -82,6 +82,7 @@ type zoneRegion struct {
 type runtimeSettings struct {
 	MotionThreshold        float64          `json:"motionThreshold"`
 	MotionPixelDelta       int              `json:"motionPixelDelta"`
+	MotionMinBlobCells     int              `json:"motionMinBlobCells"`
 	MotionIntervalMs       int              `json:"motionIntervalMs"`
 	MotionCooldownSeconds  int              `json:"motionCooldownSeconds"`
 	MotionWindowFrames     int              `json:"motionWindowFrames"`
@@ -108,6 +109,7 @@ func settingsFromConfig(cfg Config) runtimeSettings {
 	return runtimeSettings{
 		MotionThreshold:        cfg.MotionThreshold,
 		MotionPixelDelta:       cfg.MotionPixelDelta,
+		MotionMinBlobCells:     cfg.MotionMinBlobCells,
 		MotionIntervalMs:       cfg.MotionIntervalMs,
 		MotionCooldownSeconds:  cfg.MotionCooldownSeconds,
 		MotionWindowFrames:     cfg.MotionWindowFrames,
@@ -149,6 +151,9 @@ func validateSettings(s *runtimeSettings) error {
 	}
 	if s.MotionPixelDelta < 1 || s.MotionPixelDelta > 255 {
 		return errors.New("motionPixelDelta must be between 1 and 255")
+	}
+	if s.MotionMinBlobCells < 0 || s.MotionMinBlobCells > motionGridWidth*motionGridHeight {
+		return fmt.Errorf("motionMinBlobCells must be between 0 and %d", motionGridWidth*motionGridHeight)
 	}
 	if s.MotionIntervalMs < 250 || s.MotionIntervalMs > 60000 {
 		return errors.New("motionIntervalMs must be between 250 and 60000")
@@ -247,6 +252,7 @@ func validateRect(x1, y1, x2, y2 float64) error {
 func applySettingsToConfig(cfg *Config, s runtimeSettings) {
 	cfg.MotionThreshold = s.MotionThreshold
 	cfg.MotionPixelDelta = s.MotionPixelDelta
+	cfg.MotionMinBlobCells = s.MotionMinBlobCells
 	cfg.MotionIntervalMs = s.MotionIntervalMs
 	cfg.MotionCooldownSeconds = s.MotionCooldownSeconds
 	cfg.MotionWindowFrames = s.MotionWindowFrames
@@ -323,11 +329,18 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		if !requireMutation(w, r) {
 			return
 		}
+		a.settingsMu.Lock()
+		defer a.settingsMu.Unlock()
+		cfg := a.configSnapshot()
 		var settings runtimeSettings
 		decoder := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10))
 		if err := decoder.Decode(&settings); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid settings JSON"})
 			return
+		}
+		if settings.PostureBaseline == nil {
+			// The settings form does not carry the calibration; keep it.
+			settings.PostureBaseline = copyPostureBaseline(cfg.PostureBaseline)
 		}
 		if settings.IgnoreRegions == nil {
 			settings.IgnoreRegions = []regionRect{}
@@ -342,9 +355,6 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 			return
 		}
-		cfg := a.configSnapshot()
-		a.settingsMu.Lock()
-		defer a.settingsMu.Unlock()
 		if err := saveSettingsFile(cfg.SettingsFile, settings); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "save settings: " + err.Error()})
 			return
@@ -354,6 +364,7 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		updated := a.cfg
 		a.cfgMu.Unlock()
 		a.motion.UpdateSettings(updated)
+		a.exercise.UpdateRetention(updated.EventRetentionHours)
 		a.overlay.SetDetection(settings.OverlayPersonThreshold, settings.DetectorClasses)
 		a.insights.UpdateSettings(updated)
 		log.Printf("settings: updated (motion threshold=%.3f event threshold=%.2f overlay threshold=%.2f classes=%s retention=%dh maxEvents=%d maxMedia=%dMB ignore=%d zones=%d insights=%v/%v/%v/%v)",

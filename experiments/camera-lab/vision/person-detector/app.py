@@ -35,7 +35,6 @@ GESTURE_MIN_CONFIDENCE = float(os.environ.get("GESTURE_MIN_CONFIDENCE", "0.5"))
 GESTURE_NUM_HANDS = max(1, int(os.environ.get("GESTURE_NUM_HANDS", "1")))
 _gesture_recognizer = None
 _gesture_lock = threading.RLock()
-_gesture_last_timestamp_ms = 0
 INFERENCE_SEMAPHORE = threading.BoundedSemaphore(max(1, int(os.environ.get("MAX_CONCURRENT_INFERENCE", "2"))))
 
 COCO_CLASSES = [
@@ -57,8 +56,11 @@ DEFAULT_CLASSES = [
 ] or ["person"]
 
 options = ort.SessionOptions()
-options.intra_op_num_threads = max(1, int(os.environ.get("ORT_INTRA_OP_THREADS", "2")))
+options.intra_op_num_threads = max(1, int(os.environ.get("ORT_INTRA_OP_THREADS", "1")))
 options.inter_op_num_threads = 1
+# Worker threads otherwise busy-wait after each run, burning CPU between frames.
+options.add_session_config_entry("session.intra_op.allow_spinning", "0")
+options.add_session_config_entry("session.inter_op.allow_spinning", "0")
 session = ort.InferenceSession(MODEL_PATH, sess_options=options, providers=["CPUExecutionProvider"])
 INPUT_NAME = session.get_inputs()[0].name
 INPUT_SHAPE = session.get_inputs()[0].shape
@@ -74,8 +76,31 @@ def _input_size():
 INPUT_W, INPUT_H = _input_size()
 
 
+def _prediction_grid():
+    """Return the cell origin and stride of every YOLOX output row."""
+    grids, strides = [], []
+    for stride in (8, 16, 32):
+        xv, yv = np.meshgrid(
+            np.arange(INPUT_W // stride, dtype=np.float32),
+            np.arange(INPUT_H // stride, dtype=np.float32),
+        )
+        grids.append(np.stack((xv, yv), 2).reshape(-1, 2))
+        strides.append(np.full((xv.size, 1), stride, dtype=np.float32))
+    return np.concatenate(grids, 0), np.concatenate(strides, 0)
+
+
+GRIDS, STRIDES = _prediction_grid()
+
+
+def load_image(image_bytes):
+    image = Image.open(io.BytesIO(image_bytes))
+    # Check the header before decoding so an oversized image costs nothing.
+    if image.width <= 0 or image.height <= 0 or image.width > MAX_DIMENSION or image.height > MAX_DIMENSION:
+        raise ValueError("invalid image dimensions")
+    return ImageOps.exif_transpose(image).convert("RGB")
+
+
 def preprocess(image):
-    image = ImageOps.exif_transpose(image).convert("RGB")
     original_width, original_height = image.size
     ratio = min(INPUT_W / original_width, INPUT_H / original_height)
     resized_width = max(1, int(round(original_width * ratio)))
@@ -111,41 +136,30 @@ def decode_predictions(output, ratio, original_width, original_height, threshold
     if predictions.shape[1] != 85:
         raise ValueError(f"unexpected output shape {predictions.shape}")
 
-    grids = []
-    strides = []
-    for stride in (8, 16, 32):
-        hsize = INPUT_H // stride
-        wsize = INPUT_W // stride
-        xv, yv = np.meshgrid(np.arange(wsize, dtype=np.float32), np.arange(hsize, dtype=np.float32))
-        grid = np.stack((xv, yv), 2).reshape(-1, 2)
-        grids.append(grid)
-        strides.append(np.full((grid.shape[0], 1), stride, dtype=np.float32))
-    grids = np.concatenate(grids, 0)
-    strides = np.concatenate(strides, 0)
-    if len(predictions) != len(grids):
-        raise ValueError(f"output rows {len(predictions)} do not match grid {len(grids)}")
+    if len(predictions) != len(GRIDS):
+        raise ValueError(f"output rows {len(predictions)} do not match grid {len(GRIDS)}")
 
-    predictions = predictions.copy()
-    predictions[:, :2] = (predictions[:, :2] + grids) * strides
-    predictions[:, 2:4] = np.exp(np.clip(predictions[:, 2:4], -10.0, 10.0)) * strides
-    objectness = predictions[:, 4:5]
-    class_scores = objectness * predictions[:, 5:]
-    person_scores = class_scores[:, PERSON_CLASS]
+    objectness = predictions[:, 4]
+    person_scores = objectness * predictions[:, 5 + PERSON_CLASS]
     top_person_score = float(np.max(person_scores)) if person_scores.size else 0.0
 
-    all_boxes = np.empty_like(predictions[:, :4])
-    boxes_cxcywh = predictions[:, :4]
-    all_boxes[:, 0] = (boxes_cxcywh[:, 0] - boxes_cxcywh[:, 2] / 2.0) / ratio + offset_x
-    all_boxes[:, 1] = (boxes_cxcywh[:, 1] - boxes_cxcywh[:, 3] / 2.0) / ratio + offset_y
-    all_boxes[:, 2] = (boxes_cxcywh[:, 0] + boxes_cxcywh[:, 2] / 2.0) / ratio + offset_x
-    all_boxes[:, 3] = (boxes_cxcywh[:, 1] + boxes_cxcywh[:, 3] / 2.0) / ratio + offset_y
+    # Decode only rows that can be reported; usually a handful out of 3549.
+    columns = [5 + COCO_INDEX[name] for name in class_names]
+    class_scores = objectness[:, None] * predictions[:, columns]
+    rows = np.flatnonzero((class_scores >= threshold).any(axis=1))
+    if rows.size == 0:
+        return [], top_person_score
+    class_scores = class_scores[rows]
+    centers = (predictions[rows, :2] + GRIDS[rows]) * STRIDES[rows]
+    half_sizes = np.exp(np.clip(predictions[rows, 2:4], -10.0, 10.0)) * STRIDES[rows] / 2.0
+    all_boxes = np.concatenate((centers - half_sizes, centers + half_sizes), axis=1) / ratio
+    all_boxes += np.array([offset_x, offset_y, offset_x, offset_y], dtype=np.float32)
     all_boxes[:, [0, 2]] = np.clip(all_boxes[:, [0, 2]], 0, original_width)
     all_boxes[:, [1, 3]] = np.clip(all_boxes[:, [1, 3]], 0, original_height)
 
     detections = []
-    for class_name in class_names:
-        class_index = COCO_INDEX[class_name]
-        scores = class_scores[:, class_index]
+    for column, class_name in enumerate(class_names):
+        scores = class_scores[:, column]
         keep = scores >= threshold
         if not np.any(keep):
             continue
@@ -251,20 +265,38 @@ def run_pass(image, threshold, classes):
     return decode_predictions(output, ratio, width, height, threshold, classes)
 
 
+def overlaps_roi(detections, roi, width, height):
+    """Report whether a detection covers part of the normalized motion region."""
+    x1, y1, x2, y2 = roi[0] * width, roi[1] * height, roi[2] * width, roi[3] * height
+    return any(
+        box[0] < x2 and box[2] > x1 and box[1] < y2 and box[3] > y1
+        for box in (detection["bbox"] for detection in detections)
+    )
+
+
+def merge_detections(detections, extra):
+    """Add extra detections unless the same object is already present."""
+    merged = list(detections)
+    for candidate in extra:
+        same = [item["bbox"] for item in merged if item["label"] == candidate["label"]]
+        if not same or np.max(_iou(candidate["bbox"], np.asarray(same, dtype=np.float32))) <= IOU_THRESHOLD:
+            merged.append(candidate)
+    merged.sort(key=lambda item: item["confidence"], reverse=True)
+    return merged
+
+
 def detect(image_bytes, roi=None, threshold=None, classes=None):
     started = time.perf_counter()
     active_threshold = THRESHOLD if threshold is None else threshold
     active_classes = classes or DEFAULT_CLASSES
-    image = Image.open(io.BytesIO(image_bytes))
-    image.load()
-    if image.width <= 0 or image.height <= 0 or image.width > MAX_DIMENSION or image.height > MAX_DIMENSION:
-        raise ValueError("invalid image dimensions")
-    image = ImageOps.exif_transpose(image).convert("RGB")
+    image = load_image(image_bytes)
     original_width, original_height = image.size
 
     detections, top_score = run_pass(image, active_threshold, active_classes)
     passes = 1
-    if not detections and roi:
+    # Zoom into the motion when nothing found explains it: someone on the sofa
+    # must not hide a cat that is too small for the full-frame pass.
+    if roi and not overlaps_roi(detections, roi, original_width, original_height):
         crop_box = compute_crop(image.size, roi)
         if crop_box:
             crop = image.crop(crop_box)
@@ -280,7 +312,7 @@ def detect(image_bytes, roi=None, threshold=None, classes=None):
                         round(min(float(original_width), x2 + offset_x), 1),
                         round(min(float(original_height), y2 + offset_y), 1),
                     ]
-                detections = cropped_detections
+                detections = merge_detections(detections, cropped_detections)
             passes = 2
 
     persons = [
@@ -325,11 +357,7 @@ def get_pose_landmarker():
 
 def detect_pose(image_bytes):
     started = time.perf_counter()
-    image = Image.open(io.BytesIO(image_bytes))
-    image.load()
-    if image.width <= 0 or image.height <= 0 or image.width > MAX_DIMENSION or image.height > MAX_DIMENSION:
-        raise ValueError("invalid image dimensions")
-    image = ImageOps.exif_transpose(image).convert("RGB")
+    image = load_image(image_bytes)
     width, height = image.size
     rgb = np.asarray(image, dtype=np.uint8)
     import mediapipe as mp
@@ -369,33 +397,36 @@ def get_gesture_recognizer():
             from mediapipe.tasks.python import vision
             options = vision.GestureRecognizerOptions(
                 base_options=mp_python.BaseOptions(model_asset_path=GESTURE_MODEL_PATH),
-                running_mode=vision.RunningMode.VIDEO,
+                # The crop moves with the hand, which would break VIDEO tracking.
+                running_mode=vision.RunningMode.IMAGE,
                 num_hands=GESTURE_NUM_HANDS,
                 min_hand_detection_confidence=GESTURE_MIN_CONFIDENCE,
                 min_hand_presence_confidence=GESTURE_MIN_CONFIDENCE,
-                min_tracking_confidence=0.5,
             )
             _gesture_recognizer = vision.GestureRecognizer.create_from_options(options)
         return _gesture_recognizer
 
 
-def detect_gesture(image_bytes):
-    started = time.perf_counter()
-    image = Image.open(io.BytesIO(image_bytes))
-    image.load()
-    if image.width <= 0 or image.height <= 0 or image.width > MAX_DIMENSION or image.height > MAX_DIMENSION:
-        raise ValueError("invalid image dimensions")
-    image = ImageOps.exif_transpose(image).convert("RGB")
+def crop_to_region(image, region):
+    """Crop to a normalized region; None or a tiny region keeps the image."""
+    if not region:
+        return image
     width, height = image.size
-    rgb = np.asarray(image, dtype=np.uint8)
+    box = (int(region[0] * width), int(region[1] * height), int(region[2] * width), int(region[3] * height))
+    if box[2] - box[0] < 16 or box[3] - box[1] < 16:
+        return image
+    return image.crop(box)
+
+
+def detect_gesture(image_bytes, region=None):
+    started = time.perf_counter()
+    image = load_image(image_bytes)
+    width, height = image.size
+    rgb = np.asarray(crop_to_region(image, region), dtype=np.uint8)
     import mediapipe as mp
     mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-    global _gesture_last_timestamp_ms
     with _gesture_lock:
-        recognizer = get_gesture_recognizer()
-        timestamp_ms = max(int(time.monotonic() * 1000), _gesture_last_timestamp_ms + 1)
-        _gesture_last_timestamp_ms = timestamp_ms
-        result = recognizer.recognize_for_video(mp_image, timestamp_ms)
+        result = get_gesture_recognizer().recognize(mp_image)
     hands = []
     for index, categories in enumerate(result.gestures or []):
         if not categories:
@@ -432,11 +463,48 @@ def detect_gesture(image_bytes):
     }
 
 
+class RequestStats:
+    """Log one summary per interval instead of a line per frame."""
+
+    def __init__(self, interval_seconds=300):
+        self._interval = interval_seconds
+        self._lock = threading.Lock()
+        self._counts = {}
+        self._since = time.monotonic()
+
+    def add(self, name, inference_ms):
+        with self._lock:
+            count, total = self._counts.get(name, (0, 0.0))
+            self._counts[name] = (count + 1, total + inference_ms)
+            now = time.monotonic()
+            if now - self._since < self._interval:
+                return
+            summary = {
+                key: {"count": count, "avgMs": round(total / count, 1)}
+                for key, (count, total) in self._counts.items()
+            }
+            seconds = round(now - self._since)
+            self._counts, self._since = {}, now
+        log_event("summary", seconds=seconds, **summary)
+
+
+STATS = RequestStats()
+
+
+def log_event(event, **fields):
+    print(json.dumps({"event": event, **fields}), file=sys.stderr, flush=True)
+
+
 class Handler(BaseHTTPRequestHandler):
     server_version = "camera-lab-person-detector"
+    # Keep connections open: the lab sends several frames a second.
+    protocol_version = "HTTP/1.1"
+    timeout = 120
+    disable_nagle_algorithm = True
+    wbufsize = -1
 
-    def log_message(self, fmt, *args):
-        print("%s %s" % (self.address_string(), fmt % args), file=sys.stderr, flush=True)
+    def log_request(self, code="-", size="-"):
+        """Successful requests are summarized by STATS."""
 
     def _send_json(self, status, payload):
         body = json.dumps(payload).encode("utf-8")
@@ -444,8 +512,15 @@ class Handler(BaseHTTPRequestHandler):
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if self.close_connection:
+            self.send_header("Connection", "close")
         self.end_headers()
         self.wfile.write(body)
+
+    def _reject(self, status, payload):
+        # The unread body would be parsed as the next request on this connection.
+        self.close_connection = True
+        self._send_json(status, payload)
 
     def do_GET(self):
         if self.path != "/healthz":
@@ -469,99 +544,49 @@ class Handler(BaseHTTPRequestHandler):
     def _read_image_body(self):
         content_type = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
         if content_type != "image/jpeg":
-            self._send_json(415, {"error": "expected image/jpeg"})
+            self._reject(415, {"error": "expected image/jpeg"})
             return None
         try:
             length = int(self.headers.get("Content-Length", "0"))
         except ValueError:
             length = 0
         if length <= 0:
-            self._send_json(411, {"error": "missing Content-Length"})
+            self._reject(411, {"error": "missing Content-Length"})
             return None
         if length > MAX_BODY_BYTES:
-            self._send_json(413, {"error": "image too large"})
+            self._reject(413, {"error": "image too large"})
             return None
         return self.rfile.read(length)
 
-    def do_POST(self):
-        if self.path == "/gesture":
-            body = self._read_image_body()
-            if body is None:
-                return
-            try:
-                with INFERENCE_SEMAPHORE:
-                    result = detect_gesture(body)
-            except Exception as error:
-                message = str(error)[:200]
-                print(json.dumps({"event": "gesture_error", "error": message}), file=sys.stderr, flush=True)
-                self._send_json(400, {"error": message})
-                return
-            print(json.dumps({
-                "event": "gesture",
-                "inferenceMs": result["inferenceMs"],
-                "gestureDetected": result["gestureDetected"],
-                "hands": len(result["hands"]),
-                "image": [result["imageWidth"], result["imageHeight"]],
-                "bytes": len(body),
-            }), file=sys.stderr, flush=True)
-            self._send_json(200, result)
-            return
+    def _infer(self, body):
         if self.path == "/pose":
-            body = self._read_image_body()
-            if body is None:
-                return
-            try:
-                with INFERENCE_SEMAPHORE:
-                    result = detect_pose(body)
-            except Exception as error:
-                message = str(error)[:200]
-                print(json.dumps({"event": "pose_error", "error": message}), file=sys.stderr, flush=True)
-                self._send_json(400, {"error": message})
-                return
-            print(json.dumps({
-                "event": "pose",
-                "inferenceMs": result["inferenceMs"],
-                "poseDetected": result["poseDetected"],
-                "landmarks": len(result["landmarks"]),
-                "image": [result["imageWidth"], result["imageHeight"]],
-                "bytes": len(body),
-            }), file=sys.stderr, flush=True)
-            self._send_json(200, result)
-            return
-        if self.path != "/detect":
-            self._send_json(404, {"error": "not found"})
+            return detect_pose(body)
+        if self.path == "/gesture":
+            return detect_gesture(body, parse_roi(self.headers.get("X-Hand-ROI")))
+        return detect(
+            body,
+            parse_roi(self.headers.get("X-Motion-BBox")),
+            parse_threshold(self.headers.get("X-Person-Threshold")),
+            parse_classes(self.headers.get("X-Detect-Classes")),
+        )
+
+    def do_POST(self):
+        if self.path not in ("/detect", "/pose", "/gesture"):
+            self._reject(404, {"error": "not found"})
             return
         body = self._read_image_body()
         if body is None:
             return
+        name = self.path[1:]
         try:
-            roi = parse_roi(self.headers.get("X-Motion-BBox"))
-            threshold = parse_threshold(self.headers.get("X-Person-Threshold"))
-            classes = parse_classes(self.headers.get("X-Detect-Classes"))
             with INFERENCE_SEMAPHORE:
-                result = detect(body, roi, threshold, classes)
+                result = self._infer(body)
         except Exception as error:
             message = str(error)[:200]
-            print(json.dumps({"event": "detect_error", "error": message}), file=sys.stderr, flush=True)
+            log_event(f"{name}_error", error=message)
             self._send_json(400, {"error": message})
             return
-        label_counts = {}
-        for detection in result["detections"]:
-            label_counts[detection["label"]] = label_counts.get(detection["label"], 0) + 1
-        print(json.dumps({
-            "event": "detect",
-            "inferenceMs": result["inferenceMs"],
-            "persons": len(result["persons"]),
-            "detections": label_counts,
-            "maxConfidence": max((p["confidence"] for p in result["detections"]), default=0),
-            "topPersonScore": result["topPersonScore"],
-            "passes": result["passes"],
-            "threshold": result["threshold"],
-            "classes": result["classes"],
-            "roi": bool(roi),
-            "image": [result["imageWidth"], result["imageHeight"]],
-            "bytes": len(body),
-        }), file=sys.stderr, flush=True)
+        STATS.add(name, result["inferenceMs"])
         self._send_json(200, result)
 
 

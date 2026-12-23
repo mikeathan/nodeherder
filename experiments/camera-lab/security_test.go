@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -37,39 +38,55 @@ func TestWriteJSONRedactsSecrets(t *testing.T) {
 }
 
 func TestRequireAuth(t *testing.T) {
-	app := newApp(Config{WebUser: "lab", WebPassword: "web-pass"})
-	handler := app.requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusOK)
+	hash, err := hashPassword("web-password")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
+	}
+	forwarded := ""
+	handler := newApp(Config{LabPassword: hash}).requireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		forwarded = r.Header.Get("Authorization")
 	}))
-
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", nil))
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("expected 401 without auth, got %d", rec.Code)
+	get := func(password string) *httptest.ResponseRecorder {
+		request := httptest.NewRequest(http.MethodGet, "/", nil)
+		if password != "" {
+			request.SetBasicAuth("anyone", password)
+		}
+		recorder := httptest.NewRecorder()
+		handler.ServeHTTP(recorder, request)
+		return recorder
 	}
-	if rec.Header().Get("WWW-Authenticate") == "" {
-		t.Fatal("expected WWW-Authenticate challenge")
+	if rec := get(""); rec.Code != http.StatusUnauthorized || rec.Header().Get("WWW-Authenticate") == "" {
+		t.Fatalf("expected a login challenge, got %d", rec.Code)
 	}
-
-	req := httptest.NewRequest(http.MethodGet, "/", nil)
-	req.SetBasicAuth("lab", "web-pass")
-	rec = httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-	if rec.Code != http.StatusOK {
+	if rec := get("web-password"); rec.Code != http.StatusOK {
 		t.Fatalf("expected 200 with auth, got %d", rec.Code)
+	}
+	if forwarded != "" {
+		t.Fatal("the lab password must not reach handlers or the restreamer")
+	}
+	if rec := get("wrong-password"); rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401 for a wrong password, got %d", rec.Code)
 	}
 }
 
-func TestIsLoopbackListen(t *testing.T) {
-	for _, addr := range []string{"127.0.0.1:8787", "localhost:8787", "[::1]:8787"} {
-		if !isLoopbackListen(addr) {
-			t.Fatalf("%s should be loopback", addr)
-		}
+func TestPasswordVerifierRemembersOnlyTheRightPassword(t *testing.T) {
+	hash, err := hashPassword("web-password")
+	if err != nil {
+		t.Fatalf("hash: %v", err)
 	}
-	for _, addr := range []string{"0.0.0.0:8787", ":8787", "192.168.1.10:8787"} {
-		if isLoopbackListen(addr) {
-			t.Fatalf("%s should not be loopback", addr)
-		}
+	verifier := newPasswordVerifier(hash)
+	verifier.penalty = 0
+	ctx := context.Background()
+	if !verifier.verify(ctx, "web-password") {
+		t.Fatal("right password rejected")
+	}
+	verifier.slot <- struct{}{} // a remembered password must not need the slow check
+	if !verifier.verify(ctx, "web-password") {
+		t.Fatal("remembered password rejected")
+	}
+	<-verifier.slot
+	if verifier.verify(ctx, "web-passwore") {
+		t.Fatal("wrong password accepted")
 	}
 }
 

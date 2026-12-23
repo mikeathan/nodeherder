@@ -15,6 +15,9 @@ import (
 	"time"
 )
 
+// maxRTSPBodyBytes bounds SDP and other RTSP response bodies.
+const maxRTSPBodyBytes = 1 << 20
+
 type RTSPStreamResult struct {
 	Path         string   `json:"path"`
 	OK           bool     `json:"ok"`
@@ -92,6 +95,10 @@ func rtspRequest(conn net.Conn, reader *bufio.Reader, cseq *int, method, uri str
 		return 0, nil, "", err
 	}
 
+	return readRTSPResponse(reader)
+}
+
+func readRTSPResponse(reader *bufio.Reader) (int, textproto.MIMEHeader, string, error) {
 	statusLine, err := reader.ReadString('\n')
 	if err != nil {
 		return 0, nil, "", err
@@ -111,6 +118,9 @@ func rtspRequest(conn net.Conn, reader *bufio.Reader, cseq *int, method, uri str
 
 	var body string
 	if length, err := strconv.Atoi(mime.Get("Content-Length")); err == nil && length > 0 {
+		if length > maxRTSPBodyBytes {
+			return status, mime, "", fmt.Errorf("RTSP body too large: %d bytes", length)
+		}
 		buf := make([]byte, length)
 		if _, err := io.ReadFull(reader, buf); err != nil {
 			return status, mime, "", err
@@ -150,10 +160,11 @@ func authHeader(headers headerValues, method, uri, user, password string) string
 			basic = "Basic " + basicToken(user, password)
 		}
 	}
-	if basic != "" {
-		return basic
+	// Basic exposes the password on the LAN, so use it only without Digest.
+	if digest != "" {
+		return digest
 	}
-	return digest
+	return basic
 }
 
 func digestAuthorization(challenge, method, uri, user, password string) string {

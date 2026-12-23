@@ -87,12 +87,8 @@
       background: color-mix(in srgb, Canvas 98%, currentColor 2%);
       box-shadow: var(--shadow);
     }
-    .dashboard {
-      margin-top: 0;
-      border-color: color-mix(in srgb, var(--accent) 24%, var(--border));
-      background: linear-gradient(180deg, var(--accent-soft), color-mix(in srgb, Canvas 98%, currentColor 2%) 62%);
-    }
-    .dashboard-head { display: flex; align-items: flex-start; justify-content: space-between; gap: .75rem; flex-wrap: wrap; margin-bottom: .65rem; }
+    .section-head { display: flex; align-items: baseline; justify-content: space-between; gap: .75rem; flex-wrap: wrap; margin-bottom: .45rem; }
+    .section-head h2 { margin: 0; }
     .metric-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
     .metric-card {
       border: 1px solid var(--muted-border);
@@ -135,8 +131,19 @@
     .metric-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); overflow: hidden; margin: .18rem 0 .08rem; }
     .metric-bar > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), #4dabf7); transition: width .35s ease; }
     .metric-detail { margin-top: auto; padding-top: .25rem; color: var(--muted-text); font-size: .74rem; line-height: 1.35; white-space: pre-line; }
-    .grid-2 { display: grid; grid-template-columns: 1.08fr .92fr; gap: 1rem; align-items: start; }
-    .grid-2 section { margin: 0; }
+    .workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-top: .75rem; }
+    .workspace section { margin: 0; }
+    .live-stage .preview-wrap, .live-stage iframe#h264Frame { margin-top: 0; }
+    .live-stage .preview-wrap:not([hidden]) { display: block; }
+    .live-stage img.preview { width: 100%; max-height: none; }
+    .live-placeholder { display: grid; place-content: center; aspect-ratio: 16 / 9; padding: 1rem; border-radius: 10px; background: #111; color: #adb5bd; font-size: .9rem; text-align: center; }
+    .live-placeholder[hidden] { display: none; }
+    .exercise-score { display: flex; align-items: center; gap: 1.25rem; margin: .75rem 0; }
+    .exercise-score[hidden] { display: none; }
+    .exercise-count { font-size: clamp(3.5rem, 12vw, 6rem); font-weight: 800; line-height: 1; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+    #exerciseFeedback { font-size: 1.15rem; }
+    details.advanced { margin: .5rem 0; }
+    details.advanced summary { cursor: pointer; font-size: .86rem; }
     table { width: 100%; border-collapse: collapse; font-size: .85rem; }
     thead th { color: var(--muted-text); font-size: .72rem; letter-spacing: .04em; text-transform: uppercase; font-weight: 700; }
     th, td { text-align: left; padding: .48rem .42rem; border-bottom: 1px solid var(--muted-border); vertical-align: top; }
@@ -194,8 +201,9 @@
     .modal[hidden] { display: none; }
     .modal-card { width: min(920px, 100%); max-height: 92vh; overflow: auto; background: Canvas; color: CanvasText; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; box-shadow: 0 24px 70px rgba(0, 0, 0, .35); }
     .modal-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr); gap: 1rem; align-items: start; }
-    .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: .8rem; margin-top: .75rem; }
-    .insight-card { border: 1px solid var(--border); border-radius: 12px; padding: .75rem .85rem; display: flex; flex-direction: column; gap: .35rem; background: var(--panel); height: 160px; overflow-y: auto; }
+    .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; margin-top: .5rem; }
+    .insight-card[hidden] { display: none; }
+    .insight-card { border: 1px solid var(--border); border-radius: 12px; padding: .75rem .85rem; display: flex; flex-direction: column; gap: .35rem; background: var(--panel); min-height: 112px; }
     .insight-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
     .insight-title { display: inline-flex; align-items: center; gap: .45rem; font-size: .86rem; font-weight: 650; }
     .insight-dot { display: inline-block; width: .7rem; height: .7rem; border-radius: 50%; background: #868e96; box-shadow: 0 0 0 2px color-mix(in srgb, currentColor 12%, transparent); }
@@ -207,7 +215,8 @@
     .insight-detail { font-size: .82rem; color: var(--muted-text); }
     .insight-issues { margin: .1rem 0 0; padding-left: 1.1rem; font-size: .8rem; color: var(--warn); }
     .insight-toggle { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; cursor: pointer; }
-    .insight-findings { margin-top: .75rem; padding: .6rem .75rem; border: 1px dashed var(--border); border-radius: 10px; font-size: .85rem; height: 5rem; overflow-y: auto; }
+    .insight-findings { margin-top: .75rem; padding: .6rem .75rem; border: 1px dashed var(--border); border-radius: 10px; font-size: .85rem; }
+    .insight-findings[hidden] { display: none; }
     .insight-findings ul { margin: .3rem 0 0; padding-left: 1.2rem; }
     .insight-pose-meta { margin-top: .5rem; font-size: .78rem; color: var(--muted-text); }
     .insight-calibrate-note { font-size: .78rem; color: var(--muted-text); }
@@ -215,7 +224,7 @@
     .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .65rem .9rem; margin: .75rem 0; }
     .settings-grid label { display: flex; flex-direction: column; gap: .22rem; font-size: .82rem; color: var(--muted-text); }
     .settings-grid label.settings-check { flex-direction: row; align-items: center; gap: .45rem; grid-column: 1 / -1; color: inherit; font-size: .86rem; }
-    .settings-grid input, .settings-grid select { width: 100%; }
+    .settings-grid input:not([type="checkbox"]), .settings-grid select { width: 100%; }
     .zone-editor { position: relative; display: inline-block; max-width: 100%; margin-top: .5rem; user-select: none; touch-action: none; cursor: crosshair; border-radius: 8px; overflow: hidden; }
     .zone-editor img { display: block; max-width: 100%; max-height: 480px; }
     .zone-overlay { position: absolute; inset: 0; }
@@ -248,12 +257,14 @@
     pre.logs { max-height: 54vh; overflow: auto; padding: .7rem; border-radius: 8px; background: var(--panel); margin: 0; font-size: .78rem; }
     @media (max-width: 920px) {
       .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-      .grid-2 { grid-template-columns: 1fr; }
+      .workspace { grid-template-columns: minmax(0, 1fr); }
     }
     @media (max-width: 700px) {
       .modal-body { grid-template-columns: 1fr; }
     }
+    #motionEvents, #exerciseHistory, .diagnostics { overflow-x: auto; }
     @media (max-width: 560px) {
+      button, select { min-height: 2.6rem; }
       body { padding: 0 .85rem 2.5rem; }
       .metric-grid { grid-template-columns: 1fr; }
       h1 { font-size: 1.35rem; }
@@ -269,20 +280,209 @@
       <div id="config" class="muted">Loading configuration…</div>
     </div>
     <div class="top-actions">
-      <span id="topBadge" class="pill muted">stack stopped</span>
+      <span id="topBadge" class="pill muted">stopped</span>
+      <button id="stackStart" class="primary">Start</button>
+      <button id="stackStop" class="danger" disabled>Stop</button>
       <button id="logsToggle">Logs</button>
     </div>
   </header>
 
   <main>
-    <section class="dashboard" aria-label="Runtime overview">
-      <div class="dashboard-head">
-        <div>
-          <h2>Runtime overview</h2>
-          <div class="muted">Live lab process, GPU and container health at a glance.</div>
-        </div>
-        <span id="metricsUpdated" class="muted">Loading metrics…</span>
+    <div id="stackStatus" class="muted" role="status">Checking…</div>
+    <div id="stackError" class="bad" role="alert"></div>
+    <div class="workspace">
+    <section>
+      <div class="section-head">
+        <h2>Live view</h2>
+        <span id="liveStatus" class="muted">Idle</span>
       </div>
+      <div class="live-stage">
+        <div id="livePlaceholder" class="live-placeholder"><span>Press <strong>Start live view</strong> to see the camera. Detection keeps running without it.</span></div>
+        <div id="liveWrap" class="preview-wrap" hidden>
+          <img id="live" class="preview" alt="Camera live preview">
+          <canvas id="liveCanvas" class="overlay-layer"></canvas>
+          <div id="liveBoxes" class="overlay-layer"></div>
+        </div>
+        <iframe id="h264Frame" title="H.264 live preview" allow="autoplay; fullscreen" hidden></iframe>
+      </div>
+      <div class="bar">
+        <button id="liveStart" class="primary">Start live view</button>
+        <button id="liveStop" disabled>Stop</button>
+        <button id="liveOverlayToggle" disabled>Show live boxes</button>
+        <button id="liveSaveSnapshot">Save snapshot</button>
+        <select id="liveMode" aria-label="Live view mode">
+          <option value="mjpeg" selected>With boxes and skeleton</option>
+          <option value="h264">High quality video</option>
+        </select>
+        <select id="h264Source" aria-label="Video quality" disabled hidden>
+          <option value="tapo_sub">720p</option>
+          <option value="tapo_main">Full resolution</option>
+        </select>
+      </div>
+      <div id="liveOverlayStatus" class="muted"></div>
+      <div id="liveError" class="bad" role="alert"></div>
+    </section>
+
+    <section id="insightsSection">
+      <div class="section-head">
+        <h2>Right now</h2>
+        <span id="insightStatusLine" class="muted">Loading…</span>
+      </div>
+      <div id="insightError" class="bad" role="alert"></div>
+      <div id="insightGrid" class="insight-grid"></div>
+      <div id="insightFindings" class="insight-findings" hidden></div>
+      <div class="bar">
+        <label class="insight-toggle"><input type="checkbox" id="insightTogglePresence"> Presence</label>
+        <label class="insight-toggle"><input type="checkbox" id="insightTogglePosture"> Posture</label>
+        <label class="insight-toggle"><input type="checkbox" id="insightToggleGesture"> Gestures</label>
+        <label class="insight-toggle"><input type="checkbox" id="insightToggleRest"> Rest</label>
+      </div>
+      <div class="bar">
+        <button id="postureCalibrate" disabled>Set upright baseline</button>
+        <span class="insight-calibrate-note">Sit or stand upright with shoulders and hips visible, then press the button. Posture is compared with that moment.</span>
+      </div>
+      <div id="insightPoseMeta" class="insight-pose-meta"></div>
+    </section>
+    </div>
+
+    <section id="exerciseDetails">
+      <h2>Exercise</h2>
+      <div class="bar">
+        <select id="exerciseType" aria-label="Exercise">
+          <option value="squat">Squat</option>
+          <option value="lunge">Lunge</option>
+          <option value="bicep_curl">Bicep curl</option>
+          <option value="shoulder_press">Shoulder press</option>
+          <option value="lateral_raise">Lateral raise</option>
+          <option value="pushup">Push-up</option>
+          <option value="jumping_jack">Jumping jack</option>
+          <option value="deadlift_rdl">Deadlift / RDL</option>
+          <option value="row">Row (DB / barbell)</option>
+          <option value="triceps_extension">Triceps extension</option>
+          <option value="plank">Plank hold</option>
+          <option value="wall_sit">Wall sit hold</option>
+          <option value="hollow_hold">Hollow body hold</option>
+        </select>
+        <button id="exerciseStart" class="primary" disabled>Start exercise</button>
+        <button id="exerciseStop" disabled>Stop</button>
+        <span id="exerciseStatus" class="muted">Idle</span>
+      </div>
+      <div id="exerciseInstructions" class="muted"></div>
+      <div id="exerciseScore" class="exercise-score" hidden>
+        <div><div id="exerciseCount" class="exercise-count">0</div><div id="exerciseCountLabel" class="muted">reps</div></div>
+        <div id="exerciseFeedback" class="muted" aria-live="polite"></div>
+      </div>
+      <div id="exerciseError" class="bad"></div>
+      <div id="exerciseWrap" class="preview-wrap" hidden>
+        <img id="exerciseLive" class="preview" alt="Exercise pose preview">
+        <canvas id="exerciseCanvas" class="overlay-layer"></canvas>
+      </div>
+      <h3>History <span id="exerciseHistoryStatus" class="muted"></span></h3>
+      <div id="exerciseHistory" class="muted">No sessions yet.</div>
+    </section>
+
+    <section>
+      <div class="section-head">
+        <h2>Events</h2>
+        <span id="motionStatus" class="muted">Motion detection stopped</span>
+      </div>
+      <div id="motionError" class="bad"></div>
+      <div class="bar">
+        <button id="eventsCapture">Capture event</button>
+        <select id="eventsFilterObject" aria-label="Filter by what was detected">
+          <option value="all">Everything</option>
+          <option value="person">Person</option>
+          <option value="cat">Cat</option>
+          <option value="dog">Dog</option>
+          <option value="none">Nothing recognised</option>
+          <option value="error">Errors</option>
+        </select>
+        <select id="eventsFilterSource" aria-label="Filter source">
+          <option value="all">Any source</option>
+          <option value="motion">Motion</option>
+          <option value="manual">Manual</option>
+        </select>
+        <select id="eventsFilterTime" aria-label="Filter time">
+          <option value="all">Any time</option>
+          <option value="1h">Last 1h</option>
+          <option value="24h">Last 24h</option>
+          <option value="7d">Last 7 days</option>
+        </select>
+        <button id="eventsFilterReset">Reset filters</button>
+      </div>
+      <div class="bar">
+        <div class="view-group" role="group" aria-label="Event view">
+          <button id="eventsViewList" class="view-btn active">List</button>
+          <button id="eventsViewCards" class="view-btn">Cards</button>
+        </div>
+        <button id="eventsDeleteFiltered" disabled>Delete filtered</button>
+        <button id="eventsClear" disabled>Clear all events</button>
+        <span id="eventsFilterStatus" class="muted"></span>
+        <span id="eventsActionStatus" class="muted"></span>
+      </div>
+      <div id="motionEvents" class="muted">No events yet.</div>
+      <button id="eventsMore" hidden>Show more</button>
+    </section>
+
+    <details class="diagnostics" id="settingsDetails">
+      <summary>Settings & zones</summary>
+      <div class="settings-grid">
+        <label>Motion sensitivity <select id="settingsSensitivity">
+          <option value="low">Low: ignore small movement</option>
+          <option value="normal">Normal</option>
+          <option value="high">High: small or distant pets</option>
+          <option value="custom">Custom (see Advanced)</option>
+        </select></label>
+        <label>Look for (comma separated) <input id="settingsDetectorClasses" type="text" placeholder="person, cat, dog"></label>
+        <label>Keep events for (hours) <input id="settingsRetentionHours" type="number" min="1" max="8760" step="1"></label>
+        <label class="settings-check"><input type="checkbox" id="settingsStoreSnapshots"> Save a picture with each event (off by default)</label>
+      </div>
+      <details class="advanced">
+        <summary>Advanced</summary>
+        <div class="settings-grid">
+          <label>Motion area (fraction of frame) <input id="settingsMotionThreshold" type="number" min="0.001" max="1" step="0.001"></label>
+          <label>Brightness change per cell <input id="settingsMotionPixelDelta" type="number" min="1" max="255" step="1"></label>
+          <label>Smallest moving object (cells, 0 = off) <input id="settingsMotionMinBlobCells" type="number" min="0" max="2304" step="1"></label>
+          <label>Check for motion every (ms) <input id="settingsMotionIntervalMs" type="number" min="250" max="60000" step="50"></label>
+          <label>Cooldown between events (s) <input id="settingsMotionCooldownSeconds" type="number" min="0" max="3600" step="1"></label>
+          <label>Slow-motion window (frames) <input id="settingsMotionWindowFrames" type="number" min="1" max="10" step="1"></label>
+          <label>Detection attempts per event <input id="settingsMotionBurstFrames" type="number" min="1" max="5" step="1"></label>
+          <label>Attempt window (ms) <input id="settingsMotionBurstWindowMs" type="number" min="1000" max="30000" step="100"></label>
+          <label>Event confidence <input id="settingsEventThreshold" type="number" min="0.01" max="0.99" step="0.01"></label>
+          <label>Live box confidence <input id="settingsOverlayThreshold" type="number" min="0.01" max="0.99" step="0.01"></label>
+          <label>Maximum events <input id="settingsMaxEvents" type="number" min="1" max="10000" step="1"></label>
+          <label>Maximum picture storage (MB) <input id="settingsMaxMediaMB" type="number" min="1" max="100000" step="1"></label>
+          <label>Keep disk space free (MB) <input id="settingsMinFreeMB" type="number" min="0" max="100000" step="10"></label>
+        </div>
+      </details>
+      <div class="bar">
+        <button id="settingsSave" class="primary">Save settings</button>
+        <button id="settingsReload">Reload</button>
+        <span id="settingsStatus" class="muted"></span>
+      </div>
+      <div id="settingsError" class="bad"></div>
+
+      <h3>Zones & privacy masks</h3>
+      <div class="muted">Load a snapshot, choose Ignore (privacy mask) or Zone, then drag a rectangle. Ignore regions are excluded from motion and blacked out in event snapshots and snapshot downloads; live streams/exercise preview remain unredacted. Zones are saved definitions.</div>
+      <div class="bar">
+        <button id="zoneLoadSnapshot">Load snapshot</button>
+        <select id="zoneMode" aria-label="Region type">
+          <option value="ignore">Ignore / privacy mask</option>
+          <option value="zone">Zone</option>
+        </select>
+        <input id="zoneName" type="text" placeholder="Zone name" maxlength="64">
+      </div>
+      <div id="zoneError" class="bad"></div>
+      <div id="zoneEditor" class="zone-editor" hidden>
+        <img id="zoneImage" alt="Snapshot for zone editing">
+        <div id="zoneOverlay" class="zone-overlay"></div>
+      </div>
+      <div id="regionList" class="region-list"></div>
+    </details>
+
+    <details class="diagnostics" id="systemDetails">
+      <summary>System <span id="metricsUpdated" class="muted"></span></summary>
+      <div id="stackDetails" class="muted"></div>
       <div class="metric-grid">
         <article class="metric-card">
           <div class="metric-head"><span>Lab CPU</span><span class="metric-badge">process</span></div>
@@ -310,201 +510,13 @@
           <div class="metric-detail" id="metricServicesDetail">—</div>
         </article>
       </div>
-    </section>
-
-    <div class="grid-2">
-      <section>
-        <h2>Vision stack</h2>
-        <div class="muted">go2rtc + ONNX person detector. Starting the stack auto-starts motion detection; stopping stops everything.</div>
-        <div class="bar">
-          <button id="stackStart" class="primary">Start stack</button>
-          <button id="stackStop" class="danger" disabled>Stop stack</button>
-          <span id="stackStatus" class="muted">Checking…</span>
-        </div>
-        <div id="stackError" class="bad"></div>
-        <div id="stackDetails" class="muted"></div>
-      </section>
-
-      <section>
-        <h2>Service health</h2>
-        <div class="muted">Container CPU and memory details. The vision stack uses CPU-only ONNX Runtime.</div>
-        <table>
-          <thead><tr><th>Service</th><th>State</th><th>CPU</th><th>Memory</th></tr></thead>
-          <tbody id="metricsBody"></tbody>
-        </table>
-      </section>
-    </div>
-
-    <section>
-      <h2>Live view</h2>
-      <div class="muted">One button starts the live preview. MJPEG mode supports live boxes and the ephemeral pose skeleton overlay; H.264 mode needs the stack running.</div>
-      <div class="bar">
-        <button id="liveStart" class="primary">Start live view</button>
-        <button id="liveStop" class="danger" disabled>Stop live view</button>
-        <select id="liveMode" aria-label="Live view mode">
-          <option value="mjpeg" selected>MJPEG 640x360 (box overlays)</option>
-          <option value="h264">H.264 (MSE)</option>
-        </select>
-        <select id="h264Source" aria-label="H.264 source" disabled>
-          <option value="tapo_sub">Substream 720p</option>
-          <option value="tapo_main">Mainstream</option>
-        </select>
-        <button id="liveOverlayToggle" disabled>Show live boxes</button>
-        <button id="liveSaveSnapshot">Save snapshot</button>
-        <span id="liveStatus" class="muted">Idle</span>
-      </div>
-      <div id="liveOverlayStatus" class="muted"></div>
-      <div id="liveError" class="bad"></div>
-      <div id="liveWrap" class="preview-wrap" hidden>
-        <img id="live" class="preview" alt="Camera live preview">
-        <canvas id="liveCanvas" class="overlay-layer"></canvas>
-        <div id="liveBoxes" class="overlay-layer"></div>
-      </div>
-      <iframe id="h264Frame" title="H.264 live preview" allow="autoplay; fullscreen" hidden></iframe>
-    </section>
-
-    <section id="insightsSection">
-      <h2>Vision insights</h2>
-      <div class="muted">Automatic detection while the vision stack is running. Enable features once; no mode switch per use. Posture works best with shoulders and hips visible and your torso filling a good part of the frame (~1–2 m); high overhead camera angles can skew 2D posture. Gesture works best with hands clear of your body. Pose landmarks are ephemeral; only live state is shown.</div>
-      <div class="bar">
-        <label class="insight-toggle"><input type="checkbox" id="insightTogglePresence"> Presence</label>
-        <label class="insight-toggle"><input type="checkbox" id="insightTogglePosture"> Posture &amp; ergonomics</label>
-        <label class="insight-toggle"><input type="checkbox" id="insightToggleGesture"> Gesture recognition</label>
-        <label class="insight-toggle"><input type="checkbox" id="insightToggleRest"> Rest / inactivity</label>
-        <button id="insightRefresh">Refresh</button>
-        <button id="postureCalibrate" disabled title="Stand upright facing the camera, then capture the neutral reference">Set upright baseline</button>
-        <span id="insightStatusLine" class="muted">Loading…</span>
-      </div>
-      <div class="insight-calibrate-note">Posture baseline: stand relaxed and upright with shoulders and hips visible, then click Set upright baseline. Deviations from that reference are used instead of absolute camera angles.</div>
-      <div id="insightError" class="bad"></div>
-      <div id="insightGrid" class="insight-grid"></div>
-      <div id="insightFindings" class="insight-findings muted">No active findings.</div>
-      <div id="insightPoseMeta" class="insight-pose-meta"></div>
-    </section>
-
-    <section>
-      <h2>Recent events</h2>
-      <div class="muted">Motion-triggered events with person detection results; event metadata is persisted under <code>data/</code> with retention/quota. Snapshot JPEG storage is off unless enabled in Settings. Delete individual events or clear all.</div>
-      <div class="bar">
-        <span id="motionStatus" class="muted">Motion detection stopped</span>
-      </div>
-      <div id="motionError" class="bad"></div>
-      <div class="bar">
-        <button id="eventsCapture">Capture event</button>
-        <select id="eventsFilterPerson" aria-label="Filter person">
-          <option value="all">Person: all</option>
-          <option value="person">Person only</option>
-          <option value="noperson">No person</option>
-          <option value="error">Errors only</option>
-        </select>
-        <select id="eventsFilterSource" aria-label="Filter source">
-          <option value="all">Source: all</option>
-          <option value="motion">Motion</option>
-          <option value="manual">Manual</option>
-        </select>
-        <select id="eventsFilterTime" aria-label="Filter time">
-          <option value="all">Time: all</option>
-          <option value="1h">Last 1h</option>
-          <option value="24h">Last 24h</option>
-          <option value="7d">Last 7 days</option>
-        </select>
-        <button id="eventsFilterReset">Reset filters</button>
-      </div>
-      <div class="bar">
-        <div class="view-group" role="group" aria-label="Event view">
-          <button id="eventsViewList" class="view-btn active">List</button>
-          <button id="eventsViewCards" class="view-btn">Cards</button>
-        </div>
-        <button id="eventsDeleteFiltered" disabled>Delete filtered</button>
-        <button id="eventsClear" disabled>Clear all events</button>
-        <span id="eventsFilterStatus" class="muted"></span>
-        <span id="eventsActionStatus" class="muted"></span>
-      </div>
-      <div id="motionEvents" class="muted">No events yet.</div>
-    </section>
-
-    <details class="diagnostics" id="exerciseDetails">
-      <summary>Exercise lab (pose monitoring)</summary>
-      <div class="muted">On-demand pose session using MediaPipe Pose Landmarker Lite. Only session summaries are stored; landmarks are ephemeral and shown as a skeleton overlay.</div>
-      <div class="bar">
-        <select id="exerciseType" aria-label="Exercise">
-          <option value="squat">Squat</option>
-          <option value="lunge">Lunge</option>
-          <option value="bicep_curl">Bicep curl</option>
-          <option value="shoulder_press">Shoulder press</option>
-          <option value="lateral_raise">Lateral raise</option>
-          <option value="pushup">Push-up</option>
-          <option value="jumping_jack">Jumping jack</option>
-          <option value="deadlift_rdl">Deadlift / RDL</option>
-          <option value="row">Row (DB / barbell)</option>
-          <option value="triceps_extension">Triceps extension</option>
-          <option value="plank">Plank hold</option>
-          <option value="wall_sit">Wall sit hold</option>
-          <option value="hollow_hold">Hollow body hold</option>
-        </select>
-        <button id="exerciseStart" disabled>Start exercise</button>
-        <button id="exerciseStop" disabled>Stop exercise</button>
-        <span id="exerciseStatus" class="muted">Idle</span>
-      </div>
-      <div id="exerciseInstructions" class="muted"></div>
-      <div id="exerciseFeedback" class="muted" aria-live="polite"></div>
-      <div id="exerciseError" class="bad"></div>
-      <div id="exerciseWrap" class="preview-wrap" hidden>
-        <img id="exerciseLive" class="preview" alt="Exercise pose preview">
-        <canvas id="exerciseCanvas" class="overlay-layer"></canvas>
-      </div>
-      <div class="bar">
-        <button id="exerciseHistoryRefresh">Refresh history</button>
-        <span id="exerciseHistoryStatus" class="muted"></span>
-      </div>
-      <div id="exerciseHistory" class="muted">No sessions yet.</div>
+      <table>
+        <thead><tr><th>Service</th><th>State</th><th>CPU</th><th>Memory</th></tr></thead>
+        <tbody id="metricsBody"></tbody>
+      </table>
     </details>
 
-    <details class="diagnostics" id="settingsDetails">
-      <summary>Settings & zones</summary>
-      <div class="settings-grid">
-        <label>Motion threshold <input id="settingsMotionThreshold" type="number" min="0.001" max="1" step="0.001"></label>
-        <label>Motion pixel delta <input id="settingsMotionPixelDelta" type="number" min="1" max="255" step="1"></label>
-        <label>Motion interval ms <input id="settingsMotionIntervalMs" type="number" min="250" max="60000" step="50"></label>
-        <label>Motion cooldown s <input id="settingsMotionCooldownSeconds" type="number" min="0" max="3600" step="1"></label>
-        <label>Motion window frames <input id="settingsMotionWindowFrames" type="number" min="1" max="10" step="1"></label>
-        <label>Burst frames <input id="settingsMotionBurstFrames" type="number" min="1" max="5" step="1"></label>
-        <label>Burst window ms <input id="settingsMotionBurstWindowMs" type="number" min="1000" max="30000" step="100"></label>
-        <label>Event person threshold <input id="settingsEventThreshold" type="number" min="0.01" max="0.99" step="0.01"></label>
-        <label>Overlay person threshold <input id="settingsOverlayThreshold" type="number" min="0.01" max="0.99" step="0.01"></label>
-        <label>Detected classes (comma separated) <input id="settingsDetectorClasses" type="text" placeholder="person, cat, dog"></label>
-        <label class="settings-check"><input type="checkbox" id="settingsStoreSnapshots"> Store event snapshot images on disk (off by default)</label>
-        <label>Retention hours <input id="settingsRetentionHours" type="number" min="1" max="8760" step="1"></label>
-        <label>Max events <input id="settingsMaxEvents" type="number" min="1" max="10000" step="1"></label>
-        <label>Max media MB <input id="settingsMaxMediaMB" type="number" min="1" max="100000" step="1"></label>
-        <label>Min free disk MB <input id="settingsMinFreeMB" type="number" min="0" max="100000" step="10"></label>
-      </div>
-      <div class="bar">
-        <button id="settingsSave" class="primary">Save settings</button>
-        <button id="settingsReload">Reload</button>
-        <span id="settingsStatus" class="muted"></span>
-      </div>
-      <div id="settingsError" class="bad"></div>
-
-      <h3>Zones & privacy masks</h3>
-      <div class="muted">Load a snapshot, choose Ignore (privacy mask) or Zone, then drag a rectangle. Ignore regions are excluded from motion and blacked out in event snapshots and snapshot downloads; live streams/exercise preview remain unredacted. Zones are saved definitions.</div>
-      <div class="bar">
-        <button id="zoneLoadSnapshot">Load snapshot</button>
-        <select id="zoneMode" aria-label="Region type">
-          <option value="ignore">Ignore / privacy mask</option>
-          <option value="zone">Zone</option>
-        </select>
-        <input id="zoneName" type="text" placeholder="Zone name" maxlength="64">
-      </div>
-      <div id="zoneError" class="bad"></div>
-      <div id="zoneEditor" class="zone-editor" hidden>
-        <img id="zoneImage" alt="Snapshot for zone editing">
-        <div id="zoneOverlay" class="zone-overlay"></div>
-      </div>
-      <div id="regionList" class="region-list"></div>
-    </details>
-
-    <details class="diagnostics">
+    <details class="diagnostics" id="diagnosticsDetails">
       <summary>Diagnostics</summary>
       <div class="muted section-note">Probe camera connectivity, snapshot profile and network details.</div>
       <div class="bar">
@@ -574,7 +586,7 @@
     async function loadConfig() {
       const res = await fetch('/api/config');
       const cfg = await res.json();
-      $('config').textContent = `Camera ${cfg.host} · RTSP :${cfg.rtspPort} (${cfg.rtspPaths.join(', ')}) · ONVIF ports ${cfg.onvifPorts.join(', ')} · credentials ${cfg.credentialsReady ? 'configured' : 'missing'}`;
+      $('config').textContent = `Camera ${cfg.host}${cfg.credentialsReady ? '' : ' · camera login missing: run setup'}`;
     }
 
     // --- stack ---
@@ -583,7 +595,7 @@
       const anyRunning = stackRestreamer || stackDetector || motionRunning;
       $('stackStart').disabled = stackBusy || allRunning;
       $('stackStop').disabled = stackBusy || !anyRunning;
-      $('topBadge').textContent = allRunning ? 'stack running' : (anyRunning ? 'stack partially running' : 'stack stopped');
+      $('topBadge').textContent = allRunning ? 'running' : (anyRunning ? 'partly running' : 'stopped');
       $('topBadge').className = allRunning ? 'pill ok' : 'pill muted';
       syncLiveControls();
       syncExerciseButtons();
@@ -595,14 +607,15 @@
       stackRestreamer = !!rest.reachable;
       stackDetector = !!det.reachable;
       motionRunning = !!status.motionRunning;
+      const allRunning = stackRestreamer && stackDetector && motionRunning;
       const parts = [
-        stackRestreamer ? `go2rtc running (${(rest.sources || []).join(', ') || 'no sources'})` : 'go2rtc stopped',
+        stackRestreamer ? 'go2rtc running' : 'go2rtc stopped',
         stackDetector
           ? `detector running (${det.model || 'model'}${det.threshold ? ' @ ' + Number(det.threshold).toFixed(2) : ''})`
           : 'detector stopped',
         motionRunning ? 'motion detection running' : 'motion detection stopped',
       ];
-      $('stackStatus').textContent = parts.join(' · ');
+      $('stackStatus').textContent = allRunning ? '' : parts.join(' · ');
       $('stackDetails').textContent = stackDetector
         ? `model ${det.model || 'unknown'} · license ${det.license || 'unknown'} · threshold ${det.threshold ?? '—'} · GPU: not used (CPU ONNX Runtime)`
         : 'Person detector stopped; motion detection will not produce person results.';
@@ -662,7 +675,9 @@
       $('liveStart').disabled = liveActive;
       $('liveStop').disabled = !liveActive;
       $('liveMode').disabled = liveActive;
-      $('h264Source').disabled = liveActive || $('liveMode').value !== 'h264';
+      $('h264Source').disabled = liveActive;
+      $('h264Source').hidden = $('liveMode').value !== 'h264';
+      $('livePlaceholder').hidden = liveActive;
       $('liveOverlayToggle').disabled = !liveActive || liveView !== 'mjpeg' || (!stackDetector && !liveOverlayEnabled);
       $('liveOverlayToggle').textContent = liveOverlayEnabled ? 'Hide live boxes' : 'Show live boxes';
     }
@@ -677,8 +692,7 @@
           $('liveError').textContent = status.error || '';
           return;
         }
-        const viewers = status.viewers == null ? 0 : status.viewers;
-        $('liveStatus').textContent = `${status.state || 'idle'} · ${viewers} viewer(s) · ${(status.fps || 0).toFixed(1)} fps · ${status.frames || 0} frame(s)`;
+        $('liveStatus').textContent = `${status.state || 'idle'} · ${(status.fps || 0).toFixed(0)} fps`;
         $('liveError').textContent = '';
       } catch (err) {
         $('liveStatus').textContent = 'Status unavailable: ' + err.message;
@@ -976,8 +990,8 @@
     function renderInsights(data, syncToggles = true) {
       insightsStatus = data;
       $('insightStatusLine').textContent = data.running
-        ? `insights running${data.updatedAt ? ` · updated ${new Date(data.updatedAt).toLocaleTimeString()}` : ''}`
-        : 'stack stopped — start stack to run enabled insights';
+        ? (data.updatedAt ? `updated ${new Date(data.updatedAt).toLocaleTimeString()}` : 'running')
+        : 'stack stopped — press Start';
       if (syncToggles) {
         $('insightTogglePresence').checked = !!(data.presence && data.presence.enabled);
         $('insightTogglePosture').checked = !!(data.posture && data.posture.enabled);
@@ -988,6 +1002,7 @@
       for (const def of INSIGHT_FEATURES) {
         const feature = def.key === 'gesture' ? combinedGestureFeature(data) : (data[def.key] || {});
         const card = ensureInsightCard(def);
+        card.root.hidden = !feature.enabled;
         card.dot.className = `insight-dot ${insightTone(feature)}`;
         card.state.textContent = feature.enabled ? (feature.state || '') : 'disabled';
         card.label.className = `insight-label ${feature.state === 'slouching' ? 'warn' : ''}`;
@@ -1012,22 +1027,17 @@
       const findings = Array.isArray(data.findings) ? data.findings : [];
       const findingBox = $('insightFindings');
       findingBox.replaceChildren();
-      const findingTitle = document.createElement('strong');
-      findingTitle.textContent = 'What it thinks needs attention';
-      findingBox.appendChild(findingTitle);
-      if (findings.length === 0) {
-        const none = document.createElement('div');
-        none.className = 'muted';
-        none.textContent = 'No current issues detected.';
-        findingBox.appendChild(none);
-      } else {
+      findingBox.hidden = findings.length === 0;
+      if (findings.length > 0) {
+        const title = document.createElement('strong');
+        title.textContent = 'Needs attention';
         const list = document.createElement('ul');
-        for (const finding of findings) {
+        list.replaceChildren(...findings.map((finding) => {
           const li = document.createElement('li');
           li.textContent = finding;
-          list.appendChild(li);
-        }
-        findingBox.appendChild(list);
+          return li;
+        }));
+        findingBox.append(title, list);
       }
 
       const postureEnabled = !!(data.posture && data.posture.enabled);
@@ -1037,18 +1047,20 @@
       const poseEnabled = postureEnabled || !!(data.gesture && data.gesture.enabled) || !!(data.rest && data.rest.enabled);
       const meta = $('insightPoseMeta');
       if (!poseEnabled) {
-        meta.textContent = 'Pose-based insights are disabled; live skeleton overlay is off.';
+        meta.textContent = '';
       } else if (data.poseError) {
         meta.textContent = `Pose pipeline error: ${data.poseError}`;
       } else if (data.poseActive && Array.isArray(data.landmarks) && data.landmarks.length >= 33) {
-        meta.textContent = `Pose active · ${data.imageWidth || 0}×${data.imageHeight || 0} · skeleton shown on the MJPEG live view when running.`;
+        meta.textContent = 'Body tracked; the skeleton shows in the live view.';
       } else if (data.poseActive) {
-        meta.textContent = 'Pose pipeline active — no pose currently detected (step into frame).';
+        meta.textContent = 'Nobody in view to track.';
       } else {
         meta.textContent = 'Pose pipeline waiting for frames…';
       }
       if (poseEnabled && data.postureBaseline && data.postureBaseline.calibratedAt) {
-        meta.textContent += ` · upright baseline set ${new Date(data.postureBaseline.calibratedAt).toLocaleTimeString()}`;
+        meta.textContent += data.postureBaseline.torsoLength
+          ? ` · upright baseline set ${new Date(data.postureBaseline.calibratedAt).toLocaleString()}`
+          : ' · old baseline: recalibrate to enable all posture checks';
       }
       drawLiveSkeleton(data);
     }
@@ -1116,7 +1128,6 @@
     for (const id of ['insightTogglePresence', 'insightTogglePosture', 'insightToggleGesture', 'insightToggleRest']) {
       $(id).addEventListener('change', saveInsightToggles);
     }
-    $('insightRefresh').addEventListener('click', refreshInsights);
     $('postureCalibrate').addEventListener('click', calibratePosture);
     $('live').addEventListener('load', () => { if (insightsStatus) drawLiveSkeleton(insightsStatus); });
 
@@ -1125,6 +1136,9 @@
     let currentEventStatus = {};
     let eventView = localStorage.getItem('cameraLabEventView') || 'list';
     let modalEventId = null;
+    const EVENT_PAGE = 50;
+    let eventLimit = EVENT_PAGE;
+    let eventRevision = '';
 
     function personLabel(person) {
       const p = person || {};
@@ -1167,6 +1181,12 @@
       return objects.map((d) => `${d.label} ${Math.round((d.confidence || 0) * 100)}%`).join(', ');
     }
 
+    function eventTime(event) {
+      const start = new Date(event.time);
+      const seconds = event.endTime ? Math.round((new Date(event.endTime) - start) / 1000) : 0;
+      return `${start.toLocaleString()}${seconds > 0 ? ` · ${formatUptime(seconds)}` : ''}`;
+    }
+
     function eventHasSnapshot(event) {
       return !!(event && event.snapshotBytes);
     }
@@ -1178,7 +1198,7 @@
         const placeholder = document.createElement('div');
         placeholder.className = 'event-no-image';
         placeholder.style.width = '100%';
-        placeholder.textContent = 'Snapshot storage off';
+        placeholder.textContent = 'No picture saved';
         return placeholder;
       }
       const img = document.createElement('img');
@@ -1237,16 +1257,17 @@
     }
 
     function filteredEvents() {
-      const personFilter = $('eventsFilterPerson').value;
+      const objectFilter = $('eventsFilterObject').value;
       const sourceFilter = $('eventsFilterSource').value;
       const timeFilter = $('eventsFilterTime').value;
       const cutoffs = { '1h': 3600e3, '24h': 24 * 3600e3, '7d': 7 * 24 * 3600e3 };
       const now = Date.now();
       return currentEvents.filter((event) => {
         const p = event.person || {};
-        if (personFilter === 'person' && !p.detected) return false;
-        if (personFilter === 'noperson' && (p.detected || p.status !== 'done')) return false;
-        if (personFilter === 'error' && p.status !== 'error' && p.status !== 'dropped') return false;
+        const labels = eventDetections(event).map((d) => d.label);
+        if (objectFilter === 'none' && (labels.length > 0 || p.status !== 'done')) return false;
+        if (objectFilter === 'error' && p.status !== 'error' && p.status !== 'dropped') return false;
+        if (['person', 'cat', 'dog'].includes(objectFilter) && !labels.includes(objectFilter)) return false;
         if (sourceFilter !== 'all' && (event.source || 'motion') !== sourceFilter) return false;
         if (cutoffs[timeFilter] && now - new Date(event.time).getTime() > cutoffs[timeFilter]) return false;
         return true;
@@ -1254,13 +1275,16 @@
     }
 
     function renderEventsView() {
-      const events = filteredEvents();
-      $('eventsFilterStatus').textContent = `Showing ${events.length} of ${currentEvents.length} event(s)`;
-      $('eventsDeleteFiltered').disabled = events.length === 0;
+      const matching = filteredEvents();
+      // Rendering every retained event is slow, so add rows only on request.
+      const events = matching.slice(0, eventLimit);
+      $('eventsFilterStatus').textContent = `Showing ${events.length} of ${matching.length}`;
+      $('eventsDeleteFiltered').disabled = matching.length === 0;
+      $('eventsMore').hidden = events.length === matching.length;
       if (!events || events.length === 0) {
         $('motionEvents').textContent = currentEvents.length > 0
           ? 'No events match the current filters.'
-          : (currentEventStatus.running ? 'No events yet.' : 'No persisted events. Start the stack to enable motion events.');
+          : (currentEventStatus.running ? 'No events yet.' : 'No events yet. Press Start to watch for motion.');
         return;
       }
       if (eventView === 'cards') {
@@ -1272,7 +1296,7 @@
           card.appendChild(makeEventImage(event, '100%', true));
           const time = document.createElement('div');
           time.className = 'muted';
-          time.textContent = new Date(event.time).toLocaleString();
+          time.textContent = eventTime(event);
           const person = document.createElement('div');
           person.className = personClass(event.person);
           person.textContent = personLabel(event.person);
@@ -1302,7 +1326,7 @@
       for (const event of events) {
         const tr = document.createElement('tr');
         const timeCell = document.createElement('td');
-        timeCell.textContent = new Date(event.time).toLocaleString();
+        timeCell.textContent = eventTime(event);
         const scoreCell = document.createElement('td');
         scoreCell.textContent = `${((event.score || 0) * 100).toFixed(1)}%`;
         const p = event.person || {};
@@ -1325,12 +1349,11 @@
 
     function renderMotion(status, events) {
       currentEventStatus = status || {};
-      currentEvents = events || [];
+      // events is missing when the list has not changed since the last poll.
+      const changed = !!events;
+      if (changed) currentEvents = events;
       const score = (status.lastScore || 0) * 100;
-      const storage = status.eventDataDir
-        ? `storage ${status.eventDataDir} (${status.retentionHours}h, ≤${status.maxEvents}, ≤${status.mediaQuotaMB} MB, snapshots ${status.storeSnapshots ? 'on' : 'off'})`
-        : 'memory only';
-      $('motionStatus').textContent = `${status.state || 'stopped'} · samples ${status.samples || 0} · events ${status.events || 0} (${status.retainedEvents || 0} retained) · score ${score.toFixed(1)}% · person ${status.detectorPersonHits || 0}/${status.detectorInferences || 0} · last ${(status.detectorLastMs || 0).toFixed(0)}ms · ${storage}`;
+      $('motionStatus').textContent = `${status.running ? 'watching for motion' : 'motion detection stopped'} · now ${score.toFixed(1)}% · ${currentEvents.length} saved`;
       if (status.error) {
         $('motionError').textContent = status.error;
       } else if ((status.detectorErrors || 0) > 0) {
@@ -1339,7 +1362,7 @@
         $('motionError').textContent = '';
       }
       $('eventsClear').disabled = currentEvents.length === 0;
-      renderEventsView();
+      if (changed) renderEventsView();
     }
 
     function setEventView(view) {
@@ -1497,11 +1520,12 @@
     $('eventsClear').addEventListener('click', clearEvents);
     $('eventsDeleteFiltered').addEventListener('click', deleteFilteredEvents);
     $('eventsCapture').addEventListener('click', captureEvent);
-    for (const id of ['eventsFilterPerson', 'eventsFilterSource', 'eventsFilterTime']) {
-      $(id).addEventListener('change', renderEventsView);
+    for (const id of ['eventsFilterObject', 'eventsFilterSource', 'eventsFilterTime']) {
+      $(id).addEventListener('change', () => { eventLimit = EVENT_PAGE; renderEventsView(); });
     }
+    $('eventsMore').addEventListener('click', () => { eventLimit += EVENT_PAGE; renderEventsView(); });
     $('eventsFilterReset').addEventListener('click', () => {
-      $('eventsFilterPerson').value = 'all';
+      $('eventsFilterObject').value = 'all';
       $('eventsFilterSource').value = 'all';
       $('eventsFilterTime').value = 'all';
       renderEventsView();
@@ -1513,15 +1537,15 @@
 
     async function refreshMotion() {
       try {
-        const res = await fetch('/api/events');
+        const res = await fetch(`/api/events?revision=${encodeURIComponent(eventRevision)}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        renderMotion(data.status || {}, data.events || []);
+        eventRevision = data.revision || '';
+        renderMotion(data.status || {}, data.events);
       } catch (err) {
         $('motionError').textContent = 'Motion status unavailable: ' + err.message;
       }
     }
-    setEventView(eventView);
 
     // --- probe / snapshot diagnostics ---
     function renderProbe(data) {
@@ -1646,7 +1670,8 @@
       $('metricCpuDetail').textContent = containers.length > 0
         ? containers.map((c) => `${serviceLabel(c.service)} ${c.running ? `${(Number(c.cpuPercent) || 0).toFixed(1)}%` : (c.error || 'stopped')}`).join('\n')
         : 'No container metrics';
-      $('metricMemValue').textContent = `${formatMB(app.rssMB)} MB`;
+      // Only Linux reports the current process memory.
+      $('metricMemValue').textContent = app.rssMB ? `${formatMB(app.rssMB)} MB` : '—';
       $('metricMemDetail').textContent = containers.length > 0
         ? containers.map((c) => {
           if (!c.running) return `${serviceLabel(c.service)} ${c.error || 'stopped'}`;
@@ -1840,27 +1865,33 @@
       else el.className = 'muted';
     }
 
+    function renderExerciseScore(data, session) {
+      $('exerciseScore').hidden = !data.active && !session.id;
+      if ((data.mode || session.mode) === 'hold') {
+        $('exerciseCount').textContent = (data.active ? data.currentHoldSeconds || 0 : session.longestHoldSeconds || 0).toFixed(0);
+        $('exerciseCountLabel').textContent = data.active ? `seconds · best ${(data.longestHoldSeconds || 0).toFixed(0)}` : 'seconds, best hold';
+      } else {
+        $('exerciseCount').textContent = session.reps || 0;
+        $('exerciseCountLabel').textContent = `reps · ${session.goodReps || 0} good`;
+      }
+    }
+
     function renderExerciseStatus(data) {
       exerciseStatusData = data;
       const session = data.session || {};
+      // Also covers a session that was already running when the page opened.
+      if (data.active) showExerciseView();
+      renderExerciseScore(data, session);
       if (data.active) {
         const exercise = session.exercise || $('exerciseType').value;
         renderExerciseFeedback(data.feedback || '');
-        if ((data.mode || session.mode) === 'hold') {
-          $('exerciseStatus').textContent = `${exercise} · ${data.state || 'starting'} · hold ${(data.currentHoldSeconds || 0).toFixed(1)}s · total ${(data.totalHoldSeconds || 0).toFixed(1)}s · longest ${(data.longestHoldSeconds || 0).toFixed(1)}s · conf ${Math.round((data.confidence || 0) * 100)}% · inference ${(data.inferenceMs || 0).toFixed(0)} ms · frames ${data.frames || 0} · pose failures ${data.poseFailures || 0}`;
-        } else {
-          $('exerciseStatus').textContent = `${exercise} · ${data.state || 'starting'} · reps ${session.reps || 0} (good ${session.goodReps || 0}) · angle ${(data.currentAngle || 0).toFixed(0)}° · conf ${Math.round((data.confidence || 0) * 100)}% · inference ${(data.inferenceMs || 0).toFixed(0)} ms · frames ${data.frames || 0} · pose failures ${data.poseFailures || 0}`;
-        }
+        $('exerciseStatus').textContent = `${exercise} · ${data.state || 'starting'} · tracking ${Math.round((data.confidence || 0) * 100)}%`;
         $('exerciseError').textContent = data.error || '';
         drawExerciseSkeleton(data);
       } else if (session.id) {
         const duration = ((session.durationMs || 0) / 1000).toFixed(1);
         renderExerciseFeedback('');
-        if ((data.mode || session.mode) === 'hold') {
-          $('exerciseStatus').textContent = `${session.exercise} · ${session.status} · longest hold ${(session.longestHoldSeconds || 0).toFixed(1)}s · total hold ${(session.holdSeconds || 0).toFixed(1)}s · duration ${duration}s · avg conf ${Math.round((session.avgConfidence || 0) * 100)}% · avg inference ${(session.avgInferenceMs || 0).toFixed(0)} ms`;
-        } else {
-          $('exerciseStatus').textContent = `${session.exercise} · ${session.status} · reps ${session.reps || 0} (good ${session.goodReps || 0}) · duration ${duration}s · min angle ${session.minAngle || 0}° · avg conf ${Math.round((session.avgConfidence || 0) * 100)}% · avg inference ${(session.avgInferenceMs || 0).toFixed(0)} ms`;
-        }
+        $('exerciseStatus').textContent = `${session.exercise} · ${session.status} · ${duration}s`;
         $('exerciseError').textContent = session.error || '';
         drawExerciseSkeleton(null);
       } else {
@@ -1873,6 +1904,15 @@
         cleanupExerciseView();
         refreshExerciseHistory();
       }
+    }
+
+    function showExerciseView() {
+      if (exerciseActive) return;
+      exerciseActive = true;
+      $('exerciseWrap').hidden = false;
+      $('exerciseLive').src = `/api/stream.mjpeg?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`;
+      exercisePoll = setInterval(refreshExerciseStatus, 300);
+      syncExerciseButtons();
     }
 
     function cleanupExerciseView() {
@@ -1909,13 +1949,6 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        exerciseActive = true;
-        $('exerciseWrap').hidden = false;
-        $('exerciseLive').src = `/api/stream.mjpeg?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`;
-        $('exerciseType').disabled = true;
-        $('exerciseStop').disabled = false;
-        if (exercisePoll) clearInterval(exercisePoll);
-        exercisePoll = setInterval(refreshExerciseStatus, 300);
         renderExerciseStatus(data);
         refreshExerciseStatus();
       } catch (err) {
@@ -2019,7 +2052,6 @@
     $('exerciseStart').addEventListener('click', startExercise);
     $('exerciseStop').addEventListener('click', stopExercise);
     $('exerciseType').addEventListener('change', renderExerciseInstructions);
-    $('exerciseHistoryRefresh').addEventListener('click', refreshExerciseHistory);
     window.addEventListener('resize', () => {
       if (exerciseActive) drawExerciseSkeleton(exerciseStatusData);
       if (insightsStatus) drawLiveSkeleton(insightsStatus);
@@ -2034,6 +2066,7 @@
     const settingsInputs = {
       motionThreshold: 'settingsMotionThreshold',
       motionPixelDelta: 'settingsMotionPixelDelta',
+      motionMinBlobCells: 'settingsMotionMinBlobCells',
       motionIntervalMs: 'settingsMotionIntervalMs',
       motionCooldownSeconds: 'settingsMotionCooldownSeconds',
       motionWindowFrames: 'settingsMotionWindowFrames',
@@ -2047,6 +2080,41 @@
       eventMinFreeMB: 'settingsMinFreeMB',
     };
 
+    const SENSITIVITY = {
+      low: { motionThreshold: 0.05, motionPixelDelta: 30, motionMinBlobCells: 14 },
+      normal: { motionThreshold: 0.03, motionPixelDelta: 25, motionMinBlobCells: 8 },
+      high: { motionThreshold: 0.015, motionPixelDelta: 18, motionMinBlobCells: 5 },
+    };
+
+    function syncSensitivity() {
+      const match = Object.entries(SENSITIVITY).find(([, values]) => Object.entries(values)
+        .every(([key, value]) => Number($(settingsInputs[key]).value) === value));
+      $('settingsSensitivity').value = match ? match[0] : 'custom';
+    }
+
+    function applySensitivity() {
+      const values = SENSITIVITY[$('settingsSensitivity').value];
+      if (!values) return;
+      for (const [key, value] of Object.entries(values)) $(settingsInputs[key]).value = value;
+    }
+
+    function fillSettings(data) {
+      for (const [key, id] of Object.entries(settingsInputs)) {
+        if (data[key] != null) $(id).value = data[key];
+      }
+      syncSensitivity();
+      $('settingsDetectorClasses').value = (data.detectorClasses || []).join(', ');
+      $('settingsStoreSnapshots').checked = !!data.storeEventSnapshots;
+      ignoreRegions = (data.ignoreRegions || []).map((r) => ({ ...r }));
+      zones = (data.zones || []).map((z) => ({ ...z }));
+      $('insightTogglePresence').checked = !!data.presenceEnabled;
+      $('insightTogglePosture').checked = !!data.postureEnabled;
+      $('insightToggleGesture').checked = !!data.gestureEnabled;
+      $('insightToggleRest').checked = !!data.restEnabled;
+      renderRegions();
+      renderZoneOverlay();
+    }
+
     async function loadSettings() {
       $('settingsStatus').textContent = 'Loading…';
       $('settingsError').textContent = '';
@@ -2054,19 +2122,7 @@
         const res = await fetch('/api/settings');
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        for (const [key, id] of Object.entries(settingsInputs)) {
-          if (data[key] != null) $(id).value = data[key];
-        }
-        $('settingsDetectorClasses').value = (data.detectorClasses || []).join(', ');
-        $('settingsStoreSnapshots').checked = !!data.storeEventSnapshots;
-        ignoreRegions = (data.ignoreRegions || []).map((r) => ({ ...r }));
-        zones = (data.zones || []).map((z) => ({ ...z }));
-        $('insightTogglePresence').checked = !!data.presenceEnabled;
-        $('insightTogglePosture').checked = !!data.postureEnabled;
-        $('insightToggleGesture').checked = !!data.gestureEnabled;
-        $('insightToggleRest').checked = !!data.restEnabled;
-        renderRegions();
-        renderZoneOverlay();
+        fillSettings(data);
         $('settingsStatus').textContent = 'Loaded';
       } catch (err) {
         $('settingsError').textContent = 'Load settings failed: ' + err.message;
@@ -2105,19 +2161,7 @@
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
-        for (const [key, id] of Object.entries(settingsInputs)) {
-          if (data[key] != null) $(id).value = data[key];
-        }
-        $('settingsDetectorClasses').value = (data.detectorClasses || []).join(', ');
-        $('settingsStoreSnapshots').checked = !!data.storeEventSnapshots;
-        ignoreRegions = (data.ignoreRegions || []).map((r) => ({ ...r }));
-        zones = (data.zones || []).map((z) => ({ ...z }));
-        $('insightTogglePresence').checked = !!data.presenceEnabled;
-        $('insightTogglePosture').checked = !!data.postureEnabled;
-        $('insightToggleGesture').checked = !!data.gestureEnabled;
-        $('insightToggleRest').checked = !!data.restEnabled;
-        renderRegions();
-        renderZoneOverlay();
+        fillSettings(data);
         $('settingsStatus').textContent = `Saved ${new Date().toLocaleTimeString()}`;
         refreshMotion();
         refreshInsights();
@@ -2224,8 +2268,9 @@
       }
     }
 
-    $('zoneEditor').addEventListener('mousedown', (ev) => {
+    $('zoneEditor').addEventListener('pointerdown', (ev) => {
       if (ev.button !== 0) return;
+      $('zoneEditor').setPointerCapture(ev.pointerId);
       const point = zonePoint(ev);
       zoneDrag = {
         mode: $('zoneMode').value,
@@ -2237,14 +2282,15 @@
       };
       ev.preventDefault();
     });
-    window.addEventListener('mousemove', (ev) => {
+    $('zoneEditor').addEventListener('pointermove', (ev) => {
       if (!zoneDrag) return;
       const point = zonePoint(ev);
       zoneDrag.x2 = point.x;
       zoneDrag.y2 = point.y;
       renderZoneOverlay();
     });
-    window.addEventListener('mouseup', () => {
+    $('zoneEditor').addEventListener('pointercancel', () => { zoneDrag = null; renderZoneOverlay(); });
+    $('zoneEditor').addEventListener('pointerup', () => {
       if (!zoneDrag) return;
       const x1 = Math.min(zoneDrag.x1, zoneDrag.x2);
       const x2 = Math.max(zoneDrag.x1, zoneDrag.x2);
@@ -2266,46 +2312,53 @@
 
     $('settingsSave').addEventListener('click', saveSettings);
     $('settingsReload').addEventListener('click', loadSettings);
+    $('settingsSensitivity').addEventListener('change', applySensitivity);
+    for (const key of Object.keys(SENSITIVITY.normal)) $(settingsInputs[key]).addEventListener('input', syncSensitivity);
     $('zoneLoadSnapshot').addEventListener('click', loadZoneSnapshot);
 
     // --- boot + polling ---
-    loadConfig().then(runProbe);
+    loadConfig();
     refreshStack(false);
+    setEventView(eventView);
     refreshMotion();
-    refreshMetrics();
     loadSettings();
     loadExerciseTypes();
     refreshExerciseHistory();
     refreshExerciseStatus();
     refreshInsights();
-    function insightsNeedFastPoll() {
-      if (!insightsStatus) return true;
-      if (!insightsStatus.running) return false;
-      return INSIGHT_FEATURES.some((def) => {
-        const feature = insightsStatus[def.key];
-        return feature && feature.enabled;
-      });
+
+    // Metrics run "docker stats" and probing opens camera sessions, so both
+    // happen only while their panel is open.
+    $('systemDetails').addEventListener('toggle', () => { if ($('systemDetails').open) refreshMetrics(); });
+    let probed = false;
+    $('diagnosticsDetails').addEventListener('toggle', () => {
+      if (!$('diagnosticsDetails').open || probed) return;
+      probed = true;
+      runProbe();
+    });
+
+    function pollWhileVisible(task, interval) {
+      setInterval(() => { if (!document.hidden) task(); }, interval);
     }
 
-    setInterval(() => {
-      if (document.hidden) return;
-      refreshMotion();
-      if (!insightsNeedFastPoll()) refreshInsights();
-      if (liveActive && liveView === 'mjpeg') refreshLiveStatus();
+    // The skeleton needs quick updates; the text cards do not.
+    pollWhileVisible(() => { if (liveActive && liveView === 'mjpeg') refreshInsights(); }, 300);
+    pollWhileVisible(() => {
+      if (!(liveActive && liveView === 'mjpeg')) refreshInsights();
       if (liveOverlayEnabled) refreshLiveOverlay();
     }, 1000);
-    setInterval(() => {
-      if (!document.hidden && insightsNeedFastPoll()) refreshInsights();
-    }, 300);
-    setInterval(() => {
-      if (!document.hidden) refreshMetrics();
-    }, 10000);
-    setInterval(() => {
-      if (!document.hidden && !$('logPanel').hidden) loadLogs();
-    }, 4000);
-    setInterval(() => {
-      if (!document.hidden) refreshStack(false);
-    }, 8000);
+    pollWhileVisible(() => { refreshMotion(); refreshLiveStatus(); }, 2000);
+    pollWhileVisible(() => { if (!$('logPanel').hidden) loadLogs(); }, 4000);
+    pollWhileVisible(() => refreshStack(false), 10000);
+    pollWhileVisible(() => { if ($('systemDetails').open) refreshMetrics(); }, 15000);
+
+    // Browsers keep downloading the stream in background tabs; pause it there.
+    document.addEventListener('visibilitychange', () => {
+      if (!liveActive || liveView !== 'mjpeg') return;
+      $('live').src = document.hidden
+        ? transparentGif
+        : `/api/stream.mjpeg?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`;
+    });
   </script>
 </body>
 </html>

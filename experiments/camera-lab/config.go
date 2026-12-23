@@ -21,6 +21,7 @@ type Config struct {
 	MotionIntervalMs        int
 	MotionThreshold         float64
 	MotionPixelDelta        int
+	MotionMinBlobCells      int // smallest connected change that triggers; 0 disables
 	MotionCooldownSeconds   int
 	MotionMaxEvents         int
 	MotionBurstFrames       int
@@ -51,18 +52,13 @@ type Config struct {
 	TLSKeyFile              string
 	User                    string
 	Password                string
-	WebUser                 string
-	WebPassword             string
+	LabPassword             passwordHash // opens the web page
 }
 
 func loadConfig() Config {
 	loadDotEnv(".env")
 
-	host := envOrDefault("CAMERA_HOST", "192.168.50.169")
 	cfg := Config{
-		CameraHost:              host,
-		CameraID:                envOrDefault("CAMERA_ID", "camera-"+strings.ReplaceAll(host, ".", "-")),
-		CameraName:              envOrDefault("CAMERA_NAME", host),
 		RTSPPort:                envInt("CAMERA_RTSP_PORT", 554),
 		RTSPPaths:               envPaths("CAMERA_RTSP_PATHS", []string{"/stream1", "/stream2"}),
 		ONVIFPorts:              envPorts("CAMERA_ONVIF_PORTS", []int{2020, 443}),
@@ -73,6 +69,7 @@ func loadConfig() Config {
 		MotionIntervalMs:        envInt("MOTION_INTERVAL_MS", 1000),
 		MotionThreshold:         envFloat("MOTION_THRESHOLD", 0.03),
 		MotionPixelDelta:        envInt("MOTION_PIXEL_DELTA", 25),
+		MotionMinBlobCells:      envIntOrZero("MOTION_MIN_BLOB_CELLS", 8),
 		MotionCooldownSeconds:   envInt("MOTION_COOLDOWN_SECONDS", 10),
 		MotionMaxEvents:         envInt("MOTION_MAX_EVENTS", 200),
 		MotionBurstFrames:       envInt("MOTION_BURST_FRAMES", 3),
@@ -88,7 +85,7 @@ func loadConfig() Config {
 		StoreEventSnapshots:     envBool("STORE_EVENT_SNAPSHOTS", false),
 		EventCleanupIntervalMin: envInt("EVENT_CLEANUP_INTERVAL_MIN", 10),
 		StopStackOnExit:         envBool("STOP_STACK_ON_EXIT", true),
-		ExerciseFPS:             envInt("EXERCISE_FPS", 4),
+		ExerciseFPS:             envInt("EXERCISE_FPS", 8),
 		InsightFPS:              envInt("INSIGHT_FPS", 6),
 		ExerciseMaxSeconds:      envInt("EXERCISE_MAX_SECONDS", 600),
 		InsightPresenceEnabled:  envBool("INSIGHT_PRESENCE_ENABLED", false),
@@ -98,18 +95,20 @@ func loadConfig() Config {
 		SettingsFile:            envOrDefault("LAB_SETTINGS_FILE", "settings.json"),
 		TLSCertFile:             os.Getenv("TLS_CERT_FILE"),
 		TLSKeyFile:              os.Getenv("TLS_KEY_FILE"),
-		User:                    os.Getenv("CAMERA_USER"),
-		Password:                os.Getenv("CAMERA_PASSWORD"),
 	}
+	cfg.setCameraHost(envOrDefault("CAMERA_HOST", "192.168.50.169"))
 	return cfg
+}
+
+// setCameraHost also derives the default ID and name shown on events.
+func (c *Config) setCameraHost(host string) {
+	c.CameraHost = host
+	c.CameraID = envOrDefault("CAMERA_ID", "camera-"+strings.ReplaceAll(host, ".", "-"))
+	c.CameraName = envOrDefault("CAMERA_NAME", host)
 }
 
 func (c Config) hasCredentials() bool {
 	return c.User != "" && c.Password != ""
-}
-
-func (c Config) hasWebAuth() bool {
-	return c.WebUser != "" && c.WebPassword != ""
 }
 
 func loadDotEnv(path string) {
@@ -154,6 +153,14 @@ func envInt(key string, fallback int) int {
 		return fallback
 	}
 	return value
+}
+
+// envIntOrZero is envInt for settings where an explicit 0 means "off".
+func envIntOrZero(key string, fallback int) int {
+	if strings.TrimSpace(os.Getenv(key)) == "0" {
+		return 0
+	}
+	return envInt(key, fallback)
 }
 
 func envBool(key string, fallback bool) bool {

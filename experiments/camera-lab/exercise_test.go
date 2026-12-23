@@ -306,5 +306,59 @@ func TestExerciseSessionStore(t *testing.T) {
 
 func newTestExerciseManager(cfg Config) *exerciseManager {
 	live := newLiveManager(cfg)
-	return newExerciseManager(cfg, newPoseGateway(cfg, live))
+	return newExerciseManager(cfg, newPoseGateway(cfg, live, newSceneActivity()))
+}
+
+func TestMedianFilterFollowsLargeRealChange(t *testing.T) {
+	filter := medianAngleFilter{}
+	for _, angle := range []float64{20, 20, 20, 150, 150} {
+		filter.add(angle)
+	}
+	if got := filter.add(150); got != 150 {
+		t.Fatalf("filter stuck at %v after a real change", got)
+	}
+}
+
+func TestRepTrackerRestartsAfterTrackingGap(t *testing.T) {
+	definition, _ := exerciseDefinitionByName("squat")
+	tracker := newRepTracker(definition)
+	start := time.Now()
+	at := 0
+	feed := func(angles ...float64) (completed bool) {
+		for _, angle := range angles {
+			update := tracker.update(angle, 0, 0.9, 0, false, start.Add(time.Duration(at)*250*time.Millisecond))
+			completed = completed || update.Completed
+			at++
+		}
+		return completed
+	}
+	feed(170, 170, 170, 90, 90, 90, 90)
+	at += 40 // out of frame for 10 s
+	if feed(170, 170, 170, 170) {
+		t.Fatal("a rep must not span lost tracking")
+	}
+	if !feed(90, 90, 90, 90, 170, 170, 170, 170) {
+		t.Fatal("expected reps to count again after the gap")
+	}
+}
+
+func TestHoldSurvivesBriefGlitch(t *testing.T) {
+	now := time.Now()
+	active := &activeExercise{holdActive: true, currentHoldMs: 5000, lastHoldAt: now}
+	active.breakHold(now.Add(500 * time.Millisecond))
+	if !active.holdActive || active.currentHoldMs != 5000 {
+		t.Fatal("a short glitch ended the hold")
+	}
+	active.breakHold(now.Add(2 * time.Second))
+	if active.holdActive || active.currentHoldMs != 0 {
+		t.Fatal("a long interruption must end the hold")
+	}
+}
+
+func TestFinishedSessionStoresAngles(t *testing.T) {
+	manager := newTestExerciseManager(Config{})
+	manager.finish(&activeExercise{session: exerciseSession{ID: "1"}, minAngle: 82.4, maxAngle: 171.3}, "completed", "")
+	if session := manager.Sessions()[0]; session.MinAngle != 82.4 || session.MaxAngle != 171.3 {
+		t.Fatalf("angles missing from summary: %+v", session)
+	}
 }

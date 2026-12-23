@@ -8,6 +8,9 @@ streams:
 
 api:
   listen: ":1984"
+  # Only what the player and health check need. This disables /api/streams,
+  # /api/config and /api/log, which reveal the camera password or change config.
+  allow_paths: ["/", "/api", "/api/ws"]
 
 rtsp:
   listen: ""
