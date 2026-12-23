@@ -568,6 +568,10 @@ const (
 	// positionConfirm keeps tracking glitches off the page. Posture angles are
 	// also averaged over postureWindow, so a glance aside is not slouching.
 	positionConfirm = time.Second
+	// slouchConfirm lets someone reach for something without a warning.
+	slouchConfirm = 3 * time.Second
+	// positionMemory bridges legs that are briefly hidden.
+	positionMemory = 5 * time.Second
 	// gestureLinger keeps a short gesture visible long enough to be read.
 	gestureLinger = 1500 * time.Millisecond
 	// detailRefresh limits how often the text of an unchanged state changes.
@@ -829,6 +833,8 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	var postureHold, gestureHold, restHold featureHold
 	lastPoseAt := time.Now() // the first poses get the same grace
 	position := positionUnclear
+	var positionSeenAt time.Time
+	facing := &facingTracker{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -879,19 +885,32 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			var changed bool
 			shape := measureBody(result.Landmarks, result.ImageWidth, result.ImageHeight)
 			if clear := shape.position(); clear != positionUnclear {
-				position = clear
-			} else if !shape.HasThighs {
+				if clear != position {
+					// Angles averaged while getting up or sitting down mean nothing.
+					postureEvaluator.Reset()
+				}
+				position, positionSeenAt = clear, now
+			} else if !shape.HasThighs && now.Sub(positionSeenAt) > positionMemory {
 				position = positionUnclear
 			}
+			facing.update(result.Landmarks)
 			if cfg.InsightPostureEnabled {
 				reading := measurePosture(result.Landmarks, result.ImageWidth, result.ImageHeight)
-				postureFeature, changed = postureHold.apply(describePosition(position, postureEvaluator.Update(reading, now), cfg.PostureBaseline), now, positionConfirm)
+				baseline := baselineFor(cfg.PostureBaseline, position, facing.degrees(), reading.SideOn)
+				postureEvaluator.baseline = baseline
+				feature := describePosition(position, postureEvaluator.Update(reading, now), baseline, cfg.PostureBaseline != nil)
+				confirm := positionConfirm
+				if feature.State == "slouching" {
+					confirm = slouchConfirm
+				}
+				postureFeature, changed = postureHold.apply(feature, now, confirm)
 				if changed {
-					log.Printf("insights: posture %s (%s) %s %s", postureFeature.Label, postureFeature.Detail, shape, reading)
+					log.Printf("insights: posture %s (%s) facing=%.0f° %s %s", postureFeature.Label, postureFeature.Detail, facing.degrees(), shape, reading)
 				}
 				if reading.Valid {
 					if candidate, ok := postureEvaluator.Baseline(); ok {
 						candidate.Position = position
+						candidate.FacingDeg, candidate.HasFacing = round1(facing.degrees()), true
 						m.setPostureCandidate(candidate)
 					}
 				} else {
@@ -1106,8 +1125,12 @@ type postureBaseline struct {
 	HasEars         bool    `json:"hasEars,omitempty"`
 	Extended        bool    `json:"extended,omitempty"`
 	// Position in which the baseline was taken; empty when it was unclear.
-	Position     bodyPosition `json:"position,omitempty"`
-	CalibratedAt *time.Time   `json:"calibratedAt,omitempty"`
+	Position  bodyPosition `json:"position,omitempty"`
+	FacingDeg float64      `json:"facingDeg,omitempty"`
+	HasFacing bool         `json:"hasFacing,omitempty"`
+	// Others are the baselines for other positions and directions.
+	Others       []postureBaseline `json:"others,omitempty"`
+	CalibratedAt *time.Time        `json:"calibratedAt,omitempty"`
 }
 
 const (
@@ -1922,12 +1945,12 @@ func (a *App) handleInsightsCalibrate(w http.ResponseWriter, r *http.Request) {
 	}
 	now := time.Now().UTC()
 	candidate.CalibratedAt = &now
-	updated, err := a.setPostureBaseline(&candidate)
+	updated, err := a.setPostureBaseline(addBaseline(cfg.PostureBaseline, candidate))
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	log.Printf("insights: posture baseline set shoulder=%.1f torso=%.1f head=%.1f",
-		updated.PostureBaseline.ShoulderTiltDeg, updated.PostureBaseline.TorsoLeanDeg, updated.PostureBaseline.HeadTiltDeg)
+	log.Printf("insights: posture baseline set position=%q facing=%.0f° shoulder=%.1f torso=%.1f head=%.1f saved=%d",
+		candidate.Position, candidate.FacingDeg, candidate.ShoulderTiltDeg, candidate.TorsoLeanDeg, candidate.HeadTiltDeg, 1+len(updated.PostureBaseline.Others))
 	writeJSON(w, http.StatusOK, a.insights.Status())
 }

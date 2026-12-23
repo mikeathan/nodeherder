@@ -130,7 +130,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   pipeline and update the live cards in the UI. Damaged frames and single lost poses are
   skipped; posture and rest change on the page after 1 s, gestures at once
   (pushed over `GET /api/insights/stream`). Posture shows sitting, standing or lying from
-  the bend of hips and knees; slouching is judged only against an upright baseline.
+  the bend of hips and knees; slouching is judged only against an upright
+  baseline for the same position and direction (within 45°), after 3 s.
   - **Presence**: person detection once a second while something moves (every
     10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
@@ -138,11 +139,10 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     window; reports at most one highest-priority correction hint at a time. Uses
     posture-guard-style calibrated deltas: shoulder tilt/drop/narrowing (hunching),
     torso lean, lateral lean, neck gap, forward-head CVA and head tilt. Works best
-    around 1–2 m with the torso filling a good part of the frame. Use **Set upright
-    baseline** while standing upright to cancel camera tilt/overhead perspective; the
-    baseline averages ~3 s and persists in `settings.json`. Without calibration,
-    thresholds are deliberately forgiving (10°/12°/18°); after calibration deviations
-    are compared against the baseline with tighter thresholds.
+    around 1–2 m with the torso filling a good part of the frame. Use **Add upright
+    baseline** while upright to cancel camera tilt/overhead perspective. Add one per chair
+    direction and one for standing (up to 8; the same direction is replaced). Each averages
+    ~3 s and persists in `settings.json`. Without a fitting baseline only the position is shown.
   - **Gesture**: one merged Gesture card combines body-level pose gestures (hand
     raised, both hands up, wave, one arm out, both arms out) with static hand signs
     from the MediaPipe Gesture Recognizer (fist, open palm, pointing up, thumbs

@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"strings"
 )
 
@@ -134,6 +135,21 @@ func settingsFromConfig(cfg Config) runtimeSettings {
 	}
 }
 
+func (b postureBaseline) validate() error {
+	for _, value := range []float64{
+		b.ShoulderTiltDeg, b.TorsoLeanDeg, b.HeadTiltDeg, b.ShoulderMidY, b.ShoulderWidth,
+		b.NeckGap, b.LeanOffset, b.EarTiltDeg, b.CVADeg, b.FacingDeg / 2,
+	} {
+		if math.IsNaN(value) || math.IsInf(value, 0) || math.Abs(value) > 90 {
+			return errors.New("postureBaseline values must be finite and within their angle range")
+		}
+	}
+	if b.ShoulderWidth < 0 || b.ShoulderWidth > 1 || b.ShoulderMidY < 0 || b.ShoulderMidY > 1 {
+		return errors.New("postureBaseline normalized positions must be within 0..1")
+	}
+	return nil
+}
+
 func copyPostureBaseline(baseline *postureBaseline) *postureBaseline {
 	if baseline == nil {
 		return nil
@@ -143,6 +159,7 @@ func copyPostureBaseline(baseline *postureBaseline) *postureBaseline {
 		at := *baseline.CalibratedAt
 		copyBaseline.CalibratedAt = &at
 	}
+	copyBaseline.Others = slices.Clone(baseline.Others)
 	return &copyBaseline
 }
 
@@ -212,19 +229,13 @@ func validateSettings(s *runtimeSettings) error {
 		return errors.New("zones supports at most 64 regions")
 	}
 	if s.PostureBaseline != nil {
-		baseline := s.PostureBaseline
-		values := []float64{
-			baseline.ShoulderTiltDeg, baseline.TorsoLeanDeg, baseline.HeadTiltDeg,
-			baseline.ShoulderMidY, baseline.ShoulderWidth, baseline.NeckGap,
-			baseline.LeanOffset, baseline.EarTiltDeg, baseline.CVADeg,
+		if len(s.PostureBaseline.Others) > maxOtherBaselines {
+			return fmt.Errorf("postureBaseline supports at most %d others", maxOtherBaselines)
 		}
-		for _, value := range values {
-			if math.IsNaN(value) || math.IsInf(value, 0) || math.Abs(value) > 90 {
-				return errors.New("postureBaseline values must be finite and within -90..90")
+		for _, baseline := range append([]postureBaseline{*s.PostureBaseline}, s.PostureBaseline.Others...) {
+			if err := baseline.validate(); err != nil {
+				return err
 			}
-		}
-		if baseline.ShoulderWidth < 0 || baseline.ShoulderWidth > 1 || baseline.ShoulderMidY < 0 || baseline.ShoulderMidY > 1 {
-			return errors.New("postureBaseline normalized positions must be within 0..1")
 		}
 	}
 	for i, region := range s.IgnoreRegions {

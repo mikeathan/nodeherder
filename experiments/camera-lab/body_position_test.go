@@ -25,6 +25,8 @@ func TestBodyPosition(t *testing.T) {
 		want bodyPosition
 	}{
 		{"standing", bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 160}, [3]float64{300, 210}, [3]float64{300, 260}), positionStanding},
+		// Proportions logged from a high camera, where the thighs look short.
+		{"standing, seen from above", bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 180, 20}, [3]float64{300, 226, 40}, [3]float64{300, 272, 60}), positionStanding},
 		{"sitting from the side", bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 160}, [3]float64{350, 162}, [3]float64{350, 210}), positionSitting},
 		{"sitting, facing the camera", bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 160}, [3]float64{300, 185, -45}, [3]float64{300, 230, -40}), positionSitting},
 		// Torso and head as logged by a user leaning back in a chair.
@@ -61,13 +63,54 @@ func TestDescribePosition(t *testing.T) {
 		{"no judgement without a baseline", positionSitting, slouching, nil, "Sitting"},
 		{"slouching against a baseline", positionSitting, slouching, seated, "Slouching"},
 		{"upright against a baseline", positionSitting, good, seated, "Sitting upright"},
-		{"baseline from another position", positionStanding, slouching, seated, "Standing"},
+		{"no baseline for this direction", positionStanding, slouching, nil, "Standing"},
 		{"lying is not slouching", positionLying, slouching, seated, "Lying down"},
 		{"legs hidden", positionUnclear, slouching, nil, "In view"},
 	}
 	for _, test := range tests {
-		if got := describePosition(test.position, test.posture, test.baseline); got.Label != test.want {
+		if got := describePosition(test.position, test.posture, test.baseline, true); got.Label != test.want {
 			t.Errorf("%s: got %q", test.name, got.Label)
+		}
+	}
+}
+
+func TestBaselinePerDirection(t *testing.T) {
+	front := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 5}
+	side := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 95, TorsoLeanDeg: 60}
+	standing := postureBaseline{Position: positionStanding, HasFacing: true}
+	saved := addBaseline(addBaseline(addBaseline(nil, front), side), standing)
+	if len(saved.Others) != 2 {
+		t.Fatalf("expected three baselines, got %+v", saved)
+	}
+	if got := baselineFor(saved, positionSitting, 80, true); got == nil || got.TorsoLeanDeg != 60 {
+		t.Fatalf("turned chair must use the side baseline: %+v", got)
+	}
+	if got := baselineFor(saved, positionSitting, -170, false); got != nil {
+		t.Fatalf("nothing fits from behind: %+v", got)
+	}
+	side.TorsoLeanDeg, side.FacingDeg = 50, 110
+	saved = addBaseline(saved, side)
+	if len(saved.Others) != 2 || baselineFor(saved, positionSitting, 80, true).TorsoLeanDeg != 50 {
+		t.Fatalf("same direction must be replaced: %+v", saved)
+	}
+	// As saved by the previous version, from the front.
+	old := &postureBaseline{Position: positionSitting, ShoulderWidth: 0.07, TorsoLength: 0.085}
+	if baselineFor(old, positionSitting, 0, false) == nil || baselineFor(old, positionSitting, 90, true) != nil {
+		t.Fatal("an old front baseline must not judge a side view")
+	}
+}
+
+func TestFacingTracker(t *testing.T) {
+	landmarks := make([]poseLandmark, 33)
+	for _, test := range []struct{ x, z, want float64 }{{0.05, 0, 0}, {0, -0.05, 90}, {-0.05, 0, 180}} {
+		landmarks[11] = poseLandmark{X: 0.5 + test.x, Z: test.z}
+		landmarks[12] = poseLandmark{X: 0.5 - test.x, Z: -test.z}
+		facing := &facingTracker{}
+		for range 10 {
+			facing.update(landmarks)
+		}
+		if turnBetween(facing.degrees(), test.want) > 1 {
+			t.Errorf("got %.0f° want %.0f°", facing.degrees(), test.want)
 		}
 	}
 }

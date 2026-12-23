@@ -143,16 +143,16 @@ func (b bodyShape) position() bodyPosition {
 	switch {
 	case b.HipDeg <= 130, b.ThighDrop < 0.4:
 		return positionSitting
-	case b.HipDeg >= 150 && b.ThighDrop > 0.6 && (!b.HasKnees || b.KneeDeg >= 145):
+	case b.HipDeg >= 150 && b.ThighDrop > 0.5 && (!b.HasKnees || b.KneeDeg >= 145):
 		return positionStanding
 	}
 	return positionUnclear
 }
 
-// describePosition combines the position with the posture check. Without a
-// calibration in the same position there is nothing valid to compare with: the
-// camera angle alone makes an upright person look tilted.
-func describePosition(position bodyPosition, posture insightFeature, baseline *postureBaseline) insightFeature {
+// describePosition combines the position with the posture check. baseline is the
+// one for this position and direction. Without it there is nothing valid to
+// compare with: the camera angle alone makes an upright person look tilted.
+func describePosition(position bodyPosition, posture insightFeature, baseline *postureBaseline, calibrated bool) insightFeature {
 	name := map[bodyPosition]string{
 		positionSitting: "Sitting", positionStanding: "Standing", positionLying: "Lying down",
 	}[position]
@@ -168,13 +168,12 @@ func describePosition(position bodyPosition, posture insightFeature, baseline *p
 	switch {
 	case position == positionLying:
 		plain.Detail = "Posture is not checked while lying down."
+	case baseline == nil && name == "":
+		plain.Detail = "Legs or hips are hidden, so sitting and standing look the same."
+	case baseline == nil && calibrated:
+		plain.Detail = "No baseline for this direction. Sit or stand upright like this and press Add upright baseline."
 	case baseline == nil:
-		plain.Detail = "To check for slouching, sit up straight and press Set upright baseline."
-		if name == "" {
-			plain.Detail = "Legs or hips are hidden, so sitting and standing look the same."
-		}
-	case baseline.Position != "" && position != positionUnclear && baseline.Position != position:
-		plain.Detail = fmt.Sprintf("Posture is checked while %s, as in your baseline.", baseline.Position)
+		plain.Detail = "To check for slouching, sit up straight and press Add upright baseline."
 	default:
 		if posture.State == "good" && name != "" {
 			posture.Label = name + " upright"
@@ -182,4 +181,89 @@ func describePosition(position bodyPosition, posture insightFeature, baseline *p
 		return posture
 	}
 	return plain
+}
+
+const (
+	// baselineReach is how far someone may turn before a baseline stops fitting.
+	baselineReach     = 45.0
+	maxOtherBaselines = 7
+)
+
+// facingTracker averages the direction the chest points to; a single depth
+// estimate is too noisy.
+type facingTracker struct{ x, z float64 }
+
+func (f *facingTracker) update(landmarks []poseLandmark) {
+	// The left shoulder appears on the right when the chest faces the camera.
+	x, z := landmarks[11].X-landmarks[12].X, landmarks[12].Z-landmarks[11].Z
+	size := math.Hypot(x, z)
+	if size < 1e-6 {
+		return
+	}
+	const weight = 0.2
+	f.x += weight * (x/size - f.x)
+	f.z += weight * (z/size - f.z)
+}
+
+// degrees is 0 facing the camera, 90 or -90 from the side and 180 from behind.
+func (f *facingTracker) degrees() float64 { return math.Atan2(f.z, f.x) * 180 / math.Pi }
+
+func turnBetween(a, b float64) float64 {
+	diff := math.Mod(math.Abs(a-b), 360)
+	return min(diff, 360-diff)
+}
+
+// fits reports whether the baseline describes this position and direction.
+func (b *postureBaseline) fits(position bodyPosition, facing float64, sideOn bool) bool {
+	if b.Position != "" && position != positionUnclear && b.Position != position {
+		return false
+	}
+	if !b.HasFacing {
+		// Saved before directions existed: only tell front from side.
+		return sideOn == (b.ShoulderWidth < 0.35*b.TorsoLength)
+	}
+	return turnBetween(b.FacingDeg, facing) <= baselineReach
+}
+
+// baselineFor returns the closest fitting baseline, or nil.
+func baselineFor(saved *postureBaseline, position bodyPosition, facing float64, sideOn bool) *postureBaseline {
+	if saved == nil {
+		return nil
+	}
+	var best *postureBaseline
+	bestTurn := math.Inf(1)
+	consider := func(candidate *postureBaseline) {
+		if !candidate.fits(position, facing, sideOn) {
+			return
+		}
+		turn := baselineReach
+		if candidate.HasFacing {
+			turn = turnBetween(candidate.FacingDeg, facing)
+		}
+		if turn < bestTurn {
+			best, bestTurn = candidate, turn
+		}
+	}
+	consider(saved)
+	for i := range saved.Others {
+		consider(&saved.Others[i])
+	}
+	return best
+}
+
+// addBaseline makes added the current baseline and keeps earlier ones that
+// cover another position or direction.
+func addBaseline(saved *postureBaseline, added postureBaseline) *postureBaseline {
+	added.Others = nil
+	if saved != nil {
+		earlier := append([]postureBaseline{*saved}, saved.Others...)
+		for _, old := range earlier {
+			old.Others = nil
+			replaced := !old.HasFacing || old.Position == added.Position && turnBetween(old.FacingDeg, added.FacingDeg) <= baselineReach
+			if !replaced && len(added.Others) < maxOtherBaselines {
+				added.Others = append(added.Others, old)
+			}
+		}
+	}
+	return &added
 }
