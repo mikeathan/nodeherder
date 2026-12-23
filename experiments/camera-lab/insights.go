@@ -57,7 +57,8 @@ type insightManager struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 
-	waitingFor          string // what startup still needs; empty once checks run
+	updated             chan struct{} // closed and replaced on every change
+	waitingFor          string        // what startup still needs; empty once checks run
 	presence            insightFeature
 	posture             insightFeature
 	gesture             insightFeature
@@ -81,7 +82,21 @@ func newInsightManager(cfg Config, live *liveManager, pose *poseGateway, activit
 		activity: activity,
 		shared:   shared,
 		client:   &http.Client{Timeout: 8 * time.Second},
+		updated:  make(chan struct{}),
 	}
+}
+
+// notifyLocked wakes everyone waiting on updates.
+func (m *insightManager) notifyLocked() {
+	close(m.updated)
+	m.updated = make(chan struct{})
+}
+
+// updates returns a channel that closes on the next change.
+func (m *insightManager) updates() <-chan struct{} {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.updated
 }
 
 func (m *insightManager) Start() {
@@ -157,6 +172,7 @@ func (m *insightManager) startRunLocked() {
 	m.hasPostureCandidate = false
 	m.waitingFor = ""
 	m.updatedAt = time.Now()
+	m.notifyLocked()
 	if !needPresence && !needPose {
 		m.mu.Unlock()
 		return
@@ -238,6 +254,7 @@ func (m *insightManager) warmUp(ctx context.Context, cfg Config, frame []byte) e
 func (m *insightManager) setWaitingFor(text string) {
 	m.mu.Lock()
 	m.waitingFor = text
+	m.notifyLocked()
 	m.mu.Unlock()
 }
 
@@ -324,6 +341,7 @@ func (m *insightManager) setPresence(feature insightFeature) {
 	m.mu.Lock()
 	m.presence = feature
 	m.updatedAt = now
+	m.notifyLocked()
 	m.mu.Unlock()
 }
 
@@ -339,6 +357,7 @@ func (m *insightManager) setPoseFeatures(posture, gesture, rest insightFeature, 
 	m.poseActive = poseActive
 	m.poseError = poseErr
 	m.updatedAt = now
+	m.notifyLocked()
 	m.mu.Unlock()
 }
 
@@ -546,8 +565,9 @@ func (s *handStats) String() string {
 }
 
 const (
-	// postureConfirm keeps a glance aside or a tracking glitch off the page.
-	postureConfirm = 3 * time.Second
+	// positionConfirm keeps tracking glitches off the page. Posture angles are
+	// also averaged over postureWindow, so a glance aside is not slouching.
+	positionConfirm = time.Second
 	// gestureLinger keeps a short gesture visible long enough to be read.
 	gestureLinger = 1500 * time.Millisecond
 	// detailRefresh limits how often the text of an unchanged state changes.
@@ -598,6 +618,7 @@ func (m *insightManager) setHandGesture(feature insightFeature) {
 	m.mu.Lock()
 	m.handGesture = feature
 	m.updatedAt = time.Now()
+	m.notifyLocked()
 	m.mu.Unlock()
 }
 
@@ -640,8 +661,8 @@ func raisedHandRegion(landmarks []poseLandmark, width, height int) (*[4]float64,
 		centerX += 0.35 * (wrist.X - elbow.X)
 		centerY += 0.35 * (wrist.Y - elbow.Y)
 	}
-	shoulders := math.Abs(scaled[11].X - scaled[12].X)
-	half := max(0.8*forearm, 0.5*shoulders, 48)
+	// A tight crop: the palm detector misses hands that fill little of it.
+	half := max(0.9*forearm, 0.45*torso*float64(height), 20)
 	w, h := float64(width), float64(height)
 	region := [4]float64{
 		max(0, (centerX-half)/w), max(0, (centerY-half)/h),
@@ -807,6 +828,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	restEvaluator := &restEvaluator{}
 	var postureHold, gestureHold, restHold featureHold
 	lastPoseAt := time.Now() // the first poses get the same grace
+	position := positionUnclear
 	for {
 		select {
 		case <-ctx.Done():
@@ -843,9 +865,9 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 				gestureEvaluator.Reset()
 				restFeature := restEvaluator.Update(restObservation{}, now)
 				m.clearPostureCandidate()
-				postureFeature, _ := postureHold.apply(poseLostFeature(now, "Pose lost — keep your upper body visible in frame."), now, postureConfirm)
+				postureFeature, _ := postureHold.apply(poseLostFeature(now, "Pose lost — keep your upper body visible in frame."), now, positionConfirm)
 				gestureFeature, _ := gestureHold.apply(insightFeature{Enabled: true, State: "none", Label: "No pose", Detail: "Pose lost — raise a hand in front of the camera.", UpdatedAt: timestampPtr(now)}, now, gestureLinger)
-				restFeature, _ = restHold.apply(restFeature, now, postureConfirm)
+				restFeature, _ = restHold.apply(restFeature, now, positionConfirm)
 				m.setPoseFeatures(
 					postureFeature, gestureFeature, restFeature,
 					nil, result.ImageWidth, result.ImageHeight, "", true,
@@ -855,14 +877,21 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			lastPoseAt = now
 			var postureFeature, gestureFeature, restFeature insightFeature
 			var changed bool
+			shape := measureBody(result.Landmarks, result.ImageWidth, result.ImageHeight)
+			if clear := shape.position(); clear != positionUnclear {
+				position = clear
+			} else if !shape.HasThighs {
+				position = positionUnclear
+			}
 			if cfg.InsightPostureEnabled {
 				reading := measurePosture(result.Landmarks, result.ImageWidth, result.ImageHeight)
-				postureFeature, changed = postureHold.apply(postureEvaluator.Update(reading, now), now, postureConfirm)
+				postureFeature, changed = postureHold.apply(describePosition(position, postureEvaluator.Update(reading, now), cfg.PostureBaseline), now, positionConfirm)
 				if changed {
-					log.Printf("insights: posture %s (%s) %s", postureFeature.State, postureFeature.Detail, reading)
+					log.Printf("insights: posture %s (%s) %s %s", postureFeature.Label, postureFeature.Detail, shape, reading)
 				}
 				if reading.Valid {
 					if candidate, ok := postureEvaluator.Baseline(); ok {
+						candidate.Position = position
 						m.setPostureCandidate(candidate)
 					}
 				} else {
@@ -877,10 +906,10 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 				}
 			}
 			if cfg.InsightRestEnabled {
-				observation := observeRest(result.Landmarks, result.ImageWidth, result.ImageHeight)
-				restFeature, changed = restHold.apply(restEvaluator.Update(observation, now), now, postureConfirm)
+				observation := observeRest(result.Landmarks, result.ImageWidth, result.ImageHeight, position)
+				restFeature, changed = restHold.apply(restEvaluator.Update(observation, now), now, positionConfirm)
 				if changed {
-					log.Printf("insights: rest %s (%s) %s", restFeature.State, restFeature.Label, observation)
+					log.Printf("insights: rest %s (%s) %s", restFeature.State, restFeature.Label, shape)
 				}
 			}
 			m.setPoseFeatures(postureFeature, gestureFeature, restFeature, result.Landmarks, result.ImageWidth, result.ImageHeight, "", true)
@@ -1062,21 +1091,23 @@ func (r postureReading) String() string {
 // offsets before posture thresholds are evaluated. Extended is true for
 // baselines captured with the posture-guard-style multi-feature measurements.
 type postureBaseline struct {
-	ShoulderTiltDeg float64    `json:"shoulderTiltDeg"`
-	TorsoLeanDeg    float64    `json:"torsoLeanDeg"`
-	HeadTiltDeg     float64    `json:"headTiltDeg"`
-	ShoulderMidY    float64    `json:"shoulderMidY,omitempty"`
-	ShoulderWidth   float64    `json:"shoulderWidth,omitempty"`
-	TorsoLength     float64    `json:"torsoLength,omitempty"`
-	NeckGap         float64    `json:"neckGap,omitempty"`
-	LeanOffset      float64    `json:"leanOffset,omitempty"`
-	EarTiltDeg      float64    `json:"earTiltDeg,omitempty"`
-	CVADeg          float64    `json:"cvaDeg,omitempty"`
-	HasHead         bool       `json:"hasHead,omitempty"`
-	HasNeck         bool       `json:"hasNeck,omitempty"`
-	HasEars         bool       `json:"hasEars,omitempty"`
-	Extended        bool       `json:"extended,omitempty"`
-	CalibratedAt    *time.Time `json:"calibratedAt,omitempty"`
+	ShoulderTiltDeg float64 `json:"shoulderTiltDeg"`
+	TorsoLeanDeg    float64 `json:"torsoLeanDeg"`
+	HeadTiltDeg     float64 `json:"headTiltDeg"`
+	ShoulderMidY    float64 `json:"shoulderMidY,omitempty"`
+	ShoulderWidth   float64 `json:"shoulderWidth,omitempty"`
+	TorsoLength     float64 `json:"torsoLength,omitempty"`
+	NeckGap         float64 `json:"neckGap,omitempty"`
+	LeanOffset      float64 `json:"leanOffset,omitempty"`
+	EarTiltDeg      float64 `json:"earTiltDeg,omitempty"`
+	CVADeg          float64 `json:"cvaDeg,omitempty"`
+	HasHead         bool    `json:"hasHead,omitempty"`
+	HasNeck         bool    `json:"hasNeck,omitempty"`
+	HasEars         bool    `json:"hasEars,omitempty"`
+	Extended        bool    `json:"extended,omitempty"`
+	// Position in which the baseline was taken; empty when it was unclear.
+	Position     bodyPosition `json:"position,omitempty"`
+	CalibratedAt *time.Time   `json:"calibratedAt,omitempty"`
 }
 
 const (
@@ -1466,10 +1497,10 @@ func observeGesture(landmarks []poseLandmark, width, height int) gestureObservat
 	scaled := scaleLandmarks(landmarks, width, height)
 	leftConf := landmarkConfidence(landmarks, 11, 15)
 	rightConf := landmarkConfidence(landmarks, 12, 16)
-	shoulderWidth := math.Abs(scaled[12].X - scaled[11].X)
-	if shoulderWidth < 1 {
-		shoulderWidth = 1
-	}
+	// From the side the shoulders nearly coincide; the torso then tells how large
+	// the person is, so that a few pixels of movement are not a gesture.
+	torso := math.Hypot((scaled[11].X+scaled[12].X-scaled[23].X-scaled[24].X)/2, (scaled[11].Y+scaled[12].Y-scaled[23].Y-scaled[24].Y)/2)
+	shoulderWidth := max(math.Abs(scaled[12].X-scaled[11].X), 0.7*torso, 1)
 	centerX := (scaled[11].X + scaled[12].X) / 2
 	raisedMargin := 0.45 * shoulderWidth
 	outDistance := 0.75 * shoulderWidth
@@ -1482,9 +1513,9 @@ func observeGesture(landmarks []poseLandmark, width, height int) gestureObservat
 		(scaled[16].X-centerX)*(scaled[12].X-centerX) > 0 &&
 		math.Abs(scaled[16].X-scaled[12].X) > outDistance &&
 		math.Abs(scaled[16].Y-scaled[12].Y) < outHeightTolerance
-	span := math.Abs(landmarks[12].X - landmarks[11].X)
-	if span < 0.01 {
-		span = 0.01
+	span := shoulderWidth
+	if width > 0 {
+		span /= float64(width) // wave positions are normalized
 	}
 	return gestureObservation{
 		Valid:       true,
@@ -1610,16 +1641,12 @@ func detectWave(xs []float64) bool {
 // --- rest / inactivity ---
 
 type restObservation struct {
-	Valid       bool
-	Lying       bool
-	AspectRatio float64
-	HasAspect   bool
-	HeadUp      bool
-	Confidence  float64
-	CenterX     float64
-	CenterY     float64
-	Width       int
-	Height      int
+	Valid   bool
+	Lying   bool
+	CenterX float64
+	CenterY float64
+	Width   int
+	Height  int
 }
 
 type restEvaluator struct {
@@ -1641,7 +1668,7 @@ func (r *restEvaluator) Reset() {
 	r.lastSeenAt = time.Time{}
 }
 
-func observeRest(landmarks []poseLandmark, width, height int) restObservation {
+func observeRest(landmarks []poseLandmark, width, height int, position bodyPosition) restObservation {
 	if len(landmarks) < 33 {
 		return restObservation{}
 	}
@@ -1651,71 +1678,14 @@ func observeRest(landmarks []poseLandmark, width, height int) restObservation {
 	scaled := scaleLandmarks(landmarks, width, height)
 	centerX := (scaled[11].X + scaled[12].X + scaled[23].X + scaled[24].X) / 4
 	centerY := (scaled[11].Y + scaled[12].Y + scaled[23].Y + scaled[24].Y) / 4
-	// Core-body bbox aspect catches a body lying along the camera axis where
-	// the 2D torso line can still look upright. Arms are excluded so raising
-	// arms does not look like lying down.
-	minX, maxX := math.Inf(1), math.Inf(-1)
-	minY, maxY := math.Inf(1), math.Inf(-1)
-	visibleCore := 0
-	for _, index := range []int{11, 12, 23, 24, 25, 26, 27, 28} {
-		if landmarks[index].Visibility < 0.25 {
-			continue
-		}
-		visibleCore++
-		x, y := scaled[index].X, scaled[index].Y
-		if x < minX {
-			minX = x
-		}
-		if x > maxX {
-			maxX = x
-		}
-		if y < minY {
-			minY = y
-		}
-		if y > maxY {
-			maxY = y
-		}
-	}
-	aspect := 0.0
-	hasAspect := false
-	if visibleCore >= 4 && maxY-minY > 1e-6 {
-		aspect = (maxX - minX) / (maxY - minY)
-		hasAspect = true
-	}
-	// Wrongly reporting "lying" is worse than missing it, so a guess needs clearly
-	// visible hips and a head that is not above the shoulders: seen from a high
-	// camera, someone sitting with bent legs is also wider than tall.
-	lying := (torsoIsHorizontal(scaled) || hasAspect && aspect > 1.5) &&
-		landmarkConfidence(landmarks, 23, 24) >= 0.5 && !headIsAboveShoulders(scaled)
 	return restObservation{
-		Valid:       true,
-		Lying:       lying,
-		AspectRatio: round3(aspect),
-		HasAspect:   hasAspect,
-		HeadUp:      headIsAboveShoulders(scaled),
-		Confidence:  landmarkConfidence(landmarks, 11, 12, 23, 24),
-		CenterX:     centerX,
-		CenterY:     centerY,
-		Width:       width,
-		Height:      height,
+		Valid:   true,
+		Lying:   position == positionLying,
+		CenterX: centerX,
+		CenterY: centerY,
+		Width:   width,
+		Height:  height,
 	}
-}
-
-// headIsAboveShoulders reports an upright neck. It expects pixel coordinates.
-func headIsAboveShoulders(scaled []poseLandmark) bool {
-	head := scaled[0]
-	if head.Visibility < 0.5 {
-		return false
-	}
-	shoulderX := (scaled[11].X + scaled[12].X) / 2
-	shoulderY := (scaled[11].Y + scaled[12].Y) / 2
-	shoulders := math.Hypot(scaled[11].X-scaled[12].X, scaled[11].Y-scaled[12].Y)
-	rise := shoulderY - head.Y
-	return rise > 0.25*shoulders && rise > math.Abs(head.X-shoulderX)
-}
-
-func (o restObservation) String() string {
-	return fmt.Sprintf("lying=%v aspect=%.2f headUp=%v conf=%.2f", o.Lying, o.AspectRatio, o.HeadUp, o.Confidence)
 }
 
 func (r *restEvaluator) Update(obs restObservation, now time.Time) insightFeature {
@@ -1825,6 +1795,91 @@ func (a *App) handleInsightsStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, a.insights.Status())
+}
+
+// handleInsightsStream pushes the status as server-sent events: a changed state
+// at once, other updates (skeleton, details) at most once per interval.
+func (a *App) handleInsightsStream(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
+		return
+	}
+	interval := time.Second
+	if r.URL.Query().Get("live") == "1" {
+		interval = 150 * time.Millisecond // the skeleton follows the picture
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-store")
+	controller := http.NewResponseController(w)
+	timer := time.NewTimer(interval)
+	defer timer.Stop()
+	lastStates, due := "", true
+	for {
+		updated := a.insights.updates()
+		status := a.insights.Status()
+		states := strings.Join([]string{status.Presence.Label, status.Posture.Label, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label}, "/")
+		if due || states != lastStates {
+			lastStates = states
+			data, err := json.Marshal(status)
+			if err != nil {
+				return
+			}
+			_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if _, err := fmt.Fprintf(w, "data: %s\n\n", data); err != nil {
+				return
+			}
+			if err := controller.Flush(); err != nil {
+				return
+			}
+			timer.Reset(interval)
+			due = false
+		}
+		select {
+		case <-r.Context().Done():
+			return
+		case <-updated:
+		case <-timer.C:
+			due = true
+		}
+	}
+}
+
+// feedbackStates are the answers offered for "What was really happening?".
+var feedbackStates = map[string]bool{
+	"sitting": true, "standing": true, "lying": true, "upright": true, "slouching": true,
+	"no gesture": true, "hand raised": true, "waving": true, "hand sign": true,
+}
+
+// feedbackJoints are head, shoulders, arms and legs.
+var feedbackJoints = []int{0, 7, 8, 11, 12, 13, 14, 15, 16, 23, 24, 25, 26, 27, 28}
+
+// handleInsightsFeedback logs a wrong result together with the pose behind it,
+// which is what tuning the rules needs. No picture is stored.
+func (a *App) handleInsightsFeedback(w http.ResponseWriter, r *http.Request) {
+	if !requireMutation(w, r) {
+		return
+	}
+	var request struct {
+		Actual string `json:"actual"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<10)).Decode(&request); err != nil || !feedbackStates[request.Actual] {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "choose what was really happening"})
+		return
+	}
+	status := a.insights.Status()
+	if len(status.Landmarks) < 33 {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "no body is tracked right now"})
+		return
+	}
+	var joints strings.Builder
+	for _, index := range feedbackJoints {
+		lm := status.Landmarks[index]
+		fmt.Fprintf(&joints, " %d:%.3f,%.3f,%.3f,%.2f", index, lm.X, lm.Y, lm.Z, lm.Visibility)
+	}
+	log.Printf("feedback: actual=%q shown posture=%q gesture=%q hand=%q rest=%q %s joints(x,y,z,visible)%s",
+		request.Actual, status.Posture.Label, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label,
+		measureBody(status.Landmarks, status.ImageWidth, status.ImageHeight), joints.String())
+	writeJSON(w, http.StatusOK, map[string]string{"status": "logged"})
 }
 
 func (a *App) handleInsightsSettings(w http.ResponseWriter, r *http.Request) {

@@ -1,0 +1,73 @@
+package main
+
+import "testing"
+
+// bodyPose builds landmarks from pixel positions (x, y, depth) in 640x360.
+func bodyPose(ears, shoulders, hips, knees, ankles [3]float64) []poseLandmark {
+	landmarks := make([]poseLandmark, 33)
+	set := func(left int, at [3]float64) {
+		for side := range 2 {
+			landmarks[left+side] = poseLandmark{X: at[0] / 640, Y: at[1] / 360, Z: at[2] / 640, Visibility: 0.95}
+		}
+	}
+	set(7, ears)
+	set(11, shoulders)
+	set(23, hips)
+	set(25, knees)
+	set(27, ankles)
+	return landmarks
+}
+
+func TestBodyPosition(t *testing.T) {
+	tests := []struct {
+		name string
+		pose []poseLandmark
+		want bodyPosition
+	}{
+		{"standing", bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 160}, [3]float64{300, 210}, [3]float64{300, 260}), positionStanding},
+		{"sitting from the side", bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 160}, [3]float64{350, 162}, [3]float64{350, 210}), positionSitting},
+		{"sitting, facing the camera", bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 160}, [3]float64{300, 185, -45}, [3]float64{300, 230, -40}), positionSitting},
+		// Torso and head as logged by a user leaning back in a chair.
+		{"leaning back in a chair", bodyPose([3]float64{230, 203}, [3]float64{240, 220}, [3]float64{297, 243}, [3]float64{340, 215}, [3]float64{360, 260}), positionSitting},
+		{"lying across the picture", bodyPose([3]float64{180, 238}, [3]float64{200, 240}, [3]float64{262, 243}, [3]float64{312, 244}, [3]float64{360, 245}), positionLying},
+		{"lying away from the camera", bodyPose([3]float64{300, 190, 75}, [3]float64{300, 200, 55}, [3]float64{300, 220}, [3]float64{300, 236, -45}, [3]float64{300, 252, -90}), positionLying},
+	}
+	for _, test := range tests {
+		shape := measureBody(test.pose, 640, 360)
+		if got := shape.position(); got != test.want {
+			t.Errorf("%s: got %q from %s", test.name, got, shape)
+		}
+	}
+	desk := bodyPose([3]float64{300, 80}, [3]float64{300, 100}, [3]float64{300, 160}, [3]float64{300, 210}, [3]float64{300, 260})
+	for i := 23; i <= 28; i++ {
+		desk[i].Visibility = 0.1
+	}
+	if got := measureBody(desk, 640, 360).position(); got != positionUnclear {
+		t.Errorf("hidden legs must not be guessed: %q", got)
+	}
+}
+
+func TestDescribePosition(t *testing.T) {
+	good := insightFeature{State: "good", Label: "Upright"}
+	slouching := insightFeature{State: "slouching", Label: "Slouching", Issues: []string{"x"}}
+	seated := &postureBaseline{Position: positionSitting}
+	tests := []struct {
+		name     string
+		position bodyPosition
+		posture  insightFeature
+		baseline *postureBaseline
+		want     string
+	}{
+		{"no judgement without a baseline", positionSitting, slouching, nil, "Sitting"},
+		{"slouching against a baseline", positionSitting, slouching, seated, "Slouching"},
+		{"upright against a baseline", positionSitting, good, seated, "Sitting upright"},
+		{"baseline from another position", positionStanding, slouching, seated, "Standing"},
+		{"lying is not slouching", positionLying, slouching, seated, "Lying down"},
+		{"legs hidden", positionUnclear, slouching, nil, "In view"},
+	}
+	for _, test := range tests {
+		if got := describePosition(test.position, test.posture, test.baseline); got.Label != test.want {
+			t.Errorf("%s: got %q", test.name, got.Label)
+		}
+	}
+}

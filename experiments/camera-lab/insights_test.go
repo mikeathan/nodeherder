@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -219,7 +220,7 @@ func TestRestEvaluator(t *testing.T) {
 	lying[24] = poseLandmark{X: 0.62, Y: 0.5, Visibility: 1}
 	evaluator := &restEvaluator{}
 	start := time.Now().UTC()
-	obs := observeRest(lying, 640, 360)
+	obs := observeRest(lying, 640, 360, measureBody(lying, 640, 360).position())
 	if !obs.Valid || !obs.Lying {
 		t.Fatalf("expected lying observation, got %+v", obs)
 	}
@@ -238,7 +239,7 @@ func TestRestEvaluator(t *testing.T) {
 	upright[12] = poseLandmark{X: 0.55, Y: 0.25, Visibility: 1}
 	upright[23] = poseLandmark{X: 0.46, Y: 0.5, Visibility: 1}
 	upright[24] = poseLandmark{X: 0.54, Y: 0.5, Visibility: 1}
-	uprightObs := observeRest(upright, 640, 360)
+	uprightObs := observeRest(upright, 640, 360, positionUnclear)
 	evaluator = &restEvaluator{}
 	start = time.Now().UTC()
 	evaluator.Update(uprightObs, start)
@@ -257,7 +258,7 @@ func TestRestEvaluator(t *testing.T) {
 	moved[12].X = 0.7
 	moved[23].X = 0.61
 	moved[24].X = 0.69
-	movedObs := observeRest(moved, 640, 360)
+	movedObs := observeRest(moved, 640, 360, positionUnclear)
 	if feature := evaluator.Update(movedObs, start.Add(time.Second)); feature.State != "active" || !strings.Contains(feature.Detail, "Movement detected") {
 		t.Fatalf("expected movement to keep active, got %+v", feature)
 	}
@@ -345,25 +346,6 @@ func TestRaisedHandRegion(t *testing.T) {
 	}
 	if _, raised := raisedHandRegion(nil, 640, 360); raised {
 		t.Fatal("no pose means no hand")
-	}
-}
-
-func TestRestAspectRatioDetectsLyingAlongCamera(t *testing.T) {
-	landmarks := make([]poseLandmark, 33)
-	for i := range landmarks {
-		landmarks[i] = poseLandmark{Visibility: 0}
-	}
-	landmarks[11] = poseLandmark{X: 0.3, Y: 0.4, Visibility: 1}
-	landmarks[12] = poseLandmark{X: 0.4, Y: 0.4, Visibility: 1}
-	landmarks[23] = poseLandmark{X: 0.35, Y: 0.5, Visibility: 1}
-	landmarks[24] = poseLandmark{X: 0.45, Y: 0.5, Visibility: 1}
-	landmarks[25] = poseLandmark{X: 0.2, Y: 0.45, Visibility: 1}
-	landmarks[26] = poseLandmark{X: 0.6, Y: 0.45, Visibility: 1}
-	landmarks[27] = poseLandmark{X: 0.1, Y: 0.5, Visibility: 1}
-	landmarks[28] = poseLandmark{X: 0.7, Y: 0.5, Visibility: 1}
-	obs := observeRest(landmarks, 640, 360)
-	if !obs.Valid || !obs.HasAspect || obs.AspectRatio <= 1.0 || !obs.Lying {
-		t.Fatalf("expected lying aspect-ratio cue, got %+v", obs)
 	}
 }
 
@@ -488,23 +470,43 @@ func TestRestNoticesSlowMovement(t *testing.T) {
 	}
 }
 
-func TestSittingIsNotLying(t *testing.T) {
-	// Seen from a high camera with the legs to one side: wider than tall.
-	landmarks := make([]poseLandmark, 33)
-	landmarks[0] = poseLandmark{X: 0.40, Y: 0.40, Visibility: 1}
-	landmarks[11] = poseLandmark{X: 0.37, Y: 0.50, Visibility: 1}
-	landmarks[12] = poseLandmark{X: 0.43, Y: 0.50, Visibility: 1}
-	landmarks[23] = poseLandmark{X: 0.42, Y: 0.58, Visibility: 1}
-	landmarks[24] = poseLandmark{X: 0.45, Y: 0.58, Visibility: 1}
-	for i, x := range []float64{0.55, 0.57, 0.60, 0.62} {
-		landmarks[25+i] = poseLandmark{X: x, Y: 0.62, Visibility: 1}
+func TestSideViewDoesNotFakeGestures(t *testing.T) {
+	landmarks := postureLandmarks()
+	landmarks[11].X, landmarks[12].X = 0.49, 0.51 // shoulders nearly coincide
+	landmarks[15] = poseLandmark{X: 0.46, Y: 0.30, Visibility: 1}
+	landmarks[16] = poseLandmark{X: 0.51, Y: 0.27, Visibility: 1}
+	if obs := observeGesture(landmarks, 640, 360); obs.LeftOut || obs.RightOut || obs.LeftRaised || obs.RightRaised {
+		t.Fatalf("a small hand movement became a gesture: %+v", obs)
 	}
-	if obs := observeRest(landmarks, 640, 360); obs.Lying || obs.AspectRatio < 1.5 {
-		t.Fatalf("sitting reported as lying: %s", obs)
+}
+
+func TestInsightsStreamPushesChangeAtOnce(t *testing.T) {
+	app := newApp(Config{InsightPresenceEnabled: true})
+	app.insights.running = true
+	server := httptest.NewServer(http.HandlerFunc(app.handleInsightsStream))
+	defer server.Close()
+	response, err := http.Get(server.URL)
+	if err != nil {
+		t.Fatal(err)
 	}
-	landmarks[0] = poseLandmark{X: 0.30, Y: 0.52, Visibility: 1}
-	if obs := observeRest(landmarks, 640, 360); !obs.Lying {
-		t.Fatalf("head level with the shoulders should count as lying: %s", obs)
+	defer response.Body.Close()
+	reader := bufio.NewReader(response.Body)
+	next := func(want string) time.Duration {
+		started := time.Now()
+		for {
+			line, err := reader.ReadString('\n')
+			if err != nil {
+				t.Fatalf("stream ended before %q: %v", want, err)
+			}
+			if strings.Contains(line, want) {
+				return time.Since(started)
+			}
+		}
+	}
+	next("Starting")
+	app.insights.setPresence(insightFeature{State: "present", Label: "Present"})
+	if delay := next("Present"); delay > 500*time.Millisecond {
+		t.Fatalf("change took %s", delay)
 	}
 }
 

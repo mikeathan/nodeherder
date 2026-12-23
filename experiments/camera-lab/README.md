@@ -128,7 +128,9 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
 - **Vision insights** (enabled once via checkboxes, no per-use mode switching): while
   the vision stack is running, enabled insights run automatically from one shared
   pipeline and update the live cards in the UI. Damaged frames and single lost poses are
-  skipped; posture and rest change on the page only after 3 s, gestures at once.
+  skipped; posture and rest change on the page after 1 s, gestures at once
+  (pushed over `GET /api/insights/stream`). Posture shows sitting, standing or lying from
+  the bend of hips and knees; slouching is judged only against an upright baseline.
   - **Presence**: person detection once a second while something moves (every
     10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
@@ -326,7 +328,8 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
 - **Person column shows `error` / `detector busy`**: detector service is stopped, busy
   or returned an error; check **Refresh status** and `go run . stack logs`. Detection is
   bounded to one concurrent call and drops extras.
-- **Wrong posture, rest or gesture**: open **Logs**. `insights:` lines show each change with
+- **Wrong posture, rest or gesture**: while it is wrong, choose what you were doing under
+  **Wrong? I was** and press **Log it**; this logs the joint positions, no picture. Then open **Logs**. `insights:` lines show each change with
   its measurements. `pose: health` and `insights: hand signs` count lost poses and hands
   that were not found, and `stream: health` counts damaged frames (one minute after the
   start, then every 5 minutes).
