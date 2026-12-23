@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"log"
 	"sync"
 	"time"
 )
@@ -143,6 +144,7 @@ func (m *liveManager) run(ctx context.Context, session *liveSession) {
 			return
 		}
 		m.setState(session, "live", "")
+		report := newReportSchedule(time.Now())
 
 		for {
 			stream.SetPause(readPause(m.fastestInterval(session)))
@@ -154,7 +156,11 @@ func (m *liveManager) run(ctx context.Context, session *liveSession) {
 			// Reset only once frames flow, so a camera that accepts and then
 			// drops sessions is still retried with increasing delays.
 			backoff = time.Second
-			m.publish(session, frame, time.Now())
+			now := time.Now()
+			m.publish(session, frame, now)
+			if report.due(now) {
+				log.Printf("stream: health path=%s %s", session.path, stream.health)
+			}
 		}
 		_ = stream.Close()
 		m.mu.Lock()
@@ -191,10 +197,26 @@ func (m *liveManager) fastestInterval(session *liveSession) time.Duration {
 }
 
 // readPause is how long packets may collect in the kernel between reads. Longer
-// pauses mean fewer wakeups; a quarter interval keeps frames fresh enough, and
-// the cap keeps the socket buffer from filling up.
+// pauses mean fewer wakeups, but a camera with little memory may drop or
+// overwrite data it cannot send, so the pause stays below one frame.
 func readPause(interval time.Duration) time.Duration {
-	return min(interval/4, 200*time.Millisecond)
+	return min(interval/4, 40*time.Millisecond)
+}
+
+// reportSchedule spaces summary log lines: one soon after the start, then one
+// every five minutes.
+type reportSchedule struct{ next time.Time }
+
+func newReportSchedule(now time.Time) *reportSchedule {
+	return &reportSchedule{next: now.Add(time.Minute)}
+}
+
+func (r *reportSchedule) due(now time.Time) bool {
+	if now.Before(r.next) {
+		return false
+	}
+	r.next = now.Add(5 * time.Minute)
+	return true
 }
 
 // publish copies the frame once if any subscriber is due and shares that copy.

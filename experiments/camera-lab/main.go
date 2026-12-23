@@ -488,7 +488,7 @@ func (a *App) handleEventManual(w http.ResponseWriter, r *http.Request) {
 		a.motion.schedulePersonDetection(eventID, append([]byte(nil), frame...), nil, false)
 	}
 	log.Printf("motion: manual event id=%d source=manual size=%dx%d", eventID, width, height)
-	writeJSON(w, http.StatusOK, map[string]any{"id": eventID, "detector": detectorEnabled, "snapshotStored": cfg.StoreEventSnapshots})
+	writeJSON(w, http.StatusOK, map[string]any{"id": eventID, "detector": detectorEnabled, "snapshotStored": true})
 }
 
 func (a *App) handleEventsClear(w http.ResponseWriter, r *http.Request) {

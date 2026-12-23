@@ -99,7 +99,7 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
 - **Recent events** persist metadata under `data/events/` (`0600`, gitignored) bounded
   by `EVENT_RETENTION_HOURS`/`MOTION_MAX_EVENTS`/`EVENT_MAX_MEDIA_MB`; snapshot JPEGs
   are **off by default** and written to `data/snapshots/` only when
-  **Store event snapshot images on disk** is enabled in Settings
+  **Save pictures of motion** is ticked above the event list
   (`STORE_EVENT_SNAPSHOTS=true`). Existing stored snapshots are not deleted
   automatically when toggled off; use Delete/Clear all events to remove them.
   UI has **List** and **Cards** views (remembered), object/source/time filters, a
@@ -127,7 +127,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   recognition are not inferred. `/api/exercise/types` lists definitions/instructions.
 - **Vision insights** (enabled once via checkboxes, no per-use mode switching): while
   the vision stack is running, enabled insights run automatically from one shared
-  pipeline and update live cards/findings in the UI.
+  pipeline and update the live cards in the UI. Damaged frames and single lost poses are
+  skipped; posture and rest change on the page only after 3 s, gestures at once.
   - **Presence**: person detection once a second while something moves (every
     10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
@@ -325,6 +326,10 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
 - **Person column shows `error` / `detector busy`**: detector service is stopped, busy
   or returned an error; check **Refresh status** and `go run . stack logs`. Detection is
   bounded to one concurrent call and drops extras.
+- **Wrong posture, rest or gesture**: open **Logs**. `insights:` lines show each change with
+  its measurements. `pose: health` and `insights: hand signs` count lost poses and hands
+  that were not found, and `stream: health` counts damaged frames (one minute after the
+  start, then every 5 minutes).
 - **Snapshot black / 502**: ONVIF snapshot may be unsupported; check JPEG profile.
 - **Camera password changed**: `go run . setup`, then `go run . stack down && go run . stack up`.
 

@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log"
 	"math"
 	"net/http"
 	"strings"
@@ -21,6 +22,7 @@ var errCameraFramesUnavailable = errors.New("camera frames unavailable")
 // subscriber channels, which keeps reconnecting camera streams simple.
 type poseSample struct {
 	Time     time.Time
+	Frame    []byte // the analyzed JPEG; shared, do not modify
 	Response poseResponse
 	Err      error
 }
@@ -42,7 +44,25 @@ const (
 	poseEmptyInterval      = time.Second
 	poseEmptyQuietInterval = 5 * time.Second
 	sceneQuietAfter        = 5 * time.Second
+	// A damaged frame fails alone; only a lasting failure concerns subscribers.
+	poseRetryInterval = 100 * time.Millisecond
+	poseFailureGrace  = 3 * time.Second
 )
+
+// poseStats summarizes pose tracking for the log.
+type poseStats struct {
+	samples, lost, failed int
+	inferenceMs           float64
+	lastError             string
+}
+
+func (s *poseStats) String() string {
+	text := fmt.Sprintf("samples=%d lost=%d failed=%d avgInference=%.0fms", s.samples, s.lost, s.failed, s.inferenceMs/float64(max(1, s.samples)))
+	if s.lastError != "" {
+		text += fmt.Sprintf(" lastError=%q", s.lastError)
+	}
+	return text
+}
 
 // poseGateway owns the single MediaPipe /pose stream so exercise, posture,
 // gesture and rest consumers share one camera subscription and one inference
@@ -203,6 +223,9 @@ func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) 
 	interval := time.Duration(0)
 	sampledAt := time.Time{}
 	lastFrameAt := time.Now()
+	var failingSince time.Time
+	stats := &poseStats{}
+	report := newReportSchedule(time.Now())
 	var latest []byte
 	for {
 		select {
@@ -241,13 +264,33 @@ func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) 
 			return
 		}
 		if err == nil {
+			failingSince = time.Time{}
+			stats.samples++
+			stats.inferenceMs += response.InferenceMs
+			if !response.PoseDetected {
+				stats.lost++
+			}
 			pace.observe(response, now)
 			interval = pace.interval(g.demand(), now, g.activity.Quiet(now, sceneQuietAfter))
 		} else {
-			// Give a failing or restarting analyzer room to recover.
-			interval = time.Second
+			stats.failed++
+			stats.lastError = err.Error()
+			if failingSince.IsZero() {
+				failingSince = now
+			}
+			interval = poseRetryInterval
+			if now.Sub(failingSince) >= poseFailureGrace {
+				// Give a failing or restarting analyzer room to recover.
+				interval = time.Second
+			}
 		}
-		g.broadcast(poseSample{Time: now, Response: response, Err: err})
+		if err == nil || now.Sub(failingSince) >= poseFailureGrace {
+			g.broadcast(poseSample{Time: now, Frame: frame, Response: response, Err: err})
+		}
+		if report.due(now) {
+			log.Printf("pose: health %s", stats)
+			*stats = poseStats{}
+		}
 		sampledAt = now
 		g.live.setInterval(path, frames, poseFrameInterval(interval), now)
 		// Measure from the sample start so inference time does not lower the rate.

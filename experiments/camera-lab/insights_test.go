@@ -485,6 +485,74 @@ func TestRestNoticesSlowMovement(t *testing.T) {
 	}
 }
 
+func TestSittingIsNotLying(t *testing.T) {
+	// Seen from a high camera with the legs to one side: wider than tall.
+	landmarks := make([]poseLandmark, 33)
+	landmarks[0] = poseLandmark{X: 0.40, Y: 0.40, Visibility: 1}
+	landmarks[11] = poseLandmark{X: 0.37, Y: 0.50, Visibility: 1}
+	landmarks[12] = poseLandmark{X: 0.43, Y: 0.50, Visibility: 1}
+	landmarks[23] = poseLandmark{X: 0.42, Y: 0.58, Visibility: 1}
+	landmarks[24] = poseLandmark{X: 0.45, Y: 0.58, Visibility: 1}
+	for i, x := range []float64{0.55, 0.57, 0.60, 0.62} {
+		landmarks[25+i] = poseLandmark{X: x, Y: 0.62, Visibility: 1}
+	}
+	if obs := observeRest(landmarks, 640, 360); obs.Lying || obs.AspectRatio < 1.5 {
+		t.Fatalf("sitting reported as lying: %s", obs)
+	}
+	landmarks[0] = poseLandmark{X: 0.30, Y: 0.52, Visibility: 1}
+	if obs := observeRest(landmarks, 640, 360); !obs.Lying {
+		t.Fatalf("head level with the shoulders should count as lying: %s", obs)
+	}
+}
+
+func TestPostureIgnoresUnmeasurableParts(t *testing.T) {
+	sideOn := postureLandmarks()
+	sideOn[11].X, sideOn[12].X, sideOn[12].Y = 0.49, 0.51, 0.33
+	desk := postureLandmarks()
+	desk[23] = poseLandmark{X: 0.8, Y: 0.4, Visibility: 0.2}
+	desk[24] = poseLandmark{X: 0.9, Y: 0.4, Visibility: 0.2}
+	for name, landmarks := range map[string][]poseLandmark{"side view": sideOn, "hips behind desk": desk} {
+		reading := measurePosture(landmarks, 640, 360)
+		if feature := newPostureEvaluator(nil).Update(reading, time.Now()); feature.State != "good" {
+			t.Errorf("%s: %s from %s", name, feature.Detail, reading)
+		}
+	}
+}
+
+func TestFeatureHold(t *testing.T) {
+	good, bad := insightFeature{State: "good", Label: "Upright"}, insightFeature{State: "slouching", Label: "Slouching"}
+	hold := &featureHold{}
+	start := time.Now()
+	for _, step := range []struct {
+		after   time.Duration
+		next    insightFeature
+		want    string
+		changed bool
+	}{
+		{0, good, "good", true},
+		{time.Second, bad, "good", false},
+		{2 * time.Second, good, "good", false}, // a glitch ends without being shown
+		{3 * time.Second, bad, "good", false},
+		{5 * time.Second, bad, "good", false},
+		{6 * time.Second, bad, "slouching", true},
+	} {
+		got, changed := hold.apply(step.next, start.Add(step.after), 3*time.Second)
+		if got.State != step.want || changed != step.changed {
+			t.Fatalf("after %s: got %s changed=%v", step.after, got.State, changed)
+		}
+	}
+	none := insightFeature{State: "none", Label: "None"}
+	wave := insightFeature{State: "wave", Label: "Wave"}
+	gesture := &featureHold{}
+	gesture.apply(none, start, gestureConfirm(none))
+	if got, _ := gesture.apply(wave, start.Add(time.Second), gestureConfirm(wave)); got.State != "wave" {
+		t.Fatal("a gesture must show at once")
+	}
+	if got, _ := gesture.apply(none, start.Add(2*time.Second), gestureConfirm(none)); got.State != "wave" {
+		t.Fatal("a gesture must stay readable")
+	}
+}
+
 func TestPresenceCheckInterval(t *testing.T) {
 	tests := []struct {
 		name      string

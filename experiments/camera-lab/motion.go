@@ -17,6 +17,8 @@ const (
 	motionFrameTimeout = 10 * time.Second
 	// maxEventDuration splits very long activity into separate events.
 	maxEventDuration = 5 * time.Minute
+	// maxBadFrames in a row are reported as an error.
+	maxBadFrames = 5
 	// Continuing events are re-examined at a slowing rate, so someone who stays
 	// in view costs about one inference per minute.
 	minRecheckInterval = 10 * time.Second
@@ -291,6 +293,7 @@ func (d *motionDetector) run(ctx context.Context) {
 	timeout := max(motionFrameTimeout, 3*interval)
 	stalled := time.NewTimer(timeout)
 	defer stalled.Stop()
+	badFrames := 0
 loop:
 	for {
 		select {
@@ -308,8 +311,13 @@ loop:
 			stalled.Reset(timeout)
 			now := time.Now()
 			if err := sampler.sample(frame, now); err != nil {
-				d.recordError(err)
+				// Single damaged frames are normal; report only a lasting fault.
+				if badFrames++; badFrames >= maxBadFrames {
+					d.recordError(err)
+				}
+				continue
 			}
+			badFrames = 0
 		}
 	}
 	sampler.finishEvent()
@@ -527,7 +535,8 @@ func (d *motionDetector) recordEventWithSource(frame []byte, score float64, now 
 	if source == "manual" {
 		eventType = "snapshot"
 	}
-	storeSnapshots := d.cfg.StoreEventSnapshots
+	// Capturing by hand is an explicit request for the picture.
+	storeSnapshots := d.cfg.StoreEventSnapshots || source == "manual"
 	event := motionEvent{
 		SchemaVersion: eventSchemaVersion,
 		ID:            d.nextID,
@@ -573,6 +582,11 @@ func (d *motionDetector) recordEventWithSource(frame []byte, score float64, now 
 		if storeSnapshots {
 			if err := store.SaveSnapshot(eventID, frame); err != nil {
 				log.Printf("storage: save snapshot id=%d failed: %s", eventID, err.Error())
+				event.SnapshotBytes = 0
+				d.mu.Lock()
+				saved.event.SnapshotBytes = 0
+				d.revision++
+				d.mu.Unlock()
 			}
 		}
 		if err := store.SaveEvent(event); err != nil {
@@ -657,6 +671,13 @@ func (d *motionDetector) UpdateSettings(cfg Config) {
 			log.Printf("motion: restart after settings failed: %s", err.Error())
 		}
 	}
+}
+
+// SetStoreSnapshots applies to new events without interrupting detection.
+func (d *motionDetector) SetStoreSnapshots(enabled bool) {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.cfg.StoreEventSnapshots = enabled
 }
 
 func (d *motionDetector) CleanupStorage() {
@@ -749,7 +770,8 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 	merged, betterView := mergeDetections(previous, result)
 	attempts, topScore := merged.Attempts, merged.TopScore
 	snapshotChanged := false
-	storeSnapshots := d.cfg.StoreEventSnapshots
+	// Keep an existing picture in step with the boxes drawn on it.
+	storeSnapshots := d.cfg.StoreEventSnapshots || saved.event.SnapshotBytes > 0
 	if result.Status == "done" {
 		d.detectorInferences++
 		d.detectorLastMs = result.InferenceMs

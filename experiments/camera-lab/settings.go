@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 )
 
@@ -363,6 +364,15 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 		applySettingsToConfig(&a.cfg, settings)
 		updated := a.cfg
 		a.cfgMu.Unlock()
+		before := settingsFromConfig(cfg)
+		before.StoreEventSnapshots = settings.StoreEventSnapshots
+		if reflect.DeepEqual(before, settingsFromConfig(updated)) {
+			// Only picture saving changed; keep the running checks going.
+			a.motion.SetStoreSnapshots(settings.StoreEventSnapshots)
+			log.Printf("settings: save pictures=%v", settings.StoreEventSnapshots)
+			writeJSON(w, http.StatusOK, settingsFromConfig(updated))
+			return
+		}
 		a.motion.UpdateSettings(updated)
 		a.exercise.UpdateRetention(updated.EventRetentionHours)
 		a.overlay.SetDetection(settings.OverlayPersonThreshold, settings.DetectorClasses)

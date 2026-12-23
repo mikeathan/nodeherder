@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/binary"
 	"errors"
@@ -39,6 +40,23 @@ type rtspJPEGStream struct {
 	authorize  func(method, uri string) string
 	keepalive  time.Duration
 	lastSignal time.Time
+
+	health     streamHealth
+	sequence   uint16
+	inSequence bool // sequence holds the previous packet's number
+}
+
+// streamHealth counts what the camera delivered, to tell network or camera
+// faults from detection faults.
+type streamHealth struct {
+	Frames      int // usable
+	Incomplete  int // a fragment was missing
+	Corrupt     int // all fragments arrived but the JPEG data is damaged
+	LostPackets int // gaps in the RTP sequence numbers
+}
+
+func (h streamHealth) String() string {
+	return fmt.Sprintf("frames=%d incomplete=%d corrupt=%d lostPackets=%d", h.Frames, h.Incomplete, h.Corrupt, h.LostPackets)
 }
 
 // pacedReader pauses before a read when the previous one drained the socket,
@@ -248,6 +266,15 @@ func (s *rtspJPEGStream) NextFrame() ([]byte, error) {
 		if _, err := io.ReadFull(s.reader, header[:]); err != nil {
 			return nil, fmt.Errorf("read RTP: %w", err)
 		}
+		sequence := binary.BigEndian.Uint16(header[2:4])
+		if s.inSequence {
+			// Counted only: fragment offsets already reveal damaged frames.
+			// A huge gap is a restarted or unused counter, not loss.
+			if gap := sequence - s.sequence - 1; gap < 1000 {
+				s.health.LostPackets += int(gap)
+			}
+		}
+		s.sequence, s.inSequence = sequence, true
 		payload := length - len(header)
 		marker := header[1]&0x80 != 0
 		offset := int(header[13])<<16 | int(header[14])<<8 | int(header[15])
@@ -256,6 +283,9 @@ func (s *rtspJPEGStream) NextFrame() ([]byte, error) {
 			s.frameValid = true
 		}
 		if header[0]>>6 != 2 || offset != len(s.frame) || offset+payload > maxJPEGFrameBytes {
+			if s.frameValid {
+				s.health.Incomplete++
+			}
 			s.frameValid = false
 		}
 		if !s.frameValid {
@@ -273,10 +303,54 @@ func (s *rtspJPEGStream) NextFrame() ([]byte, error) {
 		}
 		// The next frame must start at offset zero whether or not this one was usable.
 		s.frameValid = false
-		if len(s.frame) >= 4 && s.frame[0] == 0xff && s.frame[1] == 0xd8 {
+		if intactJPEG(s.frame) {
+			s.health.Frames++
 			return s.frame, nil
 		}
+		s.health.Corrupt++
 	}
+}
+
+// intactJPEG cheaply finds damage without decoding: the image must end with its
+// end marker, and image data must not contain any other marker. Damage inside
+// the compressed data can still go unnoticed.
+func intactJPEG(frame []byte) bool {
+	if len(frame) < 4 || frame[0] != 0xff || frame[1] != 0xd8 {
+		return false
+	}
+	// Walk the header segments up to the start of the image data.
+	i := 2
+	for {
+		if i+4 > len(frame) || frame[i] != 0xff {
+			return false
+		}
+		marker := frame[i+1]
+		if marker == 0xff { // padding
+			i++
+			continue
+		}
+		i += 2 + int(binary.BigEndian.Uint16(frame[i+2:]))
+		if marker == 0xda {
+			break
+		}
+	}
+	for i < len(frame) {
+		next := bytes.IndexByte(frame[i:], 0xff)
+		if next < 0 || i+next+1 >= len(frame) {
+			return false
+		}
+		i += next + 1
+		switch marker := frame[i]; {
+		case marker == 0xd9:
+			return true
+		case marker == 0xff: // padding; look at this byte again
+		case marker == 0x00 || marker >= 0xd0 && marker <= 0xd7:
+			i++
+		default:
+			return false
+		}
+	}
+	return false
 }
 
 // readInterleavedHeader returns the channel and payload length of the next RTP

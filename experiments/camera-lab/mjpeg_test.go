@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"encoding/binary"
+	"image/color"
 	"net"
 	"testing"
 	"time"
@@ -28,12 +29,16 @@ func TestNextFrameSkipsRepliesAndDamagedFrames(t *testing.T) {
 	defer camera.Close()
 	var wire bytes.Buffer
 	wire.Write(rtpFragment(3, []byte{9, 9}, true)) // tail of a frame whose start was missed
-	wire.Write(rtpFragment(0, []byte{0xff, 0xd8, 1}, false))
-	wire.Write(rtpFragment(5, []byte{2}, true)) // lost fragment
+	image := []byte{0xff, 0xd8, 0xff, 0xda, 0, 2, 7, 0xff, 0x00, 8, 0xff, 0xd9}
+	wire.Write(rtpFragment(0, image[:4], false))
+	wire.Write(rtpFragment(6, image[6:], true)) // lost fragment
+	damaged := bytes.Clone(image)
+	damaged[8] = 0x33
+	wire.Write(rtpFragment(0, damaged, true))
 	wire.WriteString("RTSP/1.0 200 OK\r\nCSeq: 7\r\nContent-Length: 2\r\n\r\nok")
-	wire.Write(rtpFragment(0, []byte{0xff, 0xd8, 1}, false))
+	wire.Write(rtpFragment(0, image[:3], false))
 	wire.Write([]byte{'$', 1, 0, 2, 0, 0}) // RTCP on the control channel
-	wire.Write(rtpFragment(3, []byte{2, 3}, true))
+	wire.Write(rtpFragment(3, image[3:], true))
 	go func() { _, _ = camera.Write(wire.Bytes()) }()
 
 	paced := &pacedReader{source: client}
@@ -42,8 +47,23 @@ func TestNextFrameSkipsRepliesAndDamagedFrames(t *testing.T) {
 	if err != nil {
 		t.Fatalf("next frame: %v", err)
 	}
-	if !bytes.Equal(frame, []byte{0xff, 0xd8, 1, 2, 3}) {
+	if !bytes.Equal(frame, image) {
 		t.Fatalf("unexpected frame: %v", frame)
+	}
+	if h := stream.health; h.Frames != 1 || h.Incomplete != 1 || h.Corrupt != 1 {
+		t.Fatalf("unexpected health: %s", h)
+	}
+}
+
+func TestIntactJPEG(t *testing.T) {
+	real := encodeTestJPEG(t, func(x, y int) color.RGBA { return color.RGBA{uint8(x), uint8(y), uint8(x * y), 255} })
+	if !intactJPEG(real) || !intactJPEG(append(bytes.Clone(real), 0, 0)) {
+		t.Fatal("a complete image was rejected")
+	}
+	for _, size := range []int{0, 3, 30, len(real) / 2, len(real) - 2} {
+		if intactJPEG(real[:size]) {
+			t.Errorf("accepted an image cut to %d of %d bytes", size, len(real))
+		}
 	}
 }
 

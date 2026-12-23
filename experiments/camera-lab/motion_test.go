@@ -147,6 +147,19 @@ func TestLaterEmptyFrameKeepsCatDetection(t *testing.T) {
 	}
 }
 
+func TestManualCaptureAlwaysKeepsPicture(t *testing.T) {
+	detector := newTestMotionDetector(Config{MotionMaxEvents: 5})
+	frame := sceneJPEG(t, -1)
+	manual, _ := detector.recordEventWithSource(frame, 0, time.Now(), 320, 180, "manual")
+	if _, ok := detector.Snapshot(manual); !ok {
+		t.Fatal("manual capture has no picture")
+	}
+	motion, _ := detector.recordEvent(frame, 0.1, time.Now(), 320, 180)
+	if _, ok := detector.Snapshot(motion); ok {
+		t.Fatal("motion pictures are off")
+	}
+}
+
 func TestManualCaptureDoesNotStartCooldown(t *testing.T) {
 	detector := newTestMotionDetector(Config{MotionCooldownSeconds: 10})
 	now := time.Now()

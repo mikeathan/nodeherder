@@ -9,7 +9,7 @@ func TestReadPauseFollowsFastestSubscriber(t *testing.T) {
 	manager := newLiveManager(Config{})
 	session := &liveSession{subs: map[chan []byte]*liveSubscriber{make(chan []byte): {interval: time.Second}}}
 	for _, step := range []struct{ interval, want time.Duration }{
-		{time.Second, 200 * time.Millisecond},
+		{time.Second, 40 * time.Millisecond},
 		{100 * time.Millisecond, 25 * time.Millisecond},
 		{0, 0},
 	} {

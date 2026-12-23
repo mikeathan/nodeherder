@@ -194,14 +194,11 @@
     .insight-dot.warn { background: #f08c00; }
     .insight-dot.bad { background: var(--bad); }
     .insight-dot.info { background: var(--accent); }
-    .insight-label { font-size: 1.03rem; font-weight: 700; }
-    .insight-detail { font-size: .82rem; color: var(--muted-text); }
-    .insight-issues { margin: .1rem 0 0; padding-left: 1.1rem; font-size: .8rem; color: var(--warn); }
+    .insight-label { font-size: 1.03rem; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    /* Fixed heights: live text changes must not move the page. */
+    .insight-detail { font-size: .82rem; line-height: 1.4; height: 4.2em; overflow: hidden; color: var(--muted-text); }
     .insight-toggle { display: inline-flex; align-items: center; gap: .35rem; font-size: .85rem; cursor: pointer; }
-    .insight-findings { margin-top: .75rem; padding: .6rem .75rem; border: 1px dashed var(--border); border-radius: 10px; font-size: .85rem; }
-    .insight-findings[hidden] { display: none; }
-    .insight-findings ul { margin: .3rem 0 0; padding-left: 1.2rem; }
-    .insight-pose-meta { margin-top: .5rem; font-size: .78rem; color: var(--muted-text); }
+    .insight-pose-meta { margin-top: .5rem; font-size: .78rem; line-height: 1.4; min-height: 2.8em; color: var(--muted-text); }
     .insight-calibrate-note { font-size: .78rem; color: var(--muted-text); }
     .section-note { margin: -.1rem 0 .65rem; }
     .settings-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: .65rem .9rem; margin: .75rem 0; }
@@ -347,7 +344,6 @@
       </div>
       <div id="insightError" class="bad" role="alert"></div>
       <div id="insightGrid" class="insight-grid"></div>
-      <div id="insightFindings" class="insight-findings" hidden></div>
       <div class="bar">
         <label class="insight-toggle"><input type="checkbox" id="insightTogglePresence"> Presence</label>
         <label class="insight-toggle"><input type="checkbox" id="insightTogglePosture"> Posture</label>
@@ -406,6 +402,7 @@
       <div id="motionError" class="bad"></div>
       <div class="bar">
         <button id="eventsCapture">Capture event</button>
+        <label class="insight-toggle"><input type="checkbox" id="eventsSavePictures"> Save pictures of motion</label>
         <select id="eventsFilterObject" aria-label="Filter by what was detected">
           <option value="all">Everything</option>
           <option value="person">Person</option>
@@ -934,17 +931,12 @@
       const name = document.createElement('span');
       name.textContent = def.title;
       title.append(dot, name);
-      const state = document.createElement('span');
-      state.className = 'muted';
-      head.append(title, state);
+      head.append(title);
       const label = document.createElement('div');
       const detail = document.createElement('div');
       detail.className = 'insight-detail';
-      const issues = document.createElement('ul');
-      issues.className = 'insight-issues';
-      issues.hidden = true;
-      root.append(head, label, detail, issues);
-      card = { root, dot, state, label, detail, issues };
+      root.append(head, label, detail);
+      card = { root, dot, label, detail };
       insightCards.set(def.key, card);
       $('insightGrid').appendChild(root);
       return card;
@@ -991,40 +983,10 @@
         const card = ensureInsightCard(def);
         card.root.hidden = !feature.enabled;
         card.dot.className = `insight-dot ${insightTone(feature)}`;
-        card.state.textContent = feature.enabled ? (feature.state || '') : 'disabled';
         card.label.className = `insight-label ${feature.state === 'slouching' ? 'warn' : ''}`;
         card.label.textContent = feature.label || '—';
         card.detail.textContent = feature.detail || '';
-        card.issues.replaceChildren();
-        const issues = Array.isArray(feature.issues)
-          ? feature.issues.filter((issue) => issue && issue !== feature.detail)
-          : [];
-        if (issues.length > 0) {
-          for (const issue of issues) {
-            const li = document.createElement('li');
-            li.textContent = issue;
-            card.issues.appendChild(li);
-          }
-          card.issues.hidden = false;
-        } else {
-          card.issues.hidden = true;
-        }
-      }
-
-      const findings = Array.isArray(data.findings) ? data.findings : [];
-      const findingBox = $('insightFindings');
-      findingBox.replaceChildren();
-      findingBox.hidden = findings.length === 0;
-      if (findings.length > 0) {
-        const title = document.createElement('strong');
-        title.textContent = 'Needs attention';
-        const list = document.createElement('ul');
-        list.replaceChildren(...findings.map((finding) => {
-          const li = document.createElement('li');
-          li.textContent = finding;
-          return li;
-        }));
-        findingBox.append(title, list);
+        card.detail.title = feature.detail || '';
       }
 
       const postureEnabled = !!(data.posture && data.posture.enabled);
@@ -1185,7 +1147,7 @@
         const placeholder = document.createElement('div');
         placeholder.className = 'event-no-image';
         placeholder.style.width = '100%';
-        placeholder.textContent = 'No picture saved';
+        placeholder.textContent = 'Picture saving was off';
         return placeholder;
       }
       const img = document.createElement('img');
@@ -2118,6 +2080,7 @@
       syncSensitivity();
       $('settingsDetectorClasses').value = (data.detectorClasses || []).join(', ');
       $('settingsStoreSnapshots').checked = !!data.storeEventSnapshots;
+      $('eventsSavePictures').checked = !!data.storeEventSnapshots;
       ignoreRegions = (data.ignoreRegions || []).map((r) => ({ ...r }));
       zones = (data.zones || []).map((z) => ({ ...z }));
       $('insightTogglePresence').checked = !!data.presenceEnabled;
@@ -2185,6 +2148,33 @@
         $('settingsSave').disabled = false;
       }
     }
+
+    async function savePictureToggle() {
+      const toggle = $('eventsSavePictures');
+      const wanted = toggle.checked;
+      toggle.disabled = true;
+      try {
+        // Change only this value; the settings form may hold unsaved edits.
+        const current = await request('/api/settings');
+        const settings = await current.json();
+        if (!current.ok) throw new Error(settings.error || `HTTP ${current.status}`);
+        const res = await request('/api/settings', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Camera-Lab': '1' },
+          body: JSON.stringify({ ...settings, storeEventSnapshots: wanted }),
+        });
+        const data = await res.json();
+        if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+        $('settingsStoreSnapshots').checked = wanted;
+        $('eventsActionStatus').textContent = wanted ? 'New events will include a picture.' : 'New events will be saved without a picture.';
+      } catch (err) {
+        toggle.checked = !wanted;
+        $('eventsActionStatus').textContent = 'Changing picture saving failed: ' + err.message;
+      } finally {
+        toggle.disabled = false;
+      }
+    }
+    $('eventsSavePictures').addEventListener('change', savePictureToggle);
 
     function makeRegionRect(region, kind, label, index) {
       const div = document.createElement('div');
