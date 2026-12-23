@@ -19,6 +19,7 @@ type appMetrics struct {
 	RSSMB      float64 `json:"rssMB"`
 	Goroutines int     `json:"goroutines"`
 	UptimeSecs float64 `json:"uptimeSeconds"`
+	WindowSecs float64 `json:"windowSeconds"` // period the CPU value covers
 }
 
 type containerMetrics struct {
@@ -42,11 +43,10 @@ type metricsResponse struct {
 }
 
 type metricsTracker struct {
-	mu        sync.Mutex
-	started   time.Time
-	prevCPU   float64
-	prevTime  time.Time
-	lastValue appMetrics
+	mu       sync.Mutex
+	started  time.Time
+	prevCPU  float64
+	prevTime time.Time
 }
 
 func newMetricsTracker() *metricsTracker {
@@ -69,6 +69,7 @@ func (m *metricsTracker) sample() appMetrics {
 	}
 	now := time.Now()
 	m.mu.Lock()
+	window := now.Sub(m.prevTime).Seconds()
 	cpuPercent := 0.0
 	if !m.prevTime.IsZero() && now.After(m.prevTime) {
 		cpuPercent = (cpuTotal - m.prevCPU) / now.Sub(m.prevTime).Seconds() * 100
@@ -83,8 +84,8 @@ func (m *metricsTracker) sample() appMetrics {
 		RSSMB:      rssMB,
 		Goroutines: runtime.NumGoroutine(),
 		UptimeSecs: now.Sub(m.started).Seconds(),
+		WindowSecs: window,
 	}
-	m.lastValue = value
 	m.mu.Unlock()
 	return value
 }
@@ -102,8 +103,7 @@ func (a *App) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		http.Error(w, "method not allowed", http.StatusMethodNotAllowed)
 		return
 	}
-	// Docker CLI stats collection is relatively expensive and several browser
-	// tabs can poll at once; cache for a short window and serialize collection.
+	// Several browser tabs can poll at once; share one reading between them.
 	a.metricsMu.Lock()
 	defer a.metricsMu.Unlock()
 	if !a.metricsCacheAt.IsZero() && time.Since(a.metricsCacheAt) < 10*time.Second {
@@ -113,7 +113,7 @@ func (a *App) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	response := metricsResponse{
 		Time:       time.Now().UTC(),
 		App:        a.metrics.sample(),
-		Containers: collectContainerMetrics(),
+		Containers: a.docker.collect(r.Context()),
 		GPU:        "not used (CPU-only ONNX Runtime)",
 	}
 	a.metricsCache = response
@@ -121,14 +121,16 @@ func (a *App) handleMetrics(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, response)
 }
 
+var labContainers = []struct {
+	service string
+	name    string
+}{
+	{"go2rtc", "nodeherder-camera-lab-go2rtc"},
+	{"person-detector", "nodeherder-camera-lab-person-detector"},
+}
+
 func collectContainerMetrics() []containerMetrics {
-	targets := []struct {
-		service string
-		name    string
-	}{
-		{"go2rtc", "nodeherder-camera-lab-go2rtc"},
-		{"person-detector", "nodeherder-camera-lab-person-detector"},
-	}
+	targets := labContainers
 	result := make([]containerMetrics, len(targets))
 	for i, target := range targets {
 		result[i] = containerMetrics{Service: target.service, Name: target.name}

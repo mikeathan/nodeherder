@@ -38,6 +38,7 @@ type App struct {
 	exercise        *exerciseManager
 	insights        *insightManager
 	metrics         *metricsTracker
+	docker          *dockerStats // guarded by metricsMu
 	restreamerProxy http.Handler
 	restreamerMu    sync.Mutex
 	mu              sync.Mutex
@@ -79,6 +80,7 @@ func newApp(cfg Config) *App {
 		onvif:   newONVIFClient(cfg.User, cfg.Password),
 		live:    newLiveManager(cfg),
 		metrics: newMetricsTracker(),
+		docker:  newDockerStats(dockerSocketPath()),
 		snapURI: map[string]snapshotEntry{},
 	}
 	activity := newSceneActivity()

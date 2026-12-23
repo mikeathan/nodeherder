@@ -100,26 +100,7 @@
       gap: .22rem;
       min-height: 142px;
     }
-    .metric-head {
-      display: flex;
-      justify-content: space-between;
-      align-items: center;
-      gap: .4rem;
-      color: var(--muted-text);
-      font-size: .72rem;
-      font-weight: 700;
-      letter-spacing: .06em;
-      text-transform: uppercase;
-    }
-    .metric-badge {
-      border: 1px solid var(--muted-border);
-      border-radius: 999px;
-      padding: .08rem .4rem;
-      font-size: .62rem;
-      letter-spacing: .04em;
-      font-weight: 600;
-      text-transform: none;
-    }
+    .metric-card h3 { margin: 0; color: var(--muted-text); font-size: .72rem; letter-spacing: .06em; text-transform: uppercase; }
     .metric-value {
       font-size: 1.72rem;
       font-weight: 750;
@@ -128,9 +109,11 @@
       font-variant-numeric: tabular-nums;
     }
     .metric-sub { color: var(--muted-text); font-size: .77rem; }
-    .metric-bar { height: 6px; border-radius: 999px; background: color-mix(in srgb, currentColor 10%, transparent); overflow: hidden; margin: .18rem 0 .08rem; }
-    .metric-bar > span { display: block; height: 100%; width: 0; border-radius: inherit; background: linear-gradient(90deg, var(--accent), #4dabf7); transition: width .35s ease; }
-    .metric-detail { margin-top: auto; padding-top: .25rem; color: var(--muted-text); font-size: .74rem; line-height: 1.35; white-space: pre-line; }
+    .metric-trend { width: 100%; height: 24px; margin-top: .2rem; }
+    .metric-trend polyline { fill: none; stroke: var(--accent); stroke-width: 1.5; stroke-linejoin: round; }
+    .metric-rows, .metric-note { margin: auto 0 0; padding-top: .35rem; color: var(--muted-text); font-size: .77rem; line-height: 1.45; }
+    .metric-rows div { display: flex; flex-wrap: wrap; justify-content: space-between; column-gap: .5rem; }
+    .metric-rows dd { margin: 0; font-variant-numeric: tabular-nums; }
     .workspace { display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(0, 1fr); gap: 1rem; align-items: start; margin-top: .75rem; }
     .workspace section { margin: 0; }
     .live-stage .preview-wrap, .live-stage iframe#h264Frame { margin-top: 0; }
@@ -266,7 +249,7 @@
     @media (max-width: 560px) {
       button, select { min-height: 2.6rem; }
       body { padding: 0 .85rem 2.5rem; }
-      .metric-grid { grid-template-columns: 1fr; }
+      .metric-grid { gap: .5rem; }
       h1 { font-size: 1.35rem; }
       section { padding: .9rem; }
       .metric-card { min-height: 128px; }
@@ -291,6 +274,39 @@
   <main>
     <div id="stackStatus" class="muted" role="status">Checking…</div>
     <div id="stackError" class="bad" role="alert"></div>
+    <section aria-label="System usage">
+      <div class="section-head">
+        <h2>System</h2>
+        <span id="metricsUpdated" class="muted">Loading…</span>
+      </div>
+      <div class="metric-grid">
+        <article class="metric-card">
+          <h3>Lab CPU</h3>
+          <div class="metric-value" id="metricCpuValue">—</div>
+          <div class="metric-sub" id="metricCpuSub">of one CPU core</div>
+          <svg class="metric-trend" id="metricCpuTrend" viewBox="0 0 100 24" preserveAspectRatio="none" role="img" aria-label="Lab CPU trend"><polyline vector-effect="non-scaling-stroke"></polyline></svg>
+          <dl class="metric-rows" id="metricCpuRows"></dl>
+        </article>
+        <article class="metric-card">
+          <h3>Memory</h3>
+          <div class="metric-value" id="metricMemValue">—</div>
+          <div class="metric-sub">lab process</div>
+          <dl class="metric-rows" id="metricMemRows"></dl>
+        </article>
+        <article class="metric-card">
+          <h3>GPU</h3>
+          <div class="metric-value" id="metricGpuValue">—</div>
+          <div class="metric-sub" id="metricGpuSub">—</div>
+          <div class="metric-note" id="stackDetails"></div>
+        </article>
+        <article class="metric-card">
+          <h3>Services</h3>
+          <div class="metric-value" id="metricServicesValue">—</div>
+          <div class="metric-sub" id="metricUptime">—</div>
+          <dl class="metric-rows" id="metricServiceRows"></dl>
+        </article>
+      </div>
+    </section>
     <div class="workspace">
     <section>
       <div class="section-head">
@@ -481,42 +497,6 @@
       <div id="regionList" class="region-list"></div>
     </details>
 
-    <details class="diagnostics" id="systemDetails">
-      <summary>System <span id="metricsUpdated" class="muted"></span></summary>
-      <div id="stackDetails" class="muted"></div>
-      <div class="metric-grid">
-        <article class="metric-card">
-          <div class="metric-head"><span>Lab CPU</span><span class="metric-badge">process</span></div>
-          <div class="metric-value" id="metricCpuValue">—</div>
-          <div class="metric-sub">of one CPU core</div>
-          <div class="metric-bar"><span id="metricCpuBar"></span></div>
-          <div class="metric-detail" id="metricCpuDetail">—</div>
-        </article>
-        <article class="metric-card">
-          <div class="metric-head"><span>Memory</span><span class="metric-badge">RSS</span></div>
-          <div class="metric-value" id="metricMemValue">—</div>
-          <div class="metric-sub">lab process memory</div>
-          <div class="metric-detail" id="metricMemDetail">—</div>
-        </article>
-        <article class="metric-card">
-          <div class="metric-head"><span>GPU</span><span class="metric-badge">inference</span></div>
-          <div class="metric-value" id="metricGpuValue">—</div>
-          <div class="metric-sub" id="metricGpuSub">—</div>
-          <div class="metric-detail" id="metricGpuDetail">—</div>
-        </article>
-        <article class="metric-card">
-          <div class="metric-head"><span>Services</span><span class="metric-badge">containers</span></div>
-          <div class="metric-value" id="metricServicesValue">—</div>
-          <div class="metric-sub">running</div>
-          <div class="metric-detail" id="metricServicesDetail">—</div>
-        </article>
-      </div>
-      <table>
-        <thead><tr><th>Service</th><th>State</th><th>CPU</th><th>Memory</th></tr></thead>
-        <tbody id="metricsBody"></tbody>
-      </table>
-    </details>
-
     <details class="diagnostics" id="diagnosticsDetails">
       <summary>Diagnostics</summary>
       <div class="muted section-note">Probe camera connectivity, snapshot profile and network details.</div>
@@ -624,7 +604,7 @@
       ];
       $('stackStatus').textContent = allRunning ? '' : parts.join(' · ');
       $('stackDetails').textContent = stackDetector
-        ? `model ${det.model || 'unknown'} · license ${det.license || 'unknown'} · threshold ${det.threshold ?? '—'} · GPU: not used (CPU ONNX Runtime)`
+        ? `${det.model || 'unknown model'} · threshold ${det.threshold ?? '—'} · license ${det.license || 'unknown'}`
         : 'Person detector stopped; motion detection will not produce person results.';
       if (!stackDetector && liveOverlayEnabled) setLiveOverlay(false);
       syncStackButtons();
@@ -1668,49 +1648,71 @@
       return name || 'service';
     }
 
+    const cpuHistory = [];
+    const cpuHistorySize = 40; // ten minutes at one reading every 15 s
+
+    function renderMetricRows(id, rows) {
+      $(id).replaceChildren(...rows.map(([label, value, className]) => {
+        const row = document.createElement('div');
+        const term = document.createElement('dt');
+        const detail = document.createElement('dd');
+        term.textContent = label;
+        detail.textContent = value;
+        detail.className = className || '';
+        row.append(term, detail);
+        return row;
+      }));
+    }
+
+    function renderCpuTrend(time, cpu) {
+      const last = cpuHistory.at(-1);
+      if (last && last.time === time) return; // the server repeated its cached reading
+      cpuHistory.push({ time, cpu });
+      if (cpuHistory.length > cpuHistorySize) cpuHistory.shift();
+      const peak = Math.max(...cpuHistory.map((item) => item.cpu));
+      const scale = Math.max(peak, 5); // keeps idle noise from looking like load
+      const points = cpuHistory.map((item, i) => {
+        const x = 100 - (cpuHistory.length - 1 - i) * (100 / (cpuHistorySize - 1));
+        return `${x.toFixed(1)},${(23 - (item.cpu / scale) * 22).toFixed(1)}`;
+      });
+      const trend = $('metricCpuTrend');
+      trend.firstElementChild.setAttribute('points', points.join(' '));
+      trend.setAttribute('aria-label', `Lab CPU trend, peak ${peak.toFixed(1)}%`);
+    }
+
     function renderMetrics(data) {
       const app = data.app || {};
       const containers = Array.isArray(data.containers) ? data.containers : [];
+      const running = containers.filter((c) => c.running);
       const cpu = Number(app.cpuPercent) || 0;
-      $('metricCpuValue').textContent = `${cpu.toFixed(1)}%`;
-      $('metricCpuBar').style.width = `${Math.min(100, Math.max(0, cpu))}%`;
-      $('metricCpuDetail').textContent = containers.length > 0
-        ? containers.map((c) => `${serviceLabel(c.service)} ${c.running ? `${(Number(c.cpuPercent) || 0).toFixed(1)}%` : (c.error || 'stopped')}`).join('\n')
-        : 'No container metrics';
+      const percent = (value) => `${(Number(value) || 0).toFixed(1)}%`;
+      const usageRows = (value) => containers.map((c) => [serviceLabel(c.service), c.running ? value(c) : '—']);
+
+      $('metricCpuValue').textContent = percent(cpu);
+      $('metricCpuSub').textContent = `of one core · last ${formatUptime(app.windowSeconds)}`;
+      renderCpuTrend(data.time, cpu);
+      renderMetricRows('metricCpuRows', [
+        ...usageRows((c) => percent(c.cpuPercent)),
+        ...(running.length ? [['total', percent(running.reduce((sum, c) => sum + (Number(c.cpuPercent) || 0), cpu))]] : []),
+      ]);
+
       // Only Linux reports the current process memory.
       $('metricMemValue').textContent = app.rssMB ? `${formatMB(app.rssMB)} MB` : '—';
-      $('metricMemDetail').textContent = containers.length > 0
-        ? containers.map((c) => {
-          if (!c.running) return `${serviceLabel(c.service)} ${c.error || 'stopped'}`;
-          const limit = c.memLimitMB ? ` / ${formatMB(c.memLimitMB)} MB` : '';
-          const pct = c.memPercent ? ` (${Number(c.memPercent).toFixed(0)}%)` : '';
-          return `${serviceLabel(c.service)} ${formatMB(c.memUsageMB)} MB${limit}${pct}`;
-        }).join('\n')
-        : 'No container metrics';
+      renderMetricRows('metricMemRows', usageRows((c) =>
+        `${formatMB(c.memUsageMB)}${c.memLimitMB ? ` / ${formatMB(c.memLimitMB)}` : ''} MB`));
+
       const gpu = String(data.gpu || '').trim();
       const gpuUnused = !gpu || /not used|unavailable|none/i.test(gpu);
       $('metricGpuValue').textContent = gpuUnused ? 'None' : gpu;
-      $('metricGpuSub').textContent = gpuUnused ? 'CPU-only inference' : 'detected';
-      $('metricGpuDetail').textContent = gpuUnused
-        ? (gpu ? gpu.replace(/^not used\s*/i, '').replace(/^\(|\)$/g, '') : 'ONNX Runtime runs on CPU.')
-        : gpu;
-      const running = containers.filter((c) => c.running).length;
-      $('metricServicesValue').textContent = containers.length > 0 ? `${running} / ${containers.length}` : '—';
-      $('metricServicesDetail').textContent = `Uptime ${formatUptime(app.uptimeSeconds)} · ${app.goroutines || 0} goroutines`;
+      $('metricGpuSub').textContent = gpuUnused ? 'detection runs on the CPU' : 'detected';
+
+      $('metricServicesValue').textContent = containers.length ? `${running.length} / ${containers.length}` : '—';
+      $('metricUptime').textContent = `lab up ${formatUptime(app.uptimeSeconds)}`;
+      renderMetricRows('metricServiceRows', containers.map((c) =>
+        [serviceLabel(c.service), c.running ? 'running' : (c.error || 'stopped'), c.running ? 'ok' : 'bad']));
+
       $('metricsUpdated').textContent = `Updated ${new Date(data.time || Date.now()).toLocaleTimeString()}`;
       $('metricsUpdated').className = 'muted';
-      const rows = containers.map((c) => {
-        const tr = document.createElement('tr');
-        const state = c.running ? 'running' : (c.error || 'stopped');
-        tr.append(
-          cell(c.service),
-          cell(state, c.running ? 'ok' : 'bad'),
-          cell(c.running ? `${(c.cpuPercent || 0).toFixed(1)}%` : '—'),
-          cell(c.running ? `${(c.memUsageMB || 0).toFixed(1)} MB${c.memLimitMB ? ` / ${c.memLimitMB.toFixed(0)} MB` : ''}` : '—'),
-        );
-        return tr;
-      });
-      $('metricsBody').replaceChildren(...rows);
     }
 
     async function refreshMetrics() {
@@ -2338,9 +2340,9 @@
     refreshExerciseStatus();
     refreshInsights();
 
-    // Metrics run "docker stats" and probing opens camera sessions, so both
-    // happen only while their panel is open.
-    $('systemDetails').addEventListener('toggle', () => { if ($('systemDetails').open) refreshMetrics(); });
+    refreshMetrics();
+
+    // Probing opens camera sessions, so it waits until its panel is open.
     let probed = false;
     $('diagnosticsDetails').addEventListener('toggle', () => {
       if (!$('diagnosticsDetails').open || probed) return;
@@ -2361,10 +2363,11 @@
     pollWhileVisible(() => { refreshMotion(); refreshLiveStatus(); }, 2000);
     pollWhileVisible(() => { if (!$('logPanel').hidden) loadLogs(); }, 4000);
     pollWhileVisible(() => refreshStack(false), 10000);
-    pollWhileVisible(() => { if ($('systemDetails').open) refreshMetrics(); }, 15000);
+    pollWhileVisible(refreshMetrics, 15000);
 
     // Browsers keep downloading the stream in background tabs; pause it there.
     document.addEventListener('visibilitychange', () => {
+      if (!document.hidden) refreshMetrics();
       if (!liveActive || liveView !== 'mjpeg') return;
       $('live').src = document.hidden
         ? transparentGif

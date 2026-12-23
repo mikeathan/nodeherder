@@ -169,8 +169,10 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     refreshed once per second via `/api/live/overlay`)
   - **High quality video** (H.264) via go2rtc with substream/mainstream source selector (requires stack)
   - **Save snapshot** downloads the current snapshot JPEG
-- **System** (collapsible): lab CPU, memory, GPU, uptime and container usage. It runs
-  `docker stats`, so it refreshes only while open. `/api/metrics` exposes the raw values.
+- **System** (top of the page): lab CPU, memory, GPU, uptime and container usage, with
+  a ten-minute CPU trend. It refreshes every 15 s while the page is visible and reads the
+  Docker socket directly, using the `docker` command only if that finds no lab container.
+  `/api/metrics` exposes the raw values.
 - **Diagnostics** (collapsible): probe results (TCP/RTSP/ONVIF), snapshot preview and
   profile details.
 - Event API: `GET /api/events` (pass the returned `revision` to omit an unchanged list), `GET /api/events/snapshot?id=`,
@@ -292,7 +294,7 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   and rechecks an empty, motionless room every 5 s; gesture inference runs only for a
   raised hand, on a crop around it (IMAGE mode).
   For always-on deployments, lowering `INSIGHT_FPS` (e.g. to 4) cuts active CPU
-  further. Dashboard metrics poll every 15 s while **System** is open.
+  further. Dashboard metrics poll every 15 s while the page is visible.
 - Runtime settings/zones persist in `settings.json` (`0600`, gitignored).
 - ONVIF Events are probe-reported only; native ONVIF event subscription is not wired yet
   (Tapo C250 topic support is unverified). Manual **Capture event** is available for
