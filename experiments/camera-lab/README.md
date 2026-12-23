@@ -132,7 +132,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   (pushed over `GET /api/insights/stream`). Posture collects evidence over about a second (as
   ML Kit's pose classifier does) from the hips and thighs, and keeps the position while the
   legs are out of view. Upright or slouching is judged only against a posture saved for the
-  same position and view (front, back, facing left or right), after 3 s.
+  same position and view (front, back, facing left or right). Slouching
+  shows after about 5 s, so that reaching for something does not count.
   - **Presence**: person detection once a second while something moves (every
     10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).

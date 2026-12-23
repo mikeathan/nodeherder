@@ -102,12 +102,34 @@ func TestPositionFromLoggedShapes(t *testing.T) {
 		{"sitting sideways", 151, 0.11, 52, 33, positionSitting},
 		{"sitting sideways", 86, -0.19, 17, 30, positionSitting},
 		{"sitting from behind", 173, 0.28, 32, 37, positionSitting},
+		{"between two seated moments, perhaps slouching", 137, 0.37, 49, 66, positionUnclear},
 	}
 	for _, test := range tests {
 		shape := bodyShape{HasTorso: true, HasHead: true, HasThighs: true,
 			HipDeg: test.hip, ThighDrop: test.drop, TorsoTilt: test.torsoTilt, HeadTilt: test.headUp}
 		if got := shape.position(); got != test.want {
 			t.Errorf("%s: got %q from %s", test.name, got, shape)
+		}
+	}
+}
+
+// Logged while sitting sideways, leaning back: the torso is flat in the picture,
+// but the head is up.
+func TestRecliningSidewaysIsNotLying(t *testing.T) {
+	first := bodyShape{HasTorso: true, HasHead: true, HasThighs: true, TorsoFlat: true, HipDeg: 104, ThighDrop: 0.44, TorsoTilt: 71, HeadTilt: 52, Torso: 60}
+	second := first
+	second.HipDeg, second.ThighDrop, second.TorsoTilt, second.HeadTilt = 174, 0, 90, 55
+	hidden := first
+	hidden.HasThighs = false
+	tracker := &positionTracker{}
+	now := time.Now()
+	for i, shape := range []bodyShape{first, second, hidden} {
+		for range 60 {
+			now = now.Add(time.Second / 6)
+			tracker.update(shape, nil, 640, 360, now)
+		}
+		if tracker.current != positionSitting {
+			t.Errorf("shape %d: got %q", i, tracker.current)
 		}
 	}
 }

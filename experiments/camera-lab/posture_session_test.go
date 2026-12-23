@@ -163,3 +163,24 @@ func TestSessionFollowsDeclaredPosition(t *testing.T) {
 		t.Fatalf("trace has %d lines", len(r.session.trace))
 	}
 }
+
+func TestSessionLegsOverruleWronglySavedPosture(t *testing.T) {
+	saved := saveFrom(t, nil, positionStanding, loggedSitting)
+	r := newReplay(t, saved)
+	r.play("seated posture saved as standing", loggedSitting, 3, 1.5, "Standing", "")
+	r.play("legs come into view", loggedSitting.legsVisible(0.8), 10, 1.7, "Sitting", "")
+}
+
+// The torso lengths closest to each other in the logs: 0.116 and 0.101.
+func TestSessionSmallestLoggedChangeWithoutLegs(t *testing.T) {
+	resize := func(pose joints, scale float64) joints {
+		x, y := (pose[11][0]+pose[12][0])/2, (pose[11][1]+pose[12][1])/2
+		return pose.with(func(_ int, at *[4]float64) { at[0], at[1] = x+(at[0]-x)*scale, y+(at[1]-y)*scale })
+	}
+	standing, sitting := resize(loggedStanding, 0.93), resize(loggedSitting, 1.055)
+	r := newReplay(t, nil)
+	r.play("standing", standing, 5, 1.5, "Standing", "")
+	r.play("legs hidden", standing.legsVisible(0.2), 5, 0, "Standing", "")
+	r.play("sitting down", sitting, 20, 2.5, "Sitting", "")
+	r.play("getting up", standing.legsVisible(0.2), 20, 2.5, "Standing", "")
+}

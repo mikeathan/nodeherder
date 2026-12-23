@@ -38,6 +38,7 @@ type bodyShape struct {
 	Nose      float64
 	HasTorso  bool
 	TorsoFlat bool // wider than tall in the picture
+	HeadFlat  bool // the head is beside the shoulders in the picture, not above
 	HasHead   bool
 	HasThighs bool
 	HasKnees  bool
@@ -107,6 +108,10 @@ func measureBody(landmarks []poseLandmark, width, height int) bodyShape {
 	shape.TorsoTilt = angleBetween(torso, up)
 	shape.ShoulderY = shoulders.y
 	shape.Torso = max(1, math.Hypot(torso.x, torso.y))
+	if shape.HasHead {
+		head := middle(7, 8).minus(shoulders)
+		shape.HeadFlat = math.Abs(head.x) >= 1.73*math.Abs(head.y) // 60°
+	}
 	shape.TorsoFlat = math.Abs(torso.x) > math.Abs(torso.y)
 	shape.Across = (at(11).x - at(12).x) / shape.Torso
 	if shape.HasHead && seen(0) {
@@ -151,21 +156,24 @@ func (b bodyShape) position() bodyPosition {
 	if !b.HasTorso {
 		return positionUnclear
 	}
+	// A high camera tilts everyone by up to 60° in depth, also the head of someone
+	// reclining sideways. A flat torso therefore needs a head that is flat too.
+	headDown := !b.HasHead || b.HeadTilt >= 50
+	if b.TorsoFlat {
+		headDown = !b.HasHead || b.HeadFlat
+	}
 	if !b.HasThighs {
-		// A high camera tilts everyone by up to 60° in depth, so without legs only
-		// a torso that is flat in the picture counts as lying.
-		if b.TorsoFlat && (!b.HasHead || b.HeadTilt >= 50) {
+		if b.TorsoFlat && headDown {
 			return positionLying
 		}
 		return positionUnclear
 	}
-	headDown := !b.HasHead || b.HeadTilt >= 50
 	switch {
 	case b.TorsoTilt >= 55 && b.HipDeg >= 140 && b.ThighDrop < 0.36 && headDown:
 		return positionLying
 	case b.ThighDrop < 0.36, b.HipDeg <= 120:
 		return positionSitting
-	case b.HipDeg >= 128:
+	case b.HipDeg >= 128 && b.ThighDrop >= 0.4:
 		return positionStanding
 	}
 	return positionUnclear
@@ -210,9 +218,11 @@ func (p *positionTracker) update(shape bodyShape, saved *postureBaseline, width,
 	if !shape.HasTorso {
 		return false
 	}
-	seen := saved.lookalike(shape, width, height)
+	// Visible legs count most: a posture saved under the wrong name must not
+	// overrule them.
+	seen := shape.position()
 	if seen == positionUnclear {
-		seen = shape.position()
+		seen = saved.lookalike(shape, width, height)
 	}
 	if seen == positionUnclear && !shape.HasThighs {
 		seen = p.changeWithoutLegs(shape)
@@ -267,24 +277,25 @@ func (p *positionTracker) remember(shape bodyShape, weight float64) {
 
 // changeWithoutLegs notices getting up or sitting down by the upper body alone.
 // Seen from above, a standing torso looks longer. Shoulder height and length must
-// both change: walking nearer or rolling the chair changes them differently.
+// both change: walking nearer or rolling the chair back moves them in opposite
+// directions. Logged torsos were 0.116-0.154 standing and 0.079-0.101 sitting.
 func (p *positionTracker) changeWithoutLegs(shape bodyShape) bodyPosition {
 	if p.torso == 0 {
 		return positionUnclear
 	}
 	longer := shape.Torso / p.torso
 	switch {
-	case p.current == positionSitting && longer >= 1.25 && p.shoulderY-shape.ShoulderY >= 0.5*p.torso:
+	case p.current == positionSitting && longer >= 1.12 && p.shoulderY-shape.ShoulderY >= 0.5*p.torso:
 		return positionStanding
-	case p.current == positionStanding && longer <= 0.8 && shape.ShoulderY-p.shoulderY >= 0.5*p.torso:
+	case p.current == positionStanding && longer <= 0.9 && shape.ShoulderY-p.shoulderY >= 0.5*p.torso:
 		return positionSitting
 	}
 	return positionUnclear
 }
 
 // lookalike returns the position of the saved postures that look like this one,
-// or positionUnclear when none or both positions do. What the user has shown
-// counts more than general rules, and works when the legs are hidden.
+// or positionUnclear when none or both positions do. It works when the legs are
+// hidden.
 func (b *postureBaseline) lookalike(shape bodyShape, width, height int) bodyPosition {
 	found := positionUnclear
 	for _, saved := range b.usable() {
