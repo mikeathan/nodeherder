@@ -60,6 +60,8 @@ usage() {
     '' \
     'backend includes backend, mqtt, zigbee2mqtt; frontend includes frontend.' \
     'all uses compose.yml core/ui profiles as one project. Run from any directory.' \
+    'start/rebuild/restart check broker/Zigbee2MQTT setup, backend MQTT credentials and' \
+    'Z2M_DEVICE before containers; run backend/scripts/setup-backend.sh once on a fresh host.' \
     'Backend 4110 is internal; use the frontend proxy for /api, /mcp and /ws.' \
     'TLS: NODEHERDER_HOSTNAME (default nodeherder.local), TLS_MODE=internal|acme, TLS_EMAIL.' \
     '  --tls moves the public listener to Caddy on 80/443; export the root CA with tls-ca.' \
@@ -174,6 +176,100 @@ env_value() {
     value=$(sed -n "s/^${name}=//p" "$ROOT_DIR/.env" | tail -n 1)
   fi
   printf '%s' "$value"
+}
+
+# Read a value from a dotenv file without sourcing it or printing it.
+env_file_value() {
+  local file="$1" name="$2"
+  [[ -f "$file" ]] || return 0
+  sed -n "s/^${name}=//p" "$file" | tail -n 1
+}
+
+# Required before any start/rebuild/restart: the one-time host bootstrap and coordinator
+# path. Report all problems together with fixes; never print credential values.
+check_stack_prerequisites() {
+  $DRY_RUN && return 0
+  local data_root device backend_env key value problem path
+  local problems=() candidates=()
+  local needs_setup=false needs_device=false
+  data_root=$(env_value DATA_ROOT)
+
+  if [[ -z "$data_root" ]]; then
+    problems+=("DATA_ROOT is not set; set it in .env (see docs/setup.md)")
+    needs_setup=true
+  else
+    if [[ ! -f "$data_root/mqtt/config/mosquitto.conf" ]]; then
+      problems+=("Mosquitto configuration is missing: $data_root/mqtt/config/mosquitto.conf")
+      needs_setup=true
+    fi
+    if [[ ! -s "$data_root/mqtt/config/password.txt" ]]; then
+      problems+=("Mosquitto password file is missing or empty: $data_root/mqtt/config/password.txt")
+      needs_setup=true
+    fi
+    if [[ ! -f "$data_root/zigbee2mqtt-data/configuration.yaml" ]]; then
+      problems+=("Zigbee2MQTT configuration is missing: $data_root/zigbee2mqtt-data/configuration.yaml")
+      needs_setup=true
+    fi
+  fi
+
+  backend_env="$ROOT_DIR/backend/.env"
+  if [[ ! -f "$backend_env" ]]; then
+    problems+=("backend/.env is missing MQTT credentials")
+    needs_setup=true
+  else
+    for key in MQTT_USER MQTT_PASS MQTT_URL; do
+      value=$(env_file_value "$backend_env" "$key")
+      if [[ -z "$value" ]]; then
+        problems+=("backend/.env is missing a non-empty $key")
+        needs_setup=true
+      fi
+    done
+  fi
+
+  device=$(env_value Z2M_DEVICE)
+  if [[ -z "$device" ]]; then
+    problems+=("Z2M_DEVICE is not set; add the Zigbee coordinator path to .env")
+    needs_device=true
+  elif [[ "$device" == *your-zigbee-dongle* ]]; then
+    problems+=("Z2M_DEVICE is still the example placeholder: $device")
+    needs_device=true
+  elif [[ ! -e "$device" ]]; then
+    problems+=("Z2M_DEVICE does not exist on this host: $device")
+    needs_device=true
+  fi
+
+  ((${#problems[@]} == 0)) && return 0
+
+  printf '\nError: the stack cannot start yet; host setup is incomplete:\n' >&2
+  for problem in "${problems[@]}"; do
+    printf '  - %s\n' "$problem" >&2
+  done
+
+  if $needs_setup; then
+    printf '\nRun the one-time setup from the repository root:\n  ./backend/scripts/setup-backend.sh\n' >&2
+    if [[ -n "$data_root" ]]; then
+      if [[ -e "$data_root" && ! -w "$data_root" ]] || [[ ! -e "$data_root" && ! -w "$(dirname "$data_root")" ]]; then
+        printf 'If DATA_ROOT is not writable by your user, fix ownership first:\n  sudo chown -R %q %q\n' \
+          "$(id -un):$(id -gn)" "$data_root" >&2
+      fi
+    fi
+  fi
+
+  if $needs_device; then
+    printf '\nSet Z2M_DEVICE in .env to the Zigbee coordinator device, then retry.\n' >&2
+    for path in /dev/serial/by-id/*; do
+      if [[ -e "$path" ]]; then candidates+=("$path"); fi
+    done
+    if ((${#candidates[@]})); then
+      printf 'Detected serial devices:\n' >&2
+      for path in "${candidates[@]}"; do
+        printf '  %s\n' "$path" >&2
+      done
+    else
+      printf 'No /dev/serial/by-id devices were found; attach the coordinator or set its device path.\n' >&2
+    fi
+  fi
+  exit 2
 }
 
 # Normalise the TLS hostname before Compose renders HTTPS origins. The backend compares
@@ -345,6 +441,10 @@ else
   if [[ "$ACTION" != validate ]]; then
     STEP="checking Docker daemon access"
     docker info --format '{{.ServerVersion}}' >/dev/null
+  fi
+  if [[ "$ACTION" == start || "$ACTION" == rebuild || "$ACTION" == restart ]]; then
+    STEP="checking host setup prerequisites"
+    check_stack_prerequisites
   fi
 fi
 

@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 143 spec directories on 2026-12-21.
+Generated from 144 spec directories on 2026-12-23.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -152,6 +152,7 @@ Generated from 143 spec directories on 2026-12-21.
 | 143 | [Zigbee mesh map readability and focus](143-zigbee-map-readability/spec.md) | Implemented (local checks; maintainer review pending) |
 | 144 | [Declutter the All devices toolbar and place configuration controls](144-devices-toolbar-placement/spec.md) | Implemented (local checks; maintainer review pending) |
 | 145 | [Grouped settings navigation with section tabs](145-grouped-settings-navigation/spec.md) | Implemented (local checks; maintainer review pending) |
+| 146 | [Clear stack-start prerequisite preflight](146-stack-prerequisite-preflight/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

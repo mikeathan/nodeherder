@@ -26,6 +26,13 @@ function fixture(t) {
     fs.writeFileSync(path.join(root, file), 'services: {}\n');
   }
   fs.writeFileSync(path.join(root, 'frontend/package.json'), '{"version":"1.2.3"}\n');
+  const dataRoot = path.join(root, 'data');
+  fs.mkdirSync(path.join(dataRoot, 'mqtt/config'), { recursive: true });
+  fs.mkdirSync(path.join(dataRoot, 'zigbee2mqtt-data'), { recursive: true });
+  fs.writeFileSync(path.join(dataRoot, 'mqtt/config/mosquitto.conf'), 'allow_anonymous false\npassword_file /mosquitto/config/password.txt\nlistener 1883\n');
+  fs.writeFileSync(path.join(dataRoot, 'mqtt/config/password.txt'), 'mqttuser:fixture-hash\n');
+  fs.writeFileSync(path.join(dataRoot, 'zigbee2mqtt-data/configuration.yaml'), 'mqtt:\n  base_topic: zigbee2mqtt\n');
+  fs.writeFileSync(path.join(root, 'backend/.env'), 'MQTT_USER=mqttuser\nMQTT_PASS=fixture-password\nMQTT_URL=tcp://mqtt:1883\n');
   fs.writeFileSync(path.join(root, 'bin/docker'), `#!/bin/bash
 if [[ -n "\${MOCK_ENV_LOG:-}" ]]; then
   printf '%s|%s|%s\\n' "\${NODEHERDER_BACKEND_IMAGE:-}" "\${NODEHERDER_FRONTEND_IMAGE:-}" "\${NODEHERDER_IMAGE_TAG:-}" >> "$MOCK_ENV_LOG"
@@ -71,6 +78,7 @@ esac
         cwd: path.join(root, 'elsewhere'), encoding: 'utf8',
         env: { ...process.env, APP_VERSION: '1.2.3', NO_COLOR: '1',
           PATH: `${root}/bin`, MOCK_LOG: log, MOCK_OWNED: path.join(root, 'owned'),
+          DATA_ROOT: dataRoot, Z2M_DEVICE: '/dev/null', Z2M_SERIAL_PORT: '/dev/ttyUSB0',
           ...extra },
       });
       const calls = fs.readFileSync(log, 'utf8').trim().split('\n').filter(Boolean)
@@ -82,6 +90,109 @@ esac
 
 const has = (r, value) => r.calls.some(args => args.includes(value));
 const operation = (r, name) => r.calls.find(args => args.includes(name));
+
+for (const action of ['start', 'rebuild', 'restart']) {
+  test(`${action} stops on a fresh DATA_ROOT before pull/build/up`, t => {
+    const f = fixture(t);
+    fs.rmSync(path.join(f.root, 'data'), { recursive: true, force: true });
+    const r = f.run([action, 'all']);
+    assert.notEqual(r.status, 0);
+    assert.match(r.output, /host setup is incomplete/);
+    assert.match(r.output, /mqtt\/config\/mosquitto\.conf/);
+    assert.match(r.output, /mqtt\/config\/password\.txt/);
+    assert.match(r.output, /zigbee2mqtt-data\/configuration\.yaml/);
+    assert.match(r.output, /\.\/backend\/scripts\/setup-backend\.sh/);
+    for (const forbidden of ['pull', 'build', 'up', 'restart']) assert.equal(has(r, forbidden), false);
+    assert.doesNotMatch(r.output, /Completed/);
+  });
+}
+
+test('missing DATA_ROOT reports setup guidance before Docker mutations', t => {
+  const f = fixture(t);
+  const r = f.run(['start', 'backend'], { DATA_ROOT: '' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /DATA_ROOT is not set/);
+  assert.match(r.output, /\.\/backend\/scripts\/setup-backend\.sh/);
+  assert.equal(has(r, 'up'), false);
+});
+
+test('missing broker or Zigbee2MQTT bootstrap files block start', t => {
+  const f = fixture(t);
+  fs.rmSync(path.join(f.root, 'data/mqtt/config/password.txt'));
+  fs.rmSync(path.join(f.root, 'data/zigbee2mqtt-data/configuration.yaml'));
+  const r = f.run(['start', 'backend']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /password file is missing or empty/);
+  assert.match(r.output, /Zigbee2MQTT configuration is missing/);
+  assert.match(r.output, /\.\/backend\/scripts\/setup-backend\.sh/);
+  assert.equal(has(r, 'pull'), false);
+  assert.equal(has(r, 'up'), false);
+});
+
+test('missing backend MQTT keys are reported without credential values', t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, 'backend/.env'), 'MQTT_USER=\nMQTT_PASS=do-not-print-this\n');
+  const r = f.run(['start', 'backend']);
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /backend\/\.env is missing a non-empty MQTT_USER/);
+  assert.match(r.output, /backend\/\.env is missing a non-empty MQTT_URL/);
+  assert.doesNotMatch(r.output, /missing a non-empty MQTT_PASS/);
+  assert.doesNotMatch(r.output, /do-not-print-this/);
+  assert.equal(has(r, 'up'), false);
+});
+
+test('placeholder and missing Z2M_DEVICE paths are rejected with guidance', t => {
+  const f = fixture(t);
+  for (const [device, pattern] of [
+    ['/dev/serial/by-id/your-zigbee-dongle', /example placeholder/],
+    [path.join(f.root, 'absent-dongle'), /does not exist on this host/],
+  ]) {
+    const r = f.run(['start', 'all'], { Z2M_DEVICE: device });
+    assert.notEqual(r.status, 0, device);
+    assert.match(r.output, pattern);
+    assert.match(r.output, /Set Z2M_DEVICE in \.env/);
+    assert.match(r.output, /(Detected serial devices|No \/dev\/serial\/by-id devices)/);
+    assert.equal(has(r, 'pull'), false, device);
+    assert.equal(has(r, 'up'), false, device);
+  }
+});
+
+test('combined setup and device problems are reported together', t => {
+  const f = fixture(t);
+  fs.rmSync(path.join(f.root, 'data'), { recursive: true, force: true });
+  const r = f.run(['start', 'all'], { Z2M_DEVICE: '/dev/serial/by-id/your-zigbee-dongle' });
+  assert.notEqual(r.status, 0);
+  assert.match(r.output, /\.\/backend\/scripts\/setup-backend\.sh/);
+  assert.match(r.output, /example placeholder/);
+  assert.match(r.output, /Set Z2M_DEVICE in \.env/);
+});
+
+test('prerequisites honour environment overrides and root .env fallback', t => {
+  const f = fixture(t);
+  fs.writeFileSync(path.join(f.root, '.env'), 'DATA_ROOT=/nonexistent-env-data\nZ2M_DEVICE=/dev/serial/by-id/your-zigbee-dongle\n');
+  const override = f.run(['start', 'backend']);
+  assert.equal(override.status, 0, override.output);
+  assert.ok(has(override, 'up'));
+
+  const g = fixture(t);
+  fs.writeFileSync(path.join(g.root, '.env'), `DATA_ROOT=${path.join(g.root, 'data')}\nZ2M_DEVICE=/dev/null\n`);
+  const fallback = g.run(['start', 'backend'], { DATA_ROOT: '', Z2M_DEVICE: '' });
+  assert.equal(fallback.status, 0, fallback.output);
+  assert.ok(has(fallback, 'up'));
+});
+
+test('non-start lifecycle actions and dry-run bypass prerequisite preflight', t => {
+  const f = fixture(t);
+  fs.rmSync(path.join(f.root, 'data'), { recursive: true, force: true });
+  for (const args of [
+    ['start', '--dry-run'], ['status'], ['validate'], ['logs', 'backend'],
+    ['stop', 'backend'], ['down', 'backend'], ['pull', 'backend'], ['build', 'backend'],
+  ]) {
+    const r = f.run(args);
+    assert.equal(r.status, 0, `${args.join(' ')}: ${r.output}`);
+    assert.doesNotMatch(r.output, /host setup is incomplete/);
+  }
+});
 
 test('backend-only start uses the core profile from another directory', t => {
   const f = fixture(t), r = f.run(['start', 'backend']);
