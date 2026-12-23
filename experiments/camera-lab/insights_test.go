@@ -1,0 +1,434 @@
+package main
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+func postureLandmarks() []poseLandmark {
+	landmarks := make([]poseLandmark, 33)
+	for i := range landmarks {
+		landmarks[i] = poseLandmark{Visibility: 0}
+	}
+	landmarks[0] = poseLandmark{X: 0.5, Y: 0.14, Visibility: 1}
+	landmarks[7] = poseLandmark{X: 0.45, Y: 0.18, Visibility: 1}
+	landmarks[8] = poseLandmark{X: 0.55, Y: 0.18, Visibility: 1}
+	landmarks[11] = poseLandmark{X: 0.4, Y: 0.3, Visibility: 1}
+	landmarks[12] = poseLandmark{X: 0.6, Y: 0.3, Visibility: 1}
+	landmarks[23] = poseLandmark{X: 0.45, Y: 0.6, Visibility: 1}
+	landmarks[24] = poseLandmark{X: 0.55, Y: 0.6, Visibility: 1}
+	return landmarks
+}
+
+func TestMeasurePostureAndFeedback(t *testing.T) {
+	good := measurePosture(postureLandmarks(), 640, 360)
+	if !good.Valid || good.ShoulderTiltDeg > 0.2 || good.TorsoLeanDeg > 0.2 || good.HeadTiltDeg > 0.2 {
+		t.Fatalf("expected upright reading, got %+v", good)
+	}
+	evaluator := &postureEvaluator{}
+	goodFeature := evaluator.Update(good, time.Now())
+	if goodFeature.State != "good" || goodFeature.Label != "Upright" || len(goodFeature.Issues) != 0 {
+		t.Fatalf("expected good posture feature, got %+v", goodFeature)
+	}
+
+	uneven := postureLandmarks()
+	uneven[12].Y = 0.38
+	reading := measurePosture(uneven, 640, 360)
+	if reading.ShoulderTiltDeg < 10 {
+		t.Fatalf("expected uneven right shoulder, got %+v", reading)
+	}
+	evaluator.Reset()
+	slouch := evaluator.Update(reading, time.Now())
+	if slouch.State != "slouching" || len(slouch.Issues) == 0 || !strings.Contains(slouch.Issues[0], "Right shoulder") || !strings.Contains(slouch.Issues[0], "level your shoulders") {
+		t.Fatalf("expected shoulder issue, got %+v", slouch)
+	}
+
+	lean := postureLandmarks()
+	lean[11].X = 0.47
+	lean[12].X = 0.67
+	lean[7].X = 0.52
+	lean[8].X = 0.62
+	lean[0].X = 0.57
+	reading = measurePosture(lean, 640, 360)
+	if reading.TorsoLeanDeg < 10 {
+		t.Fatalf("expected right torso lean, got %+v", reading)
+	}
+	evaluator.Reset()
+	slouch = evaluator.Update(reading, time.Now())
+	if len(slouch.Issues) == 0 || !strings.Contains(strings.Join(slouch.Issues, " "), "Torso leans right") {
+		t.Fatalf("expected torso lean issue, got %+v", slouch)
+	}
+
+	head := postureLandmarks()
+	head[7].X = 0.53
+	head[8].X = 0.63
+	reading = measurePosture(head, 640, 360)
+	if !reading.HasHead || reading.HeadTiltDeg < 15 {
+		t.Fatalf("expected head tilt, got %+v", reading)
+	}
+	evaluator.Reset()
+	slouch = evaluator.Update(reading, time.Now())
+	if len(slouch.Issues) == 0 || !strings.Contains(strings.Join(slouch.Issues, " "), "Head is tilted right") {
+		t.Fatalf("expected head issue, got %+v", slouch)
+	}
+
+	lost := postureEvaluator{}
+	lostFeature := lost.Update(postureReading{}, time.Now())
+	if lostFeature.State != "unknown" || len(lostFeature.Issues) == 0 {
+		t.Fatalf("expected pose-needed feedback, got %+v", lostFeature)
+	}
+}
+
+func TestPostureBaselineCompensatesCameraAngle(t *testing.T) {
+	baseline := &postureBaseline{ShoulderTiltDeg: 9, TorsoLeanDeg: 11, HeadTiltDeg: 5, HasHead: true}
+	evaluator := newPostureEvaluator(baseline)
+	upright := postureReading{Valid: true, Confidence: 1, ShoulderTiltDeg: 9, TorsoLeanDeg: 11, HeadTiltDeg: 5, HasHead: true}
+	if feature := evaluator.Update(upright, time.Now()); feature.State != "good" || !strings.Contains(feature.Detail, "calibrated baseline") {
+		t.Fatalf("expected calibrated upright posture to be good, got %+v", feature)
+	}
+	slouched := upright
+	slouched.TorsoLeanDeg = 20
+	evaluator.Reset()
+	feature := evaluator.Update(slouched, time.Now())
+	if feature.State != "slouching" || !strings.Contains(feature.Detail, "Torso leans right") {
+		t.Fatalf("expected torso deviation from baseline, got %+v", feature)
+	}
+	candidate, ok := evaluator.Baseline()
+	if !ok || candidate.TorsoLeanDeg < 19 || candidate.TorsoLeanDeg > 21 {
+		t.Fatalf("unexpected baseline candidate: ok=%v candidate=%+v", ok, candidate)
+	}
+}
+
+func TestPresenceHysteresisAndZone(t *testing.T) {
+	evaluator := &presenceEvaluator{}
+	zones := []zoneRegion{{Name: "desk", X1: 0.2, Y1: 0.4, X2: 0.5, Y2: 0.8}}
+	detected := personResult{
+		Status:      "done",
+		Detected:    true,
+		Confidence:  0.85,
+		ImageWidth:  640,
+		ImageHeight: 360,
+		Boxes:       []personBox{{Confidence: 0.85, BBox: [4]float64{100, 100, 300, 300}}},
+	}
+	start := time.Now().UTC()
+	evaluator.Update(start, detected, zones)
+	if feature := evaluator.Feature(start); feature.State != "waiting" {
+		t.Fatalf("expected hysteresis confirmation on first sample, got %+v", feature)
+	}
+	evaluator.Update(start.Add(time.Second), detected, zones)
+	feature := evaluator.Feature(start.Add(time.Second))
+	if feature.State != "present" || !strings.Contains(feature.Detail, "desk") {
+		t.Fatalf("expected present in desk zone, got %+v", feature)
+	}
+	absent := personResult{Status: "done", Detected: false, ImageWidth: 640, ImageHeight: 360}
+	evaluator.Update(start.Add(10*time.Second), absent, zones)
+	if feature := evaluator.Feature(start.Add(10 * time.Second)); feature.State != "present" {
+		t.Fatalf("expected short absence to keep present, got %+v", feature)
+	}
+	evaluator.Update(start.Add(32*time.Second), absent, zones)
+	if feature := evaluator.Feature(start.Add(32 * time.Second)); feature.State != "absent" {
+		t.Fatalf("expected absent after grace period, got %+v", feature)
+	}
+}
+
+func TestGestureDetection(t *testing.T) {
+	landmarks := make([]poseLandmark, 33)
+	for i := range landmarks {
+		landmarks[i] = poseLandmark{X: 0.5, Y: 0.5, Visibility: 1}
+	}
+	landmarks[11] = poseLandmark{X: 0.4, Y: 0.4, Visibility: 1}
+	landmarks[12] = poseLandmark{X: 0.6, Y: 0.4, Visibility: 1}
+	landmarks[15] = poseLandmark{X: 0.4, Y: 0.2, Visibility: 1}
+	landmarks[16] = poseLandmark{X: 0.6, Y: 0.5, Visibility: 1}
+	evaluator := &gestureEvaluator{}
+	start := time.Now().UTC()
+	if feature := evaluator.Update(observeGesture(landmarks, 640, 360), start); feature.State != "none" {
+		t.Fatalf("expected first gesture sample to be debounced, got %+v", feature)
+	}
+	for i := 1; i < 2; i++ {
+		evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(time.Duration(i)*250*time.Millisecond))
+	}
+	if feature := evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(600*time.Millisecond)); feature.State != "hand_raised" || feature.Label != "Hand raised" {
+		t.Fatalf("expected raised hand, got %+v", feature)
+	}
+	// A single low-confidence/invalid pose must clear pending/active gesture state.
+	if feature := evaluator.Update(gestureObservation{}, start.Add(700*time.Millisecond)); feature.State != "unknown" {
+		t.Fatalf("expected unknown on lost pose, got %+v", feature)
+	}
+	if feature := evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(800*time.Millisecond)); feature.State != "none" {
+		t.Fatalf("expected debounce after lost pose, got %+v", feature)
+	}
+
+	landmarks[16] = poseLandmark{X: 0.6, Y: 0.2, Visibility: 1}
+	start = start.Add(time.Second)
+	for i := 0; i < 2; i++ {
+		evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(time.Duration(i)*250*time.Millisecond))
+	}
+	if feature := evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(600*time.Millisecond)); feature.State != "hands_up" {
+		t.Fatalf("expected hands up, got %+v", feature)
+	}
+
+	evaluator.Reset()
+	start = start.Add(time.Second)
+	xs := []float64{0.0, 0.2, 0.0, 0.2, 0.0, 0.2}
+	var last insightFeature
+	for i, x := range xs {
+		landmarks[15] = poseLandmark{X: 0.4 + x, Y: 0.2, Visibility: 1}
+		landmarks[16] = poseLandmark{X: 0.6, Y: 0.5, Visibility: 1}
+		last = evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(time.Duration(i)*250*time.Millisecond))
+	}
+	if last.State != "wave" || last.Label != "Wave" {
+		t.Fatalf("expected wave gesture, got %+v", last)
+	}
+
+	// Arm-out gestures: one arm extended sideways at shoulder height, then both.
+	evaluator.Reset()
+	start = start.Add(time.Second)
+	landmarks[15] = poseLandmark{X: 0.2, Y: 0.4, Visibility: 1}
+	landmarks[16] = poseLandmark{X: 0.6, Y: 0.5, Visibility: 1}
+	for i := 0; i < 2; i++ {
+		last = evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(time.Duration(i)*250*time.Millisecond))
+	}
+	if last.State != "arm_out" || !strings.Contains(last.Detail, "Left arm") {
+		t.Fatalf("expected left arm out, got %+v", last)
+	}
+	evaluator.Reset()
+	start = start.Add(time.Second)
+	landmarks[16] = poseLandmark{X: 0.8, Y: 0.4, Visibility: 1}
+	for i := 0; i < 2; i++ {
+		last = evaluator.Update(observeGesture(landmarks, 640, 360), start.Add(time.Duration(i)*250*time.Millisecond))
+	}
+	if last.State != "arms_out" || last.Label != "Arms out" {
+		t.Fatalf("expected both arms out, got %+v", last)
+	}
+}
+
+func TestRestEvaluator(t *testing.T) {
+	lying := make([]poseLandmark, 33)
+	for i := range lying {
+		lying[i] = poseLandmark{Visibility: 0}
+	}
+	lying[11] = poseLandmark{X: 0.3, Y: 0.5, Visibility: 1}
+	lying[12] = poseLandmark{X: 0.32, Y: 0.5, Visibility: 1}
+	lying[23] = poseLandmark{X: 0.6, Y: 0.5, Visibility: 1}
+	lying[24] = poseLandmark{X: 0.62, Y: 0.5, Visibility: 1}
+	evaluator := &restEvaluator{}
+	start := time.Now().UTC()
+	obs := observeRest(lying, 640, 360)
+	if !obs.Valid || !obs.Lying {
+		t.Fatalf("expected lying observation, got %+v", obs)
+	}
+	if feature := evaluator.Update(obs, start); feature.State != "active" || !strings.Contains(feature.Detail, "confirming rest") {
+		t.Fatalf("expected lying confirmation, got %+v", feature)
+	}
+	if feature := evaluator.Update(obs, start.Add(5*time.Second)); feature.State != "resting" || !strings.Contains(feature.Label, "lying") {
+		t.Fatalf("expected lying rest, got %+v", feature)
+	}
+
+	upright := make([]poseLandmark, 33)
+	for i := range upright {
+		upright[i] = poseLandmark{Visibility: 0}
+	}
+	upright[11] = poseLandmark{X: 0.45, Y: 0.25, Visibility: 1}
+	upright[12] = poseLandmark{X: 0.55, Y: 0.25, Visibility: 1}
+	upright[23] = poseLandmark{X: 0.46, Y: 0.5, Visibility: 1}
+	upright[24] = poseLandmark{X: 0.54, Y: 0.5, Visibility: 1}
+	uprightObs := observeRest(upright, 640, 360)
+	evaluator = &restEvaluator{}
+	start = time.Now().UTC()
+	evaluator.Update(uprightObs, start)
+	if feature := evaluator.Update(uprightObs, start.Add(61*time.Second)); feature.State != "resting" || !strings.Contains(feature.Detail, "Still for") {
+		t.Fatalf("expected still rest, got %+v", feature)
+	}
+
+	moved := upright
+	moved[11] = poseLandmark{X: 0.45, Y: 0.25, Visibility: 1}
+	moved[12] = poseLandmark{X: 0.55, Y: 0.25, Visibility: 1}
+	moved[23] = poseLandmark{X: 0.46, Y: 0.5, Visibility: 1}
+	moved[24] = poseLandmark{X: 0.54, Y: 0.5, Visibility: 1}
+	evaluator = &restEvaluator{}
+	evaluator.Update(uprightObs, start)
+	moved[11].X = 0.6
+	moved[12].X = 0.7
+	moved[23].X = 0.61
+	moved[24].X = 0.69
+	movedObs := observeRest(moved, 640, 360)
+	if feature := evaluator.Update(movedObs, start.Add(time.Second)); feature.State != "active" || !strings.Contains(feature.Detail, "Movement detected") {
+		t.Fatalf("expected movement to keep active, got %+v", feature)
+	}
+}
+
+func TestPostureExtendedBaselineFeatures(t *testing.T) {
+	baseline := &postureBaseline{
+		ShoulderTiltDeg: 2,
+		TorsoLeanDeg:    3,
+		HeadTiltDeg:     1,
+		ShoulderMidY:    0.30,
+		ShoulderWidth:   0.20,
+		NeckGap:         -0.15,
+		LeanOffset:      0.00,
+		EarTiltDeg:      1,
+		CVADeg:          88,
+		HasHead:         true,
+		HasNeck:         true,
+		HasEars:         true,
+		Extended:        true,
+	}
+	upright := postureReading{
+		Valid: true, Confidence: 1,
+		ShoulderTiltDeg: 2, TorsoLeanDeg: 3, HeadTiltDeg: 1,
+		ShoulderMidY: 0.30, ShoulderWidth: 0.20,
+		NeckGap: -0.15, LeanOffset: 0.0,
+		EarTiltDeg: 1, CVADeg: 88,
+		HasHead: true, HasNeck: true, HasEars: true,
+	}
+	evaluator := newPostureEvaluator(baseline)
+	if feature := evaluator.Update(upright, time.Now()); feature.State != "good" {
+		t.Fatalf("expected extended baseline upright, got %+v", feature)
+	}
+	slumped := upright
+	slumped.ShoulderMidY = 0.36
+	slumped.ShoulderWidth = 0.10
+	slumped.NeckGap = -0.09
+	slumped.CVADeg = 80
+	evaluator.Reset()
+	feature := evaluator.Update(slumped, time.Now())
+	if feature.State != "slouching" || len(feature.Issues) == 0 {
+		t.Fatalf("expected extended posture issue, got %+v", feature)
+	}
+}
+
+func TestHandGestureMappingAndDebounce(t *testing.T) {
+	evaluator := &handGestureEvaluator{}
+	now := time.Now().UTC()
+	if feature := evaluator.Update(handGestureObservation{Name: "Thumb_Up", Score: 0.9, Handedness: "Right"}, now); feature.State != "none" {
+		t.Fatalf("expected first hand gesture sample debounced, got %+v", feature)
+	}
+	feature := evaluator.Update(handGestureObservation{Name: "Thumb_Up", Score: 0.9, Handedness: "Right"}, now.Add(300*time.Millisecond))
+	if feature.State != "hand_thumb_up" || feature.Label != "Thumbs up" || !strings.Contains(feature.Detail, "right hand") {
+		t.Fatalf("expected thumbs up, got %+v", feature)
+	}
+	evaluator.Update(handGestureObservation{}, now.Add(600*time.Millisecond))
+	feature = evaluator.Update(handGestureObservation{}, now.Add(900*time.Millisecond))
+	if feature.State != "none" {
+		t.Fatalf("expected hand gesture to clear, got %+v", feature)
+	}
+	if state, label := mapHandGesture("Victory"); state != "hand_victory" || label != "Victory" {
+		t.Fatalf("unexpected mapping: %s %s", state, label)
+	}
+}
+
+func TestHandCandidateVisibility(t *testing.T) {
+	landmarks := make([]poseLandmark, 33)
+	landmarks[23] = poseLandmark{Y: 0.7}
+	landmarks[24] = poseLandmark{Y: 0.7}
+	landmarks[15] = poseLandmark{Y: 0.4, Visibility: 0.8}
+	if !handCandidateVisible(landmarks) {
+		t.Fatal("expected raised hand candidate")
+	}
+	landmarks[15] = poseLandmark{Y: 0.9, Visibility: 0.8}
+	if handCandidateVisible(landmarks) {
+		t.Fatal("hand below hips should be ignored")
+	}
+}
+
+func TestRestAspectRatioDetectsLyingAlongCamera(t *testing.T) {
+	landmarks := make([]poseLandmark, 33)
+	for i := range landmarks {
+		landmarks[i] = poseLandmark{Visibility: 0}
+	}
+	landmarks[11] = poseLandmark{X: 0.3, Y: 0.4, Visibility: 1}
+	landmarks[12] = poseLandmark{X: 0.4, Y: 0.4, Visibility: 1}
+	landmarks[23] = poseLandmark{X: 0.35, Y: 0.5, Visibility: 1}
+	landmarks[24] = poseLandmark{X: 0.45, Y: 0.5, Visibility: 1}
+	landmarks[25] = poseLandmark{X: 0.2, Y: 0.45, Visibility: 1}
+	landmarks[26] = poseLandmark{X: 0.6, Y: 0.45, Visibility: 1}
+	landmarks[27] = poseLandmark{X: 0.1, Y: 0.5, Visibility: 1}
+	landmarks[28] = poseLandmark{X: 0.7, Y: 0.5, Visibility: 1}
+	obs := observeRest(landmarks, 640, 360)
+	if !obs.Valid || !obs.HasAspect || obs.AspectRatio <= 1.0 || !obs.Lying {
+		t.Fatalf("expected lying aspect-ratio cue, got %+v", obs)
+	}
+}
+
+func TestEvaluatorsResetAfterInvalidObservation(t *testing.T) {
+	posture := &postureEvaluator{}
+	posture.Update(postureReading{Valid: true, ShoulderTiltDeg: 0}, time.Now())
+	posture.Update(postureReading{Valid: false}, time.Now())
+	if len(posture.readings) != 0 {
+		t.Fatalf("expected posture readings reset after invalid sample, got %d", len(posture.readings))
+	}
+	rest := &restEvaluator{}
+	start := time.Now().UTC()
+	lying := restObservation{Valid: true, Lying: true, Width: 640, Height: 360}
+	rest.Update(lying, start)
+	rest.Update(restObservation{Valid: false}, start.Add(time.Second))
+	if rest.haveCenter || !rest.lyingSince.IsZero() || !rest.lastMoveAt.IsZero() {
+		t.Fatalf("expected rest evaluator reset after invalid sample, got %+v", rest)
+	}
+}
+
+func TestFormatDuration(t *testing.T) {
+	if got := formatDuration(65 * time.Second); got != "1m 5s" {
+		t.Fatalf("unexpected duration format: %q", got)
+	}
+	if got := formatDuration(2 * time.Hour); got != "2h 0m" {
+		t.Fatalf("unexpected hour format: %q", got)
+	}
+}
+
+func TestUpdateInsightSettingsPersists(t *testing.T) {
+	cfg := Config{
+		DetectorURL:             "http://127.0.0.1:1",
+		RestreamerURL:           "http://127.0.0.1:1",
+		MotionThreshold:         0.03,
+		MotionPixelDelta:        25,
+		MotionIntervalMs:        1000,
+		MotionCooldownSeconds:   10,
+		MotionWindowFrames:      4,
+		MotionBurstFrames:       3,
+		MotionBurstWindowMs:     3500,
+		EventPersonThreshold:    0.4,
+		OverlayPersonThreshold:  0.45,
+		DetectorClasses:         defaultDetectorClasses(),
+		EventRetentionHours:     72,
+		MotionMaxEvents:         200,
+		EventMaxMediaMB:         100,
+		EventMinFreeMB:          500,
+		EventCleanupIntervalMin: 10,
+		ExerciseFPS:             4,
+		ExerciseMaxSeconds:      600,
+		SettingsFile:            filepath.Join(t.TempDir(), "settings.json"),
+	}
+	app := newApp(cfg)
+	updated, err := app.updateInsightSettings(true, false, true, false)
+	if err != nil {
+		t.Fatalf("update insight settings: %v", err)
+	}
+	if !updated.InsightPresenceEnabled || updated.InsightPostureEnabled || !updated.InsightGestureEnabled || updated.InsightRestEnabled {
+		t.Fatalf("unexpected updated config: %+v", updated)
+	}
+	loaded, ok, err := loadSettingsFile(cfg.SettingsFile, settingsFromConfig(cfg))
+	if err != nil || !ok {
+		t.Fatalf("reload settings: ok=%v err=%v", ok, err)
+	}
+	if !loaded.InsightPresenceEnabled || loaded.InsightPostureEnabled || !loaded.InsightGestureEnabled || loaded.InsightRestEnabled {
+		t.Fatalf("insight toggles not persisted: %+v", loaded)
+	}
+	calibratedAt := time.Now().UTC()
+	if _, err := app.setPostureBaseline(&postureBaseline{
+		ShoulderTiltDeg: 8.5,
+		TorsoLeanDeg:    9.5,
+		HeadTiltDeg:     2,
+		HasHead:         true,
+		CalibratedAt:    &calibratedAt,
+	}); err != nil {
+		t.Fatalf("set posture baseline: %v", err)
+	}
+	reloaded, ok, err := loadSettingsFile(cfg.SettingsFile, settingsFromConfig(cfg))
+	if err != nil || !ok || reloaded.PostureBaseline == nil || reloaded.PostureBaseline.ShoulderTiltDeg != 8.5 {
+		t.Fatalf("posture baseline not persisted: ok=%v err=%v settings=%+v", ok, err, reloaded)
+	}
+}

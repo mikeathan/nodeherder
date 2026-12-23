@@ -1,0 +1,56 @@
+x-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "5m"
+    max-file: "2"
+
+services:
+  go2rtc:
+    image: alexxit/go2rtc:1.11.0
+    container_name: nodeherder-camera-lab-go2rtc
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      # Loopback only. The lab app proxies only the player assets/WebSocket.
+      - "127.0.0.1:${RESTREAMER_PORT:-1984}:1984"
+    volumes:
+      - ./go2rtc.yaml:/config/go2rtc.yaml:ro
+    environment:
+      CAMERA_HOST: ${CAMERA_HOST:-192.168.50.169}
+      CAMERA_RTSP_PORT: ${CAMERA_RTSP_PORT:-554}
+      # go2rtc reads ${CAMERA_USER}/${CAMERA_PASSWORD} from files in this
+      # directory instead of container environment variables.
+      CREDENTIALS_DIRECTORY: /run/secrets
+    secrets:
+      - CAMERA_USER
+      - CAMERA_PASSWORD
+
+  person-detector:
+    build:
+      context: ./person-detector
+    image: nodeherder-camera-lab-person-detector:local
+    container_name: nodeherder-camera-lab-person-detector
+    restart: unless-stopped
+    logging: *default-logging
+    ports:
+      # Loopback only; the lab app calls this after a motion event.
+      - "127.0.0.1:${DETECTOR_PORT:-8095}:8095"
+    environment:
+      HOME: /tmp
+      PERSON_THRESHOLD: ${PERSON_THRESHOLD:-0.45}
+      ORT_INTRA_OP_THREADS: ${ORT_INTRA_OP_THREADS:-2}
+      DETECTOR_CLASSES: ${DETECTOR_CLASSES:-person,cat,dog}
+      POSE_MIN_CONFIDENCE: ${POSE_MIN_CONFIDENCE:-0.5}
+      GESTURE_MIN_CONFIDENCE: ${GESTURE_MIN_CONFIDENCE:-0.5}
+      GESTURE_NUM_HANDS: ${GESTURE_NUM_HANDS:-1}
+      MAX_CONCURRENT_INFERENCE: ${MAX_CONCURRENT_INFERENCE:-2}
+    read_only: true
+    tmpfs:
+      - /tmp
+    mem_limit: 512m
+
+secrets:
+  CAMERA_USER:
+    environment: CAMERA_USER
+  CAMERA_PASSWORD:
+    environment: CAMERA_PASSWORD
