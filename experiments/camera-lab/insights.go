@@ -19,6 +19,7 @@ type insightFeature struct {
 	Enabled    bool       `json:"enabled"`
 	State      string     `json:"state"`
 	Label      string     `json:"label"`
+	Verdict    string     `json:"verdict,omitempty"` // upright or slouching, for posture
 	Detail     string     `json:"detail,omitempty"`
 	Issues     []string   `json:"issues,omitempty"`
 	Confidence float64    `json:"confidence,omitempty"`
@@ -27,23 +28,21 @@ type insightFeature struct {
 }
 
 type insightsStatus struct {
-	Running         bool             `json:"running"`
-	PoseActive      bool             `json:"poseActive"`
-	PoseError       string           `json:"poseError,omitempty"`
-	ImageWidth      int              `json:"imageWidth,omitempty"`
-	ImageHeight     int              `json:"imageHeight,omitempty"`
-	Landmarks       []poseLandmark   `json:"landmarks,omitempty"`
-	Presence        insightFeature   `json:"presence"`
-	Posture         insightFeature   `json:"posture"`
-	Gesture         insightFeature   `json:"gesture"`
-	HandGesture     insightFeature   `json:"handGesture"`
-	Rest            insightFeature   `json:"rest"`
-	Findings        []string         `json:"findings,omitempty"`
-	PostureBaseline *postureBaseline `json:"postureBaseline,omitempty"`
-	// What pressing the calibration button would save now.
-	BaselineReady    bool         `json:"baselineReady"`
-	BaselinePosition bodyPosition `json:"baselinePosition,omitempty"`
-	UpdatedAt        *time.Time   `json:"updatedAt,omitempty"`
+	Running         bool               `json:"running"`
+	PoseActive      bool               `json:"poseActive"`
+	PoseError       string             `json:"poseError,omitempty"`
+	ImageWidth      int                `json:"imageWidth,omitempty"`
+	ImageHeight     int                `json:"imageHeight,omitempty"`
+	Landmarks       []poseLandmark     `json:"landmarks,omitempty"`
+	Presence        insightFeature     `json:"presence"`
+	Posture         insightFeature     `json:"posture"`
+	Gesture         insightFeature     `json:"gesture"`
+	HandGesture     insightFeature     `json:"handGesture"`
+	Rest            insightFeature     `json:"rest"`
+	Findings        []string           `json:"findings,omitempty"`
+	PostureBaseline *postureBaseline   `json:"postureBaseline,omitempty"`
+	Calibration     *calibrationStatus `json:"calibration,omitempty"`
+	UpdatedAt       *time.Time         `json:"updatedAt,omitempty"`
 }
 
 type insightManager struct {
@@ -60,32 +59,36 @@ type insightManager struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 
-	updated             chan struct{} // closed and replaced on every change
-	waitingFor          string        // what startup still needs; empty once checks run
-	presence            insightFeature
-	posture             insightFeature
-	gesture             insightFeature
-	handGesture         insightFeature
-	rest                insightFeature
-	poseActive          bool
-	poseError           string
-	landmarks           []poseLandmark
-	imageW              int
-	imageH              int
-	updatedAt           time.Time
-	postureCandidate    postureBaseline
-	hasPostureCandidate bool
+	updated         chan struct{} // closed and replaced on every change
+	waitingFor      string        // what startup still needs; empty once checks run
+	presence        insightFeature
+	posture         insightFeature
+	gesture         insightFeature
+	handGesture     insightFeature
+	rest            insightFeature
+	poseActive      bool
+	poseError       string
+	landmarks       []poseLandmark
+	imageW          int
+	imageH          int
+	updatedAt       time.Time
+	calibration     postureCalibration
+	calibrationWait time.Duration
+	calibrationTime time.Duration
+	postureTrace    []string // what "Log it" shows
 }
 
 func newInsightManager(cfg Config, live *liveManager, pose *poseGateway, activity *sceneActivity, shared *sharedDetector) *insightManager {
 	return &insightManager{
-		cfg:      cfg,
-		live:     live,
-		pose:     pose,
-		activity: activity,
-		shared:   shared,
-		client:   &http.Client{Timeout: 8 * time.Second},
-		updated:  make(chan struct{}),
+		cfg:             cfg,
+		live:            live,
+		pose:            pose,
+		activity:        activity,
+		shared:          shared,
+		client:          &http.Client{Timeout: 8 * time.Second},
+		updated:         make(chan struct{}),
+		calibrationWait: 5 * time.Second,
+		calibrationTime: 3 * time.Second,
 	}
 }
 
@@ -149,6 +152,19 @@ func (m *insightManager) postureBaseline() *postureBaseline {
 	return m.cfg.PostureBaseline
 }
 
+// recentPostureTrace returns one line of measurements per second.
+func (m *insightManager) recentPostureTrace() []string {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return append([]string(nil), m.postureTrace...)
+}
+
+func (m *insightManager) setPostureTrace(trace []string) {
+	m.mu.Lock()
+	m.postureTrace = trace
+	m.mu.Unlock()
+}
+
 func (m *insightManager) stopRunLocked() {
 	m.mu.Lock()
 	cancel := m.cancel
@@ -188,7 +204,6 @@ func (m *insightManager) startRunLocked() {
 	m.landmarks = nil
 	m.imageW = 0
 	m.imageH = 0
-	m.hasPostureCandidate = false
 	m.waitingFor = ""
 	m.updatedAt = time.Now()
 	m.notifyLocked()
@@ -304,10 +319,7 @@ func (m *insightManager) Status() insightsStatus {
 	status.Rest = normalizeInsightFeature(m.rest, cfg.InsightRestEnabled, m.running, m.waitingFor)
 	status.Findings = m.findingsLocked(status, cfg)
 	status.PostureBaseline = copyPostureBaseline(cfg.PostureBaseline)
-	if m.running && cfg.InsightPostureEnabled {
-		status.BaselinePosition = m.postureCandidate.Position
-		status.BaselineReady = m.hasPostureCandidate && status.BaselinePosition != positionLying
-	}
+	status.Calibration = m.calibration.status(time.Now())
 	return status
 }
 
@@ -382,27 +394,6 @@ func (m *insightManager) setPoseFeatures(posture, gesture, rest insightFeature, 
 	m.updatedAt = now
 	m.notifyLocked()
 	m.mu.Unlock()
-}
-
-func (m *insightManager) setPostureCandidate(candidate postureBaseline) {
-	m.mu.Lock()
-	m.postureCandidate = candidate
-	m.hasPostureCandidate = true
-	m.mu.Unlock()
-}
-
-// clearPostureCandidate keeps the position, which names the save button.
-func (m *insightManager) clearPostureCandidate(position bodyPosition) {
-	m.mu.Lock()
-	m.postureCandidate = postureBaseline{Position: position}
-	m.hasPostureCandidate = false
-	m.mu.Unlock()
-}
-
-func (m *insightManager) PostureBaselineCandidate() (postureBaseline, bool) {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.postureCandidate, m.hasPostureCandidate
 }
 
 // runPresence checks once a second while something moves. In a still scene the
@@ -590,6 +581,7 @@ func (s *handStats) String() string {
 }
 
 const (
+	goodPostureDetail = "Matches the good posture you saved."
 	// positionConfirm keeps tracking glitches off the page. Posture angles are
 	// also averaged over postureWindow, so a glance aside is not slouching.
 	positionConfirm = time.Second
@@ -623,7 +615,7 @@ type featureHold struct {
 
 // apply returns the feature to show and whether its state just changed.
 func (h *featureHold) apply(next insightFeature, now time.Time, confirm time.Duration) (insightFeature, bool) {
-	key := func(f insightFeature) string { return f.State + "/" + f.Label }
+	key := func(f insightFeature) string { return f.State + "/" + f.Label + "/" + f.Verdict }
 	if h.shown.Label != "" && key(next) == key(h.shown) {
 		h.pending = ""
 		if now.Sub(h.shownAt) >= detailRefresh {
@@ -850,16 +842,11 @@ func insightPoseDemand(cfg Config) poseDemand {
 func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	samples, unsubscribe := m.pose.subscribe(insightPoseDemand(cfg))
 	defer unsubscribe()
-	postureEvaluator := newPostureEvaluator(cfg.PostureBaseline)
+	posture := newPostureSession()
 	gestureEvaluator := &gestureEvaluator{}
 	restEvaluator := &restEvaluator{}
-	var postureHold, gestureHold, restHold featureHold
+	var gestureHold, restHold featureHold
 	lastPoseAt := time.Now() // the first poses get the same grace
-	m.clearPostureCandidate(positionUnclear)
-	position := &positionTracker{}
-	var slouchingSince time.Time
-	shownPosture := ""
-	facing := &facingTracker{}
 	for {
 		select {
 		case <-ctx.Done():
@@ -875,10 +862,9 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			now = now.UTC()
 			if sample.Err != nil {
 				errText := redactSecrets(sample.Err.Error())
-				postureEvaluator.Reset()
+				posture.evaluator.Reset()
 				gestureEvaluator.Reset()
 				restEvaluator.Reset()
-				m.clearPostureCandidate(positionUnclear)
 				m.setPoseFeatures(
 					poseUnavailableFeature(now, errText),
 					poseUnavailableFeature(now, errText),
@@ -892,12 +878,9 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 				if now.Sub(lastPoseAt) < poseLossGrace {
 					continue
 				}
-				postureEvaluator.Reset()
 				gestureEvaluator.Reset()
 				restFeature := restEvaluator.Update(restObservation{}, now)
-				m.clearPostureCandidate(positionUnclear)
-				position, facing = &positionTracker{}, &facingTracker{}
-				postureFeature, _ := postureHold.apply(poseLostFeature(now, "Pose lost — keep your upper body visible in frame."), now, positionConfirm)
+				postureFeature := posture.lost(now, lastPoseAt)
 				gestureFeature, _ := gestureHold.apply(insightFeature{Enabled: true, State: "none", Label: "No pose", Detail: "Pose lost — raise a hand in front of the camera.", UpdatedAt: timestampPtr(now)}, now, gestureLinger)
 				restFeature, _ = restHold.apply(restFeature, now, positionConfirm)
 				m.setPoseFeatures(
@@ -909,45 +892,13 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			lastPoseAt = now
 			var postureFeature, gestureFeature, restFeature insightFeature
 			var changed bool
-			shape := measureBody(result.Landmarks, result.ImageWidth, result.ImageHeight)
-			positionChanged := position.update(shape, now)
-			if positionChanged {
-				// Angles averaged while getting up or sitting down mean nothing.
-				postureEvaluator.Reset()
-				slouchingSince = time.Time{}
-				shownPosture = ""
-			}
-			facing.update(result.Landmarks, now)
+			update := posture.update(result.Landmarks, result.ImageWidth, result.ImageHeight, m.postureBaseline(), m.takeDeclared(), now)
+			m.setPostureTrace(posture.trace)
+			m.recordCalibration(update.reading, posture.view.current)
 			if cfg.InsightPostureEnabled {
-				reading := measurePosture(result.Landmarks, result.ImageWidth, result.ImageHeight)
-				saved := m.postureBaseline()
-				baseline := baselineFor(saved, position.current, facing.degrees(), reading.viewRatio())
-				postureEvaluator.baseline = baseline
-				posture := postureEvaluator.Update(reading, now)
-				if posture.State != "slouching" {
-					slouchingSince = time.Time{}
-				} else if slouchingSince.IsZero() {
-					slouchingSince = now
-				}
-				if posture.State == "slouching" && shownPosture != "slouching" && now.Sub(slouchingSince) < slouchConfirm {
-					posture.State, posture.Issues = "good", nil
-				}
-				confirm := positionConfirm
-				if positionChanged {
-					confirm = 0 // the tracker has confirmed it already
-				}
-				postureFeature, changed = postureHold.apply(describePosition(position.current, posture, baseline, saved != nil), now, confirm)
-				shownPosture = postureFeature.State
-				if changed {
-					log.Printf("insights: posture %s (%s) facing=%.0f° %s %s compared with %s", postureFeature.Label, postureFeature.Detail, facing.degrees(), shape, reading, baseline)
-				}
-				candidate, ok := postureEvaluator.Baseline()
-				if ok && reading.Valid && facing.steady(now) {
-					candidate.Position = position.current
-					candidate.FacingDeg, candidate.HasFacing = round1(facing.degrees()), true
-					m.setPostureCandidate(candidate)
-				} else {
-					m.clearPostureCandidate(position.current)
+				postureFeature = update.feature
+				if update.changed {
+					log.Printf("insights: posture %s", posture.describe(update))
 				}
 			}
 			if cfg.InsightGestureEnabled {
@@ -958,10 +909,10 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 				}
 			}
 			if cfg.InsightRestEnabled {
-				observation := observeRest(result.Landmarks, result.ImageWidth, result.ImageHeight, position.current)
+				observation := observeRest(result.Landmarks, result.ImageWidth, result.ImageHeight, posture.position.current)
 				restFeature, changed = restHold.apply(restEvaluator.Update(observation, now), now, positionConfirm)
 				if changed {
-					log.Printf("insights: rest %s (%s) %s", restFeature.State, restFeature.Label, shape)
+					log.Printf("insights: rest %s (%s) %s", restFeature.State, restFeature.Label, update.shape)
 				}
 			}
 			m.setPoseFeatures(postureFeature, gestureFeature, restFeature, result.Landmarks, result.ImageWidth, result.ImageHeight, "", true)
@@ -1157,19 +1108,17 @@ type postureBaseline struct {
 	HasNeck         bool    `json:"hasNeck,omitempty"`
 	HasEars         bool    `json:"hasEars,omitempty"`
 	Extended        bool    `json:"extended,omitempty"`
-	// Position in which the baseline was taken; empty when it was unclear.
-	Position  bodyPosition `json:"position,omitempty"`
-	FacingDeg float64      `json:"facingDeg,omitempty"`
-	HasFacing bool         `json:"hasFacing,omitempty"`
-	// Others are the baselines for other positions and directions.
+	// Position is what the user said when saving.
+	Position bodyPosition `json:"position,omitempty"`
+	View     bodyView     `json:"view,omitempty"` // empty in postures saved by earlier versions
+	// Others are the baselines for other positions and views.
 	Others       []postureBaseline `json:"others,omitempty"`
 	CalibratedAt *time.Time        `json:"calibratedAt,omitempty"`
 }
 
 const (
-	// Windows are times, not sample counts, because the pose rate varies.
-	postureWindow         = 2 * time.Second
-	postureBaselineWindow = 3 * time.Second
+	// A time, not a sample count, because the pose rate varies.
+	postureWindow = 2 * time.Second
 )
 
 // recentReadings drops readings older than window, reusing the slice.
@@ -1183,17 +1132,16 @@ func recentReadings(readings []postureReading, now time.Time, window time.Durati
 	return kept
 }
 
-func (r postureReading) viewRatio() float64 {
-	if r.HipsHidden {
-		return 0
-	}
-	return viewRatio(r.ShoulderWidth, r.TorsoLength)
+type postureDeviation struct{ shoulder, torso, head, cva float64 }
+
+func (d postureDeviation) String() string {
+	return fmt.Sprintf("shoulder=%+.0f° torso=%+.0f° head=%+.0f° neck=%+.0f°", d.shoulder, d.torso, d.head, d.cva)
 }
 
 type postureEvaluator struct {
-	baseline        *postureBaseline
-	readings        []postureReading
-	baselineHistory []postureReading
+	baseline  *postureBaseline
+	readings  []postureReading
+	deviation postureDeviation // from the baseline, for the logs
 }
 
 func newPostureEvaluator(baseline *postureBaseline) *postureEvaluator {
@@ -1206,87 +1154,6 @@ func newPostureEvaluator(baseline *postureBaseline) *postureEvaluator {
 
 func (p *postureEvaluator) Reset() {
 	p.readings = p.readings[:0]
-	p.baselineHistory = p.baselineHistory[:0]
-}
-
-func steadyReadings(samples []postureReading) bool {
-	if len(samples) < 2 || samples[len(samples)-1].At.Sub(samples[0].At) < steadyTime {
-		return false
-	}
-	var count, sum, squares float64
-	for _, reading := range samples {
-		if !reading.HipsHidden {
-			count++
-			sum += reading.TorsoLeanDeg
-			squares += reading.TorsoLeanDeg * reading.TorsoLeanDeg
-		}
-	}
-	if count == 0 {
-		return true
-	}
-	mean := sum / count
-	const maxSpread = 6.0 // degrees, standard deviation
-	return squares/count-mean*mean <= maxSpread*maxSpread
-}
-
-// Baseline returns the signed average of recent readings, used to capture the
-// user's upright reference pose. It averages postureBaselineWindow of samples and
-// refuses while the person moves, which would save a meaningless average.
-func (p *postureEvaluator) Baseline() (postureBaseline, bool) {
-	samples := p.baselineHistory
-	if !steadyReadings(samples) {
-		return postureBaseline{}, false
-	}
-	var shoulder, torso, head, shoulderY, shoulderWidth, torsoLength, neckGap, leanOffset, earTilt, cva float64
-	headCount, neckCount, earCount, torsoCount := 0, 0, 0, 0
-	for _, reading := range samples {
-		shoulder += reading.ShoulderTiltDeg
-		shoulderY += reading.ShoulderMidY
-		shoulderWidth += reading.ShoulderWidth
-		if !reading.HipsHidden {
-			torso += reading.TorsoLeanDeg
-			torsoLength += reading.TorsoLength
-			torsoCount++
-		}
-		if reading.HasHead {
-			head += reading.HeadTiltDeg
-			headCount++
-		}
-		if reading.HasNeck {
-			neckGap += reading.NeckGap
-			leanOffset += reading.LeanOffset
-			neckCount++
-		}
-		if reading.HasEars {
-			earTilt += reading.EarTiltDeg
-			cva += reading.CVADeg
-			earCount++
-		}
-	}
-	count := float64(len(samples))
-	baseline := postureBaseline{
-		ShoulderTiltDeg: round1(shoulder / count),
-		TorsoLeanDeg:    round1(torso / float64(max(1, torsoCount))),
-		ShoulderMidY:    round3(shoulderY / count),
-		ShoulderWidth:   round3(shoulderWidth / count),
-		TorsoLength:     round3(torsoLength / float64(max(1, torsoCount))),
-		HasHead:         headCount > 0,
-		HasNeck:         neckCount > 0,
-		HasEars:         earCount > 0,
-		Extended:        true,
-	}
-	if headCount > 0 {
-		baseline.HeadTiltDeg = round1(head / float64(headCount))
-	}
-	if neckCount > 0 {
-		baseline.NeckGap = round3(neckGap / float64(neckCount))
-		baseline.LeanOffset = round3(leanOffset / float64(neckCount))
-	}
-	if earCount > 0 {
-		baseline.EarTiltDeg = round1(earTilt / float64(earCount))
-		baseline.CVADeg = round1(cva / float64(earCount))
-	}
-	return baseline, true
 }
 
 func measurePosture(landmarks []poseLandmark, width, height int) postureReading {
@@ -1374,7 +1241,6 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 	}
 	reading.At = now
 	p.readings = append(recentReadings(p.readings, now, postureWindow), reading)
-	p.baselineHistory = append(recentReadings(p.baselineHistory, now, postureBaselineWindow), reading)
 	var shoulderTilt, torsoLean, headTilt, shoulderWidth, torsoLength, confidence float64
 	var neckGap, leanOffset, earTilt, cva float64
 	headCount, neckCount, earCount, frontCount, torsoCount := 0, 0, 0, 0, 0
@@ -1438,6 +1304,10 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 		} else {
 			shoulderThreshold, torsoThreshold, headThreshold = 7.0, 8.0, 12.0
 		}
+	}
+	p.deviation = postureDeviation{shoulderTilt, torsoLean, headTilt, 0}
+	if p.baseline != nil && hasEars {
+		p.deviation.cva = cva - p.baseline.CVADeg
 	}
 	type postureIssue struct {
 		score float64
@@ -1524,7 +1394,7 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 	}
 	detail := "Posture looks balanced — shoulders level, torso upright, head centered."
 	if p.baseline != nil {
-		detail = "Upright — matches your saved good posture."
+		detail = goodPostureDetail
 	}
 	return insightFeature{
 		Enabled:    true,
@@ -1900,7 +1770,10 @@ func (a *App) handleInsightsStream(w http.ResponseWriter, r *http.Request) {
 	for {
 		updated := a.insights.updates()
 		status := a.insights.Status()
-		states := strings.Join([]string{status.Presence.Label, status.Posture.Label, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label}, "/")
+		states := strings.Join([]string{status.Presence.Label, status.Posture.Label, status.Posture.Verdict, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label}, "/")
+		if status.Calibration != nil {
+			states += "/" + status.Calibration.State
+		}
 		if due || states != lastStates {
 			lastStates = states
 			data, err := json.Marshal(status)
@@ -1959,9 +1832,12 @@ func (a *App) handleInsightsFeedback(w http.ResponseWriter, r *http.Request) {
 		lm := status.Landmarks[index]
 		fmt.Fprintf(&joints, " %d:%.3f,%.3f,%.3f,%.2f", index, lm.X, lm.Y, lm.Z, lm.Visibility)
 	}
-	log.Printf("feedback: actual=%q shown posture=%q gesture=%q hand=%q rest=%q %s joints(x,y,z,visible)%s",
-		request.Actual, status.Posture.Label, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label,
+	log.Printf("feedback: actual=%q shown posture=%q verdict=%q gesture=%q hand=%q rest=%q %s joints(x,y,z,visible)%s",
+		request.Actual, status.Posture.Label, status.Posture.Verdict, status.Gesture.Label, status.HandGesture.Label, status.Rest.Label,
 		measureBody(status.Landmarks, status.ImageWidth, status.ImageHeight), joints.String())
+	for _, line := range a.insights.recentPostureTrace() {
+		log.Printf("feedback: before %s", line)
+	}
 	writeJSON(w, http.StatusOK, map[string]string{"status": "logged"})
 }
 
@@ -1986,48 +1862,5 @@ func (a *App) handleInsightsSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("insights: settings updated presence=%v posture=%v gesture=%v rest=%v",
 		updated.InsightPresenceEnabled, updated.InsightPostureEnabled, updated.InsightGestureEnabled, updated.InsightRestEnabled)
-	writeJSON(w, http.StatusOK, a.insights.Status())
-}
-
-// handleInsightsCalibrateReset forgets all saved good postures.
-func (a *App) handleInsightsCalibrateReset(w http.ResponseWriter, r *http.Request) {
-	if !requireMutation(w, r) {
-		return
-	}
-	if _, err := a.setPostureBaseline(nil); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	log.Printf("insights: saved good postures cleared")
-	writeJSON(w, http.StatusOK, a.insights.Status())
-}
-
-func (a *App) handleInsightsCalibrate(w http.ResponseWriter, r *http.Request) {
-	if !requireMutation(w, r) {
-		return
-	}
-	cfg := a.configSnapshot()
-	if !cfg.InsightPostureEnabled {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "enable posture insight first"})
-		return
-	}
-	candidate, ok := a.insights.PostureBaselineCandidate()
-	if !ok {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "hold still for 3 seconds with shoulders and hips in view, then try again"})
-		return
-	}
-	if candidate.Position == positionLying {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sit or stand up straight first"})
-		return
-	}
-	now := time.Now().UTC()
-	candidate.CalibratedAt = &now
-	updated, err := a.setPostureBaseline(addBaseline(cfg.PostureBaseline, candidate))
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
-		return
-	}
-	log.Printf("insights: posture baseline set position=%q facing=%.0f° shoulder=%.1f torso=%.1f head=%.1f saved=%d",
-		candidate.Position, candidate.FacingDeg, candidate.ShoulderTiltDeg, candidate.TorsoLeanDeg, candidate.HeadTiltDeg, 1+len(updated.PostureBaseline.Others))
 	writeJSON(w, http.StatusOK, a.insights.Status())
 }

@@ -89,7 +89,7 @@ func TestPostureBaselineCompensatesCameraAngle(t *testing.T) {
 	baseline := &postureBaseline{ShoulderTiltDeg: 9, TorsoLeanDeg: 11, HeadTiltDeg: 5, HasHead: true}
 	evaluator := newPostureEvaluator(baseline)
 	upright := postureReading{Valid: true, Confidence: 1, ShoulderTiltDeg: 9, TorsoLeanDeg: 11, HeadTiltDeg: 5, HasHead: true}
-	if feature := evaluator.Update(upright, time.Now()); feature.State != "good" || !strings.Contains(feature.Detail, "saved good posture") {
+	if feature := evaluator.Update(upright, time.Now()); feature.State != "good" || !strings.Contains(feature.Detail, "good posture you saved") {
 		t.Fatalf("expected calibrated upright posture to be good, got %+v", feature)
 	}
 	slouched := upright
@@ -98,21 +98,6 @@ func TestPostureBaselineCompensatesCameraAngle(t *testing.T) {
 	feature := evaluator.Update(slouched, time.Now())
 	if feature.State != "slouching" || !strings.Contains(feature.Detail, "Torso leans right") {
 		t.Fatalf("expected torso deviation from baseline, got %+v", feature)
-	}
-	if _, ok := evaluator.Baseline(); ok {
-		t.Fatal("one reading must not become a baseline")
-	}
-	later := time.Now().Add(2 * time.Second)
-	evaluator.Update(slouched, later)
-	candidate, ok := evaluator.Baseline()
-	if !ok || candidate.TorsoLeanDeg < 19 || candidate.TorsoLeanDeg > 21 {
-		t.Fatalf("unexpected baseline candidate: ok=%v candidate=%+v", ok, candidate)
-	}
-	moving := slouched
-	moving.TorsoLeanDeg = -40
-	evaluator.Update(moving, later.Add(500*time.Millisecond))
-	if _, ok := evaluator.Baseline(); ok {
-		t.Fatal("a moving person must not become a baseline")
 	}
 }
 
@@ -445,13 +430,11 @@ func TestUpdateInsightSettingsPersists(t *testing.T) {
 }
 
 func TestPostureIgnoresDistanceChange(t *testing.T) {
-	evaluator := newPostureEvaluator(nil)
 	now := time.Now()
-	evaluator.Update(measurePosture(postureLandmarks(), 640, 360), now)
-	evaluator.Update(measurePosture(postureLandmarks(), 640, 360), now.Add(2*time.Second))
-	baseline, ok := evaluator.Baseline()
-	if !ok {
-		t.Fatal("no baseline")
+	sample := calibrationSample{measurePosture(postureLandmarks(), 640, 360), viewFront}
+	baseline, err := baselineFrom(positionSitting, []calibrationSample{sample, sample, sample})
+	if err != nil {
+		t.Fatal(err)
 	}
 	calibrated := newPostureEvaluator(&baseline)
 
@@ -637,24 +620,6 @@ func TestPresenceCheckInterval(t *testing.T) {
 	for _, test := range tests {
 		if got := test.evaluator.checkInterval(test.quiet); got != test.want {
 			t.Errorf("%s: got %s want %s", test.name, got, test.want)
-		}
-	}
-}
-
-func TestStatusNamesPositionToCalibrate(t *testing.T) {
-	app := newApp(Config{InsightPostureEnabled: true})
-	app.insights.running = true
-	if app.insights.Status().BaselineReady {
-		t.Fatal("nothing measured yet")
-	}
-	for _, test := range []struct {
-		position bodyPosition
-		ready    bool
-	}{{positionSitting, true}, {positionStanding, true}, {positionLying, false}} {
-		app.insights.setPostureCandidate(postureBaseline{Position: test.position})
-		status := app.insights.Status()
-		if status.BaselineReady != test.ready || status.BaselinePosition != test.position {
-			t.Errorf("%s: ready=%v position=%q", test.position, status.BaselineReady, status.BaselinePosition)
 		}
 	}
 }

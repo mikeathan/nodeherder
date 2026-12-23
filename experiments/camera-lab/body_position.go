@@ -28,15 +28,24 @@ type bodyShape struct {
 	TorsoTilt float64 // from the vertical of the picture, including depth
 	HeadTilt  float64 // same, from the shoulders to the ears
 	ThighDrop float64 // how far the knees are below the hips, in torso lengths
+	// Shoulder height and torso length in pixels, as seen in the picture.
+	ShoulderY float64
+	Torso     float64
+	// Across is how far the left shoulder is right of the right one, in torso
+	// lengths: about 0.7 facing the camera, -0.6 from behind, near 0 sideways.
+	Across float64
+	// Nose is how far the nose is right of the ears, in torso lengths.
+	Nose      float64
 	HasTorso  bool
+	TorsoFlat bool // wider than tall in the picture
 	HasHead   bool
 	HasThighs bool
 	HasKnees  bool
 }
 
 func (b bodyShape) String() string {
-	return fmt.Sprintf("hip=%.0f° knee=%.0f° torsoTilt=%.0f° headTilt=%.0f° thighDrop=%.2f sees=%s",
-		b.HipDeg, b.KneeDeg, b.TorsoTilt, b.HeadTilt, b.ThighDrop, b.visibleParts())
+	return fmt.Sprintf("hip=%.0f° knee=%.0f° torsoTilt=%.0f° headTilt=%.0f° thighDrop=%.2f shoulderY=%.0f torso=%.0f across=%.2f sees=%s",
+		b.HipDeg, b.KneeDeg, b.TorsoTilt, b.HeadTilt, b.ThighDrop, b.ShoulderY, b.Torso, b.Across, b.visibleParts())
 }
 
 func (b bodyShape) visibleParts() string {
@@ -96,6 +105,13 @@ func measureBody(landmarks []poseLandmark, width, height int) bodyShape {
 	torso := shoulders.minus(hips)
 	shape.HasTorso = true
 	shape.TorsoTilt = angleBetween(torso, up)
+	shape.ShoulderY = shoulders.y
+	shape.Torso = max(1, math.Hypot(torso.x, torso.y))
+	shape.TorsoFlat = math.Abs(torso.x) > math.Abs(torso.y)
+	shape.Across = (at(11).x - at(12).x) / shape.Torso
+	if shape.HasHead && seen(0) {
+		shape.Nose = (at(0).x - middle(7, 8).x) / shape.Torso
+	}
 
 	// Average the legs that are visible; from the side one hides the other.
 	var hipSum, kneeSum, dropSum float64
@@ -126,238 +142,262 @@ func measureBody(landmarks []poseLandmark, width, height int) bodyShape {
 	return shape
 }
 
-// position returns positionUnclear between clear cases, so that callers can
-// keep the last answer instead of flipping.
+// position judges a single frame from the legs. It returns positionUnclear when
+// they are hidden or in between; positionTracker combines frames.
+//
+// The knee angle is deliberately not used: at the edge of the picture the ankle
+// depth is noise, and people standing straight were measured at 110°.
 func (b bodyShape) position() bodyPosition {
 	if !b.HasTorso {
 		return positionUnclear
 	}
-	// Leaning back in a chair tilts the torso as well, but bends the hips.
-	stretched := !b.HasThighs || b.HipDeg >= 140
-	headDown := !b.HasHead || b.HeadTilt >= 50
-	if b.TorsoTilt >= 55 && stretched && headDown {
-		return positionLying
-	}
 	if !b.HasThighs {
+		// A high camera tilts everyone by up to 60° in depth, so without legs only
+		// a torso that is flat in the picture counts as lying.
+		if b.TorsoFlat && (!b.HasHead || b.HeadTilt >= 50) {
+			return positionLying
+		}
 		return positionUnclear
 	}
-	// Seen from a high camera the thighs look short: standing people measured a
-	// drop of 0.47-0.59 with hips at 135-175°, seated people 0.2-0.44 at 55-105°.
+	headDown := !b.HasHead || b.HeadTilt >= 50
 	switch {
-	case b.HipDeg <= 125, b.ThighDrop < 0.36:
+	case b.TorsoTilt >= 55 && b.HipDeg >= 140 && b.ThighDrop < 0.36 && headDown:
+		return positionLying
+	case b.ThighDrop < 0.36, b.HipDeg <= 120:
 		return positionSitting
-	case b.HipDeg >= 130 && b.ThighDrop > 0.42 && (!b.HasKnees || b.KneeDeg >= 135):
+	case b.HipDeg >= 128:
 		return positionStanding
 	}
 	return positionUnclear
 }
 
-const goodPostureDetail = "Good posture — matches the one you saved."
-
-// positionTracker changes position only after several frames agree; single
-// frames, above all the first ones, can be badly wrong.
-type positionTracker struct {
-	current bodyPosition
-	next    bodyPosition
-	since   time.Time
-	seenAt  time.Time
-}
-
 const (
-	positionAgree = 700 * time.Millisecond
-	// lyingAgree is longer: someone leaning back briefly looks stretched out.
-	lyingAgree = 3 * time.Second
-	// positionMemory bridges legs that are briefly hidden.
-	positionMemory = 5 * time.Second
+	// positionSettle and lyingSettle are the time constants of the evidence. A
+	// change takes about 1 s, lying down about 3 s.
+	positionSettle = 700 * time.Millisecond
+	lyingSettle    = 2200 * time.Millisecond
+	// maxEvidenceStep limits how much a single frame counts after a gap.
+	maxEvidenceStep = 500 * time.Millisecond
+	positionEnter   = 0.45
+	lyingEnter      = 0.75
 )
 
+// positionTracker collects evidence over time, like the smoothing of ML Kit's
+// pose classifier: contradicting frames weigh against each other and unclear
+// ones add nothing. The position is kept while the legs are hidden, which is
+// normal for someone sitting near the lower edge of the picture.
+type positionTracker struct {
+	current bodyPosition
+	upright float64 // -1 sitting to 1 standing
+	lying   float64 // 0 to 1
+	at      time.Time
+	// How the current position looks, to notice a change without legs.
+	shoulderY float64
+	torso     float64
+}
+
+func smoothing(elapsed, settle time.Duration) float64 {
+	return 1 - math.Exp(-float64(elapsed)/float64(settle))
+}
+
 // update reports whether the position changed.
-func (p *positionTracker) update(shape bodyShape, now time.Time) bool {
-	seen := shape.position()
+func (p *positionTracker) update(shape bodyShape, saved *postureBaseline, width, height int, now time.Time) bool {
+	elapsed := maxEvidenceStep
+	if !p.at.IsZero() {
+		elapsed = max(0, min(maxEvidenceStep, now.Sub(p.at)))
+	}
+	p.at = now
+	if !shape.HasTorso {
+		return false
+	}
+	seen := saved.lookalike(shape, width, height)
 	if seen == positionUnclear {
-		p.next = positionUnclear
-		if !shape.HasThighs && p.current != positionUnclear && now.Sub(p.seenAt) > positionMemory {
-			p.current = positionUnclear
-			return true
+		seen = shape.position()
+	}
+	if seen == positionUnclear && !shape.HasThighs {
+		seen = p.changeWithoutLegs(shape)
+	}
+	if seen == positionUnclear {
+		p.remember(shape, smoothing(elapsed, 10*time.Second))
+		return false
+	}
+	target := map[bodyPosition]float64{positionSitting: -1, positionStanding: 1}[seen]
+	if seen == positionLying {
+		p.lying += smoothing(elapsed, lyingSettle) * (1 - p.lying)
+	} else {
+		p.lying -= smoothing(elapsed, lyingSettle) * p.lying
+		p.upright += smoothing(elapsed, positionSettle) * (target - p.upright)
+	}
+	next := p.current
+	switch {
+	case p.lying >= lyingEnter:
+		next, p.upright = positionLying, 0
+	case p.upright >= positionEnter:
+		next = positionStanding
+	case p.upright <= -positionEnter:
+		next = positionSitting
+	}
+	if next == p.current {
+		if seen == p.current {
+			p.remember(shape, smoothing(elapsed, 2*time.Second))
 		}
 		return false
 	}
-	if seen == p.current {
-		p.next, p.seenAt = positionUnclear, now
-		return false
-	}
-	if seen != p.next {
-		p.next, p.since = seen, now
-	}
-	agree := positionAgree
-	if seen == positionLying {
-		agree = lyingAgree
-	}
-	if now.Sub(p.since) < agree {
-		return false
-	}
-	p.current, p.next, p.seenAt = seen, positionUnclear, now
+	p.current = next
+	p.remember(shape, 1)
 	return true
 }
 
-// describePosition combines the position with the posture check. baseline is the
-// one for this position and direction. Without it there is nothing valid to
-// compare with: the camera angle alone makes an upright person look tilted.
-func describePosition(position bodyPosition, posture insightFeature, baseline *postureBaseline, calibrated bool) insightFeature {
-	name := map[bodyPosition]string{
-		positionSitting: "Sitting", positionStanding: "Standing", positionLying: "Lying down",
-	}[position]
+// declare sets the position the user has just confirmed.
+func (p *positionTracker) declare(position bodyPosition, shape bodyShape) {
+	p.current, p.lying, p.upright = position, 0, 1
+	if position == positionSitting {
+		p.upright = -1
+	}
+	p.remember(shape, 1)
+}
+
+func (p *positionTracker) remember(shape bodyShape, weight float64) {
+	if p.torso == 0 {
+		weight = 1
+	}
+	p.shoulderY += weight * (shape.ShoulderY - p.shoulderY)
+	p.torso += weight * (shape.Torso - p.torso)
+}
+
+// changeWithoutLegs notices getting up or sitting down by the upper body alone.
+// Seen from above, a standing torso looks longer. Shoulder height and length must
+// both change: walking nearer or rolling the chair changes them differently.
+func (p *positionTracker) changeWithoutLegs(shape bodyShape) bodyPosition {
+	if p.torso == 0 {
+		return positionUnclear
+	}
+	longer := shape.Torso / p.torso
+	switch {
+	case p.current == positionSitting && longer >= 1.25 && p.shoulderY-shape.ShoulderY >= 0.5*p.torso:
+		return positionStanding
+	case p.current == positionStanding && longer <= 0.8 && shape.ShoulderY-p.shoulderY >= 0.5*p.torso:
+		return positionSitting
+	}
+	return positionUnclear
+}
+
+// lookalike returns the position of the saved postures that look like this one,
+// or positionUnclear when none or both positions do. What the user has shown
+// counts more than general rules, and works when the legs are hidden.
+func (b *postureBaseline) lookalike(shape bodyShape, width, height int) bodyPosition {
+	found := positionUnclear
+	for _, saved := range b.usable() {
+		torso := saved.TorsoLength * float64(width)
+		if torso <= 0 || math.Abs(shape.Torso/torso-1) > 0.15 ||
+			math.Abs(shape.ShoulderY-saved.ShoulderMidY*float64(height)) > 0.35*torso {
+			continue
+		}
+		if found != positionUnclear && found != saved.Position {
+			return positionUnclear
+		}
+		found = saved.Position
+	}
+	return found
+}
+
+// bodyView is the side of the person that the camera sees.
+type bodyView string
+
+const (
+	viewFront bodyView = "front"
+	viewBack  bodyView = "back"
+	viewLeft  bodyView = "facing left"
+	viewRight bodyView = "facing right"
+)
+
+// words names the view for the page.
+func (v bodyView) words() string {
+	switch v {
+	case viewFront:
+		return "facing the camera"
+	case viewBack:
+		return "back to the camera"
+	}
+	return string(v)
+}
+
+// viewTracker uses the picture only. The estimated depth put the same front view
+// anywhere between 2° and 57°, and a side view at 40° as well.
+type viewTracker struct {
+	current bodyView
+	across  float64
+	nose    float64
+	at      time.Time
+}
+
+// update reports whether the view changed.
+func (v *viewTracker) update(shape bodyShape, now time.Time) bool {
+	if !shape.HasTorso {
+		return false
+	}
+	weight := 1.0
+	if !v.at.IsZero() {
+		weight = smoothing(max(0, min(maxEvidenceStep, now.Sub(v.at))), 500*time.Millisecond)
+	}
+	v.at = now
+	v.across += weight * (shape.Across - v.across)
+	v.nose += weight * (shape.Nose - v.nose)
+
+	// Different limits for entering and leaving keep it from flipping.
+	sideways := v.current == viewLeft || v.current == viewRight
+	limit := 0.4
+	if sideways {
+		limit = 0.5
+	}
+	next := v.current
+	switch {
+	case v.across >= limit:
+		next = viewFront
+	case v.across <= -limit:
+		next = viewBack
+	case v.nose < -0.05 || !sideways && v.nose < 0:
+		next = viewLeft
+	case v.nose > 0.05 || !sideways:
+		next = viewRight
+	}
+	changed := next != v.current
+	v.current = next
+	return changed
+}
+
+// describePosition combines the position with the posture check. The label names
+// only the position and stays put; the verdict says upright or slouching.
+// baseline is the one saved for this position and view. Without it there is
+// nothing valid to compare with: the camera angle alone makes an upright person
+// look tilted.
+func describePosition(position bodyPosition, view bodyView, posture insightFeature, baseline *postureBaseline) insightFeature {
 	if posture.State == "unknown" {
 		return posture
 	}
-	plain := posture
-	plain.Issues = nil
-	plain.State, plain.Label = string(position), name
-	if name == "" {
-		plain.State, plain.Label = "visible", "In view"
-	}
-	switch {
-	case position == positionLying:
-		plain.Detail = "Posture is not checked while lying down."
-	case baseline == nil && name == "":
-		plain.Detail = "Checking whether you are sitting or standing — keep your hips and knees in view."
-	case baseline == nil && calibrated:
-		plain.Detail = "Not saved for this direction yet. Straighten your back and press the Save button below."
-	case baseline == nil:
-		plain.Detail = "To check for slouching, straighten your back and press the Save button below."
-	case posture.State == "slouching":
-		if name != "" {
-			posture.Label = name + ", slouching"
-		}
-		return posture
-	default:
-		// The label stays the same, so saving a posture does not seem to change it.
-		plain.State, plain.Detail = "good", goodPostureDetail
-	}
-	return plain
-}
-
-const (
-	// baselineReach is how far someone may turn before a baseline stops fitting.
-	baselineReach     = 45.0
-	maxOtherBaselines = 7
-	steadyTime        = 1500 * time.Millisecond
-)
-
-// facingTracker averages the direction the chest points to; a single depth
-// estimate is too noisy.
-type facingTracker struct {
-	x, z    float64
-	anchor  float64
-	movedAt time.Time
-}
-
-func (f *facingTracker) update(landmarks []poseLandmark, now time.Time) {
-	// The left shoulder appears on the right when the chest faces the camera.
-	x, z := landmarks[11].X-landmarks[12].X, landmarks[12].Z-landmarks[11].Z
-	size := math.Hypot(x, z)
-	if size < 1e-6 {
-		return
-	}
-	const weight = 0.2
-	f.x += weight * (x/size - f.x)
-	f.z += weight * (z/size - f.z)
-	if f.movedAt.IsZero() || turnBetween(f.anchor, f.degrees()) > 35 {
-		f.anchor, f.movedAt = f.degrees(), now
-	}
-}
-
-// steady reports that nobody is turning, so that the direction can be saved.
-func (f *facingTracker) steady(now time.Time) bool { return now.Sub(f.movedAt) >= steadyTime }
-
-// degrees is 0 facing the camera, 90 or -90 from the side and 180 from behind.
-func (f *facingTracker) degrees() float64 { return math.Atan2(f.z, f.x) * 180 / math.Pi }
-
-func turnBetween(a, b float64) float64 {
-	diff := math.Mod(math.Abs(a-b), 360)
-	return min(diff, 360-diff)
-}
-
-// String names the baseline in the logs.
-func (b *postureBaseline) String() string {
-	if b == nil {
-		return "nothing saved"
-	}
-	return fmt.Sprintf("%s facing=%.0f° shoulder=%.0f° torso=%.0f° head=%.0f° view=%.2f",
-		b.Position, b.FacingDeg, b.ShoulderTiltDeg, b.TorsoLeanDeg, b.HeadTiltDeg, viewRatio(b.ShoulderWidth, b.TorsoLength))
-}
-
-// viewRatio is the shoulder width in torso lengths: about 0.6-0.8 from the front
-// and 0.2-0.35 from the side. It is 0 when unknown.
-func viewRatio(shoulderWidth, torsoLength float64) float64 {
-	if torsoLength <= 0 {
-		return 0
-	}
-	return shoulderWidth / torsoLength
-}
-
-// sameView tells a front from a side view by what is visible. The direction
-// alone is not enough: its depth estimate gave 40-50° for both. Ratios between
-// the limits count as either, so that slouching does not switch the view.
-func sameView(a, b float64) bool {
-	const side, front = 0.4, 0.5
-	if a == 0 || b == 0 {
-		return true
-	}
-	return !(a < side && b >= front || b < side && a >= front)
-}
-
-// fits reports whether the baseline describes this position, direction and view.
-func (b *postureBaseline) fits(position bodyPosition, facing, view float64) bool {
-	if b.Position != "" && position != positionUnclear && b.Position != position {
-		return false
-	}
-	if !sameView(viewRatio(b.ShoulderWidth, b.TorsoLength), view) {
-		return false
-	}
-	// Those saved before directions existed only tell front from side.
-	return !b.HasFacing || turnBetween(b.FacingDeg, facing) <= baselineReach
-}
-
-// baselineFor returns the closest fitting baseline, or nil.
-func baselineFor(saved *postureBaseline, position bodyPosition, facing, view float64) *postureBaseline {
-	if saved == nil {
-		return nil
-	}
-	var best *postureBaseline
-	bestTurn := math.Inf(1)
-	consider := func(candidate *postureBaseline) {
-		if !candidate.fits(position, facing, view) {
-			return
-		}
-		turn := baselineReach
-		if candidate.HasFacing {
-			turn = turnBetween(candidate.FacingDeg, facing)
-		}
-		if turn < bestTurn {
-			best, bestTurn = candidate, turn
-		}
-	}
-	consider(saved)
-	for i := range saved.Others {
-		consider(&saved.Others[i])
-	}
-	return best
-}
-
-// addBaseline makes added the current baseline and keeps earlier ones that
-// cover another position or direction.
-func addBaseline(saved *postureBaseline, added postureBaseline) *postureBaseline {
-	added.Others = nil
-	if saved != nil {
-		earlier := append([]postureBaseline{*saved}, saved.Others...)
-		for _, old := range earlier {
-			old.Others = nil
-			replaced := !old.HasFacing || old.fits(added.Position, added.FacingDeg, viewRatio(added.ShoulderWidth, added.TorsoLength))
-			if !replaced && len(added.Others) < maxOtherBaselines {
-				added.Others = append(added.Others, old)
+	names := map[bodyPosition]string{positionSitting: "Sitting", positionStanding: "Standing", positionLying: "Lying down"}
+	feature := posture
+	feature.Label = names[position]
+	if position == positionSitting || position == positionStanding {
+		if baseline != nil {
+			feature.Verdict = "Upright"
+			if posture.State == "slouching" {
+				feature.Verdict = "Slouching"
 			}
+			return feature
 		}
+		feature.Verdict = "Upright or slouching: not known yet"
+		feature.Detail = fmt.Sprintf("Press Save %s once in this direction (%s).", position, view.words())
+	} else if position == positionLying {
+		feature.Detail = "Posture is not checked while lying down."
+	} else {
+		feature.Label = "In view"
+		feature.Detail = "Sitting or standing? Show your hips and knees once, or use a Save button below."
 	}
-	return &added
+	feature.Issues = nil
+	feature.State = string(position)
+	if position == positionUnclear {
+		feature.State = "visible"
+	}
+	return feature
 }

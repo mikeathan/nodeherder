@@ -138,7 +138,7 @@ func settingsFromConfig(cfg Config) runtimeSettings {
 func (b postureBaseline) validate() error {
 	for _, value := range []float64{
 		b.ShoulderTiltDeg, b.TorsoLeanDeg, b.HeadTiltDeg, b.ShoulderMidY, b.ShoulderWidth,
-		b.NeckGap, b.LeanOffset, b.EarTiltDeg, b.CVADeg, b.FacingDeg / 2,
+		b.NeckGap, b.LeanOffset, b.EarTiltDeg, b.CVADeg,
 	} {
 		if math.IsNaN(value) || math.IsInf(value, 0) || math.Abs(value) > 90 {
 			return errors.New("postureBaseline values must be finite and within their angle range")
@@ -429,11 +429,15 @@ func (a *App) updateInsightSettings(presence, posture, gesture, rest bool) (Conf
 // setPostureBaseline persists the calibrated upright posture reference so it
 // survives a restart; the running checks use it at once.
 func (a *App) setPostureBaseline(baseline *postureBaseline) (Config, error) {
+	return a.updatePostureBaseline(func(*postureBaseline) *postureBaseline { return baseline })
+}
+
+func (a *App) updatePostureBaseline(change func(saved *postureBaseline) *postureBaseline) (Config, error) {
 	a.settingsMu.Lock()
 	defer a.settingsMu.Unlock()
 	cfg := a.configSnapshot()
 	settings := settingsFromConfig(cfg)
-	settings.PostureBaseline = copyPostureBaseline(baseline)
+	settings.PostureBaseline = copyPostureBaseline(change(cfg.PostureBaseline))
 	if err := validateSettings(&settings); err != nil {
 		return Config{}, err
 	}

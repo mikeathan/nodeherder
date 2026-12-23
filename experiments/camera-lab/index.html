@@ -351,9 +351,11 @@
         <label class="insight-toggle"><input type="checkbox" id="insightToggleRest"> Rest</label>
       </div>
       <div class="bar">
-        <button id="postureCalibrate" disabled>Save good posture</button>
-        <button id="postureReset" disabled>Reset saved postures</button>
-        <span class="insight-calibrate-note">Sit with a straight back for 3 seconds, then press. Do the same standing up straight, and for each direction your chair usually faces. Saving again replaces the earlier one.</span>
+        <button id="postureSaveSitting" disabled>Save sitting</button>
+        <button id="postureSaveStanding" disabled>Save standing</button>
+        <button id="postureReset" disabled>Reset</button>
+        <span id="postureSaveStatus" role="status"></span>
+        <span class="insight-calibrate-note">Shows the app your good posture, so it can tell upright from slouching. Press, get into position within 5 seconds, then hold still for 3. Do it once per direction your chair faces.</span>
       </div>
       <div class="bar">
         <label for="insightActual">Wrong? I was</label>
@@ -950,10 +952,11 @@
       title.append(dot, name);
       head.append(title);
       const label = document.createElement('div');
+      const verdict = document.createElement('div');
       const detail = document.createElement('div');
       detail.className = 'insight-detail';
-      root.append(head, label, detail);
-      card = { root, dot, label, detail };
+      root.append(head, label, verdict, detail);
+      card = { root, dot, label, verdict, detail };
       insightCards.set(def.key, card);
       $('insightGrid').appendChild(root);
       return card;
@@ -1000,19 +1003,25 @@
         const card = ensureInsightCard(def);
         card.root.hidden = !feature.enabled;
         card.dot.className = `insight-dot ${insightTone(feature)}`;
-        card.label.className = `insight-label ${feature.state === 'slouching' ? 'warn' : ''}`;
+        card.label.className = `insight-label`;
         card.label.textContent = feature.label || '—';
+        card.verdict.hidden = !feature.verdict;
+        card.verdict.textContent = feature.verdict || '';
+        card.verdict.className = `insight-verdict ${feature.state === 'slouching' ? 'warn' : feature.state === 'good' ? 'ok' : ''}`;
         card.detail.textContent = feature.detail || '';
         card.detail.title = feature.detail || '';
       }
 
       const postureEnabled = !!(data.posture && data.posture.enabled);
       const hasPose = Array.isArray(data.landmarks) && data.landmarks.length >= 33;
-      $('postureCalibrate').disabled = !postureEnabled || !data.running || !hasPose || !data.baselineReady;
-      // Name the position that would be saved.
-      const savedPosition = ['sitting', 'standing'].includes(data.baselinePosition) ? `${data.baselinePosition} ` : '';
-      $('postureCalibrate').textContent = data.baselineReady || !savedPosition ? `Save good ${savedPosition}posture` : `Hold still to save ${savedPosition}posture`;
-      $('postureReset').disabled = !data.postureBaseline;
+      const calibration = data.calibration || {};
+      const recording = calibration.state === 'countdown' || calibration.state === 'recording';
+      for (const id of ['postureSaveSitting', 'postureSaveStanding']) $(id).disabled = !postureEnabled || !data.running || recording;
+      const pose = calibration.position === 'standing' ? 'Stand up straight' : 'Sit up straight';
+      $('postureSaveStatus').textContent = calibration.state === 'countdown' ? `${pose}… ${calibration.secondsLeft}`
+        : calibration.state === 'recording' ? `Hold still… ${calibration.secondsLeft}` : calibration.message || '';
+      $('postureSaveStatus').className = calibration.state === 'failed' ? 'bad' : '';
+      $('postureReset').disabled = !data.postureBaseline || recording;
       const poseEnabled = postureEnabled || !!(data.gesture && data.gesture.enabled) || !!(data.rest && data.rest.enabled);
       const meta = $('insightPoseMeta');
       if (!poseEnabled) {
@@ -1027,9 +1036,11 @@
         meta.textContent = '';
       }
       if (poseEnabled && data.postureBaseline && data.postureBaseline.calibratedAt) {
-        meta.textContent += data.postureBaseline.torsoLength
-          ? ` · ${1 + (data.postureBaseline.others || []).length} good posture(s) saved`
-          : ' · old baseline: recalibrate to enable all posture checks';
+        const views = { front: 'facing the camera', back: 'back to the camera' };
+        const saved = [data.postureBaseline, ...(data.postureBaseline.others || [])].filter((b) => b.view);
+        meta.textContent += saved.length
+          ? ` · Saved: ${saved.map((b) => `${b.position} ${views[b.view] || b.view}`).join(', ')}`
+          : ' · Postures from an earlier version are not used; please save them again';
       }
       drawLiveSkeleton(data);
     }
@@ -1119,9 +1130,8 @@
       insightSavePending = false;
     }
 
-    async function calibratePosture(path = '/api/insights/calibrate') {
+    async function calibratePosture(path) {
       $('insightError').textContent = '';
-      $('postureCalibrate').disabled = true;
       try {
         const res = await request(path, {
           method: 'POST',
@@ -1139,7 +1149,8 @@
     for (const id of ['insightTogglePresence', 'insightTogglePosture', 'insightToggleGesture', 'insightToggleRest']) {
       $(id).addEventListener('change', saveInsightToggles);
     }
-    $('postureCalibrate').addEventListener('click', () => calibratePosture());
+    $('postureSaveSitting').addEventListener('click', () => calibratePosture('/api/insights/calibrate?position=sitting'));
+    $('postureSaveStanding').addEventListener('click', () => calibratePosture('/api/insights/calibrate?position=standing'));
     $('postureReset').addEventListener('click', () => calibratePosture('/api/insights/calibrate/reset'));
     $('live').addEventListener('load', () => { if (insightsStatus) drawLiveSkeleton(insightsStatus); });
 

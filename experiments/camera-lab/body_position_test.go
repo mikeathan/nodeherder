@@ -55,138 +55,85 @@ func TestBodyPosition(t *testing.T) {
 func TestDescribePosition(t *testing.T) {
 	good := insightFeature{State: "good", Label: "Upright"}
 	slouching := insightFeature{State: "slouching", Label: "Slouching", Issues: []string{"x"}}
-	seated := &postureBaseline{Position: positionSitting}
+	seated := &postureBaseline{Position: positionSitting, View: viewFront}
 	tests := []struct {
-		name     string
-		position bodyPosition
-		posture  insightFeature
-		baseline *postureBaseline
-		want     string
+		name           string
+		position       bodyPosition
+		posture        insightFeature
+		baseline       *postureBaseline
+		label, verdict string
 	}{
-		{"no judgement without a baseline", positionSitting, slouching, nil, "Sitting"},
-		{"slouching against a baseline", positionSitting, slouching, seated, "Sitting, slouching"},
-		{"upright against a baseline", positionSitting, good, seated, "Sitting"},
-		{"no baseline for this direction", positionStanding, slouching, nil, "Standing"},
-		{"lying is not slouching", positionLying, slouching, seated, "Lying down"},
-		{"legs hidden", positionUnclear, slouching, nil, "In view"},
+		{"no judgement without a baseline", positionSitting, slouching, nil, "Sitting", "Upright or slouching: not known yet"},
+		{"slouching", positionSitting, slouching, seated, "Sitting", "Slouching"},
+		{"upright", positionSitting, good, seated, "Sitting", "Upright"},
+		{"lying is not slouching", positionLying, slouching, nil, "Lying down", ""},
+		{"unclear", positionUnclear, slouching, nil, "In view", ""},
 	}
 	for _, test := range tests {
-		if got := describePosition(test.position, test.posture, test.baseline, true); got.Label != test.want {
-			t.Errorf("%s: got %q", test.name, got.Label)
+		if got := describePosition(test.position, viewFront, test.posture, test.baseline); got.Label != test.label || got.Verdict != test.verdict {
+			t.Errorf("%s: got %q / %q", test.name, got.Label, got.Verdict)
 		}
 	}
 }
 
-func TestBaselinePerDirection(t *testing.T) {
-	front := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 5}
-	side := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 95, TorsoLeanDeg: 60}
-	standing := postureBaseline{Position: positionStanding, HasFacing: true}
-	saved := addBaseline(addBaseline(addBaseline(nil, front), side), standing)
-	if len(saved.Others) != 2 {
-		t.Fatalf("expected three baselines, got %+v", saved)
-	}
-	if got := baselineFor(saved, positionSitting, 80, 0); got == nil || got.TorsoLeanDeg != 60 {
-		t.Fatalf("turned chair must use the side baseline: %+v", got)
-	}
-	if got := baselineFor(saved, positionSitting, -170, 0); got != nil {
-		t.Fatalf("nothing fits from behind: %+v", got)
-	}
-	side.TorsoLeanDeg, side.FacingDeg = 50, 110
-	saved = addBaseline(saved, side)
-	if len(saved.Others) != 2 || baselineFor(saved, positionSitting, 80, 0).TorsoLeanDeg != 50 {
-		t.Fatalf("same direction must be replaced: %+v", saved)
-	}
-	// As saved by the previous version, from the front.
-	old := &postureBaseline{Position: positionSitting, ShoulderWidth: 0.07, TorsoLength: 0.085}
-	if baselineFor(old, positionSitting, 0, 0.8) == nil || baselineFor(old, positionSitting, 90, 0.3) != nil {
-		t.Fatal("an old front baseline must not judge a side view")
-	}
-}
-
-func TestFacingTracker(t *testing.T) {
-	landmarks := make([]poseLandmark, 33)
-	for _, test := range []struct{ x, z, want float64 }{{0.05, 0, 0}, {0, -0.05, 90}, {-0.05, 0, 180}} {
-		landmarks[11] = poseLandmark{X: 0.5 + test.x, Z: test.z}
-		landmarks[12] = poseLandmark{X: 0.5 - test.x, Z: -test.z}
-		facing := &facingTracker{}
-		for range 10 {
-			facing.update(landmarks, time.Now())
-		}
-		if turnBetween(facing.degrees(), test.want) > 1 {
-			t.Errorf("got %.0f° want %.0f°", facing.degrees(), test.want)
-		}
-	}
-}
-
-// Shapes logged with a real camera mounted high.
+// Shapes logged by a camera mounted high above a desk. "told" marks those whose
+// position the user reported; the others are inferred from the course of the log.
 func TestPositionFromLoggedShapes(t *testing.T) {
-	parts := bodyShape{HasTorso: true, HasHead: true, HasThighs: true}
 	tests := []struct {
-		name             string
-		hip, knee, drop  float64
-		torsoTilt, headT float64
-		want             bodyPosition
+		name                         string
+		hip, drop, torsoTilt, headUp float64
+		want                         bodyPosition
 	}{
-		{"standing", 169, 0, 0.48, 34, 37, positionStanding},
-		{"standing", 151, 0, 0.49, 35, 41, positionStanding},
-		{"standing, back to the camera", 147, 164, 0.48, 17, 42, positionStanding},
-		{"standing, back to the camera", 148, 159, 0.59, 7, 30, positionStanding},
-		{"sitting", 75, 0, 0.23, 36, 46, positionSitting},
-		{"sitting", 104, 0, 0.44, 71, 52, positionSitting},
-		{"sitting from the side", 151, 0, 0.11, 52, 33, positionSitting},
-		{"getting up", 150, 113, 0.54, 26, 40, positionUnclear},
+		{"standing, told, ankle misread (knee 110°)", 141, 0.46, 34, 45, positionStanding},
+		{"standing, ankle misread (knee 113°)", 150, 0.54, 26, 40, positionStanding},
+		{"standing", 135, 0.41, 41, 43, positionStanding},
+		{"standing", 150, 0.54, 37, 48, positionStanding},
+		{"standing", 166, 0.43, 43, 43, positionStanding},
+		{"standing", 169, 0.48, 34, 37, positionStanding},
+		{"standing", 174, 0.53, 27, 34, positionStanding},
+		{"standing", 172, 0.65, 16, 30, positionStanding},
+		{"standing from behind, told", 147, 0.48, 17, 42, positionStanding},
+		{"standing from behind", 148, 0.59, 7, 30, positionStanding},
+		{"sitting", 55, 0.20, 55, 46, positionSitting},
+		{"sitting", 75, 0.30, 35, 44, positionSitting},
+		{"sitting", 85, 0.26, 19, 45, positionSitting},
+		{"sitting", 95, 0.41, 42, 53, positionSitting},
+		{"sitting", 104, 0.44, 71, 52, positionSitting},
+		{"sitting sideways", 151, 0.11, 52, 33, positionSitting},
+		{"sitting sideways", 86, -0.19, 17, 30, positionSitting},
+		{"sitting from behind", 173, 0.28, 32, 37, positionSitting},
 	}
 	for _, test := range tests {
-		shape := parts
-		shape.HipDeg, shape.KneeDeg, shape.HasKnees = test.hip, test.knee, test.knee > 0
-		shape.ThighDrop, shape.TorsoTilt, shape.HeadTilt = test.drop, test.torsoTilt, test.headT
+		shape := bodyShape{HasTorso: true, HasHead: true, HasThighs: true,
+			HipDeg: test.hip, ThighDrop: test.drop, TorsoTilt: test.torsoTilt, HeadTilt: test.headUp}
 		if got := shape.position(); got != test.want {
 			t.Errorf("%s: got %q from %s", test.name, got, shape)
 		}
 	}
 }
 
-func TestPositionTrackerIgnoresSingleFrames(t *testing.T) {
-	sitting := bodyShape{HasTorso: true, HasThighs: true, HipDeg: 80, ThighDrop: 0.2}
-	standing := bodyShape{HasTorso: true, HasThighs: true, HipDeg: 170, ThighDrop: 0.8}
-	lying := bodyShape{HasTorso: true, HasThighs: true, HipDeg: 174, TorsoTilt: 90}
+func TestViewTracker(t *testing.T) {
 	start := time.Now()
-	tracker := &positionTracker{}
-	at := func(ms int, shape bodyShape) bodyPosition {
-		tracker.update(shape, start.Add(time.Duration(ms)*time.Millisecond))
-		return tracker.current
+	view := &viewTracker{}
+	run := func(from, seconds float64, across, nose float64) bodyView {
+		for at := from; at < from+seconds; at += 0.2 {
+			view.update(bodyShape{HasTorso: true, Across: across, Nose: nose}, start.Add(time.Duration(at*float64(time.Second))))
+		}
+		return view.current
 	}
-	at(0, lying)
-	if got := at(1000, lying); got != positionUnclear {
-		t.Fatalf("a bad start became %q", got)
-	}
-	at(1200, sitting)
-	if got := at(2000, sitting); got != positionSitting {
+	if got := run(0, 2, 0.75, 0.05); got != viewFront {
 		t.Fatalf("got %q", got)
 	}
-	at(2200, standing)
-	at(2400, sitting)
-	if got := at(3000, standing); got != positionSitting {
-		t.Fatalf("single frames changed the position to %q", got)
+	if got := run(2, 0.2, -0.1, -0.2); got != viewFront {
+		t.Fatalf("one frame turned the view to %q", got)
 	}
-	if got := at(3800, standing); got != positionStanding {
+	if got := run(3, 3, 0.2, -0.2); got != viewLeft {
 		t.Fatalf("got %q", got)
 	}
-}
-
-// As logged: a sideways posture was saved with the direction of the front one,
-// replaced it, and from then on made sitting normally look like slouching.
-func TestSidewaysBaselineDoesNotReplaceFront(t *testing.T) {
-	front := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 38, TorsoLeanDeg: 9.7, ShoulderWidth: 0.066, TorsoLength: 0.08}
-	side := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 39, TorsoLeanDeg: -60.7, ShoulderWidth: 0.027, TorsoLength: 0.09}
-	saved := addBaseline(addBaseline(nil, front), side)
-	if got := baselineFor(saved, positionSitting, 35, 0.8); got == nil || got.TorsoLeanDeg != 9.7 {
-		t.Fatalf("front view compared with %s", got)
+	if got := run(6, 3, 0.45, -0.2); got != viewLeft {
+		t.Fatalf("the view flips near the limit: %q", got)
 	}
-	if got := baselineFor(saved, positionSitting, 45, 0.3); got == nil || got.TorsoLeanDeg != -60.7 {
-		t.Fatalf("side view compared with %s", got)
-	}
-	if got := baselineFor(&side, positionSitting, 35, 0.8); got != nil {
-		t.Fatalf("front view compared with %s", got)
+	if got := run(9, 3, -0.62, 0); got != viewBack {
+		t.Fatalf("got %q", got)
 	}
 }

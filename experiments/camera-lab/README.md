@@ -129,9 +129,10 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   the vision stack is running, enabled insights run automatically from one shared
   pipeline and update the live cards in the UI. Damaged frames and single lost poses are
   skipped; posture and rest change on the page after 1 s, gestures at once
-  (pushed over `GET /api/insights/stream`). Posture shows sitting, standing or lying from
-  the bend of hips and knees; slouching is judged only against an upright
-  baseline for the same position, direction (within 45°) and view (front or side), after 3 s.
+  (pushed over `GET /api/insights/stream`). Posture collects evidence over about a second (as
+  ML Kit's pose classifier does) from the hips and thighs, and keeps the position while the
+  legs are out of view. Upright or slouching is judged only against a posture saved for the
+  same position and view (front, back, facing left or right), after 3 s.
   - **Presence**: person detection once a second while something moves (every
     10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
@@ -139,10 +140,11 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     window; reports at most one highest-priority correction hint at a time. Uses
     posture-guard-style calibrated deltas: shoulder tilt/drop/narrowing (hunching),
     torso lean, lateral lean, neck gap, forward-head CVA and head tilt. Works best
-    around 1–2 m with the torso filling a good part of the frame. Use **Save good
-    sitting/standing posture** (the button names the position it sees) with a straight back to cancel camera tilt/overhead perspective. Add one per chair
-    direction and one for standing (up to 8; the same direction is replaced). Each averages
-    ~3 s of holding still, applies without restarting the checks and persists in `settings.json`. Without a fitting baseline only the position is shown.
+    around 1–2 m with the torso filling a good part of the frame. **Save sitting** and
+    **Save standing** count down 5 s, record 3 s and keep the medians (as PostureFix does), so
+    camera tilt cancels out. Save once per direction the chair faces; the same position and
+    direction is replaced, and moving or turning while recording is refused. Postures saved by
+    versions without a direction are ignored. Without a fitting one only the position is shown.
   - **Gesture**: one merged Gesture card combines body-level pose gestures (hand
     raised, both hands up, wave, one arm out, both arms out) with static hand signs
     from the MediaPipe Gesture Recognizer (fist, open palm, pointing up, thumbs
@@ -160,8 +162,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     Live MJPEG view shows an ephemeral skeleton overlay colored by posture/gesture when
     pose features are enabled. `/api/insights/status` returns live states, findings and
     ephemeral landmarks; `POST /api/insights/settings` saves the four feature toggles;
-    `POST /api/insights/calibrate` captures the current upright posture as baseline;
-    `POST /api/insights/calibrate/reset` (**Reset saved postures**) forgets all of them.
+    `POST /api/insights/calibrate?position=sitting|standing` records a good posture;
+    `POST /api/insights/calibrate/reset` (**Reset**) forgets all of them.
     Ignore masks/privacy settings still apply to stored snapshots, not live previews.
 - **Settings & zones** (collapsible): motion sensitivity presets and runtime motion/person/retention settings persisted
   to `settings.json` and applied without restarting the app, plus a snapshot-based
@@ -330,7 +332,7 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   or returned an error; check **Refresh status** and `go run . stack logs`. Detection is
   bounded to one concurrent call and drops extras.
 - **Wrong posture, rest or gesture**: while it is wrong, choose what you were doing under
-  **Wrong? I was** and press **Log it**; this logs the joint positions, no picture. Then open **Logs**. `insights:` lines show each change with
+  **Wrong? I was** and press **Log it**; this logs the joint positions and the last 20 s of measurements, no picture. Then open **Logs**. `insights:` lines show each change with
   its measurements. `pose: health` and `insights: hand signs` count lost poses and hands
   that were not found, and `stream: health` counts damaged frames (one minute after the
   start, then every 5 minutes).
@@ -339,6 +341,8 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
 
 ## Design references (ideas and thresholds only; independently implemented)
 
+- [ML Kit pose classification](https://developers.google.com/ml-kit/vision/pose-detection/classifying-poses) — evidence smoothed over time, picture coordinates instead of depth (idea only)
+- [PostureFix](https://github.com/adnanakil/PostureFix) (MIT) — timed posture recording with medians (idea only)
 - [posture-guard](https://github.com/MatheusDSantossi/posture-guard) (MIT) — calibrated
   multi-feature posture deltas, sensitivity/temporal alert pattern.
 - [Kinetix](https://github.com/shahriar-ahmed-seam/kinetix) (MIT) — better-side pose
