@@ -921,7 +921,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			if cfg.InsightPostureEnabled {
 				reading := measurePosture(result.Landmarks, result.ImageWidth, result.ImageHeight)
 				saved := m.postureBaseline()
-				baseline := baselineFor(saved, position.current, facing.degrees(), reading.SideOn)
+				baseline := baselineFor(saved, position.current, facing.degrees(), reading.viewRatio())
 				postureEvaluator.baseline = baseline
 				posture := postureEvaluator.Update(reading, now)
 				if posture.State != "slouching" {
@@ -939,7 +939,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 				postureFeature, changed = postureHold.apply(describePosition(position.current, posture, baseline, saved != nil), now, confirm)
 				shownPosture = postureFeature.State
 				if changed {
-					log.Printf("insights: posture %s (%s) facing=%.0f° %s %s", postureFeature.Label, postureFeature.Detail, facing.degrees(), shape, reading)
+					log.Printf("insights: posture %s (%s) facing=%.0f° %s %s compared with %s", postureFeature.Label, postureFeature.Detail, facing.degrees(), shape, reading, baseline)
 				}
 				candidate, ok := postureEvaluator.Baseline()
 				if ok && reading.Valid && facing.steady(now) {
@@ -1181,6 +1181,13 @@ func recentReadings(readings []postureReading, now time.Time, window time.Durati
 		}
 	}
 	return kept
+}
+
+func (r postureReading) viewRatio() float64 {
+	if r.HipsHidden {
+		return 0
+	}
+	return viewRatio(r.ShoulderWidth, r.TorsoLength)
 }
 
 type postureEvaluator struct {
@@ -1489,8 +1496,10 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 		}
 		if hasEars && p.baseline.HasEars {
 			forwardHead := p.baseline.CVADeg - cva
-			if forwardHead >= 4 {
-				consider(forwardHead/4, "Head pushed forward — bring your head back over your shoulders.")
+			// Two metres away the ears are some 20 px from the shoulders, where
+			// 4° is one pixel of tracking noise.
+			if forwardHead >= 10 {
+				consider(forwardHead/10, "Head pushed forward — bring your head back over your shoulders.")
 			}
 			earDelta := earTilt - p.baseline.EarTiltDeg
 			if facesCamera && math.Abs(earDelta) >= 10 {
@@ -1977,6 +1986,19 @@ func (a *App) handleInsightsSettings(w http.ResponseWriter, r *http.Request) {
 	}
 	log.Printf("insights: settings updated presence=%v posture=%v gesture=%v rest=%v",
 		updated.InsightPresenceEnabled, updated.InsightPostureEnabled, updated.InsightGestureEnabled, updated.InsightRestEnabled)
+	writeJSON(w, http.StatusOK, a.insights.Status())
+}
+
+// handleInsightsCalibrateReset forgets all saved good postures.
+func (a *App) handleInsightsCalibrateReset(w http.ResponseWriter, r *http.Request) {
+	if !requireMutation(w, r) {
+		return
+	}
+	if _, err := a.setPostureBaseline(nil); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
+	log.Printf("insights: saved good postures cleared")
 	writeJSON(w, http.StatusOK, a.insights.Status())
 }
 

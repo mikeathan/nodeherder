@@ -131,7 +131,7 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   skipped; posture and rest change on the page after 1 s, gestures at once
   (pushed over `GET /api/insights/stream`). Posture shows sitting, standing or lying from
   the bend of hips and knees; slouching is judged only against an upright
-  baseline for the same position and direction (within 45°), after 3 s.
+  baseline for the same position, direction (within 45°) and view (front or side), after 3 s.
   - **Presence**: person detection once a second while something moves (every
     10–30 s in a still scene) with 2-sample confirmation, 30 s absence
     hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
@@ -160,7 +160,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     Live MJPEG view shows an ephemeral skeleton overlay colored by posture/gesture when
     pose features are enabled. `/api/insights/status` returns live states, findings and
     ephemeral landmarks; `POST /api/insights/settings` saves the four feature toggles;
-    `POST /api/insights/calibrate` captures the current upright posture as baseline.
+    `POST /api/insights/calibrate` captures the current upright posture as baseline;
+    `POST /api/insights/calibrate/reset` (**Reset saved postures**) forgets all of them.
     Ignore masks/privacy settings still apply to stored snapshots, not live previews.
 - **Settings & zones** (collapsible): motion sensitivity presets and runtime motion/person/retention settings persisted
   to `settings.json` and applied without restarting the app, plus a snapshot-based

@@ -262,7 +262,7 @@ func (f *facingTracker) update(landmarks []poseLandmark, now time.Time) {
 	const weight = 0.2
 	f.x += weight * (x/size - f.x)
 	f.z += weight * (z/size - f.z)
-	if f.movedAt.IsZero() || turnBetween(f.anchor, f.degrees()) > 25 {
+	if f.movedAt.IsZero() || turnBetween(f.anchor, f.degrees()) > 35 {
 		f.anchor, f.movedAt = f.degrees(), now
 	}
 }
@@ -278,27 +278,56 @@ func turnBetween(a, b float64) float64 {
 	return min(diff, 360-diff)
 }
 
-// fits reports whether the baseline describes this position and direction.
-func (b *postureBaseline) fits(position bodyPosition, facing float64, sideOn bool) bool {
+// String names the baseline in the logs.
+func (b *postureBaseline) String() string {
+	if b == nil {
+		return "nothing saved"
+	}
+	return fmt.Sprintf("%s facing=%.0f° shoulder=%.0f° torso=%.0f° head=%.0f° view=%.2f",
+		b.Position, b.FacingDeg, b.ShoulderTiltDeg, b.TorsoLeanDeg, b.HeadTiltDeg, viewRatio(b.ShoulderWidth, b.TorsoLength))
+}
+
+// viewRatio is the shoulder width in torso lengths: about 0.6-0.8 from the front
+// and 0.2-0.35 from the side. It is 0 when unknown.
+func viewRatio(shoulderWidth, torsoLength float64) float64 {
+	if torsoLength <= 0 {
+		return 0
+	}
+	return shoulderWidth / torsoLength
+}
+
+// sameView tells a front from a side view by what is visible. The direction
+// alone is not enough: its depth estimate gave 40-50° for both. Ratios between
+// the limits count as either, so that slouching does not switch the view.
+func sameView(a, b float64) bool {
+	const side, front = 0.4, 0.5
+	if a == 0 || b == 0 {
+		return true
+	}
+	return !(a < side && b >= front || b < side && a >= front)
+}
+
+// fits reports whether the baseline describes this position, direction and view.
+func (b *postureBaseline) fits(position bodyPosition, facing, view float64) bool {
 	if b.Position != "" && position != positionUnclear && b.Position != position {
 		return false
 	}
-	if !b.HasFacing {
-		// Saved before directions existed: only tell front from side.
-		return sideOn == (b.ShoulderWidth < 0.35*b.TorsoLength)
+	if !sameView(viewRatio(b.ShoulderWidth, b.TorsoLength), view) {
+		return false
 	}
-	return turnBetween(b.FacingDeg, facing) <= baselineReach
+	// Those saved before directions existed only tell front from side.
+	return !b.HasFacing || turnBetween(b.FacingDeg, facing) <= baselineReach
 }
 
 // baselineFor returns the closest fitting baseline, or nil.
-func baselineFor(saved *postureBaseline, position bodyPosition, facing float64, sideOn bool) *postureBaseline {
+func baselineFor(saved *postureBaseline, position bodyPosition, facing, view float64) *postureBaseline {
 	if saved == nil {
 		return nil
 	}
 	var best *postureBaseline
 	bestTurn := math.Inf(1)
 	consider := func(candidate *postureBaseline) {
-		if !candidate.fits(position, facing, sideOn) {
+		if !candidate.fits(position, facing, view) {
 			return
 		}
 		turn := baselineReach
@@ -324,7 +353,7 @@ func addBaseline(saved *postureBaseline, added postureBaseline) *postureBaseline
 		earlier := append([]postureBaseline{*saved}, saved.Others...)
 		for _, old := range earlier {
 			old.Others = nil
-			replaced := !old.HasFacing || old.Position == added.Position && turnBetween(old.FacingDeg, added.FacingDeg) <= baselineReach
+			replaced := !old.HasFacing || old.fits(added.Position, added.FacingDeg, viewRatio(added.ShoulderWidth, added.TorsoLength))
 			if !replaced && len(added.Others) < maxOtherBaselines {
 				added.Others = append(added.Others, old)
 			}

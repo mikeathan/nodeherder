@@ -85,20 +85,20 @@ func TestBaselinePerDirection(t *testing.T) {
 	if len(saved.Others) != 2 {
 		t.Fatalf("expected three baselines, got %+v", saved)
 	}
-	if got := baselineFor(saved, positionSitting, 80, true); got == nil || got.TorsoLeanDeg != 60 {
+	if got := baselineFor(saved, positionSitting, 80, 0); got == nil || got.TorsoLeanDeg != 60 {
 		t.Fatalf("turned chair must use the side baseline: %+v", got)
 	}
-	if got := baselineFor(saved, positionSitting, -170, false); got != nil {
+	if got := baselineFor(saved, positionSitting, -170, 0); got != nil {
 		t.Fatalf("nothing fits from behind: %+v", got)
 	}
 	side.TorsoLeanDeg, side.FacingDeg = 50, 110
 	saved = addBaseline(saved, side)
-	if len(saved.Others) != 2 || baselineFor(saved, positionSitting, 80, true).TorsoLeanDeg != 50 {
+	if len(saved.Others) != 2 || baselineFor(saved, positionSitting, 80, 0).TorsoLeanDeg != 50 {
 		t.Fatalf("same direction must be replaced: %+v", saved)
 	}
 	// As saved by the previous version, from the front.
 	old := &postureBaseline{Position: positionSitting, ShoulderWidth: 0.07, TorsoLength: 0.085}
-	if baselineFor(old, positionSitting, 0, false) == nil || baselineFor(old, positionSitting, 90, true) != nil {
+	if baselineFor(old, positionSitting, 0, 0.8) == nil || baselineFor(old, positionSitting, 90, 0.3) != nil {
 		t.Fatal("an old front baseline must not judge a side view")
 	}
 }
@@ -171,5 +171,22 @@ func TestPositionTrackerIgnoresSingleFrames(t *testing.T) {
 	}
 	if got := at(3800, standing); got != positionStanding {
 		t.Fatalf("got %q", got)
+	}
+}
+
+// As logged: a sideways posture was saved with the direction of the front one,
+// replaced it, and from then on made sitting normally look like slouching.
+func TestSidewaysBaselineDoesNotReplaceFront(t *testing.T) {
+	front := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 38, TorsoLeanDeg: 9.7, ShoulderWidth: 0.066, TorsoLength: 0.08}
+	side := postureBaseline{Position: positionSitting, HasFacing: true, FacingDeg: 39, TorsoLeanDeg: -60.7, ShoulderWidth: 0.027, TorsoLength: 0.09}
+	saved := addBaseline(addBaseline(nil, front), side)
+	if got := baselineFor(saved, positionSitting, 35, 0.8); got == nil || got.TorsoLeanDeg != 9.7 {
+		t.Fatalf("front view compared with %s", got)
+	}
+	if got := baselineFor(saved, positionSitting, 45, 0.3); got == nil || got.TorsoLeanDeg != -60.7 {
+		t.Fatalf("side view compared with %s", got)
+	}
+	if got := baselineFor(&side, positionSitting, 35, 0.8); got != nil {
+		t.Fatalf("front view compared with %s", got)
 	}
 }

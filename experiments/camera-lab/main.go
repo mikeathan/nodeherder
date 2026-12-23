@@ -138,6 +138,7 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("/api/insights/feedback", a.handleInsightsFeedback)
 	mux.HandleFunc("/api/insights/settings", a.handleInsightsSettings)
 	mux.HandleFunc("/api/insights/calibrate", a.handleInsightsCalibrate)
+	mux.HandleFunc("/api/insights/calibrate/reset", a.handleInsightsCalibrateReset)
 	mux.HandleFunc("/api/exercise/types", a.handleExerciseTypes)
 	mux.HandleFunc("/api/exercise/start", a.handleExerciseStart)
 	mux.HandleFunc("/api/exercise/stop", a.handleExerciseStop)

@@ -352,6 +352,7 @@
       </div>
       <div class="bar">
         <button id="postureCalibrate" disabled>Save good posture</button>
+        <button id="postureReset" disabled>Reset saved postures</button>
         <span class="insight-calibrate-note">Sit with a straight back for 3 seconds, then press. Do the same standing up straight, and for each direction your chair usually faces. Saving again replaces the earlier one.</span>
       </div>
       <div class="bar">
@@ -1010,7 +1011,8 @@
       $('postureCalibrate').disabled = !postureEnabled || !data.running || !hasPose || !data.baselineReady;
       // Name the position that would be saved.
       const savedPosition = ['sitting', 'standing'].includes(data.baselinePosition) ? `${data.baselinePosition} ` : '';
-      $('postureCalibrate').textContent = `Save good ${savedPosition}posture`;
+      $('postureCalibrate').textContent = data.baselineReady || !savedPosition ? `Save good ${savedPosition}posture` : `Hold still to save ${savedPosition}posture`;
+      $('postureReset').disabled = !data.postureBaseline;
       const poseEnabled = postureEnabled || !!(data.gesture && data.gesture.enabled) || !!(data.rest && data.rest.enabled);
       const meta = $('insightPoseMeta');
       if (!poseEnabled) {
@@ -1117,11 +1119,11 @@
       insightSavePending = false;
     }
 
-    async function calibratePosture() {
+    async function calibratePosture(path = '/api/insights/calibrate') {
       $('insightError').textContent = '';
       $('postureCalibrate').disabled = true;
       try {
-        const res = await request('/api/insights/calibrate', {
+        const res = await request(path, {
           method: 'POST',
           headers: { 'X-Camera-Lab': '1' },
         });
@@ -1129,7 +1131,7 @@
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         renderInsights(data, true);
       } catch (err) {
-        $('insightError').textContent = 'Calibrate posture failed: ' + err.message;
+        $('insightError').textContent = 'Changing saved postures failed: ' + err.message;
         refreshInsights();
       }
     }
@@ -1137,7 +1139,8 @@
     for (const id of ['insightTogglePresence', 'insightTogglePosture', 'insightToggleGesture', 'insightToggleRest']) {
       $(id).addEventListener('change', saveInsightToggles);
     }
-    $('postureCalibrate').addEventListener('click', calibratePosture);
+    $('postureCalibrate').addEventListener('click', () => calibratePosture());
+    $('postureReset').addEventListener('click', () => calibratePosture('/api/insights/calibrate/reset'));
     $('live').addEventListener('load', () => { if (insightsStatus) drawLiveSkeleton(insightsStatus); });
 
     // --- motion events (list/cards + preview modal + delete) ---

@@ -307,7 +307,7 @@ func TestPostureExtendedBaselineFeatures(t *testing.T) {
 	slumped.ShoulderMidY = 0.36
 	slumped.ShoulderWidth = 0.10
 	slumped.NeckGap = -0.09
-	slumped.CVADeg = 80
+	slumped.CVADeg = 74
 	evaluator.Reset()
 	feature := evaluator.Update(slumped, time.Now())
 	if feature.State != "slouching" || len(feature.Issues) == 0 {
