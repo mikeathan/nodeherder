@@ -34,7 +34,7 @@ person detector.
 
 ## Prerequisites
 
-- Go 1.24+ for the lab app.
+- Go 1.26.1+ for the lab app; Go 1.21 or newer downloads that version automatically.
 - Docker + Docker Compose for the optional vision stack.
 - A camera reachable on the LAN with a local **Camera Account** (Tapo: **Advanced
   Settings → Camera Account**) and ONVIF/third-party compatibility enabled if available.
