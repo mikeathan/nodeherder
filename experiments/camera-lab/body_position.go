@@ -171,9 +171,9 @@ func describePosition(position bodyPosition, posture insightFeature, baseline *p
 	case baseline == nil && name == "":
 		plain.Detail = "Legs or hips are hidden, so sitting and standing look the same."
 	case baseline == nil && calibrated:
-		plain.Detail = "No baseline for this direction. Sit or stand upright like this and press Add upright baseline."
+		plain.Detail = "Not saved for this direction yet. Straighten your back and press the Save button below."
 	case baseline == nil:
-		plain.Detail = "To check for slouching, sit up straight and press Add upright baseline."
+		plain.Detail = "To check for slouching, straighten your back and press the Save button below."
 	default:
 		if posture.State == "good" && name != "" {
 			posture.Label = name + " upright"

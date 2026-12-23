@@ -139,8 +139,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     window; reports at most one highest-priority correction hint at a time. Uses
     posture-guard-style calibrated deltas: shoulder tilt/drop/narrowing (hunching),
     torso lean, lateral lean, neck gap, forward-head CVA and head tilt. Works best
-    around 1–2 m with the torso filling a good part of the frame. Use **Add upright
-    baseline** while upright to cancel camera tilt/overhead perspective. Add one per chair
+    around 1–2 m with the torso filling a good part of the frame. Use **Save good
+    sitting/standing posture** (the button names the position it sees) with a straight back to cancel camera tilt/overhead perspective. Add one per chair
     direction and one for standing (up to 8; the same direction is replaced). Each averages
     ~3 s and persists in `settings.json`. Without a fitting baseline only the position is shown.
   - **Gesture**: one merged Gesture card combines body-level pose gestures (hand

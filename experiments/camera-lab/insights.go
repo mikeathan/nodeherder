@@ -40,7 +40,10 @@ type insightsStatus struct {
 	Rest            insightFeature   `json:"rest"`
 	Findings        []string         `json:"findings,omitempty"`
 	PostureBaseline *postureBaseline `json:"postureBaseline,omitempty"`
-	UpdatedAt       *time.Time       `json:"updatedAt,omitempty"`
+	// What pressing the calibration button would save now.
+	BaselineReady    bool         `json:"baselineReady"`
+	BaselinePosition bodyPosition `json:"baselinePosition,omitempty"`
+	UpdatedAt        *time.Time   `json:"updatedAt,omitempty"`
 }
 
 type insightManager struct {
@@ -285,6 +288,10 @@ func (m *insightManager) Status() insightsStatus {
 	status.Rest = normalizeInsightFeature(m.rest, cfg.InsightRestEnabled, m.running, m.waitingFor)
 	status.Findings = m.findingsLocked(status, cfg)
 	status.PostureBaseline = copyPostureBaseline(cfg.PostureBaseline)
+	if m.running && cfg.InsightPostureEnabled && m.hasPostureCandidate {
+		status.BaselinePosition = m.postureCandidate.Position
+		status.BaselineReady = status.BaselinePosition != positionLying
+	}
 	return status
 }
 
@@ -832,6 +839,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	restEvaluator := &restEvaluator{}
 	var postureHold, gestureHold, restHold featureHold
 	lastPoseAt := time.Now() // the first poses get the same grace
+	m.clearPostureCandidate()
 	position := positionUnclear
 	var positionSeenAt time.Time
 	facing := &facingTracker{}
@@ -888,6 +896,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 				if clear != position {
 					// Angles averaged while getting up or sitting down mean nothing.
 					postureEvaluator.Reset()
+					m.clearPostureCandidate()
 				}
 				position, positionSeenAt = clear, now
 			} else if !shape.HasThighs && now.Sub(positionSeenAt) > positionMemory {
@@ -1464,7 +1473,7 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 	}
 	detail := "Posture looks balanced — shoulders level, torso upright, head centered."
 	if p.baseline != nil {
-		detail = "Upright — matches your calibrated baseline."
+		detail = "Upright — matches your saved good posture."
 	}
 	return insightFeature{
 		Enabled:    true,
@@ -1941,6 +1950,10 @@ func (a *App) handleInsightsCalibrate(w http.ResponseWriter, r *http.Request) {
 	candidate, ok := a.insights.PostureBaselineCandidate()
 	if !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no valid upright pose yet — stand clearly in view and try again"})
+		return
+	}
+	if candidate.Position == positionLying {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "sit or stand up straight first"})
 		return
 	}
 	now := time.Now().UTC()

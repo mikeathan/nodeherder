@@ -351,8 +351,8 @@
         <label class="insight-toggle"><input type="checkbox" id="insightToggleRest"> Rest</label>
       </div>
       <div class="bar">
-        <button id="postureCalibrate" disabled>Add upright baseline</button>
-        <span class="insight-calibrate-note">Sit upright and press the button. Repeat it for each direction your chair usually faces, and for standing. Pressing again in the same direction replaces that one.</span>
+        <button id="postureCalibrate" disabled>Save good posture</button>
+        <span class="insight-calibrate-note">Sit with a straight back for 3 seconds, then press. Do the same standing up straight, and for each direction your chair usually faces. Saving again replaces the earlier one.</span>
       </div>
       <div class="bar">
         <label for="insightActual">Wrong? I was</label>
@@ -1007,7 +1007,10 @@
 
       const postureEnabled = !!(data.posture && data.posture.enabled);
       const hasPose = Array.isArray(data.landmarks) && data.landmarks.length >= 33;
-      $('postureCalibrate').disabled = !postureEnabled || !data.running || !hasPose;
+      $('postureCalibrate').disabled = !postureEnabled || !data.running || !hasPose || !data.baselineReady;
+      // Name the position that would be saved.
+      const savedPosition = ['sitting', 'standing'].includes(data.baselinePosition) ? `${data.baselinePosition} ` : '';
+      $('postureCalibrate').textContent = `Save good ${savedPosition}posture`;
       const poseEnabled = postureEnabled || !!(data.gesture && data.gesture.enabled) || !!(data.rest && data.rest.enabled);
       const meta = $('insightPoseMeta');
       if (!poseEnabled) {
@@ -1023,7 +1026,7 @@
       }
       if (poseEnabled && data.postureBaseline && data.postureBaseline.calibratedAt) {
         meta.textContent += data.postureBaseline.torsoLength
-          ? ` · ${1 + (data.postureBaseline.others || []).length} upright baseline(s) saved`
+          ? ` · ${1 + (data.postureBaseline.others || []).length} good posture(s) saved`
           : ' · old baseline: recalibrate to enable all posture checks';
       }
       drawLiveSkeleton(data);

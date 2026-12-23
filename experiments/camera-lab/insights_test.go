@@ -89,7 +89,7 @@ func TestPostureBaselineCompensatesCameraAngle(t *testing.T) {
 	baseline := &postureBaseline{ShoulderTiltDeg: 9, TorsoLeanDeg: 11, HeadTiltDeg: 5, HasHead: true}
 	evaluator := newPostureEvaluator(baseline)
 	upright := postureReading{Valid: true, Confidence: 1, ShoulderTiltDeg: 9, TorsoLeanDeg: 11, HeadTiltDeg: 5, HasHead: true}
-	if feature := evaluator.Update(upright, time.Now()); feature.State != "good" || !strings.Contains(feature.Detail, "calibrated baseline") {
+	if feature := evaluator.Update(upright, time.Now()); feature.State != "good" || !strings.Contains(feature.Detail, "saved good posture") {
 		t.Fatalf("expected calibrated upright posture to be good, got %+v", feature)
 	}
 	slouched := upright
@@ -622,6 +622,24 @@ func TestPresenceCheckInterval(t *testing.T) {
 	for _, test := range tests {
 		if got := test.evaluator.checkInterval(test.quiet); got != test.want {
 			t.Errorf("%s: got %s want %s", test.name, got, test.want)
+		}
+	}
+}
+
+func TestStatusNamesPositionToCalibrate(t *testing.T) {
+	app := newApp(Config{InsightPostureEnabled: true})
+	app.insights.running = true
+	if app.insights.Status().BaselineReady {
+		t.Fatal("nothing measured yet")
+	}
+	for _, test := range []struct {
+		position bodyPosition
+		ready    bool
+	}{{positionSitting, true}, {positionStanding, true}, {positionLying, false}} {
+		app.insights.setPostureCandidate(postureBaseline{Position: test.position})
+		status := app.insights.Status()
+		if status.BaselineReady != test.ready || status.BaselinePosition != test.position {
+			t.Errorf("%s: ready=%v position=%q", test.position, status.BaselineReady, status.BaselinePosition)
 		}
 	}
 }
