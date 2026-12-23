@@ -184,3 +184,21 @@ func TestSessionSmallestLoggedChangeWithoutLegs(t *testing.T) {
 	r.play("sitting down", sitting, 20, 2.5, "Sitting", "")
 	r.play("getting up", standing.legsVisible(0.2), 20, 2.5, "Standing", "")
 }
+
+// Every settings change restarts the checks; with hidden legs the position could
+// not be found again.
+func TestPositionSurvivesRestartOfChecks(t *testing.T) {
+	r := newReplay(t, nil)
+	r.play("sitting down", loggedSitting.legsVisible(0.8), 5, 1.7, "Sitting", notKnown)
+	manager := newApp(Config{}).insights
+	manager.rememberPosition(rememberedPosition{r.session.position, r.session.view, "/x", r.now})
+	restart := func(path string, after time.Duration) *replay {
+		next := newReplay(t, nil)
+		next.now = r.now.Add(after)
+		next.session.position, next.session.view = manager.recallPosition(path, next.now)
+		return next
+	}
+	restart("/x", 5*time.Second).play("knees out of the picture", loggedSitting, 10, 0, "Sitting", notKnown)
+	restart("/x", time.Minute).play("too long ago", loggedSitting, 5, 0, "In view", "")
+	restart("/other", time.Second).play("other camera stream", loggedSitting, 5, 0, "In view", "")
+}

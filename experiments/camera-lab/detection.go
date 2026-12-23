@@ -119,7 +119,7 @@ func (r personResult) labelConfidence(label string) float64 {
 // person or, when no person was seen, of any other object.
 func mergeDetections(previous, next personResult) (personResult, bool) {
 	merged := next
-	if next.Status != "done" && len(previous.Detections) > 0 {
+	if next.Status != "done" && (previous.Status == "done" || len(previous.Detections) > 0) {
 		merged = previous
 	}
 	merged.Attempts = previous.Attempts + 1

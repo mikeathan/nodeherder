@@ -6,6 +6,9 @@ import (
 	"time"
 )
 
+// positionMemory is how long the last position is kept while nobody is seen.
+const positionMemory = 30 * time.Second
+
 // postureSession turns the poses of one person into the posture card.
 type postureSession struct {
 	position       positionTracker
@@ -89,7 +92,7 @@ func (s *postureSession) describe(result postureUpdate) string {
 // for a short absence.
 func (s *postureSession) lost(now, lastPoseAt time.Time) insightFeature {
 	s.evaluator.Reset()
-	if now.Sub(lastPoseAt) > 30*time.Second {
+	if now.Sub(lastPoseAt) > positionMemory {
 		s.position, s.view = positionTracker{}, viewTracker{}
 	}
 	feature, _ := s.hold.apply(poseLostFeature(now, "Pose lost — keep your upper body visible in frame."), now, positionConfirm)

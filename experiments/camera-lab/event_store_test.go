@@ -1,6 +1,7 @@
 package main
 
 import (
+	"errors"
 	"image/color"
 	"os"
 	"path/filepath"
@@ -145,10 +146,9 @@ func TestEventPersistenceWithoutSnapshotsByDefault(t *testing.T) {
 	}
 }
 
-func TestCleanupUsesIndexAndSparesMetadataOnLowDisk(t *testing.T) {
+func TestLowDiskRefusesNewPicturesAndKeepsHistory(t *testing.T) {
 	now := time.Now().UTC()
-	// An unreachable free-space target keeps the low-disk guard active.
-	store, err := newEventStore(t.TempDir(), 72*time.Hour, 10, 100*1024*1024, 1<<62)
+	store, err := newEventStore(t.TempDir(), 72*time.Hour, 10, 100*1024*1024, 0)
 	if err != nil {
 		t.Fatalf("new store: %v", err)
 	}
@@ -158,16 +158,23 @@ func TestCleanupUsesIndexAndSparesMetadataOnLowDisk(t *testing.T) {
 		}
 	}
 	if err := store.SaveSnapshot(2, make([]byte, 1024)); err != nil {
-		t.Fatalf("save snapshot: %v", err)
+		t.Fatalf("save snapshot without a limit: %v", err)
 	}
-	if stats := store.Stats(); stats.Events != 3 || stats.MediaMB != 1.0/1024 || !stats.LowDisk {
+	store.UpdateLimits(72*time.Hour, 10, 100*1024*1024, 1<<62) // never reachable
+	if err := store.SaveSnapshot(3, make([]byte, 1024)); !errors.Is(err, errLowDisk) {
+		t.Fatalf("got %v", err)
+	}
+	if err := store.SaveSnapshot(2, make([]byte, 2048)); err != nil {
+		t.Fatalf("an existing picture may be replaced: %v", err)
+	}
+	if removed, err := store.Cleanup(now); err != nil || len(removed) != 0 {
+		t.Fatalf("low disk removed %v err=%v", removed, err)
+	}
+	if stats := store.Stats(); stats.Events != 3 || stats.MediaMB != 2.0/1024 || !stats.LowDisk {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
-	removed, err := store.Cleanup(now)
-	if err != nil || len(removed) != 1 || removed[0] != 2 {
-		t.Fatalf("only the event with a snapshot frees space, removed=%v err=%v", removed, err)
-	}
-	if stats := store.Stats(); stats.Events != 2 || stats.MediaMB != 0 {
-		t.Fatalf("index was not updated: %+v", stats)
+	store.UpdateLimits(72*time.Hour, 10, 100*1024*1024, 0)
+	if stats := store.Stats(); stats.LowDisk {
+		t.Fatal("zero must turn the limit off")
 	}
 }

@@ -113,3 +113,34 @@ func TestCalibrateSavesTheNamedPosition(t *testing.T) {
 		t.Fatalf("declared twice: %q", got)
 	}
 }
+
+func TestCancelledRecordingIsNotSaved(t *testing.T) {
+	reading := postureReading{Valid: true, TorsoLeanDeg: 8, TorsoLength: 0.1, ShoulderMidY: 0.7, ShoulderWidth: 0.08}
+	for name, cancel := range map[string]func(*App){
+		"stack stopped": func(a *App) { a.insights.Stop() },
+		"posture off":   func(a *App) { a.insights.UpdateSettings(Config{}) },
+		"reset":         func(a *App) { a.insights.cancelCalibration() },
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := newApp(Config{InsightPostureEnabled: true, DetectorURL: "http://127.0.0.1:1"})
+			app.insights.running = true
+			app.insights.calibrationWait, app.insights.calibrationTime = time.Hour, time.Hour
+			var saved bool
+			save := func(_ postureBaseline, wanted func() bool) error { saved = wanted(); return nil }
+			if err := app.insights.startCalibration(positionSitting, save); err != nil {
+				t.Fatal(err)
+			}
+			running := app.insights.calibration
+			running.state = calibrationRecording
+			for range 5 {
+				app.insights.recordCalibration(reading, viewFront)
+			}
+			cancel(app)
+			// The timer may have fired just before.
+			app.insights.finishCalibration(running, save)
+			if saved || app.insights.takeDeclared() != positionUnclear || app.insights.calibration.busy() {
+				t.Fatal("a cancelled recording was saved")
+			}
+		})
+	}
+}

@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log"
 	"os"
@@ -15,6 +16,8 @@ import (
 )
 
 const eventSchemaVersion = 1
+
+var errLowDisk = errors.New("disk space is low")
 
 type eventStore struct {
 	mu            sync.Mutex
@@ -98,16 +101,21 @@ func (s *eventStore) SaveEvent(event motionEvent) error {
 	return nil
 }
 
+// SaveSnapshot refuses new pictures with errLowDisk while disk space is low;
+// deleting history would not help when something else fills the disk.
 func (s *eventStore) SaveSnapshot(id int64, snapshot []byte) error {
 	if len(snapshot) == 0 {
 		return nil
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	entry := s.index[id]
+	if free, err := diskFreeBytes(s.dir); err == nil && free < s.minFreeBytes && entry.snapshotBytes == 0 {
+		return errLowDisk
+	}
 	if err := writeFileAtomic(s.snapshotPath(id), snapshot); err != nil {
 		return err
 	}
-	entry := s.index[id]
 	s.mediaBytes += int64(len(snapshot)) - entry.snapshotBytes
 	entry.snapshotBytes = int64(len(snapshot))
 	s.index[id] = entry
@@ -275,12 +283,6 @@ func (s *eventStore) Cleanup(now time.Time) ([]int64, error) {
 	if s.maxMediaBytes > 0 {
 		need = s.mediaBytes - s.maxMediaBytes
 	}
-	if s.minFreeBytes > 0 {
-		if free, err := diskFreeBytes(s.dir); err == nil && free < s.minFreeBytes {
-			need = max(need, s.minFreeBytes-free)
-			log.Printf("storage: low disk guard active (free=%.1fMB min=%.1fMB)", float64(free)/(1024*1024), float64(s.minFreeBytes)/(1024*1024))
-		}
-	}
 	for _, id := range ids[keepFrom:] {
 		if need <= 0 {
 			break
@@ -309,9 +311,7 @@ func (s *eventStore) UpdateLimits(retention time.Duration, maxEvents int, maxMed
 	if maxMediaBytes > 0 {
 		s.maxMediaBytes = maxMediaBytes
 	}
-	if minFreeBytes > 0 {
-		s.minFreeBytes = minFreeBytes
-	}
+	s.minFreeBytes = max(0, minFreeBytes) // zero turns the limit off
 }
 
 func (s *eventStore) Stats() eventStoreStats {

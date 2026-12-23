@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -35,5 +36,49 @@ func TestEventsOmittedWhenRevisionIsCurrent(t *testing.T) {
 	app.motion.recordEvent(nil, 0.1, time.Now(), 0, 0)
 	if _, ok := get(revision)["events"]; !ok {
 		t.Fatal("new event was not sent")
+	}
+}
+
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+	deadlines chan time.Time
+}
+
+func (d deadlineRecorder) SetWriteDeadline(at time.Time) error {
+	select {
+	case d.deadlines <- at:
+	default:
+	}
+	return nil
+}
+
+// Without a deadline a viewer that stopped reading keeps the camera stream open.
+func TestStreamMJPEGLimitsEachWrite(t *testing.T) {
+	app := newApp(Config{MotionStreamPath: "/x", RestreamerURL: "http://127.0.0.1:1"})
+	ctx, cancel := context.WithCancel(context.Background())
+	writer := deadlineRecorder{httptest.NewRecorder(), make(chan time.Time, 1)}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		app.handleStreamMJPEG(writer, httptest.NewRequest(http.MethodGet, "/api/stream.mjpeg", nil).WithContext(ctx))
+	}()
+	defer func() { cancel(); <-done }()
+	timeout := time.After(3 * time.Second)
+	for {
+		app.live.mu.Lock()
+		for _, session := range app.live.sessions {
+			go app.live.publish(session, []byte{1}, time.Now())
+		}
+		app.live.mu.Unlock()
+		select {
+		case at := <-writer.deadlines:
+			if left := time.Until(at); left < 5*time.Second || left > 11*time.Second {
+				t.Fatalf("deadline in %s", left)
+			}
+			return
+		case <-timeout:
+			t.Fatal("no write deadline")
+		case <-time.After(10 * time.Millisecond):
+		}
 	}
 }

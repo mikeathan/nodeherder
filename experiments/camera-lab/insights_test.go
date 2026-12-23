@@ -2,6 +2,7 @@ package main
 
 import (
 	"bufio"
+	"context"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -622,4 +623,67 @@ func TestPresenceCheckInterval(t *testing.T) {
 			t.Errorf("%s: got %s want %s", test.name, got, test.want)
 		}
 	}
+}
+
+func TestGestureIgnoresGuessedWrist(t *testing.T) {
+	for name, wrist := range map[string][2]float64{"raised": {0.43, 0.55}, "out": {0.55, 0.73}} {
+		for visibility, want := range map[float64]bool{0.03: false, 0.8: true} {
+			landmarks := make([]poseLandmark, 33)
+			for joint, at := range loggedSitting {
+				landmarks[joint] = poseLandmark{at[0], at[1], at[2], at[3]}
+			}
+			landmarks[15] = poseLandmark{X: wrist[0], Y: wrist[1], Visibility: visibility}
+			seen := observeGesture(landmarks, 640, 360)
+			if got := seen.LeftRaised || seen.LeftOut; got != want {
+				t.Errorf("%s with visibility %.2f: got %v", name, visibility, got)
+			}
+		}
+	}
+}
+
+func TestBrokenModelIsShownAndDoesNotBlockForever(t *testing.T) {
+	detector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/gesture" {
+			http.Error(w, "broken", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer detector.Close()
+	cfg := Config{MotionStreamPath: "/x", DetectorURL: detector.URL, InsightPresenceEnabled: true, InsightGestureEnabled: true}
+	manager := newApp(cfg).insights
+	wait := func(limit time.Duration, until func(string) bool) {
+		t.Helper()
+		manager.modelWait = limit
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		ready := make(chan bool, 1)
+		go func() { ready <- manager.waitUntilReady(ctx, cfg) }()
+		for {
+			manager.live.mu.Lock()
+			session := manager.live.sessions["/x"]
+			manager.live.mu.Unlock()
+			if session != nil {
+				manager.live.publish(session, []byte{1}, time.Now().Add(time.Hour))
+			}
+			manager.mu.Lock()
+			waitingFor := manager.waitingFor
+			manager.mu.Unlock()
+			if until(waitingFor) {
+				cancel()
+				<-ready
+				return
+			}
+			select {
+			case ok := <-ready:
+				if !ok || !until("ready") {
+					t.Fatalf("ready=%v while waiting for %q", ok, waitingFor)
+				}
+				return
+			case <-time.After(10 * time.Millisecond):
+			}
+		}
+	}
+	wait(time.Hour, func(text string) bool { return strings.Contains(text, "gesture analyzer") })
+	wait(0, func(text string) bool { return text == "ready" })
 }

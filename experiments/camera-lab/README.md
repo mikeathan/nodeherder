@@ -79,7 +79,7 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
 - Events include `schemaVersion`, `cameraId`/`cameraName`, `type` and `source`
   (`motion`/`manual`); legacy event files load with defaults.
 - Event storage has periodic cleanup (`EVENT_CLEANUP_INTERVAL_MIN`), low-disk guard
-  (`EVENT_MIN_FREE_MB`), and storage/disk stats in the motion status.
+  (`EVENT_MIN_FREE_MB`: below it new pictures are refused, history is kept, `0` turns it off), and storage/disk stats in the motion status.
 - Motion detection compares current frames against both the previous sample and a
   ~`MOTION_WINDOW_FRAMES`-second-old reference to catch slow motion (e.g. sitting down).
   Each grid cell is a brightness average, whole-frame brightness changes are cancelled,
@@ -94,7 +94,7 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   seated/small/partially occluded people. Results show person confidence, boxes,
   inference time, attempts and top raw person score (`no person · top 38%` helps tune
   thresholds). Motion-triggered events use `EVENT_PERSON_THRESHOLD` (default `0.40`)
-  while live overlays use the sidecar default `PERSON_THRESHOLD` (`0.45`). The Logs panel
+  while live overlays use `OVERLAY_PERSON_THRESHOLD` (default `0.45`). The Logs panel
   has a **Copy** button.
 - **Recent events** persist metadata under `data/events/` (`0600`, gitignored) bounded
   by `EVENT_RETENTION_HOURS`/`MOTION_MAX_EVENTS`/`EVENT_MAX_MEDIA_MB`; snapshot JPEGs
@@ -156,9 +156,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     dynamic gestures take display priority over static hand signs. Currently
     recognition/status only, no device actions mapped.
   - **Rest / inactivity**: lying-still or 60 s+ inactivity detection (`Resting` /
-    `Active`); lying detection combines torso orientation with core-body bounding-box
-    aspect ratio for bodies lying along the camera axis. Descriptive only, not medical
-    sleep detection.
+    `Active`); lying comes from the position check of Posture. Someone working quietly at a
+    desk also counts as still. Descriptive only, not medical sleep detection.
   - Pose-based insights and exercise sessions share one `/pose` inference stream.
     Live MJPEG view shows an ephemeral skeleton overlay colored by posture/gesture when
     pose features are enabled. `/api/insights/status` returns live states, findings and
@@ -170,7 +169,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   to `settings.json` and applied without restarting the app, plus a snapshot-based
   rectangle editor for **ignore/privacy masks** (excluded from motion and blacked out in
   saved event snapshots and snapshot downloads; live MJPEG/H.264/exercise previews remain
-  unredacted) and named **zones** (saved; zone events are a later phase).
+  unredacted) and named **zones** (Presence names the zone a person is in; zone events are a
+  later phase). Presence and the live boxes ignore masks.
 - **Live view** has a mode selector:
   - **With boxes and skeleton** (MJPEG 640x360) with toggleable **Show live boxes** (boxes + confidence labels
     refreshed once per second via `/api/live/overlay`)
@@ -208,7 +208,7 @@ variables take precedence.
 | `DETECTOR_URL` | `http://127.0.0.1:8095` | Person detector loopback URL |
 | `RESTREAMER_PORT` | `1984` | Host loopback port for go2rtc |
 | `DETECTOR_PORT` | `8095` | Host loopback port for detector |
-| `PERSON_THRESHOLD` | `0.45` | Sidecar default threshold (live overlay) |
+| `PERSON_THRESHOLD` | `0.45` | Sidecar default when a request names no threshold |
 | `DETECTOR_CLASSES` | `person,cat,dog` | COCO-80 class allowlist requested per detection (editable in Settings) |
 | `EXERCISE_FPS` | `8` | Pose sampling rate during an exercise session (1–10) |
 | `INSIGHT_FPS` | `6` | Pose rate for gestures while the person moves (1–10); posture/rest alone use at most 2 fps |
@@ -237,7 +237,7 @@ variables take precedence.
 | `EVENT_RETENTION_HOURS` | `72` | Delete persisted events older than this |
 | `EVENT_MAX_MEDIA_MB` | `100` | Delete oldest snapshots when media exceeds quota |
 | `STORE_EVENT_SNAPSHOTS` | `false` | Persist event snapshot JPEGs under `data/snapshots/` (also enabled in Settings) |
-| `EVENT_MIN_FREE_MB` | `500` | Low-disk guard: free oldest events below this |
+| `EVENT_MIN_FREE_MB` | `500` | Below this, new pictures are refused; `0` turns it off |
 | `EVENT_CLEANUP_INTERVAL_MIN` | `10` | Periodic retention/quota sweep interval |
 | `STOP_STACK_ON_EXIT` | `true` | Stop Docker stack on graceful app shutdown |
 | `LAB_SETTINGS_FILE` | `settings.json` | Persisted UI settings/zones file (gitignored) |
@@ -279,7 +279,7 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   and passed to go2rtc only as Docker secrets under `/run/secrets` via
   `CREDENTIALS_DIRECTORY` — not container environment variables.
 - The person-detector container receives **no camera credentials** and has no Docker
-  secrets. It only exposes `/detect` and `/healthz` on loopback `127.0.0.1:8095` and
+  secrets. It only exposes `/detect`, `/pose`, `/gesture` and `/healthz` on loopback `127.0.0.1:8095` and
   accepts bounded JPEG bodies (max 5 MB). It runs read-only with a 512 MB memory limit.
 - The lab proxy only allows `/restreamer/stream.html`, its two JS assets and
   `/restreamer/api/ws`; go2rtc config/API endpoints remain blocked through the lab app.
@@ -330,7 +330,7 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   started from `experiments/camera-lab`. First start can take a while to build the
   detector image and download the pinned model.
 - **Person column shows `error` / `detector busy`**: detector service is stopped, busy
-  or returned an error; check **Refresh status** and `go run . stack logs`. Detection is
+  or returned an error; check the service status at the top of the page and `go run . stack logs`. Detection is
   bounded to one concurrent call and drops extras.
 - **Wrong posture, rest or gesture**: while it is wrong, choose what you were doing under
   **Wrong? I was** and press **Log it**; this logs the joint positions and the last 20 s of measurements, no picture. Then open **Logs**. `insights:` lines show each change with

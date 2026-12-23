@@ -185,6 +185,7 @@
     .modal-card { width: min(920px, 100%); max-height: 92vh; overflow: auto; background: Canvas; color: CanvasText; border: 1px solid var(--border); border-radius: var(--radius); padding: 1rem; box-shadow: 0 24px 70px rgba(0, 0, 0, .35); }
     .modal-body { display: grid; grid-template-columns: minmax(0, 1.4fr) minmax(220px, 1fr); gap: 1rem; align-items: start; }
     .insight-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: .6rem; margin-top: .5rem; }
+    .insight-grid.stale { opacity: .45; }
     .insight-card[hidden] { display: none; }
     .insight-card { border: 1px solid var(--border); border-radius: 12px; padding: .75rem .85rem; display: flex; flex-direction: column; gap: .35rem; background: var(--panel); min-height: 112px; }
     .insight-head { display: flex; align-items: center; justify-content: space-between; gap: .5rem; }
@@ -496,7 +497,7 @@
       <div id="settingsError" class="bad"></div>
 
       <h3>Zones & privacy masks</h3>
-      <div class="muted">Load a snapshot, choose Ignore (privacy mask) or Zone, then drag a rectangle. Ignore regions are excluded from motion and blacked out in event snapshots and snapshot downloads; live streams/exercise preview remain unredacted. Zones are saved definitions.</div>
+      <div class="muted">Load a snapshot, choose Ignore (privacy mask) or Zone, then drag a rectangle. Ignore regions are excluded from motion and blacked out in event snapshots and snapshot downloads; live streams/exercise preview remain unredacted. Presence names the zone a person is in. Changes start working after Save settings.</div>
       <div class="bar">
         <button id="zoneLoadSnapshot">Load snapshot</button>
         <select id="zoneMode" aria-label="Region type">
@@ -510,6 +511,7 @@
         <img id="zoneImage" alt="Snapshot for zone editing">
         <div id="zoneOverlay" class="zone-overlay"></div>
       </div>
+      <div id="regionUnsaved" class="warn" role="status"></div>
       <div id="regionList" class="region-list"></div>
     </details>
 
@@ -536,7 +538,7 @@
     </details>
   </main>
 
-  <div id="eventModal" class="modal" hidden>
+  <div id="eventModal" class="modal" role="dialog" aria-modal="true" aria-labelledby="eventModalTitle" hidden>
     <div class="modal-card">
       <div class="bar" style="margin-top:0">
         <strong id="eventModalTitle">Event</strong>
@@ -988,6 +990,7 @@
 
     function renderInsights(data, syncToggles = true) {
       insightsStatus = data;
+      $('insightGrid').classList.remove('stale');
       $('insightStatusLine').textContent = data.running
         ? (data.updatedAt ? `updated ${new Date(data.updatedAt).toLocaleTimeString()}` : 'running')
         : 'stack stopped — press Start';
@@ -1098,6 +1101,8 @@
         $('insightError').textContent = '';
       } catch (err) {
         $('insightError').textContent = 'Insights unavailable: ' + err.message;
+        $('insightStatusLine').textContent = 'not connected — these are old results';
+        $('insightGrid').classList.add('stale');
       } finally {
         insightsRequestInFlight = false;
       }
@@ -1159,6 +1164,7 @@
     let currentEventStatus = {};
     let eventView = localStorage.getItem('cameraLabEventView') || 'list';
     let modalEventId = null;
+    let modalOpener = null;
     const EVENT_PAGE = 50;
     let eventLimit = EVENT_PAGE;
     let eventRevision = '';
@@ -1221,7 +1227,7 @@
         const placeholder = document.createElement('div');
         placeholder.className = 'event-no-image';
         placeholder.style.width = '100%';
-        placeholder.textContent = 'Picture saving was off';
+        placeholder.textContent = event.pictureError ? `No picture: ${event.pictureError}` : 'Picture saving was off';
         return placeholder;
       }
       const img = document.createElement('img');
@@ -1379,8 +1385,10 @@
       $('motionStatus').textContent = `${status.running ? 'watching for motion' : 'motion detection stopped'} · now ${score.toFixed(1)}% · ${currentEvents.length} saved`;
       if (status.error) {
         $('motionError').textContent = status.error;
-      } else if ((status.detectorErrors || 0) > 0) {
-        $('motionError').textContent = `Detector errors: ${status.detectorErrors} (open Logs for details)`;
+      } else if (status.detectorError) {
+        $('motionError').textContent = `The last person check failed: ${status.detectorError}`;
+      } else if (status.lowDisk) {
+        $('motionError').textContent = `Disk space is low (${formatMB(status.diskFreeMB)} MB free): events are kept, but new pictures are not saved.`;
       } else {
         $('motionError').textContent = '';
       }
@@ -1449,12 +1457,18 @@
         metaWrap.appendChild(download);
       }
       body.appendChild(metaWrap);
+      if ($('eventModal').hidden) modalOpener = document.activeElement;
       $('eventModal').hidden = false;
+      document.querySelector('main').inert = true;
+      $('eventModalClose').focus();
     }
 
     function closeEventModal() {
       modalEventId = null;
       $('eventModal').hidden = true;
+      document.querySelector('main').inert = false;
+      if (modalOpener && modalOpener.isConnected) modalOpener.focus();
+      modalOpener = null;
     }
 
     async function deleteEvent(id) {
@@ -1825,6 +1839,7 @@
     // --- exercise lab (pose) ---
     let exerciseActive = false;
     let exercisePoll = null;
+    let exerciseRequestInFlight = false;
     let exerciseStatusData = null;
     let exerciseTypes = [];
 
@@ -1955,11 +1970,17 @@
       }
     }
 
+    function showExerciseStream() {
+      $('exerciseLive').src = document.hidden
+        ? transparentGif
+        : `/api/stream.mjpeg?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`;
+    }
+
     function showExerciseView() {
       if (exerciseActive) return;
       exerciseActive = true;
       $('exerciseWrap').hidden = false;
-      $('exerciseLive').src = `/api/stream.mjpeg?profile=${encodeURIComponent($('profileSelect').value)}&t=${Date.now()}`;
+      showExerciseStream();
       exercisePoll = setInterval(refreshExerciseStatus, 300);
       syncExerciseButtons();
     }
@@ -1977,6 +1998,8 @@
     }
 
     async function refreshExerciseStatus() {
+      if (exerciseRequestInFlight || (exerciseActive && document.hidden)) return;
+      exerciseRequestInFlight = true;
       try {
         const res = await request('/api/exercise/status');
         const data = await res.json();
@@ -1984,6 +2007,8 @@
         renderExerciseStatus(data);
       } catch (err) {
         $('exerciseError').textContent = 'Exercise status unavailable: ' + err.message;
+      } finally {
+        exerciseRequestInFlight = false;
       }
     }
 
@@ -2108,6 +2133,9 @@
 
     // --- settings + zones / privacy masks ---
     let ignoreRegions = [];
+    function markRegionsUnsaved() {
+      $('regionUnsaved').textContent = 'Not active yet: press Save settings.';
+    }
     let zones = [];
     let zoneDrag = null;
     let zoneImageURL = null;
@@ -2156,6 +2184,7 @@
       $('settingsStoreSnapshots').checked = !!data.storeEventSnapshots;
       $('eventsSavePictures').checked = !!data.storeEventSnapshots;
       ignoreRegions = (data.ignoreRegions || []).map((r) => ({ ...r }));
+      $('regionUnsaved').textContent = '';
       zones = (data.zones || []).map((z) => ({ ...z }));
       $('insightTogglePresence').checked = !!data.presenceEnabled;
       $('insightTogglePosture').checked = !!data.postureEnabled;
@@ -2294,6 +2323,7 @@
         remove.textContent = 'Remove';
         remove.addEventListener('click', () => {
           ignoreRegions.splice(i, 1);
+          markRegionsUnsaved();
           renderRegions();
           renderZoneOverlay();
         });
@@ -2309,6 +2339,7 @@
         remove.textContent = 'Remove';
         remove.addEventListener('click', () => {
           zones.splice(i, 1);
+          markRegionsUnsaved();
           renderRegions();
           renderZoneOverlay();
         });
@@ -2381,6 +2412,7 @@
           zones.push({ name, x1, y1, x2, y2 });
           $('zoneName').value = '';
         }
+        markRegionsUnsaved();
       }
       zoneDrag = null;
       renderRegions();
@@ -2431,6 +2463,7 @@
     document.addEventListener('visibilitychange', () => {
       connectInsights();
       if (!document.hidden) refreshMetrics();
+      if (exerciseActive) showExerciseStream();
       if (!liveActive || liveView !== 'mjpeg') return;
       $('live').src = document.hidden
         ? transparentGif

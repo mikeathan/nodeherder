@@ -25,7 +25,8 @@ The lab runs YOLOX-Nano CPU inference through ONNX Runtime with configurable COC
 - Scope: static single-hand gestures (Closed_Fist, Open_Palm, Pointing_Up, Thumb_Down,
   Thumb_Up, Victory, ILoveYou); dynamic/body gestures and wave remain pose-based in Go.
 
-Pose and gesture landmarks are ephemeral; only exercise session/rep summaries and event
-snapshots are persisted. Static hand gesture recognition is demand-gated to confirmed
+Pose and gesture landmarks are not stored, except that **Log it** writes the joint positions of
+that moment to the log; otherwise only exercise session/rep summaries and events with their
+optional snapshots are persisted. Static hand gesture recognition is demand-gated to confirmed
 hand candidates and disabled when the gesture insight is off. This is a prototype; final
 production model/runtime selection remains benchmark-gated under spec 135.

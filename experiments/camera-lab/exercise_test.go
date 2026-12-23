@@ -19,12 +19,12 @@ func TestComputeExerciseAngle(t *testing.T) {
 	landmarks[25] = poseLandmark{X: 0.5, Y: 0.5, Visibility: 1}
 	landmarks[27] = poseLandmark{X: 0.5, Y: 0.7, Visibility: 1}
 	squatDef, _ := exerciseDefinitionByName("squat")
-	angle, confidence, _, ok := evaluateExercise(squatDef, landmarks, 0, 0)
+	angle, confidence, _, ok := evaluateExercise(squatDef, landmarks, 0, 0, &trackedSide{})
 	if !ok || math.Abs(angle-180) > 0.2 || confidence < 0.99 {
 		t.Fatalf("expected straight 180 degrees, got angle=%v conf=%v ok=%v", angle, confidence, ok)
 	}
 	landmarks[27] = poseLandmark{X: 0.6, Y: 0.5, Visibility: 1}
-	angle, _, _, ok = evaluateExercise(squatDef, landmarks, 0, 0)
+	angle, _, _, ok = evaluateExercise(squatDef, landmarks, 0, 0, &trackedSide{})
 	if !ok || math.Abs(angle-90) > 0.2 {
 		t.Fatalf("expected 90 degree knee angle, got %v ok=%v", angle, ok)
 	}
@@ -33,7 +33,7 @@ func TestComputeExerciseAngle(t *testing.T) {
 	landmarks[23] = poseLandmark{X: 0.5, Y: 0.2, Visibility: 1}
 	landmarks[25] = poseLandmark{X: 0.5, Y: 0.5, Visibility: 1}
 	landmarks[27] = poseLandmark{X: 0.8, Y: 0.8, Visibility: 1}
-	angle, _, _, ok = evaluateExercise(squatDef, landmarks, 640, 360)
+	angle, _, _, ok = evaluateExercise(squatDef, landmarks, 640, 360, &trackedSide{})
 	if !ok || math.Abs(angle-119.3) > 0.5 {
 		t.Fatalf("expected aspect-corrected 119.3 degrees at 640x360, got %v ok=%v", angle, ok)
 	}
@@ -43,7 +43,7 @@ func TestComputeExerciseAngle(t *testing.T) {
 	landmarks[14] = poseLandmark{X: 0.5, Y: 0.4, Visibility: 1}
 	landmarks[16] = poseLandmark{X: 0.5, Y: 0.6, Visibility: 1}
 	curlDef, _ := exerciseDefinitionByName("bicep_curl")
-	angle, _, _, ok = evaluateExercise(curlDef, landmarks, 0, 0)
+	angle, _, _, ok = evaluateExercise(curlDef, landmarks, 0, 0, &trackedSide{})
 	if !ok || math.Abs(angle-180) > 0.2 {
 		t.Fatalf("expected straight arm 180 degrees, got %v ok=%v", angle, ok)
 	}
@@ -69,7 +69,7 @@ func TestExerciseDefinitionsAndJumpingJack(t *testing.T) {
 	landmarks[27] = poseLandmark{X: 0.25, Y: 0.9, Visibility: 1}
 	landmarks[28] = poseLandmark{X: 0.75, Y: 0.9, Visibility: 1}
 	jjDef, _ := exerciseDefinitionByName("jumping_jack")
-	angle, conf, ratio, ok := evaluateExercise(jjDef, landmarks, 0, 0)
+	angle, conf, ratio, ok := evaluateExercise(jjDef, landmarks, 0, 0, &trackedSide{})
 	if !ok || conf < 0.99 || ratio <= 1.35 {
 		t.Fatalf("expected wide jumping jack pose, got angle=%v conf=%v ratio=%v ok=%v", angle, conf, ratio, ok)
 	}
@@ -82,7 +82,7 @@ func TestExerciseDefinitionsAndJumpingJack(t *testing.T) {
 	landmarks[28] = poseLandmark{X: 0.55, Y: 0.9, Visibility: 1}
 	landmarks[13] = poseLandmark{X: 0.4, Y: 0.65, Visibility: 1}
 	landmarks[14] = poseLandmark{X: 0.6, Y: 0.65, Visibility: 1}
-	angle, _, ratio, _ = evaluateExercise(jjDef, landmarks, 0, 0)
+	angle, _, ratio, _ = evaluateExercise(jjDef, landmarks, 0, 0, &trackedSide{})
 	if !jjDef.isRest(angle, ratio) {
 		t.Fatalf("expected jumping jack rest at angle=%v ratio=%v", angle, ratio)
 	}
@@ -235,7 +235,7 @@ func TestExerciseAngleUsesBetterSide(t *testing.T) {
 	landmarks[24] = poseLandmark{X: 0.5, Y: 0.3, Visibility: 0.4}
 	landmarks[26] = poseLandmark{X: 0.5, Y: 0.5, Visibility: 0.4}
 	landmarks[28] = poseLandmark{X: 0.6, Y: 0.5, Visibility: 0.4}
-	angle, conf, _, ok := evaluateExercise(squatDef, landmarks, 0, 0)
+	angle, conf, _, ok := evaluateExercise(squatDef, landmarks, 0, 0, &trackedSide{})
 	if !ok || math.Abs(angle-180) > 0.5 || conf < 0.85 {
 		t.Fatalf("expected better left side 180°, got angle=%v conf=%v ok=%v", angle, conf, ok)
 	}
@@ -360,5 +360,38 @@ func TestFinishedSessionStoresAngles(t *testing.T) {
 	manager.finish(&activeExercise{session: exerciseSession{ID: "1"}, minAngle: 82.4, maxAngle: 171.3}, "completed", "")
 	if session := manager.Sessions()[0]; session.MinAngle != 82.4 || session.MaxAngle != 171.3 {
 		t.Fatalf("angles missing from summary: %+v", session)
+	}
+}
+
+func TestExerciseRejectsGuessedJoints(t *testing.T) {
+	landmarks := make([]poseLandmark, 33)
+	for joint, at := range loggedSitting { // knees 0.29, ankles 0.03
+		landmarks[joint] = poseLandmark{at[0], at[1], at[2], at[3]}
+	}
+	squat, _ := exerciseDefinitionByName("squat")
+	if angle, confidence, _, ok := evaluateExercise(squat, landmarks, 640, 360, &trackedSide{}); ok && confidence >= 0.35 {
+		t.Fatalf("hidden ankles gave %.0f° with confidence %.2f", angle, confidence)
+	}
+}
+
+func TestExerciseKeepsMeasuringTheSameSide(t *testing.T) {
+	lunge, _ := exerciseDefinitionByName("lunge")
+	angle := func(side *trackedSide, leftKnee float64) float64 {
+		landmarks := make([]poseLandmark, 33)
+		for joint, at := range loggedStanding.legsVisible(0.9) {
+			landmarks[joint] = poseLandmark{at[0], at[1], at[2], at[3]}
+		}
+		landmarks[25].X += 0.1
+		landmarks[25].Visibility = leftKnee
+		result, _, _, _ := evaluateExercise(lunge, landmarks, 640, 360, side)
+		return result
+	}
+	var side trackedSide
+	first := angle(&side, 0.8)
+	if next := angle(&side, 0.95); next != first {
+		t.Fatalf("changed legs: %.0f° after %.0f°", next, first)
+	}
+	if hidden := angle(&trackedSide{index: 0, chosen: true}, 0.3); hidden != first {
+		t.Fatalf("kept a hidden leg: %.0f°, want %.0f°", hidden, first)
 	}
 }

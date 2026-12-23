@@ -82,6 +82,40 @@ func redactSecrets(value string) string {
 	return value
 }
 
+// redactJSON redacts string values only. A camera user called "camera" would
+// otherwise rename keys, and a numeric password would break numbers.
+func redactJSON(body []byte) []byte {
+	if redactSecrets(string(body)) == string(body) {
+		return body
+	}
+	var out bytes.Buffer
+	for i := 0; i < len(body); {
+		if body[i] != '"' {
+			out.WriteByte(body[i])
+			i++
+			continue
+		}
+		end := i + 1
+		for end < len(body)-1 && body[end] != '"' {
+			if body[end] == '\\' {
+				end++
+			}
+			end++
+		}
+		token := body[i : end+1]
+		i = end + 1
+		var value string
+		isKey := i < len(body) && body[i] == ':' // json.Marshal adds no spaces
+		if !isKey && json.Unmarshal(token, &value) == nil {
+			if redacted := redactSecrets(value); redacted != value {
+				token, _ = json.Marshal(redacted) // a string always encodes
+			}
+		}
+		out.Write(token)
+	}
+	return out.Bytes()
+}
+
 func clearSecrets() {
 	secretStore.Lock()
 	secretStore.values = nil

@@ -543,6 +543,7 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 	exercise := active.session.Exercise
 	definition, _ := exerciseDefinitionByName(exercise)
 	tracker := newRepTracker(definition)
+	var side trackedSide
 	for {
 		select {
 		case <-ctx.Done():
@@ -654,7 +655,7 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 				m.mu.Unlock()
 				continue
 			}
-			angle, confidence, extra, ok := evaluateExercise(definition, result.Landmarks, result.ImageWidth, result.ImageHeight)
+			angle, confidence, extra, ok := evaluateExercise(definition, result.Landmarks, result.ImageWidth, result.ImageHeight, &side)
 			if !ok || confidence < 0.35 {
 				m.mu.Lock()
 				active.state = "low_confidence"
@@ -1065,7 +1066,7 @@ func evaluateHold(def exerciseDefinition, landmarks []poseLandmark, width, heigh
 		}
 		return true, 0, confidence, true
 	case "knee_bent":
-		angle, confidence, ok := computeExerciseAngle(def, scaled)
+		angle, confidence, ok := computeExerciseAngle(def, scaled, &trackedSide{})
 		if !ok {
 			return false, 0, 0, false
 		}
@@ -1109,9 +1110,9 @@ func torsoIsUpright(landmarks []poseLandmark) bool {
 	return angle >= 60
 }
 
-func evaluateExercise(def exerciseDefinition, landmarks []poseLandmark, width, height int) (float64, float64, float64, bool) {
+func evaluateExercise(def exerciseDefinition, landmarks []poseLandmark, width, height int, kept *trackedSide) (float64, float64, float64, bool) {
 	scaled := scaleLandmarks(landmarks, width, height)
-	angle, confidence, ok := computeExerciseAngle(def, scaled)
+	angle, confidence, ok := computeExerciseAngle(def, scaled, kept)
 	if !ok {
 		return 0, 0, 0, false
 	}
@@ -1124,7 +1125,19 @@ func evaluateExercise(def exerciseDefinition, landmarks []poseLandmark, width, h
 	return angle, confidence, ratio, true
 }
 
-func computeExerciseAngle(def exerciseDefinition, landmarks []poseLandmark) (float64, float64, bool) {
+// trackedSide is the body side being measured. In a lunge the two knees differ by
+// 100°, so changing sides between frames would look like a repetition.
+type trackedSide struct {
+	index  int
+	chosen bool
+}
+
+// sideSwitchMargin is how much better visible the other side must be.
+const sideSwitchMargin = 0.2
+
+// computeExerciseAngle returns the joint angle and its confidence, which is that
+// of the least visible joint: the model also guesses joints it cannot see.
+func computeExerciseAngle(def exerciseDefinition, landmarks []poseLandmark, kept *trackedSide) (float64, float64, bool) {
 	type side struct {
 		a, b, c int
 	}
@@ -1145,7 +1158,7 @@ func computeExerciseAngle(def exerciseDefinition, landmarks []poseLandmark) (flo
 		var armConf float64
 		for _, s := range [][3]int{{13, 11, 23}, {14, 12, 24}} {
 			a, b, c := landmarks[s[0]], landmarks[s[1]], landmarks[s[2]]
-			conf := (a.Visibility + b.Visibility + c.Visibility) / 3
+			conf := min(a.Visibility, b.Visibility, c.Visibility)
 			if conf < 0.35 {
 				continue
 			}
@@ -1164,15 +1177,15 @@ func computeExerciseAngle(def exerciseDefinition, landmarks []poseLandmark) (flo
 			armAngle += value
 		}
 		armAngle /= float64(len(armAngles))
-		legConf := (landmarks[23].Visibility + landmarks[24].Visibility + landmarks[27].Visibility + landmarks[28].Visibility) / 4
-		conf := (armConf/float64(len(armAngles)) + legConf) / 2
+		legConf := min(landmarks[23].Visibility, landmarks[24].Visibility, landmarks[27].Visibility, landmarks[28].Visibility)
+		conf := min(armConf/float64(len(armAngles)), legConf)
 		return round1(armAngle), round3(conf), true
 	}
 	var bestAngle, bestConf float64
-	bestOK := false
-	for _, s := range sides {
+	best := -1
+	for index, s := range sides {
 		a, b, c := landmarks[s.a], landmarks[s.b], landmarks[s.c]
-		conf := (a.Visibility + b.Visibility + c.Visibility) / 3
+		conf := min(a.Visibility, b.Visibility, c.Visibility)
 		if conf < 0.25 {
 			continue
 		}
@@ -1180,15 +1193,21 @@ func computeExerciseAngle(def exerciseDefinition, landmarks []poseLandmark) (flo
 		if math.IsNaN(angle) {
 			continue
 		}
-		if !bestOK || conf > bestConf {
-			bestAngle = angle
-			bestConf = conf
-			bestOK = true
+		// The side measured so far comes first unless the other is clearly better.
+		preference := func(side int, confidence float64) float64 {
+			if kept.chosen && kept.index == side {
+				return confidence + sideSwitchMargin
+			}
+			return confidence
+		}
+		if best < 0 || preference(index, conf) > preference(best, bestConf) {
+			best, bestAngle, bestConf = index, angle, conf
 		}
 	}
-	if !bestOK {
+	if best < 0 {
 		return 0, 0, false
 	}
+	*kept = trackedSide{index: best, chosen: true}
 	return round1(bestAngle), round3(bestConf), true
 }
 

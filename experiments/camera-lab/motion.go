@@ -40,6 +40,7 @@ type motionEvent struct {
 	Width         int          `json:"width,omitempty"`
 	Height        int          `json:"height,omitempty"`
 	SnapshotBytes int          `json:"snapshotBytes,omitempty"`
+	PictureError  string       `json:"pictureError,omitempty"`
 	Person        personResult `json:"person"`
 }
 
@@ -95,6 +96,7 @@ type motionStatus struct {
 	Goroutines         int        `json:"goroutines"`
 	DetectorDropped    uint64     `json:"detectorDropped"`
 	DetectorErrors     uint64     `json:"detectorErrors"`
+	DetectorError      string     `json:"detectorError,omitempty"` // of the last check only
 	DetectorInferences uint64     `json:"detectorInferences"`
 	DetectorPersonHits uint64     `json:"detectorPersonHits"`
 	DetectorLastMs     float64    `json:"detectorLastMs"`
@@ -118,6 +120,8 @@ type motionDetector struct {
 	detectorClient *http.Client
 	detectQueue    chan struct{}
 	store          *eventStore
+	// storeMu orders writes and deletes of stored events; take it before mu.
+	storeMu sync.Mutex
 
 	mu                 sync.Mutex
 	running            bool
@@ -136,6 +140,7 @@ type motionDetector struct {
 	nextID             int64
 	detectorDropped    uint64
 	detectorErrors     uint64
+	detectorError      string
 	detectorInferences uint64
 	detectorPersonHits uint64
 	detectorLastMs     float64
@@ -200,9 +205,6 @@ func newMotionDetector(cfg Config, live *liveManager, activity *sceneActivity, s
 			maxMediaBytes = 100 * 1024 * 1024
 		}
 		minFreeBytes := int64(cfg.EventMinFreeMB) * 1024 * 1024
-		if minFreeBytes <= 0 {
-			minFreeBytes = 500 * 1024 * 1024
-		}
 		store, err := newEventStore(cfg.EventDataDir, retention, cfg.MotionMaxEvents, maxMediaBytes, minFreeBytes)
 		if err != nil {
 			log.Printf("storage: disabled (%s)", redactSecrets(err.Error()))
@@ -487,15 +489,57 @@ func (d *motionDetector) finishEvent(eventID int64, endedAt time.Time) {
 	ended := endedAt.UTC()
 	saved.event.EndTime = &ended
 	d.revision++
-	event := saved.event
-	store := d.store
 	d.mu.Unlock()
-	if store == nil {
+	d.persist(eventID, nil)
+}
+
+// persist stores the current state of an event and, if given, its new picture.
+// It writes nothing for an event deleted meanwhile, and an older copy of the
+// event cannot replace a newer one.
+func (d *motionDetector) persist(eventID int64, picture []byte) {
+	if d.store == nil {
 		return
 	}
-	if err := store.SaveEvent(event); err != nil {
-		log.Printf("storage: finish event id=%d failed: %s", eventID, err.Error())
+	d.storeMu.Lock()
+	defer d.storeMu.Unlock()
+	if !d.eventExists(eventID) {
+		return
 	}
+	var pictureErr error
+	if len(picture) > 0 {
+		if pictureErr = d.store.SaveSnapshot(eventID, picture); pictureErr != nil {
+			log.Printf("storage: save picture id=%d failed: %s", eventID, pictureErr)
+		}
+	}
+	d.mu.Lock()
+	saved, ok := d.byID[eventID]
+	if !ok {
+		d.mu.Unlock()
+		return // whoever deletes it is waiting for storeMu to remove the files
+	}
+	if len(picture) > 0 {
+		d.revision++
+		switch {
+		case pictureErr == nil:
+			saved.event.SnapshotBytes, saved.event.PictureError = len(picture), ""
+		case errors.Is(pictureErr, errLowDisk):
+			saved.event.PictureError = errLowDisk.Error()
+		default:
+			saved.event.PictureError = "saving failed"
+		}
+	}
+	event := saved.event
+	d.mu.Unlock()
+	if err := d.store.SaveEvent(event); err != nil {
+		log.Printf("storage: save event id=%d failed: %s", eventID, err)
+	}
+}
+
+func (d *motionDetector) hasPicture(eventID int64) bool {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	saved, ok := d.byID[eventID]
+	return ok && saved.event.SnapshotBytes > 0
 }
 
 func (d *motionDetector) recordSample(score float64, now time.Time) {
@@ -550,11 +594,9 @@ func (d *motionDetector) recordEventWithSource(frame []byte, score float64, now 
 		Height:        height,
 		Person:        person,
 	}
-	if storeSnapshots {
-		event.SnapshotBytes = len(frame)
-	}
 	saved := &savedMotionEvent{event: event}
 	if d.store == nil && storeSnapshots {
+		saved.event.SnapshotBytes = len(frame)
 		saved.snapshot = append([]byte(nil), frame...)
 	}
 	d.events = append(d.events, saved)
@@ -574,34 +616,21 @@ func (d *motionDetector) recordEventWithSource(frame []byte, score float64, now 
 	}
 	eventID := event.ID
 	detectorEnabled := d.detectorURL != ""
-	store := d.store
 	d.mu.Unlock()
 
 	log.Printf("motion: event id=%d score=%.3f size=%dx%d", eventID, score, width, height)
-	if store != nil {
-		if storeSnapshots {
-			if err := store.SaveSnapshot(eventID, frame); err != nil {
-				log.Printf("storage: save snapshot id=%d failed: %s", eventID, err.Error())
-				event.SnapshotBytes = 0
-				d.mu.Lock()
-				saved.event.SnapshotBytes = 0
-				d.revision++
-				d.mu.Unlock()
-			}
-		}
-		if err := store.SaveEvent(event); err != nil {
-			log.Printf("storage: save event id=%d failed: %s", eventID, err.Error())
-		}
-		if removed, err := store.Cleanup(time.Now()); err != nil {
-			log.Printf("storage: cleanup failed: %s", err.Error())
-		} else if len(removed) > 0 {
-			d.removeEvents(removed)
-		}
+	var picture []byte
+	if storeSnapshots {
+		picture = frame
 	}
+	d.persist(eventID, picture)
+	d.CleanupStorage()
 	return eventID, detectorEnabled
 }
 
 func (d *motionDetector) DeleteEvent(id int64) bool {
+	d.storeMu.Lock()
+	defer d.storeMu.Unlock()
 	d.mu.Lock()
 	_, exists := d.byID[id]
 	delete(d.byID, id)
@@ -626,6 +655,8 @@ func (d *motionDetector) DeleteEvent(id int64) bool {
 }
 
 func (d *motionDetector) ClearEvents() int {
+	d.storeMu.Lock()
+	defer d.storeMu.Unlock()
 	d.mu.Lock()
 	count := len(d.events)
 	d.revision++
@@ -660,9 +691,6 @@ func (d *motionDetector) UpdateSettings(cfg Config) {
 			maxMediaBytes = 100 * 1024 * 1024
 		}
 		minFreeBytes := int64(cfg.EventMinFreeMB) * 1024 * 1024
-		if minFreeBytes <= 0 {
-			minFreeBytes = 500 * 1024 * 1024
-		}
 		d.store.UpdateLimits(retention, cfg.MotionMaxEvents, maxMediaBytes, minFreeBytes)
 		d.CleanupStorage()
 	}
@@ -684,9 +712,11 @@ func (d *motionDetector) CleanupStorage() {
 	if d.store == nil {
 		return
 	}
+	d.storeMu.Lock()
+	defer d.storeMu.Unlock()
 	removed, err := d.store.Cleanup(time.Now())
 	if err != nil {
-		log.Printf("storage: periodic cleanup failed: %s", err.Error())
+		log.Printf("storage: cleanup failed: %s", err.Error())
 		return
 	}
 	if len(removed) > 0 {
@@ -732,6 +762,7 @@ func (d *motionDetector) schedulePersonDetection(eventID int64, image []byte, bb
 			d.revision++
 		}
 		d.mu.Unlock()
+		d.persist(eventID, nil)
 		log.Printf("detector: event id=%d dropped (detector busy) followUp=%v", eventID, followUp)
 	}
 }
@@ -769,14 +800,16 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 	previous := saved.event.Person
 	merged, betterView := mergeDetections(previous, result)
 	attempts, topScore := merged.Attempts, merged.TopScore
-	snapshotChanged := false
+	var picture []byte
 	// Keep an existing picture in step with the boxes drawn on it.
 	storeSnapshots := d.cfg.StoreEventSnapshots || saved.event.SnapshotBytes > 0
 	if result.Status == "done" {
 		d.detectorInferences++
 		d.detectorLastMs = result.InferenceMs
+		d.detectorError = ""
 	} else {
 		d.detectorErrors++
+		d.detectorError = result.Error
 	}
 	if merged.Detected && !previous.Detected {
 		d.detectorPersonHits++
@@ -785,30 +818,18 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 		saved.event.Width = result.ImageWidth
 		saved.event.Height = result.ImageHeight
 		if storeSnapshots {
-			saved.event.SnapshotBytes = len(image)
+			picture = image
 			if d.store == nil {
+				saved.event.SnapshotBytes = len(image)
 				saved.snapshot = append([]byte(nil), image...)
-			} else {
-				snapshotChanged = true
 			}
 		}
 	}
 	saved.event.Person = merged
 	d.revision++
 	best := saved.event.Person
-	updatedEvent := saved.event
-	store := d.store
 	d.mu.Unlock()
-	if store != nil {
-		if snapshotChanged && storeSnapshots {
-			if err := store.SaveSnapshot(eventID, image); err != nil {
-				log.Printf("storage: update snapshot id=%d failed: %s", eventID, err.Error())
-			}
-		}
-		if err := store.SaveEvent(updatedEvent); err != nil {
-			log.Printf("storage: update event id=%d failed: %s", eventID, err.Error())
-		}
-	}
+	d.persist(eventID, picture)
 	if raw.Status == "done" {
 		log.Printf("%s attempt=%d detailed detected=%v confidence=%.2f top=%.2f boxes=%d detections=%s passes=%d threshold=%.2f inference=%.1fms best=%.2f bestDetected=%v model=%s",
 			logPrefix, attempts, raw.Detected, raw.Confidence, topScore, len(raw.Boxes), summarizeDetections(raw.Detections), raw.Passes, raw.Threshold, raw.InferenceMs, best.Confidence, best.Detected, raw.Model)
@@ -842,6 +863,7 @@ func (d *motionDetector) Status() motionStatus {
 		Goroutines:         runtime.NumGoroutine(),
 		DetectorDropped:    d.detectorDropped,
 		DetectorErrors:     d.detectorErrors,
+		DetectorError:      d.detectorError,
 		DetectorInferences: d.detectorInferences,
 		DetectorPersonHits: d.detectorPersonHits,
 		DetectorLastMs:     d.detectorLastMs,

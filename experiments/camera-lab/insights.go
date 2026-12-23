@@ -72,9 +72,11 @@ type insightManager struct {
 	imageW          int
 	imageH          int
 	updatedAt       time.Time
-	calibration     postureCalibration
+	calibration     *postureCalibration
 	calibrationWait time.Duration
 	calibrationTime time.Duration
+	modelWait       time.Duration // how long one failing model may hold back the rest
+	lastPosition    rememberedPosition
 	postureTrace    []string // what "Log it" shows
 }
 
@@ -89,6 +91,8 @@ func newInsightManager(cfg Config, live *liveManager, pose *poseGateway, activit
 		updated:         make(chan struct{}),
 		calibrationWait: 5 * time.Second,
 		calibrationTime: 3 * time.Second,
+		calibration:     &postureCalibration{},
+		modelWait:       2 * time.Minute,
 	}
 }
 
@@ -123,6 +127,7 @@ func (m *insightManager) Stop() {
 	m.mu.Lock()
 	m.running = false
 	m.mu.Unlock()
+	m.cancelCalibration()
 	m.stopRunLocked()
 }
 
@@ -132,6 +137,9 @@ func (m *insightManager) UpdateSettings(cfg Config) {
 	m.mu.Lock()
 	m.cfg = cfg
 	m.mu.Unlock()
+	if !cfg.InsightPostureEnabled {
+		m.cancelCalibration()
+	}
 	m.stopRunLocked()
 	m.startRunLocked()
 }
@@ -163,6 +171,31 @@ func (m *insightManager) setPostureTrace(trace []string) {
 	m.mu.Lock()
 	m.postureTrace = trace
 	m.mu.Unlock()
+}
+
+// rememberedPosition carries what was last seen over a restart of the checks,
+// which every settings change causes. A seated person whose legs are hidden
+// could not be told from a standing one otherwise.
+type rememberedPosition struct {
+	position positionTracker
+	view     viewTracker
+	path     string
+	at       time.Time
+}
+
+func (m *insightManager) rememberPosition(seen rememberedPosition) {
+	m.mu.Lock()
+	m.lastPosition = seen
+	m.mu.Unlock()
+}
+
+func (m *insightManager) recallPosition(path string, now time.Time) (positionTracker, viewTracker) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.lastPosition.path != path || now.Sub(m.lastPosition.at) > positionMemory {
+		return positionTracker{}, viewTracker{}
+	}
+	return m.lastPosition.position, m.lastPosition.view
 }
 
 func (m *insightManager) stopRunLocked() {
@@ -237,26 +270,45 @@ func (m *insightManager) startRunLocked() {
 	}()
 }
 
+var errDetectorUnreachable = errors.New("the person detector does not answer")
+
 // waitUntilReady blocks until camera frames arrive and every model the enabled
-// checks need has answered once. It returns false when ctx ends first.
+// checks need has answered once. A model that keeps failing holds the others back
+// for modelWait only; its own checks then show the error. It returns false when
+// ctx ends first.
 func (m *insightManager) waitUntilReady(ctx context.Context, cfg Config) bool {
 	frames, unsubscribe := m.live.subscribe(cfg.MotionStreamPath, time.Second)
 	defer unsubscribe()
 	started := time.Now()
 	m.setWaitingFor("Waiting for the camera…")
+	var failingSince time.Time
+	reason := ""
 	for {
 		select {
 		case <-ctx.Done():
 			return false
 		case frame := <-frames:
-			m.setWaitingFor("Loading the detection models…")
+			if reason == "" {
+				m.setWaitingFor("Loading the detection models…")
+			}
 			// A damaged frame fails too; the next one simply tries again.
 			err := m.warmUp(ctx, cfg, frame)
 			if ctx.Err() != nil {
 				return false
 			}
 			if err != nil {
-				continue
+				if failingSince.IsZero() {
+					failingSince = time.Now()
+				}
+				if text := redactSecrets(err.Error()); text != reason {
+					reason = text
+					log.Printf("insights: models not ready: %s", reason)
+				}
+				if errors.Is(err, errDetectorUnreachable) || time.Since(failingSince) < m.modelWait {
+					m.setWaitingFor("The detection models are not ready yet: " + reason + ". Trying again…")
+					continue
+				}
+				log.Printf("insights: starting without the failing model")
 			}
 			m.setWaitingFor("")
 			log.Printf("insights: ready after %.1fs", time.Since(started).Seconds())
@@ -270,7 +322,7 @@ func (m *insightManager) waitUntilReady(ctx context.Context, cfg Config) bool {
 func (m *insightManager) warmUp(ctx context.Context, cfg Config, frame []byte) error {
 	detectorURL := strings.TrimRight(cfg.DetectorURL, "/")
 	if !detectorStatusFor(detectorURL).Reachable {
-		return errors.New("person detector unreachable")
+		return errDetectorUnreachable
 	}
 	if cfg.InsightPostureEnabled || cfg.InsightGestureEnabled || cfg.InsightRestEnabled {
 		if _, err := requestPose(ctx, m.client, detectorURL, frame); err != nil {
@@ -843,6 +895,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	samples, unsubscribe := m.pose.subscribe(insightPoseDemand(cfg))
 	defer unsubscribe()
 	posture := newPostureSession()
+	posture.position, posture.view = m.recallPosition(cfg.MotionStreamPath, time.Now())
 	gestureEvaluator := &gestureEvaluator{}
 	restEvaluator := &restEvaluator{}
 	var gestureHold, restHold featureHold
@@ -893,6 +946,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			var postureFeature, gestureFeature, restFeature insightFeature
 			var changed bool
 			update := posture.update(result.Landmarks, result.ImageWidth, result.ImageHeight, m.postureBaseline(), m.takeDeclared(), now)
+			m.rememberPosition(rememberedPosition{posture.position, posture.view, cfg.MotionStreamPath, now})
 			m.setPostureTrace(posture.trace)
 			m.recordCalibration(update.reading, posture.view.current)
 			if cfg.InsightPostureEnabled {
@@ -1448,8 +1502,9 @@ func observeGesture(landmarks []poseLandmark, width, height int) gestureObservat
 		return gestureObservation{}
 	}
 	scaled := scaleLandmarks(landmarks, width, height)
-	leftConf := landmarkConfidence(landmarks, 11, 15)
-	rightConf := landmarkConfidence(landmarks, 12, 16)
+	// The model also guesses hidden wrists; an average with the shoulder hides that.
+	leftSeen := min(landmarks[11].Visibility, landmarks[15].Visibility) >= minJointVisibility
+	rightSeen := min(landmarks[12].Visibility, landmarks[16].Visibility) >= minJointVisibility
 	// From the side the shoulders nearly coincide; the torso then tells how large
 	// the person is, so that a few pixels of movement are not a gesture.
 	torso := math.Hypot((scaled[11].X+scaled[12].X-scaled[23].X-scaled[24].X)/2, (scaled[11].Y+scaled[12].Y-scaled[23].Y-scaled[24].Y)/2)
@@ -1458,11 +1513,11 @@ func observeGesture(landmarks []poseLandmark, width, height int) gestureObservat
 	raisedMargin := 0.45 * shoulderWidth
 	outDistance := 0.75 * shoulderWidth
 	outHeightTolerance := 0.35 * shoulderWidth
-	leftOut := leftConf >= 0.25 &&
+	leftOut := leftSeen &&
 		(scaled[15].X-centerX)*(scaled[11].X-centerX) > 0 &&
 		math.Abs(scaled[15].X-scaled[11].X) > outDistance &&
 		math.Abs(scaled[15].Y-scaled[11].Y) < outHeightTolerance
-	rightOut := rightConf >= 0.25 &&
+	rightOut := rightSeen &&
 		(scaled[16].X-centerX)*(scaled[12].X-centerX) > 0 &&
 		math.Abs(scaled[16].X-scaled[12].X) > outDistance &&
 		math.Abs(scaled[16].Y-scaled[12].Y) < outHeightTolerance
@@ -1472,8 +1527,8 @@ func observeGesture(landmarks []poseLandmark, width, height int) gestureObservat
 	}
 	return gestureObservation{
 		Valid:       true,
-		LeftRaised:  leftConf >= 0.25 && scaled[15].Y < scaled[11].Y-raisedMargin,
-		RightRaised: rightConf >= 0.25 && scaled[16].Y < scaled[12].Y-raisedMargin,
+		LeftRaised:  leftSeen && scaled[15].Y < scaled[11].Y-raisedMargin,
+		RightRaised: rightSeen && scaled[16].Y < scaled[12].Y-raisedMargin,
 		LeftOut:     leftOut,
 		RightOut:    rightOut,
 		LeftX:       (landmarks[15].X - landmarks[11].X) / span,

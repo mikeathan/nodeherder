@@ -132,6 +132,9 @@ func baselineFrom(position bodyPosition, samples []calibrationSample) (postureBa
 	return baseline, nil
 }
 
+// calibrationMessageTime is how long the page shows the outcome.
+const calibrationMessageTime = 30 * time.Second
+
 const (
 	calibrationCountdown = "countdown"
 	calibrationRecording = "recording"
@@ -141,13 +144,15 @@ const (
 
 // postureCalibration records one posture after a countdown. The user names the
 // position; guessing it would let a wrong guess spoil the saved posture.
-// insightManager.mu guards it.
+// insightManager.mu guards it, and replacing it cancels the recording: later
+// steps compare the pointer.
 type postureCalibration struct {
 	state    string
 	position bodyPosition
 	message  string
 	next     time.Time // when the current step ends
 	samples  []calibrationSample
+	timer    *time.Timer // runs the next step while busy
 	// declared is handed to the position tracker once after saving.
 	declared bodyPosition
 }
@@ -164,7 +169,7 @@ func (c *postureCalibration) busy() bool {
 }
 
 func (c *postureCalibration) status(now time.Time) *calibrationStatus {
-	if c.state == "" {
+	if c.state == "" || !c.busy() && now.Sub(c.next) > calibrationMessageTime {
 		return nil
 	}
 	status := &calibrationStatus{State: c.state, Position: c.position, Message: c.message}
@@ -175,8 +180,9 @@ func (c *postureCalibration) status(now time.Time) *calibrationStatus {
 }
 
 // startCalibration runs the countdown and the recording in the background and
-// then hands the posture to save.
-func (m *insightManager) startCalibration(position bodyPosition, save func(postureBaseline) error) error {
+// then hands the posture to save. save must check wanted where it stores the
+// posture, because a reset may come first.
+func (m *insightManager) startCalibration(position bodyPosition, save func(baseline postureBaseline, wanted func() bool) error) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if !m.running {
@@ -185,15 +191,19 @@ func (m *insightManager) startCalibration(position bodyPosition, save func(postu
 	if m.calibration.busy() {
 		return errors.New("already recording a posture")
 	}
-	m.calibration = postureCalibration{state: calibrationCountdown, position: position, next: time.Now().Add(m.calibrationWait)}
+	calibration := &postureCalibration{state: calibrationCountdown, position: position, next: time.Now().Add(m.calibrationWait)}
+	m.calibration = calibration
 	m.notifyLocked()
-	time.AfterFunc(m.calibrationWait, func() {
+	calibration.timer = time.AfterFunc(m.calibrationWait, func() {
 		m.mu.Lock()
-		m.calibration.state = calibrationRecording
-		m.calibration.next = time.Now().Add(m.calibrationTime)
+		defer m.mu.Unlock()
+		if m.calibration != calibration {
+			return
+		}
+		calibration.state = calibrationRecording
+		calibration.next = time.Now().Add(m.calibrationTime)
+		calibration.timer = time.AfterFunc(m.calibrationTime, func() { m.finishCalibration(calibration, save) })
 		m.notifyLocked()
-		m.mu.Unlock()
-		time.AfterFunc(m.calibrationTime, func() { m.finishCalibration(save) })
 	})
 	return nil
 }
@@ -206,21 +216,29 @@ func (m *insightManager) recordCalibration(reading postureReading, view bodyView
 	}
 }
 
-func (m *insightManager) finishCalibration(save func(postureBaseline) error) {
+func (m *insightManager) finishCalibration(calibration *postureCalibration, save func(postureBaseline, func() bool) error) {
+	wanted := func() bool {
+		m.mu.Lock()
+		defer m.mu.Unlock()
+		return m.calibration == calibration
+	}
 	m.mu.Lock()
-	position, samples := m.calibration.position, m.calibration.samples
+	position, samples := calibration.position, slices.Clone(calibration.samples)
 	m.mu.Unlock()
 	baseline, err := baselineFrom(position, samples)
 	if err == nil {
-		err = save(baseline)
+		err = save(baseline, wanted)
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
+	if m.calibration != calibration {
+		return
+	}
 	if err != nil {
-		m.calibration = postureCalibration{state: calibrationFailed, position: position, message: "Not saved: " + err.Error() + ". Try again."}
+		m.calibration = &postureCalibration{state: calibrationFailed, position: position, next: time.Now(), message: "Not saved: " + err.Error() + ". Try again."}
 		log.Printf("insights: %s posture not saved: %v (samples=%d)", position, err, len(samples))
 	} else {
-		m.calibration = postureCalibration{state: calibrationSaved, position: position, declared: position,
+		m.calibration = &postureCalibration{state: calibrationSaved, position: position, declared: position, next: time.Now(),
 			message: fmt.Sprintf("Saved your %s posture (%s).", position, baseline.View.words())}
 		log.Printf("insights: saved posture %s (samples=%d)", &baseline, len(samples))
 	}
@@ -236,12 +254,14 @@ func (m *insightManager) takeDeclared() bodyPosition {
 	return declared
 }
 
-func (m *insightManager) clearCalibration() {
+// cancelCalibration drops a running recording and what a finished one left over.
+func (m *insightManager) cancelCalibration() {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	if !m.calibration.busy() {
-		m.calibration = postureCalibration{}
+	if m.calibration.timer != nil {
+		m.calibration.timer.Stop()
 	}
+	m.calibration = &postureCalibration{}
 	m.notifyLocked()
 }
 
@@ -258,10 +278,15 @@ func (a *App) handleInsightsCalibrate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "position must be sitting or standing"})
 		return
 	}
-	err := a.insights.startCalibration(position, func(baseline postureBaseline) error {
+	err := a.insights.startCalibration(position, func(baseline postureBaseline, wanted func() bool) error {
 		now := time.Now().UTC()
 		baseline.CalibratedAt = &now
-		_, err := a.updatePostureBaseline(func(saved *postureBaseline) *postureBaseline { return addBaseline(saved, baseline) })
+		_, err := a.updatePostureBaseline(func(saved *postureBaseline) *postureBaseline {
+			if !wanted() {
+				return saved
+			}
+			return addBaseline(saved, baseline)
+		})
 		return err
 	})
 	if err != nil {
@@ -276,11 +301,11 @@ func (a *App) handleInsightsCalibrateReset(w http.ResponseWriter, r *http.Reques
 	if !requireMutation(w, r) {
 		return
 	}
+	a.insights.cancelCalibration()
 	if _, err := a.setPostureBaseline(nil); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	a.insights.clearCalibration()
 	log.Printf("insights: saved postures cleared")
 	writeJSON(w, http.StatusOK, a.insights.Status())
 }

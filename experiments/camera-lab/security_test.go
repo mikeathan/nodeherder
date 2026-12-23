@@ -150,3 +150,15 @@ func TestRestreamerProxyAllowlist(t *testing.T) {
 		}
 	}
 }
+
+func TestWriteJSONKeepsKeysAndNumbers(t *testing.T) {
+	clearSecrets()
+	t.Cleanup(clearSecrets)
+	registerSecrets("camera", "1234")
+	rec := httptest.NewRecorder()
+	writeJSON(rec, http.StatusOK, map[string]any{"cameraName": "n", "count": 1234567, "list": []string{"a\"1234\\", "camera"}})
+	want := `{"cameraName":"n","count":1234567,"list":["a\"***\\","***"]}`
+	if got := strings.TrimSpace(rec.Body.String()); got != want {
+		t.Fatalf("got %s want %s", got, want)
+	}
+}

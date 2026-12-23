@@ -5,6 +5,8 @@ import (
 	"image/color"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -166,5 +168,63 @@ func TestManualCaptureDoesNotStartCooldown(t *testing.T) {
 	detector.recordEventWithSource(sceneJPEG(t, -1), 0, now, 320, 180, "manual")
 	if !detector.cooldownElapsed(now.Add(time.Second)) {
 		t.Fatal("manual capture suppressed motion events")
+	}
+}
+
+// A delete that lands between a detection and its write must win.
+func TestDeletedEventIsNotStoredAgain(t *testing.T) {
+	detector := newTestMotionDetector(Config{EventDataDir: t.TempDir(), MotionMaxEvents: 1000, StoreEventSnapshots: true})
+	frame := sceneJPEG(t, -1)
+	for range 100 {
+		id, _ := detector.recordEvent(frame, 0.5, time.Now(), 320, 180)
+		var wg sync.WaitGroup
+		wg.Go(func() { detector.finishEvent(id, time.Now()) })
+		wg.Go(func() { detector.persist(id, frame) })
+		detector.DeleteEvent(id)
+		wg.Wait()
+	}
+	if events, err := detector.store.LoadEvents(); err != nil || len(events) != 0 {
+		t.Fatalf("%d deleted events came back, err=%v", len(events), err)
+	}
+	if left, _ := os.ReadDir(detector.store.snapshotsDir); len(left) != 0 {
+		t.Fatalf("%d pictures of deleted events are left", len(left))
+	}
+}
+
+func TestLowDiskEventSaysWhyItHasNoPicture(t *testing.T) {
+	detector := newTestMotionDetector(Config{EventDataDir: t.TempDir(), EventMinFreeMB: 1 << 40})
+	id, _ := detector.recordEventWithSource(sceneJPEG(t, -1), 0, time.Now(), 320, 180, "manual")
+	events := detector.Events()
+	if len(events) != 1 || events[0].SnapshotBytes != 0 || events[0].PictureError != "disk space is low" || detector.hasPicture(id) {
+		t.Fatalf("got %+v", events)
+	}
+}
+
+func TestDetectorErrorClearsAfterSuccess(t *testing.T) {
+	var broken atomic.Bool
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if broken.Load() {
+			http.Error(w, "broken", http.StatusInternalServerError)
+			return
+		}
+		_, _ = w.Write([]byte(`{"imageWidth":320,"imageHeight":180,"detections":[]}`))
+	}))
+	defer server.Close()
+	detector := newTestMotionDetector(Config{DetectorURL: server.URL})
+	frame := sceneJPEG(t, -1)
+	id, _ := detector.recordEvent(frame, 0.05, time.Now(), 320, 180)
+	detector.runPersonDetection(id, frame, nil, false)
+	broken.Store(true)
+	detector.runPersonDetection(id, frame, nil, true)
+	if status := detector.Events()[0].Person.Status; status != "done" {
+		t.Fatalf("a failed second look replaced the first result: %s", status)
+	}
+	if detector.Status().DetectorError == "" {
+		t.Fatal("the error is not reported")
+	}
+	broken.Store(false)
+	detector.runPersonDetection(id, frame, nil, true)
+	if status := detector.Status(); status.DetectorError != "" || status.DetectorErrors != 1 {
+		t.Fatalf("got %+v", status)
 	}
 }

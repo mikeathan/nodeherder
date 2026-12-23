@@ -352,11 +352,14 @@ func (a *App) handleStreamMJPEG(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 	flusher.Flush()
 
+	controller := http.NewResponseController(w)
 	for {
 		select {
 		case <-r.Context().Done():
 			return
 		case frame := <-frames:
+			// A viewer that stopped reading must not keep the camera stream open.
+			_ = controller.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if _, err := fmt.Fprintf(w, "--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n", len(frame)); err != nil {
 				return
 			}
@@ -491,7 +494,7 @@ func (a *App) handleEventManual(w http.ResponseWriter, r *http.Request) {
 		a.motion.schedulePersonDetection(eventID, append([]byte(nil), frame...), nil, false)
 	}
 	log.Printf("motion: manual event id=%d source=manual size=%dx%d", eventID, width, height)
-	writeJSON(w, http.StatusOK, map[string]any{"id": eventID, "detector": detectorEnabled, "snapshotStored": true})
+	writeJSON(w, http.StatusOK, map[string]any{"id": eventID, "detector": detectorEnabled, "snapshotStored": a.motion.hasPicture(eventID)})
 }
 
 func (a *App) handleEventsClear(w http.ResponseWriter, r *http.Request) {
@@ -592,7 +595,7 @@ func writeJSON(w http.ResponseWriter, status int, value any) {
 		return
 	}
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(redactSecrets(string(body)) + "\n"))
+	_, _ = w.Write(append(redactJSON(body), '\n'))
 }
 
 func main() {
