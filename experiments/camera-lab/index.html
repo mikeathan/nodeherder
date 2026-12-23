@@ -1004,7 +1004,7 @@
       } else if (data.poseActive) {
         meta.textContent = 'Nobody in view to track.';
       } else {
-        meta.textContent = 'Pose pipeline waiting for frames…';
+        meta.textContent = '';
       }
       if (poseEnabled && data.postureBaseline && data.postureBaseline.calibratedAt) {
         meta.textContent += data.postureBaseline.torsoLength

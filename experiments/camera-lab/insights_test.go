@@ -1,8 +1,11 @@
 package main
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -550,6 +553,54 @@ func TestFeatureHold(t *testing.T) {
 	}
 	if got, _ := gesture.apply(none, start.Add(2*time.Second), gestureConfirm(none)); got.State != "wave" {
 		t.Fatal("a gesture must stay readable")
+	}
+}
+
+func TestInsightsWaitForModels(t *testing.T) {
+	var ready atomic.Bool
+	var early atomic.Int64
+	detector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/pose" && !ready.Load() {
+			http.Error(w, "loading", http.StatusServiceUnavailable)
+			return
+		}
+		if r.URL.Path == "/detect" && !ready.Load() {
+			early.Add(1)
+		}
+		_, _ = w.Write([]byte("{}"))
+	}))
+	defer detector.Close()
+	cfg := Config{MotionStreamPath: "/x", DetectorURL: detector.URL, InsightPresenceEnabled: true, InsightPostureEnabled: true, InsightGestureEnabled: true}
+	manager := newApp(cfg).insights
+	manager.Start()
+	defer manager.Stop()
+
+	deliver := func(until func() bool) bool {
+		for range 100 {
+			manager.live.mu.Lock()
+			session := manager.live.sessions["/x"]
+			manager.live.mu.Unlock()
+			if session != nil {
+				// An hour apart, so every frame is due.
+				manager.live.publish(session, []byte{1}, time.Now().Add(time.Hour))
+			}
+			if until() {
+				return true
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+		return false
+	}
+	if !deliver(func() bool { return strings.Contains(manager.Status().Posture.Detail, "models") }) {
+		t.Fatalf("expected to wait for the models: %+v", manager.Status().Posture)
+	}
+	if status := manager.Status(); status.Presence.State != "waiting" || early.Load() != 0 {
+		t.Fatalf("checks ran before the models were ready: %+v", status.Presence)
+	}
+	ready.Store(true)
+	waiting := func() string { manager.mu.Lock(); defer manager.mu.Unlock(); return manager.waitingFor }
+	if !deliver(func() bool { return waiting() == "" }) {
+		t.Fatalf("still waiting: %q", waiting())
 	}
 }
 

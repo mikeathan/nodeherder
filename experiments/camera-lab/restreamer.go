@@ -111,7 +111,8 @@ func (a *App) handleStackStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	deadline := time.Now().Add(15 * time.Second)
+	// Loading the detector takes a while on a slow machine.
+	deadline := time.Now().Add(time.Minute)
 	status := a.stackStatus()
 	for (!status.Restreamer.Reachable || !status.Detector.Reachable) && time.Now().Before(deadline) {
 		time.Sleep(250 * time.Millisecond)

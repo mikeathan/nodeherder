@@ -57,6 +57,7 @@ type insightManager struct {
 	cancel  context.CancelFunc
 	done    chan struct{}
 
+	waitingFor          string // what startup still needs; empty once checks run
 	presence            insightFeature
 	posture             insightFeature
 	gesture             insightFeature
@@ -154,6 +155,7 @@ func (m *insightManager) startRunLocked() {
 	m.imageW = 0
 	m.imageH = 0
 	m.hasPostureCandidate = false
+	m.waitingFor = ""
 	m.updatedAt = time.Now()
 	if !needPresence && !needPose {
 		m.mu.Unlock()
@@ -165,32 +167,78 @@ func (m *insightManager) startRunLocked() {
 	m.done = done
 	m.mu.Unlock()
 
-	var wg sync.WaitGroup
-	if needPresence {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			m.runPresence(ctx, cfg)
-		}()
+	go func() {
+		defer close(done)
+		// Early samples from a half-started system would only report nonsense.
+		if !m.waitUntilReady(ctx, cfg) {
+			return
+		}
+		var wg sync.WaitGroup
+		if needPresence {
+			wg.Go(func() { m.runPresence(ctx, cfg) })
+		}
+		if needPose {
+			wg.Go(func() { m.runPoseInsights(ctx, cfg) })
+		}
+		if cfg.InsightGestureEnabled {
+			wg.Go(func() { m.runHandGesture(ctx, cfg) })
+		}
+		wg.Wait()
+	}()
+}
+
+// waitUntilReady blocks until camera frames arrive and every model the enabled
+// checks need has answered once. It returns false when ctx ends first.
+func (m *insightManager) waitUntilReady(ctx context.Context, cfg Config) bool {
+	frames, unsubscribe := m.live.subscribe(cfg.MotionStreamPath, time.Second)
+	defer unsubscribe()
+	started := time.Now()
+	m.setWaitingFor("Waiting for the camera…")
+	for {
+		select {
+		case <-ctx.Done():
+			return false
+		case frame := <-frames:
+			m.setWaitingFor("Loading the detection models…")
+			// A damaged frame fails too; the next one simply tries again.
+			err := m.warmUp(ctx, cfg, frame)
+			if ctx.Err() != nil {
+				return false
+			}
+			if err != nil {
+				continue
+			}
+			m.setWaitingFor("")
+			log.Printf("insights: ready after %.1fs", time.Since(started).Seconds())
+			return true
+		}
 	}
-	if needPose {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			m.runPoseInsights(ctx, cfg)
-		}()
+}
+
+// warmUp runs each needed model once; the detector service loads the pose and
+// gesture models on first use.
+func (m *insightManager) warmUp(ctx context.Context, cfg Config, frame []byte) error {
+	detectorURL := strings.TrimRight(cfg.DetectorURL, "/")
+	if !detectorStatusFor(detectorURL).Reachable {
+		return errors.New("person detector unreachable")
+	}
+	if cfg.InsightPostureEnabled || cfg.InsightGestureEnabled || cfg.InsightRestEnabled {
+		if _, err := requestPose(ctx, m.client, detectorURL, frame); err != nil {
+			return err
+		}
 	}
 	if cfg.InsightGestureEnabled {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			m.runHandGesture(ctx, cfg)
-		}()
+		if _, err := callHandGesture(ctx, m.client, detectorURL, frame, nil); err != nil {
+			return err
+		}
 	}
-	go func() {
-		wg.Wait()
-		close(done)
-	}()
+	return nil
+}
+
+func (m *insightManager) setWaitingFor(text string) {
+	m.mu.Lock()
+	m.waitingFor = text
+	m.mu.Unlock()
 }
 
 func (m *insightManager) Status() insightsStatus {
@@ -213,11 +261,11 @@ func (m *insightManager) Status() insightsStatus {
 		status.ImageHeight = 0
 		status.Landmarks = nil
 	}
-	status.Presence = normalizeInsightFeature(m.presence, cfg.InsightPresenceEnabled, m.running)
-	status.Posture = normalizeInsightFeature(m.posture, cfg.InsightPostureEnabled, m.running)
-	status.Gesture = normalizeInsightFeature(m.gesture, cfg.InsightGestureEnabled, m.running)
-	status.HandGesture = normalizeInsightFeature(m.handGesture, cfg.InsightGestureEnabled, m.running)
-	status.Rest = normalizeInsightFeature(m.rest, cfg.InsightRestEnabled, m.running)
+	status.Presence = normalizeInsightFeature(m.presence, cfg.InsightPresenceEnabled, m.running, m.waitingFor)
+	status.Posture = normalizeInsightFeature(m.posture, cfg.InsightPostureEnabled, m.running, m.waitingFor)
+	status.Gesture = normalizeInsightFeature(m.gesture, cfg.InsightGestureEnabled, m.running, m.waitingFor)
+	status.HandGesture = normalizeInsightFeature(m.handGesture, cfg.InsightGestureEnabled, m.running, m.waitingFor)
+	status.Rest = normalizeInsightFeature(m.rest, cfg.InsightRestEnabled, m.running, m.waitingFor)
 	status.Findings = m.findingsLocked(status, cfg)
 	status.PostureBaseline = copyPostureBaseline(cfg.PostureBaseline)
 	return status
@@ -246,15 +294,18 @@ func (m *insightManager) findingsLocked(status insightsStatus, cfg Config) []str
 	return findings
 }
 
-func normalizeInsightFeature(stored insightFeature, enabled, running bool) insightFeature {
+func normalizeInsightFeature(stored insightFeature, enabled, running bool, waitingFor string) insightFeature {
 	if !enabled {
 		return insightFeature{Enabled: false, State: "disabled", Label: "Disabled", Detail: "Enable this insight to start detecting."}
 	}
 	if !running {
 		return insightFeature{Enabled: true, State: "idle", Label: "Not running", Detail: "Start the vision stack to run this insight."}
 	}
+	if waitingFor == "" {
+		waitingFor = "Waiting for the first result…"
+	}
 	if stored.Label == "" {
-		return insightFeature{Enabled: true, State: "waiting", Label: "Starting…", Detail: "Waiting for first camera sample."}
+		return insightFeature{Enabled: true, State: "waiting", Label: "Starting…", Detail: waitingFor}
 	}
 	stored.Enabled = true
 	return stored
@@ -755,7 +806,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	gestureEvaluator := &gestureEvaluator{}
 	restEvaluator := &restEvaluator{}
 	var postureHold, gestureHold, restHold featureHold
-	var lastPoseAt time.Time
+	lastPoseAt := time.Now() // the first poses get the same grace
 	for {
 		select {
 		case <-ctx.Done():

@@ -676,20 +676,22 @@ func main() {
 // reboot the containers may start later than the app, so it retries for a while.
 func (a *App) resumeWithStack(ctx context.Context) {
 	for deadline := time.Now().Add(5 * time.Minute); time.Now().Before(deadline); {
-		if a.motion.Status().Running {
+		status := a.stackStatus()
+		if status.MotionRunning && status.InsightsRunning {
 			return
 		}
-		status := a.stackStatus()
 		if status.Restreamer.Reachable && status.Detector.Reachable {
-			if err := a.motion.Start(); err != nil {
-				log.Printf("startup: could not resume motion detection: %s", err.Error())
-			} else {
-				log.Printf("startup: resumed motion detection with already-running stack")
+			if !status.MotionRunning {
+				if err := a.motion.Start(); err != nil {
+					log.Printf("startup: could not resume motion detection: %s", err.Error())
+				} else {
+					log.Printf("startup: resumed motion detection with already-running stack")
+				}
 			}
 			a.insights.Start()
 			return
 		}
-		if !sleepContext(ctx, 10*time.Second) {
+		if !sleepContext(ctx, 3*time.Second) {
 			return
 		}
 	}
