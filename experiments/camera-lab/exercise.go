@@ -34,6 +34,8 @@ type exerciseDefinition struct {
 	HoldMaxAngle      float64 `json:"holdMaxAngle,omitempty"`
 	Instructions      string  `json:"instructions"`
 	View              string  `json:"view"`
+	// SuitedView is viewSideways or viewFacing when the angle is only right from there.
+	SuitedView string `json:"suitedView,omitempty"`
 }
 
 const (
@@ -42,7 +44,9 @@ const (
 	repQualityGood      = "good"
 	repQualityShallow   = "too_shallow"
 	repQualitySloppy    = "sloppy"
-	repMinDurationMs    = 600
+	viewSideways        = "side"
+	viewFacing          = "front"
+	repMinDurationMs    = 600 // whole movement; jumping jacks take less than a second
 	feedbackPoseLost    = "Pose lost — step back into frame"
 	feedbackLowConf     = "Low confidence — improve lighting or framing"
 	feedbackReady       = "Ready — pose detected"
@@ -50,6 +54,7 @@ const (
 	feedbackSloppyRep   = "Sloppy rep — keep your torso upright"
 	feedbackTooFast     = "Too fast — rep not counted"
 	feedbackTooShallow  = "Too shallow — use full range"
+	feedbackPartial     = "Not counted — use the full range"
 	feedbackHoldSteady  = "Holding — keep steady"
 	feedbackPosture     = "Posture out of range — adjust position"
 	feedbackAnalyzeFail = "Pose analyzer error — check stack logs"
@@ -58,33 +63,33 @@ const (
 var exerciseDefinitions = []exerciseDefinition{
 	{
 		Name: "squat", Label: "Squat", JointAngle: "knee", ActiveWhenBelow: true,
-		EnterPeak: 110, ExitPeak: 160, GoodPeak: 95, TorsoMaxDeg: 45,
-		Instructions: "Hip, knee and ankle must be visible. Face the camera or turn 30–45°; full body in frame.",
-		View:         "Full body, front or slight angle",
+		EnterPeak: 110, ExitPeak: 160, GoodPeak: 95, TorsoMaxDeg: 60, // a high camera adds up to 8° to a deep squat's natural lean
+		Instructions: "Turn sideways to the camera: from the front it cannot see how deep you go. Hip, knee and ankle must be visible.",
+		View:         "Full body, side view", SuitedView: viewSideways,
 	},
 	{
 		Name: "lunge", Label: "Lunge", JointAngle: "knee", ActiveWhenBelow: true,
 		EnterPeak: 120, ExitPeak: 165, GoodPeak: 105,
 		Instructions: "Full body visible; step forward and lower until both knees bend, then return to standing.",
-		View:         "Full body, side or slight angle",
+		View:         "Full body, side view", SuitedView: viewSideways,
 	},
 	{
 		Name: "bicep_curl", Label: "Bicep curl", JointAngle: "elbow", ActiveWhenBelow: true,
 		EnterPeak: 70, ExitPeak: 150, GoodPeak: 55, TorsoMaxDeg: 18,
 		Instructions: "Shoulder, elbow and wrist visible. Sit or stand; curl the arm toward the shoulder and lower it.",
-		View:         "Upper body, front or slight angle",
+		View:         "Upper body, side view or straight from the front",
 	},
 	{
 		Name: "shoulder_press", Label: "Shoulder press", JointAngle: "shoulder", ActiveWhenBelow: false,
 		EnterPeak: 150, ExitPeak: 80, GoodPeak: 160, TorsoMaxDeg: 22,
 		Instructions: "Shoulder, elbow and hip visible. Press arms overhead and lower back to shoulder level.",
-		View:         "Upper body, front",
+		View:         "Upper body, front", SuitedView: viewFacing,
 	},
 	{
 		Name: "lateral_raise", Label: "Lateral raise", JointAngle: "shoulder", ActiveWhenBelow: false,
 		EnterPeak: 80, ExitPeak: 30, GoodPeak: 90, TorsoMaxDeg: 20,
 		Instructions: "Shoulder, elbow and hip visible. Raise arms sideways to shoulder height and lower them.",
-		View:         "Upper body, front",
+		View:         "Upper body, front", SuitedView: viewFacing,
 	},
 	{
 		Name: "pushup", Label: "Push-up", JointAngle: "elbow", ActiveWhenBelow: true,
@@ -96,13 +101,13 @@ var exerciseDefinitions = []exerciseDefinition{
 		Name: "jumping_jack", Label: "Jumping jack", JointAngle: "jumping_jack",
 		EnterPeak: 130, ExitPeak: 65, GoodPeak: 145, TorsoMaxDeg: 20,
 		Instructions: "Full body visible. Open arms overhead and legs apart, then return feet together and arms down.",
-		View:         "Full body, front",
+		View:         "Full body, front", SuitedView: viewFacing,
 	},
 	{
 		Name: "deadlift_rdl", Label: "Deadlift / RDL", JointAngle: "hip", ActiveWhenBelow: true,
 		EnterPeak: 120, ExitPeak: 165, GoodPeak: 105,
 		Instructions: "Full body in side view. Hinge at the hips with a slight knee bend, then return to standing.",
-		View:         "Full body, side view",
+		View:         "Full body, side view", SuitedView: viewSideways,
 	},
 	{
 		Name: "row", Label: "Row (DB / barbell)", JointAngle: "elbow", ActiveWhenBelow: true,
@@ -141,6 +146,21 @@ func exerciseDefinitionByName(name string) (exerciseDefinition, bool) {
 		}
 	}
 	return exerciseDefinition{}, false
+}
+
+// viewHint says how to turn when the exercise cannot be measured from this side,
+// or nothing. Seen from behind, arms and legs move like from the front.
+func (def exerciseDefinition) viewHint(view bodyView) string {
+	sideways := view == viewLeft || view == viewRight
+	switch {
+	case view == "" || def.SuitedView == "":
+		return ""
+	case def.SuitedView == viewSideways && !sideways:
+		return "Turn sideways to the camera — the movement cannot be judged from here"
+	case def.SuitedView == viewFacing && sideways:
+		return "Face the camera — the movement cannot be judged from the side"
+	}
+	return ""
 }
 
 type poseLandmark struct {
@@ -205,6 +225,7 @@ type exerciseStatus struct {
 	PoseModel          string           `json:"poseModel,omitempty"`
 	Error              string           `json:"error,omitempty"`
 	Feedback           string           `json:"feedback,omitempty"`
+	ViewHint           string           `json:"viewHint,omitempty"`
 }
 
 type activeExercise struct {
@@ -222,6 +243,7 @@ type activeExercise struct {
 	imageH        int
 	errText       string
 	feedback      string
+	viewHint      string
 	confidenceSum float64
 	confidenceN   int
 	inferenceSum  float64
@@ -312,27 +334,10 @@ func (m *exerciseManager) loadSessions() {
 	sort.Slice(sessions, func(i, j int) bool {
 		return sessions[i].StartTime.After(sessions[j].StartTime)
 	})
-	if m.cfg.EventRetentionHours > 0 {
-		cutoff := time.Now().UTC().Add(-time.Duration(m.cfg.EventRetentionHours) * time.Hour)
-		kept := sessions[:0]
-		for _, session := range sessions {
-			if session.StartTime.Before(cutoff) {
-				_ = os.Remove(m.sessionsPath(session.ID))
-				continue
-			}
-			kept = append(kept, session)
-		}
-		sessions = kept
-	}
-	if len(sessions) > 200 {
-		for _, session := range sessions[200:] {
-			_ = os.Remove(m.sessionsPath(session.ID))
-		}
-		sessions = sessions[:200]
-	}
 	m.mu.Lock()
 	m.sessions = sessions
 	m.mu.Unlock()
+	m.CleanupSessions()
 }
 
 func (m *exerciseManager) saveSession(session exerciseSession) {
@@ -463,6 +468,7 @@ func (m *exerciseManager) statusLocked() exerciseStatus {
 		PoseModel:          "mediapipe-pose-landmarker-lite",
 		Error:              active.errText,
 		Feedback:           active.feedback,
+		ViewHint:           active.viewHint,
 	}
 }
 
@@ -474,33 +480,25 @@ func (m *exerciseManager) Sessions() []exerciseSession {
 	return result
 }
 
-// UpdateRetention applies a changed retention setting to the next cleanup.
-func (m *exerciseManager) UpdateRetention(hours int) {
-	m.mu.Lock()
-	m.cfg.EventRetentionHours = hours
-	m.mu.Unlock()
-}
+// maxExerciseSessions bounds the history, about three workouts a day for a year.
+const maxExerciseSessions = 1000
 
+// CleanupSessions removes workouts older than their own retention, which does not
+// depend on that of events: progress shows only over weeks.
 func (m *exerciseManager) CleanupSessions() {
 	m.mu.Lock()
 	var cutoff time.Time
-	if m.cfg.EventRetentionHours > 0 {
-		cutoff = time.Now().UTC().Add(-time.Duration(m.cfg.EventRetentionHours) * time.Hour)
+	if m.cfg.ExerciseRetentionDays > 0 {
+		cutoff = time.Now().UTC().AddDate(0, 0, -m.cfg.ExerciseRetentionDays)
 	}
 	var kept []exerciseSession
 	var removeIDs []string
-	for _, session := range m.sessions {
-		if !cutoff.IsZero() && session.StartTime.Before(cutoff) {
+	for _, session := range m.sessions { // newest first
+		if session.StartTime.Before(cutoff) || len(kept) >= maxExerciseSessions {
 			removeIDs = append(removeIDs, session.ID)
 			continue
 		}
 		kept = append(kept, session)
-	}
-	if len(kept) > 200 {
-		for _, session := range kept[200:] {
-			removeIDs = append(removeIDs, session.ID)
-		}
-		kept = kept[:200]
 	}
 	m.sessions = kept
 	m.mu.Unlock()
@@ -544,6 +542,7 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 	definition, _ := exerciseDefinitionByName(exercise)
 	tracker := newRepTracker(definition)
 	var side trackedSide
+	var view viewTracker
 	for {
 		select {
 		case <-ctx.Done():
@@ -592,6 +591,13 @@ func (m *exerciseManager) run(ctx context.Context, active *activeExercise, sampl
 				active.breakHold(sample.Time)
 				m.mu.Unlock()
 				continue
+			}
+			// Bending over changes how wide the shoulders look, so not during a repetition.
+			if tracker.state == "ready" {
+				view.update(measureBody(result.Landmarks, result.ImageWidth, result.ImageHeight), sample.Time)
+				m.mu.Lock()
+				active.viewHint = definition.viewHint(view.current)
+				m.mu.Unlock()
 			}
 			if definition.Mode == exerciseModeHold {
 				valid, angle, confidence, ok := evaluateHold(definition, result.Landmarks, result.ImageWidth, result.ImageHeight)
@@ -774,20 +780,9 @@ func (m *exerciseManager) finish(active *activeExercise, status, errText string)
 		Feedback:           active.feedback,
 	}
 	m.sessions = append([]exerciseSession{session}, m.sessions...)
-	var dropped []string
-	if len(m.sessions) > 200 {
-		for _, old := range m.sessions[200:] {
-			dropped = append(dropped, old.ID)
-		}
-		m.sessions = m.sessions[:200]
-	}
 	m.mu.Unlock()
-	for _, id := range dropped {
-		if m.cfg.EventDataDir != "" {
-			_ = os.Remove(m.sessionsPath(id))
-		}
-	}
 	m.saveSession(session)
+	m.CleanupSessions()
 	log.Printf("exercise: session %s %s exercise=%s reps=%d goodReps=%d durationMs=%d frames=%d failures=%d",
 		session.ID, session.Status, session.Exercise, session.Reps, session.GoodReps, session.DurationMs, session.Frames, session.PoseFailures)
 }
@@ -891,6 +886,9 @@ type repTracker struct {
 	peakStreak     int
 	readyStreak    int
 	repStart       time.Time
+	restAt         time.Time // last seen in the start position
+	returnedAt     time.Time // first seen back in it
+	reach          float64   // furthest since then, 1 being the peak
 	repMin         float64
 	repMax         float64
 	angles         medianAngleFilter
@@ -898,6 +896,15 @@ type repTracker struct {
 	torsoBadStreak int
 	repTorsoFlag   bool
 	lastSampleAt   time.Time
+}
+
+// partialReach is how far a movement must go before it is worth saying that it was
+// not counted. Shifting weight between repetitions stays below it.
+const partialReach = 0.6
+
+// progress is 0 at the start position and 1 at the peak.
+func (def exerciseDefinition) progress(angle float64) float64 {
+	return (angle - def.ExitPeak) / (def.EnterPeak - def.ExitPeak)
 }
 
 type repUpdate struct {
@@ -943,7 +950,10 @@ func (t *repTracker) update(rawAngle, rawExtra, confidence, torsoDeg float64, to
 	if t.state == "ready" {
 		if t.def.isPeak(angle, extra) {
 			if t.peakStreak == 0 {
-				t.repStart = now
+				t.repStart = t.restAt
+				if t.repStart.IsZero() {
+					t.repStart = now // the session began in the middle of a movement
+				}
 				t.repMin = angle
 				t.repMax = angle
 				t.repTorsoFlag = false
@@ -964,9 +974,17 @@ func (t *repTracker) update(rawAngle, rawExtra, confidence, torsoDeg float64, to
 				update.State = "peak"
 				update.Feedback = "Now return to start"
 			}
-		} else {
-			t.peakStreak = 0
+			return update
 		}
+		t.peakStreak = 0
+		if !t.def.isRest(angle, extra) {
+			t.reach = max(t.reach, t.def.progress(angle))
+			return update
+		}
+		if t.reach >= partialReach {
+			update.Feedback = feedbackPartial
+		}
+		t.restAt, t.reach = now, 0
 		return update
 	}
 	if angle < t.repMin {
@@ -979,11 +997,15 @@ func (t *repTracker) update(rawAngle, rawExtra, confidence, torsoDeg float64, to
 		t.readyStreak = 0
 		return update
 	}
+	if t.readyStreak == 0 {
+		t.returnedAt = now
+	}
 	t.readyStreak++
 	if t.readyStreak < 2 {
 		return update
 	}
-	durationMs := now.Sub(t.repStart).Milliseconds()
+	durationMs := t.returnedAt.Sub(t.repStart).Milliseconds()
+	t.restAt, t.reach = now, 0
 	t.state = "ready"
 	t.peakStreak = 0
 	t.readyStreak = 0

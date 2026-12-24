@@ -42,6 +42,7 @@ type Config struct {
 	ExerciseFPS             int
 	InsightFPS              int
 	ExerciseMaxSeconds      int
+	ExerciseRetentionDays   int // 0 keeps workouts up to maxExerciseSessions
 	InsightPresenceEnabled  bool
 	InsightPostureEnabled   bool
 	InsightGestureEnabled   bool
@@ -93,6 +94,7 @@ func loadConfig() Config {
 		ExerciseFPS:             envInt("EXERCISE_FPS", 8),
 		InsightFPS:              envInt("INSIGHT_FPS", 6),
 		ExerciseMaxSeconds:      envInt("EXERCISE_MAX_SECONDS", 600),
+		ExerciseRetentionDays:   envIntOrZero("EXERCISE_RETENTION_DAYS", 365),
 		InsightPresenceEnabled:  envBool("INSIGHT_PRESENCE_ENABLED", false),
 		InsightPostureEnabled:   envBool("INSIGHT_POSTURE_ENABLED", false),
 		InsightGestureEnabled:   envBool("INSIGHT_GESTURE_ENABLED", false),

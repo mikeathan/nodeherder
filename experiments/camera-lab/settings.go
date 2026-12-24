@@ -386,7 +386,6 @@ func (a *App) handleSettings(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		a.motion.UpdateSettings(updated)
-		a.exercise.UpdateRetention(updated.EventRetentionHours)
 		a.overlay.SetDetection(settings.OverlayPersonThreshold, settings.DetectorClasses)
 		a.insights.UpdateSettings(updated)
 		log.Printf("settings: updated (motion threshold=%.3f event threshold=%.2f overlay threshold=%.2f classes=%s retention=%dh maxEvents=%d maxMedia=%dMB ignore=%d zones=%d insights=%v/%v/%v/%v)",

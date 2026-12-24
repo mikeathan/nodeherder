@@ -188,3 +188,17 @@ done, live baseline missing), T016 (label checks done, tamper does not pause ins
   NH-01..NH-06, BE-01..BE-05; depends: T012, T013; done:
   every AC/FR mapped to passed, failed or unrun evidence; open risks/debt
   retained; no unapproved exception.
+
+## Exercise follow-up
+
+- [x] T027 — View advice and check in `exercise.go`, `index.html` and tests; IDs: FR-19,
+  US-08 AC-01, AC-02; done: a calculated squat from the front asks to turn, from the side
+  counts 5 of 5.
+- [x] T028 — Whole-repetition time and partial feedback in `exercise.go` and tests; IDs:
+  FR-20, US-08 AC-03, AC-04; done: waiting is left out of the time, a shallow squat is
+  explained.
+- [x] T029 — Own retention and weekly summary in `exercise.go`, `config.go`, `settings.go`,
+  `index.html` and tests; IDs: FR-21, US-08 AC-05, AC-06; done: a 29-day-old workout stays
+  with 1 h event retention.
+- [ ] T030 — Real workout: squat, curl and lateral raise, 10 repetitions each, counted by hand,
+  in the recommended view; IDs: US-08; done: at least 9 of 10 counted, false counts noted.

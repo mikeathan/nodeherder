@@ -1,6 +1,7 @@
 # Research: facial features and exercise positions
 
-Date: 2026-12-24 | Status: investigation only; nothing here is implemented or approved
+Date: 2026-12-24 | Status: investigation; exercise items 1 to 3 are
+implemented as US-08 of [spec 147](spec.md), except the part noted at E4. Nothing else is approved
 Related: [spec 147](spec.md), [spec 135](../135-ai-vision-integration/spec.md),
 [ADR-005 privacy](../135-ai-vision-integration/adr-005-privacy-biometrics-automation.md)
 
@@ -10,8 +11,8 @@ Related: [spec 147](spec.md), [spec 135](../135-ai-vision-integration/spec.md),
   model is useful only close to the camera or on a sharper stream. Skip emotions. Face
   recognition stays out, as ADR-005 says.
 - **Exercises:** worth improving, and the most useful work is fixing what exists, not adding
-  exercises. The squat counter misses every repetition in the position its own
-  instructions recommend.
+  exercises. The squat counter missed every repetition in the position its own
+  instructions recommended.
 
 ## 1. Facial features
 
@@ -103,6 +104,9 @@ that camera position changes the result, not which position suits this lab's met
 
 ### Problems found
 
+E1, E3, E5 and E6 are fixed (US-08). E4 is open: counting an incomplete return could also
+count small bounces, and there are no recordings to tune it with. E2 and E7 are open.
+
 | # | Problem | Effect |
 | --- | --- | --- |
 | E1 | The squat instructions say "Face the camera or turn 30–45°" | Exactly the views where it counts nothing or calls everything too shallow |
@@ -147,5 +151,4 @@ wait for it.
 
 ## Open decisions
 
-- Build exercise items 1 to 3 as the next spec? Recommended.
 - Is a coarse head direction wanted at all? It also shows where someone looks at home.

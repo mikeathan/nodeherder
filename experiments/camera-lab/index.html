@@ -395,13 +395,18 @@
       <div id="exerciseInstructions" class="muted"></div>
       <div id="exerciseScore" class="exercise-score" hidden>
         <div><div id="exerciseCount" class="exercise-count">0</div><div id="exerciseCountLabel" class="muted">reps</div></div>
-        <div id="exerciseFeedback" class="muted" aria-live="polite"></div>
+        <div>
+          <div id="exerciseFeedback" class="muted" aria-live="polite"></div>
+          <div id="exerciseViewHint" class="warn" aria-live="polite"></div>
+        </div>
       </div>
       <div id="exerciseError" class="bad"></div>
       <div id="exerciseWrap" class="preview-wrap" hidden>
         <img id="exerciseLive" class="preview" alt="Exercise pose preview">
         <canvas id="exerciseCanvas" class="overlay-layer"></canvas>
       </div>
+      <h3>Progress</h3>
+      <div id="exerciseProgress" class="muted"></div>
       <h3>History <span id="exerciseHistoryStatus" class="muted"></span></h3>
       <div id="exerciseHistory" class="muted">No sessions yet.</div>
     </section>
@@ -1889,6 +1894,9 @@
     let exerciseRequestInFlight = false;
     let exerciseStatusData = null;
     let exerciseTypes = [];
+    let exerciseSessions = [];
+    const shownExerciseSessions = 30;
+    const shownExerciseWeeks = 8;
 
     function renderExerciseInstructions() {
       const selected = exerciseTypes.find((item) => item.name === $('exerciseType').value);
@@ -1916,6 +1924,7 @@
           }));
           if (exerciseTypes.some((item) => item.name === previous)) select.value = previous;
           renderExerciseInstructions();
+          renderExerciseProgress();
         }
       } catch (err) {
         $('exerciseInstructions').textContent = 'Could not load exercise definitions: ' + err.message;
@@ -1972,7 +1981,7 @@
       const lower = el.textContent.toLowerCase();
       if (lower.startsWith('good rep')) el.className = 'ok';
       else if (lower.includes('error')) el.className = 'bad';
-      else if (lower.startsWith('too ') || lower.includes('lost') || lower.includes('low confidence') || lower.includes('posture')) el.className = 'warn';
+      else if (lower.startsWith('too ') || lower.startsWith('not counted') || lower.includes('lost') || lower.includes('low confidence') || lower.includes('posture')) el.className = 'warn';
       else el.className = 'muted';
     }
 
@@ -1993,6 +2002,7 @@
       // Also covers a session that was already running when the page opened.
       if (data.active) showExerciseView();
       renderExerciseScore(data, session);
+      $('exerciseViewHint').textContent = data.viewHint || '';
       if (data.active) {
         const exercise = session.exercise || $('exerciseType').value;
         renderExerciseFeedback(data.feedback || '');
@@ -2097,6 +2107,39 @@
       }
     }
 
+    function weekStart(time) {
+      const day = new Date(time);
+      day.setHours(0, 0, 0, 0);
+      day.setDate(day.getDate() - (day.getDay() + 6) % 7);
+      return day.getTime();
+    }
+
+    // One line per week in which the chosen exercise was done, newest first.
+    function renderExerciseProgress() {
+      const chosen = $('exerciseType').value;
+      const weeks = new Map();
+      for (const session of exerciseSessions.filter((item) => item.exercise === chosen)) {
+        const start = weekStart(session.startTime);
+        const week = weeks.get(start) || { sessions: 0, reps: 0, good: 0, hold: 0, isHold: session.mode === 'hold' };
+        week.sessions += 1;
+        week.reps += session.reps || 0;
+        week.good += session.goodReps || 0;
+        week.hold = Math.max(week.hold, session.longestHoldSeconds || 0);
+        weeks.set(start, week);
+      }
+      if (weeks.size === 0) {
+        $('exerciseProgress').textContent = 'Nothing saved for this exercise yet.';
+        return;
+      }
+      const lines = [...weeks].sort((a, b) => b[0] - a[0]).slice(0, shownExerciseWeeks).map(([start, week]) => {
+        const line = document.createElement('div');
+        const result = week.isHold ? `best hold ${week.hold.toFixed(0)} s` : `${week.reps} reps, ${week.good} good`;
+        line.textContent = `Week of ${new Date(start).toLocaleDateString()}: ${result} · ${week.sessions} session(s)`;
+        return line;
+      });
+      $('exerciseProgress').replaceChildren(...lines);
+    }
+
     async function refreshExerciseHistory() {
       $('exerciseHistoryStatus').textContent = 'Loading…';
       try {
@@ -2104,7 +2147,10 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         const sessions = data.sessions || [];
-        $('exerciseHistoryStatus').textContent = `${sessions.length} session(s)`;
+        exerciseSessions = sessions;
+        renderExerciseProgress();
+        $('exerciseHistoryStatus').textContent = sessions.length > shownExerciseSessions
+          ? `newest ${shownExerciseSessions} of ${sessions.length} sessions` : `${sessions.length} session(s)`;
         if (sessions.length === 0) {
           $('exerciseHistory').textContent = 'No exercise sessions yet.';
           return;
@@ -2119,7 +2165,7 @@
         }
         head.appendChild(hr);
         const body = document.createElement('tbody');
-        for (const session of sessions) {
+        for (const session of sessions.slice(0, shownExerciseSessions)) {
           const tr = document.createElement('tr');
           const del = document.createElement('button');
           del.textContent = 'Delete';
@@ -2172,7 +2218,10 @@
 
     $('exerciseStart').addEventListener('click', startExercise);
     $('exerciseStop').addEventListener('click', stopExercise);
-    $('exerciseType').addEventListener('change', renderExerciseInstructions);
+    $('exerciseType').addEventListener('change', () => {
+      renderExerciseInstructions();
+      renderExerciseProgress();
+    });
     window.addEventListener('resize', () => {
       if (exerciseActive) drawExerciseSkeleton(exerciseStatusData);
       if (insightsStatus) drawLiveSkeleton(insightsStatus);

@@ -435,6 +435,8 @@ Implemented on 2026-12-24 with fake-camera tests; see [Implementation record](#i
 | FR-10, US-05 AC-01..AC-05, US-06 AC-02, AC-03, AC-06, SC-04 | `onvif_events.go`, `detection.go`, `motion.go`, `insights.go`, `event_store.go` and tests, `index.html` | Fixtures per item name; counting fake detector: trusted label runs none, untrusted verifies, fallback verifies; authorized capture | See [Implementation record](#implementation-record) |
 | FR-05, US-02 AC-06, AC-07 | `motion.go`, `motion_test.go`, `index.html`, `README.md` | Existing motion tests unchanged after the extraction; fake stream opened/released per event; masked picture test | See [Implementation record](#implementation-record) |
 | FR-18, US-07 AC-01..AC-07 | `feature_router.go`, `feature_router_test.go`, `settings.go`, `index.html` | Table tests for three fake camera levels, camera change, `local` override and fallback | See [Implementation record](#implementation-record) |
+| FR-19, FR-20, US-08 AC-01..AC-04 | `exercise.go`, `exercise_test.go`, `index.html` | Calculated person through the real session, from several sides and camera heights | See [Exercise follow-up](#exercise-follow-up) |
+| FR-21, US-08 AC-05, AC-06 | `exercise.go`, `config.go`, `settings.go`, `index.html` | Retention tests; headless browser | See [Exercise follow-up](#exercise-follow-up) |
 | FR-11, US-06 AC-01, SC-06 | `onvif_events.go`, `motion.go` | Shadow run gives the same events as pixel; agreement counter tests; shadow period on the lab camera | See [Implementation record](#implementation-record) |
 | FR-12, US-06 AC-04, AC-05 | `activity.go`, `insights.go` and tests | Controlled clock: quiet pace kept while native is proven, ungated after heartbeat loss; silence never gives `Absent` | See [Implementation record](#implementation-record) |
 | FR-13, FR-14, US-01 AC-07..AC-10 | `onvif_events.go`, `motion.go` and tests | Fake camera: accepted but silent, dead after success, Renew fault, `Initialized`, unsubscribe on stop | See [Implementation record](#implementation-record) |
@@ -516,5 +518,22 @@ Not done or not proven:
 - Between two position reads (2 s) a camera that turns by itself can still yield one picture
   with misplaced masks.
 - Live checks T013, the rest of T018, and SC-01, SC-02, SC-04, SC-05, SC-06.
+
+### Exercise follow-up
+
+US-08, 2026-12-24. `go vet`, `go test -race ./...` pass; eight deliberate breaks were all
+noticed; the page was checked in a headless browser at 390 px with made-up workouts.
+
+- The view comes from the existing `viewTracker`, read only between repetitions. It gives
+  advice and does not block counting. Push-up, row, curl and holds have no check: the
+  shoulder measure is unproven for a horizontal body or not needed.
+- A 3 s repetition is stored as about 2.3 to 2.5 s: the first and last part is still within
+  the start position. Without a seen start position, time runs from the peak as before.
+- The 600 ms minimum now covers the whole movement, so it is less strict. The old rule
+  rejected jumping jacks faster than about 1.2 s.
+- The squat lean limit went from 45° to 60°. It hardly mattered from the front; from the side
+  and a 2.2 m camera a normal 45° lean is measured as 48° to 51°.
+- Side view advice rests on geometry. A real workout has not been tried.
+- Repetitions still merge when the start position is never fully reached again.
 
 Follow-up investigation: [facial features and exercise positions](research-face-exercise.md).

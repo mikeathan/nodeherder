@@ -203,6 +203,25 @@ motion only, no ONVIF events.
 - AC-07: Given any feature, when the operator opens the status, then it shows who does it
   now (camera, local or unavailable) and why.
 
+### US-08 — Exercise results that can be trusted (priority P2)
+
+Added on 2026-12-24 at the user's request, from the
+[exercise research](research-face-exercise.md). Independent verification: Go tests with a
+calculated person; no camera.
+
+- AC-01: Given squat, lunge or deadlift, when the page explains the position, then it asks
+  for a side view, because the joint angle is measured in the flat picture.
+- AC-02: Given a running session of an exercise with a required view, when the person stands
+  otherwise, then the page says how to turn. Counting is not blocked.
+- AC-03: Given a counted repetition, when it is stored, then its duration runs from leaving
+  the start position to being back in it, not only from the lowest point.
+- AC-04: Given a movement that goes most of the way and returns, when it is not counted,
+  then the page says so.
+- AC-05: Given stored workouts, when event retention changes or expires events, then the
+  workouts stay. They have their own retention, one year by default.
+- AC-06: Given workouts of several weeks, when the history is open, then it shows repetitions
+  or best hold per week for the chosen exercise.
+
 ### US-01 — Opt-in native ONVIF event subscription and diagnostics (priority P1)
 
 Independent verification: Go unit tests with fake callback/event fixtures and
@@ -391,6 +410,12 @@ with Tapo auto-tracking enabled is pending and separately authorized.
   show the choice. Acceptance: US-07 AC-01 through AC-07.
 - FR-17: Count object-detection and pose inferences per consumer. Acceptance:
   US-06 AC-07.
+- FR-19: Ask for, and check, the view an exercise can be measured from. Acceptance: US-08
+  AC-01, AC-02.
+- FR-20: Time whole repetitions and explain movements that were not counted. Acceptance:
+  US-08 AC-03, AC-04.
+- FR-21: Keep workouts independently of events and summarize them per week. Acceptance:
+  US-08 AC-05, AC-06.
 - NFR-01: While native delivery is proven, the lab MUST NOT compare frames
   continuously (the slow delivery check excepted) and MUST NOT run more
   object-detection or pose inferences than pixel mode does for the same scene. The

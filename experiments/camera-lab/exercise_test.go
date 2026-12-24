@@ -2,9 +2,11 @@ package main
 
 import (
 	"context"
+	"fmt"
 	"math"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 	"time"
 )
@@ -212,7 +214,7 @@ func TestRepTrackerFlagsSloppyTorso(t *testing.T) {
 	for i, angle := range angles {
 		torso := 0.0
 		if i >= 6 && i <= 11 {
-			torso = 60
+			torso = 75
 		}
 		update := tracker.update(angle, 0, 0.9, torso, true, start.Add(time.Duration(i)*250*time.Millisecond))
 		if update.Completed {
@@ -265,10 +267,10 @@ func TestCallPose(t *testing.T) {
 }
 
 func TestExerciseSessionCleanup(t *testing.T) {
-	cfg := Config{EventDataDir: t.TempDir(), EventRetentionHours: 1, ExerciseFPS: 4, ExerciseMaxSeconds: 60}
+	cfg := Config{EventDataDir: t.TempDir(), EventRetentionHours: 1, ExerciseRetentionDays: 30, ExerciseFPS: 4, ExerciseMaxSeconds: 60}
 	manager := newTestExerciseManager(cfg)
-	old := exerciseSession{ID: "old", Exercise: "squat", Mode: exerciseModeReps, Status: "completed", StartTime: time.Now().UTC().Add(-2 * time.Hour), Reps: 1}
-	recent := exerciseSession{ID: "recent", Exercise: "squat", Mode: exerciseModeReps, Status: "completed", StartTime: time.Now().UTC(), Reps: 2}
+	old := exerciseSession{ID: "old", Exercise: "squat", Mode: exerciseModeReps, Status: "completed", StartTime: time.Now().UTC().AddDate(0, 0, -31), Reps: 1}
+	recent := exerciseSession{ID: "recent", Exercise: "squat", Mode: exerciseModeReps, Status: "completed", StartTime: time.Now().UTC().AddDate(0, 0, -29), Reps: 2} // far older than events may be
 	manager.saveSession(old)
 	manager.saveSession(recent)
 	reloaded := newTestExerciseManager(cfg)
@@ -447,5 +449,132 @@ func TestHoldsAreNotLyingFlat(t *testing.T) {
 				t.Errorf("%s as %s: got %v", name, exercise, got)
 			}
 		}
+	}
+}
+
+// squatPicture is a calculated person as the camera sees them, 3 m away. depth goes
+// from 0, standing, to 1; yaw 0 faces the camera and 90 is sideways.
+func squatPicture(depth, yaw, lean, cameraHeight float64) poseResponse {
+	rad := math.Pi / 180
+	landmarks := make([]poseLandmark, 33)
+	place := func(joint int, across, up, forward float64) {
+		x := across*math.Cos(yaw*rad) + forward*math.Sin(yaw*rad)
+		z := 3 + across*math.Sin(yaw*rad) - forward*math.Cos(yaw*rad)
+		pitch := math.Atan2(cameraHeight-0.9, 3)
+		y := up - cameraHeight
+		seenUp, seenAway := y*math.Cos(pitch)+z*math.Sin(pitch), z*math.Cos(pitch)-y*math.Sin(pitch)
+		focal := 320 / math.Tan(44*rad)
+		landmarks[joint] = poseLandmark{X: 0.5 + focal*x/seenAway/640, Y: 0.5 - focal*seenUp/seenAway/360, Visibility: 0.95}
+	}
+	shank, thigh, torso := (2+28*depth)*rad, (3+62*depth)*rad, (3+(lean-3)*depth)*rad
+	kneeUp, kneeForward := 0.08+0.42*math.Cos(shank), 0.42*math.Sin(shank)
+	hipUp, hipForward := kneeUp+0.42*math.Cos(thigh), kneeForward-0.42*math.Sin(thigh)
+	shoulderUp, shoulderForward := hipUp+0.5*math.Cos(torso), hipForward+0.5*math.Sin(torso)
+	for side, across := range []float64{1, -1} {
+		place(27+side, 0.12*across, 0.08, 0)
+		place(25+side, 0.13*across, kneeUp, kneeForward)
+		place(23+side, 0.10*across, hipUp, hipForward)
+		place(11+side, 0.18*across, shoulderUp, shoulderForward)
+		place(7+side, 0.07*across, shoulderUp+0.22, shoulderForward+0.02)
+	}
+	place(0, 0, shoulderUp+0.2, shoulderForward+0.12)
+	return poseResponse{ImageWidth: 640, ImageHeight: 360, PoseDetected: true, Landmarks: landmarks}
+}
+
+// doSquats runs 5 squats of 3 s each through the session at 8 fps.
+func doSquats(t *testing.T, depth, yaw, lean, cameraHeight float64) (exerciseSession, map[string]bool, string) {
+	t.Helper()
+	manager := newTestExerciseManager(Config{})
+	active := &activeExercise{session: exerciseSession{ID: "1", Exercise: "squat"}}
+	active.session.StartTime = time.Now()
+	manager.active = active
+	samples := make(chan poseSample)
+	done := make(chan struct{})
+	go func() { defer close(done); manager.run(context.Background(), active, samples) }()
+	feedback, hint := map[string]bool{}, ""
+	for i := range 5*24 + 16 {
+		phase := 0.0
+		if i >= 8 && i < 5*24+8 {
+			phase = (1 - math.Cos(2*math.Pi*float64(i-8)/24)) / 2
+		}
+		samples <- poseSample{Time: active.session.StartTime.Add(time.Duration(i) * 125 * time.Millisecond), Response: squatPicture(depth*phase, yaw, lean, cameraHeight)}
+		status := manager.Status()
+		feedback[status.Feedback] = true
+		if status.ViewHint != "" {
+			hint = status.ViewHint
+		}
+	}
+	close(samples)
+	<-done
+	return manager.Sessions()[0], feedback, hint
+}
+
+func TestSquatFromTheSide(t *testing.T) {
+	for _, cameraHeight := range []float64{1, 2.2} {
+		for _, yaw := range []float64{60, 90} {
+			session, _, hint := doSquats(t, 1, yaw, 50, cameraHeight)
+			if session.Reps != 5 || session.GoodReps != 5 || hint != "" {
+				t.Errorf("camera %.1f m, %.0f°: %d reps, %d good, hint %q: %+v", cameraHeight, yaw, session.Reps, session.GoodReps, hint, session.RepList)
+			}
+			for _, rep := range session.RepList {
+				// The first and last part of 3 s is still within the start position.
+				if rep.DurationMs < 2000 || rep.DurationMs > 3000 {
+					t.Errorf("camera %.1f m, %.0f°: a rep took %d ms", cameraHeight, yaw, rep.DurationMs)
+				}
+			}
+		}
+	}
+}
+
+func TestSquatFromTheFrontAsksToTurn(t *testing.T) {
+	for _, yaw := range []float64{0, 30, 180} {
+		if _, _, hint := doSquats(t, 1, yaw, 38, 1); !strings.HasPrefix(hint, "Turn sideways") {
+			t.Errorf("%.0f°: hint %q", yaw, hint)
+		}
+	}
+	raise, _ := exerciseDefinitionByName("lateral_raise")
+	if raise.viewHint(viewLeft) == "" || raise.viewHint(viewBack) != "" || raise.viewHint("") != "" {
+		t.Error("a lateral raise needs the front or the back")
+	}
+}
+
+func TestShallowSquatIsExplained(t *testing.T) {
+	session, feedback, _ := doSquats(t, 0.65, 90, 38, 1)
+	if session.Reps != 0 || !feedback[feedbackPartial] {
+		t.Errorf("%d reps, feedback %v", session.Reps, feedback)
+	}
+	if _, feedback, _ := doSquats(t, 0.3, 90, 38, 1); feedback[feedbackPartial] {
+		t.Error("a small movement is not a failed repetition")
+	}
+}
+
+func TestRepTimeLeavesOutWaiting(t *testing.T) {
+	squat, _ := exerciseDefinitionByName("squat")
+	tracker := newRepTracker(squat)
+	var angles []float64
+	for range 40 { // 10 s standing
+		angles = append(angles, 172)
+	}
+	angles = append(angles, 150, 120, 90, 90, 120, 150, 172, 172, 172)
+	for i, angle := range angles {
+		update := tracker.update(angle, 0, 0.9, 0, false, time.Unix(0, 0).Add(time.Duration(i)*250*time.Millisecond))
+		if update.Completed {
+			if update.Rep.DurationMs != 1750 {
+				t.Errorf("rep took %d ms", update.Rep.DurationMs)
+			}
+			return
+		}
+	}
+	t.Error("rep not counted")
+}
+
+func TestHistoryIsBounded(t *testing.T) {
+	manager := newTestExerciseManager(Config{})
+	for i := range maxExerciseSessions + 1 {
+		manager.sessions = append(manager.sessions, exerciseSession{ID: fmt.Sprint(i)})
+	}
+	manager.CleanupSessions()
+	if got := manager.Sessions(); len(got) != maxExerciseSessions || got[0].ID != "0" {
+		t.Errorf("kept %d", len(got))
 	}
 }
