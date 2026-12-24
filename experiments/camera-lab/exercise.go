@@ -63,7 +63,7 @@ const (
 var exerciseDefinitions = []exerciseDefinition{
 	{
 		Name: "squat", Label: "Squat", JointAngle: "knee", ActiveWhenBelow: true,
-		EnterPeak: 110, ExitPeak: 160, GoodPeak: 95, TorsoMaxDeg: 60, // a high camera adds up to 8° to a deep squat's natural lean
+		EnterPeak: 110, ExitPeak: 160, GoodPeak: 95, TorsoMaxDeg: 60, // a high camera adds up to about 10° to a deep squat's natural lean
 		Instructions: "Turn sideways to the camera: from the front it cannot see how deep you go. Hip, knee and ankle must be visible.",
 		View:         "Full body, side view", SuitedView: viewSideways,
 	},
@@ -83,7 +83,7 @@ var exerciseDefinitions = []exerciseDefinition{
 		Name: "shoulder_press", Label: "Shoulder press", JointAngle: "shoulder", ActiveWhenBelow: false,
 		EnterPeak: 150, ExitPeak: 80, GoodPeak: 160, TorsoMaxDeg: 22,
 		Instructions: "Shoulder, elbow and hip visible. Press arms overhead and lower back to shoulder level.",
-		View:         "Upper body, front", SuitedView: viewFacing,
+		View:         "Upper body, front",
 	},
 	{
 		Name: "lateral_raise", Label: "Lateral raise", JointAngle: "shoulder", ActiveWhenBelow: false,
@@ -480,7 +480,7 @@ func (m *exerciseManager) Sessions() []exerciseSession {
 	return result
 }
 
-// maxExerciseSessions bounds the history, about three workouts a day for a year.
+// maxExerciseSessions bounds the history. A session is one start and stop, often one set.
 const maxExerciseSessions = 1000
 
 // CleanupSessions removes workouts older than their own retention, which does not

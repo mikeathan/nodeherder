@@ -525,8 +525,8 @@ US-08, 2026-12-24. `go vet`, `go test -race ./...` pass; eight deliberate breaks
 noticed; the page was checked in a headless browser at 390 px with made-up workouts.
 
 - The view comes from the existing `viewTracker`, read only between repetitions. It gives
-  advice and does not block counting. Push-up, row, curl and holds have no check: the
-  shoulder measure is unproven for a horizontal body or not needed.
+  advice and does not block counting. Push-up, row, curl, triceps extension, shoulder
+  press and holds have no check: it is unproven for a horizontal body, or no side is clearly better.
 - A 3 s repetition is stored as about 2.3 to 2.5 s: the first and last part is still within
   the start position. Without a seen start position, time runs from the peak as before.
 - The 600 ms minimum now covers the whole movement, so it is less strict. The old rule
@@ -534,6 +534,8 @@ noticed; the page was checked in a headless browser at 390 px with made-up worko
 - The squat lean limit went from 45° to 60°. It hardly mattered from the front; from the side
   and a 2.2 m camera a normal 45° lean is measured as 48° to 51°.
 - Side view advice rests on geometry. A real workout has not been tried.
+- Someone who rests with slightly bent knees is outside the start position; that pause is added
+  to the time of the next repetition. Counting is not affected.
 - Repetitions still merge when the start position is never fully reached again.
 
 Follow-up investigation: [facial features and exercise positions](research-face-exercise.md).

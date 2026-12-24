@@ -120,7 +120,8 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   2026-12-24 only from the lowest point, so older durations are shorter).
   **Stand sideways for squats, lunges and deadlifts**: angles are measured in the flat
   picture, which hides the depth from the front. The page says when to turn.
-  Workouts are kept for a year, independent of events, with a summary per week. Good-rep depth thresholds are per-exercise lab defaults (`goodPeak`
+  Sessions are kept for up to a year, at most 1000, independent of events, with a summary
+  per week. Good-rep depth thresholds are per-exercise lab defaults (`goodPeak`
   in `/api/exercise/types`); torso-lean form checks flag `sloppy` reps with the
   affected flag. Not clinical form scoring.
   Supported movement families:
@@ -223,7 +224,7 @@ variables take precedence.
 | `EXERCISE_FPS` | `8` | Pose sampling rate during an exercise session (1–10) |
 | `INSIGHT_FPS` | `6` | Pose rate for gestures while the person moves (1–10); posture/rest alone use at most 2 fps |
 | `EXERCISE_MAX_SECONDS` | `600` | Maximum exercise session duration |
-| `EXERCISE_RETENTION_DAYS` | `365` | How long workout summaries are kept, at most 1000; `0` keeps them until that limit |
+| `EXERCISE_RETENTION_DAYS` | `365` | How long session summaries are kept, at most 1000; `0` keeps them until that limit |
 | `INSIGHT_PRESENCE_ENABLED` | `false` | Enable presence insight on stack start (also editable in UI) |
 | `INSIGHT_POSTURE_ENABLED` | `false` | Enable posture/ergonomics insight on stack start |
 | `INSIGHT_GESTURE_ENABLED` | `false` | Enable coarse gesture insight on stack start |

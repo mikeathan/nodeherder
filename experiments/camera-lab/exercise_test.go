@@ -536,6 +536,10 @@ func TestSquatFromTheFrontAsksToTurn(t *testing.T) {
 	if raise.viewHint(viewLeft) == "" || raise.viewHint(viewBack) != "" || raise.viewHint("") != "" {
 		t.Error("a lateral raise needs the front or the back")
 	}
+	press, _ := exerciseDefinitionByName("shoulder_press")
+	if press.viewHint(viewLeft) != "" || press.viewHint(viewFront) != "" {
+		t.Error("no side is known to be better for a shoulder press")
+	}
 }
 
 func TestShallowSquatIsExplained(t *testing.T) {
