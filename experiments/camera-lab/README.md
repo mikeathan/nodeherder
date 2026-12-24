@@ -297,7 +297,8 @@ compare posture. The live picture is never masked. If the camera follows people 
 box; the lab then checks the position every 2 s, and a picture taken in between may still show
 the new view.
 
-This code has only run against a simulated camera so far. The signal format, renewal and
+This code has only run against a simulated camera so far; the open checks are in
+[LIVE_TESTS.md](LIVE_TESTS.md). The signal format, renewal and
 unsubscribing were tried by hand on the C250; turning the camera was not.
 
 ### How the login is protected

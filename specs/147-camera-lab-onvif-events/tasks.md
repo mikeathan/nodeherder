@@ -19,7 +19,8 @@ moved while privacy masks cover the wrong area. T009 also needs step 4.
 Each task maps to requirement/acceptance IDs or a constitutional gate and names
 paths, dependencies and completion evidence. Mark done only with evidence.
 
-Ticked tasks were checked with fake-camera tests; evidence and deviations are in the plan's
+The steps for the open live checks are in
+[LIVE_TESTS.md](../../experiments/camera-lab/LIVE_TESTS.md). Ticked tasks were checked with fake-camera tests; evidence and deviations are in the plan's
 [Implementation record](plan.md#implementation-record). Open: T013 and T018 (live), T019 (counters
 done, live baseline missing), T016 (label checks done, tamper does not pause insights), T017.
 
