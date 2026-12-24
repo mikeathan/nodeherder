@@ -51,6 +51,8 @@ type motionEvent struct {
 	Person        personResult `json:"person"`
 	// Native is what the camera itself reported during the event.
 	Native []nativeLabel `json:"native,omitempty"`
+	// ViewMoving is set when the camera was turning as the event began.
+	ViewMoving bool `json:"viewMoving,omitempty"`
 }
 
 type personBox struct {

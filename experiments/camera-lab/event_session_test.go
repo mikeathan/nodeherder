@@ -202,15 +202,38 @@ func TestTurningCameraIsNotAnEvent(t *testing.T) {
 	signals := connectedSignals(modeONVIF, now)
 	s := newSessionTest(t, Config{}, signals, now)
 	s.detector.view = newCameraView("", func() bool { return true }, func() bool { return false })
-	s.detector.view.MoveSent(now, time.Second, true)
-	report(signals, now, signalMotion)
+	s.detector.view.MoveSent(now, time.Second, nil)
+	report(signals, now, signalMotion, signalLineCross, signalTamper)
 	s.frame(-1)
 	if len(s.detector.Events()) != 0 {
 		t.Fatal("the camera's own movement started an event")
 	}
 	report(signals, now, signalPerson)
 	s.frame(-1)
-	s.only()
+	if !s.only().ViewMoving {
+		t.Fatal("the event must say that the view was moving")
+	}
+}
+
+func TestShortSignalIsOneEvent(t *testing.T) {
+	now := time.Now()
+	for name, late := range map[string]time.Duration{"picture arrives": time.Second, "no picture": pictureWait + time.Second} {
+		signals := connectedSignals(modeONVIF, now)
+		s := newSessionTest(t, Config{}, signals, now)
+		// Both reports arrive before the lab looks.
+		signals.Apply([]cameraSignal{{Kind: signalMotion, Active: true}}, nil, now)
+		signals.Apply([]cameraSignal{{Kind: signalMotion}}, nil, now)
+		s.sampler.session.tick(s.now)
+		s.after(late)
+		s.sampler.session.tick(s.now)
+		s.frame(-1)
+		s.after(20 * time.Second)
+		s.sampler.session.tick(s.now)
+		s.frame(-1)
+		if event := s.only(); event.EndTime == nil || event.EndTime.Before(event.Time) || (event.PictureError != "") != (late > pictureWait) {
+			t.Errorf("%s: got %+v", name, event)
+		}
+	}
 }
 
 func TestPicturesNeedTheNormalViewWhenMasked(t *testing.T) {

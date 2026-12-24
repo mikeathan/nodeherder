@@ -774,7 +774,7 @@ func (a *App) shutdown(cfg Config) {
 	a.insights.Stop()
 	a.motion.Stop()
 	a.onvifEvents.Stop()
-	if err := a.ptz.Stop(); err != nil {
+	if err := a.ptz.EndMove(); err != nil {
 		log.Printf("shutdown: camera may still turn for up to %s", maxMoveTime)
 	}
 	a.overlay.Disable()

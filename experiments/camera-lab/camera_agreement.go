@@ -19,6 +19,7 @@ type agreementCount struct {
 	CameraOnly int     `json:"cameraOnly"`
 	LocalOnly  int     `json:"localOnly"`
 	DelaySecs  float64 `json:"delaySeconds"` // mean; positive when the camera was later than the event start
+	delays     int     // events behind DelaySecs
 }
 
 // signalAgreement compares camera reports with local events, to show whether the
@@ -82,10 +83,14 @@ func (a *signalAgreement) countEvent(event motionEvent, episodes []signalEpisode
 		at := slices.IndexFunc(episodes, func(episode signalEpisode) bool { return episode.kind == kind && overlaps(event, episode) })
 		switch {
 		case at >= 0 && local:
-			delay := episodes[at].start.Sub(event.Time).Seconds()
+			delay := episodes[at].start.Sub(event.Time)
 			a.add(kind, func(count *agreementCount) {
-				count.DelaySecs = (count.DelaySecs*float64(count.Both) + delay) / float64(count.Both+1)
 				count.Both++
+				if delay < -agreementSlack {
+					return // it began with an earlier event
+				}
+				count.DelaySecs = (count.DelaySecs*float64(count.delays) + delay.Seconds()) / float64(count.delays+1)
+				count.delays++
 			})
 		case at >= 0:
 			a.add(kind, func(count *agreementCount) { count.CameraOnly++ })

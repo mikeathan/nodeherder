@@ -71,7 +71,7 @@ type nativeLabel struct {
 // signalSettings is stored in its own file. What was received and trusted
 // belongs to one camera, named by Camera, and is forgotten for another one.
 type signalSettings struct {
-	Mode     string                   `json:"mode"`
+	Mode     string                   `json:"mode,omitempty"`
 	Local    []signalKind             `json:"local,omitempty"`
 	Tracking bool                     `json:"tracking,omitempty"`
 	Camera   string                   `json:"camera,omitempty"`
@@ -87,6 +87,7 @@ type cameraSignals struct {
 
 	mu         sync.Mutex
 	settings   signalSettings
+	modeChosen bool // on the page, which outranks the start configuration
 	advertised []string
 	states     map[signalKey]*signalState
 	episodes   []signalEpisode
@@ -139,8 +140,14 @@ func (s *cameraSignals) load() error {
 		return err
 	}
 	stored := s.settings
+	stored.Mode = ""
 	if err := json.Unmarshal(data, &stored); err != nil {
 		return fmt.Errorf("parse %s: %w", filepath.Base(s.path), err)
+	}
+	if stored.Mode == "" {
+		stored.Mode = s.settings.Mode
+	} else {
+		s.modeChosen = true
 	}
 	if !validMode(stored.Mode) {
 		return fmt.Errorf("unknown mode %q", stored.Mode)
@@ -156,7 +163,11 @@ func (s *cameraSignals) saveLocked() error {
 	if s.path == "" {
 		return nil
 	}
-	data, err := json.MarshalIndent(s.settings, "", "  ")
+	stored := s.settings
+	if !s.modeChosen {
+		stored.Mode = "" // follow the start configuration
+	}
+	data, err := json.MarshalIndent(stored, "", "  ")
 	if err != nil {
 		return err
 	}
@@ -309,11 +320,14 @@ func (s *cameraSignals) activeLocked(kind signalKind, now time.Time) bool {
 // cameraTrigger is what the camera reports now, as far as it may start events.
 type cameraTrigger struct {
 	active bool
-	lastAt time.Time // latest report behind active
+	// lastAt is the latest report of something active, even if it has ended: a
+	// short signal can come and go between two looks.
+	lastAt time.Time
 }
 
 // Trigger returns whether the camera reports something that should be an event.
-// While the camera turns, plain movement is the camera's own.
+// While the camera turns, only what names a subject counts; the rest may be
+// caused by the turn.
 func (s *cameraSignals) Trigger(now time.Time, turning bool) cameraTrigger {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -322,13 +336,10 @@ func (s *cameraSignals) Trigger(now time.Time, turning bool) cameraTrigger {
 		return trigger
 	}
 	for key, state := range s.states {
-		if !state.active || now.Sub(state.last) > signalHold || slices.Contains(s.settings.Local, key.kind) {
+		if slices.Contains(s.settings.Local, key.kind) || turning && !key.kind.isObject() || key.kind == signalMotion && s.settings.Tracking {
 			continue
 		}
-		if key.kind == signalMotion && (turning || s.settings.Tracking) {
-			continue
-		}
-		trigger.active = true
+		trigger.active = trigger.active || state.active && now.Sub(state.last) <= signalHold
 		if state.last.After(trigger.lastAt) {
 			trigger.lastAt = state.last
 		}
@@ -467,7 +478,13 @@ func (s *cameraSignals) Compare(events []motionEvent, now time.Time) {
 		return
 	}
 	s.expireLocked(now)
-	s.agreement.update(events, s.episodes, now)
+	episodes := slices.Clone(s.episodes)
+	for key, state := range s.states {
+		if state.active { // still going on, so it covers events until now
+			episodes = append(episodes, signalEpisode{key.kind, state.startedAt, now})
+		}
+	}
+	s.agreement.update(events, episodes, now)
 }
 
 type featureStatus struct {
@@ -604,10 +621,10 @@ func (s *cameraSignals) Update(change signalChange) (bool, error) {
 	if change.Tracking != nil {
 		next.Tracking = *change.Tracking
 	}
-	previous := s.settings
-	s.settings = next
+	previous, wasChosen := s.settings, s.modeChosen
+	s.settings, s.modeChosen = next, wasChosen || change.Mode != nil
 	if err := s.saveLocked(); err != nil {
-		s.settings = previous
+		s.settings, s.modeChosen = previous, wasChosen
 		return false, fmt.Errorf("save camera signal settings: %w", err)
 	}
 	return previous.Mode != next.Mode, nil

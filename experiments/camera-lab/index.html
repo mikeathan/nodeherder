@@ -468,7 +468,7 @@
         <thead><tr><th>Feature</th><th>Done by</th><th>Why</th><th>Last signal</th><th>Trust the camera</th><th>Always local</th></tr></thead>
         <tbody id="signalsBody"></tbody>
       </table></div>
-      <p class="muted section-note">Trusting a label skips the lab's own check for it: such an event has no box, and does not say whether a cat or dog was there too. When signals stop, the lab detects locally again.</p>
+      <p class="muted section-note">Trusting a label skips the lab's own check for it: such an event has no box, and does not say whether a cat or dog was there too. When signals stop, the lab detects locally again. The camera does not know the lab's privacy masks: to ignore an area, also set an activity zone in the Tapo app.</p>
       <label class="insight-toggle"><input type="checkbox" id="signalsTracking"> The camera follows people by itself (auto-tracking is on in the Tapo app)</label>
       <div id="signalsAgreement" hidden>
         <h3>Comparison</h3>
@@ -483,6 +483,7 @@
       <h3>Move the camera</h3>
       <div id="ptzState" class="muted">—</div>
       <div id="ptzError" class="bad" role="alert"></div>
+      <button id="ptzConfirm" hidden>This is the normal view</button>
       <div id="ptzControls" hidden>
         <div class="bar">
           <div class="view-group" role="group" aria-label="Hold to move the camera">
@@ -492,7 +493,6 @@
             <button data-pan="0.5" data-tilt="0" aria-label="Hold to turn right">→</button>
           </div>
           <button id="ptzStop">Stop</button>
-          <button id="ptzConfirm">This is the normal view</button>
         </div>
         <div class="bar">
           <select id="ptzPresets" aria-label="Saved views"></select>
@@ -1479,6 +1479,7 @@
         ['Image size', event.width && event.height ? `${event.width}x${event.height}` : '—'],
         ['Snapshot size', event.snapshotBytes ? `${(event.snapshotBytes / 1024).toFixed(1)} KB` : 'not stored'],
       ];
+      if (event.viewMoving) rows.push(['View', 'the camera was turning']);
       if (p.error) rows.push(['Error', p.error]);
       for (const [label, value] of rows) {
         const tr = document.createElement('tr');
@@ -2400,15 +2401,16 @@
     function renderPTZ(data) {
       const views = { normal: 'normal view', away: 'away from the normal view', moving: 'moving', unknown: 'view not known' };
       const parts = [];
-      if (!data.enabled) parts.push('Off. Set PTZ_ENABLED=true in .env to turn the camera from here.');
-      else {
+      if (!data.enabled) parts.push('Moving from here is off (PTZ_ENABLED=true in .env turns it on)');
+      if (data.guarded) {
         parts.push(views[data.view] || data.view);
         if (data.position) parts.push(`pan ${data.position.pan.toFixed(2)}, tilt ${data.position.tilt.toFixed(2)}`);
         if (data.lastSent) parts.push(`last command sent: ${data.lastSent}`);
-        if (data.needNormal) parts.push('confirm that this is the normal view before moving: masks, zones or posture were set up for it');
+        if (data.needNormal) parts.push('confirm the normal view, for which masks, zones or posture were set up');
       }
       $('ptzState').textContent = parts.join(' · ');
       $('ptzControls').hidden = !data.enabled;
+      $('ptzConfirm').hidden = !data.guarded;
       const blocked = data.needNormal;
       for (const button of document.querySelectorAll('[data-pan], #ptzGoto')) button.disabled = blocked;
       const presets = data.presets || [];

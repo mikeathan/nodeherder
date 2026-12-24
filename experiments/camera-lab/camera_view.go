@@ -50,6 +50,7 @@ type cameraView struct {
 	// expectMove is set after a move until the position changes. A camera that
 	// never reports a new position must not look as if it had stayed in place.
 	expectMove bool
+	target     *viewPosition // where the camera was sent, when known
 }
 
 func newCameraView(path string, guarded, tracking func() bool) *cameraView {
@@ -97,16 +98,26 @@ func (v *cameraView) State(now time.Time) string {
 // IsNormal reports whether masks, zones and calibration fit the picture.
 func (v *cameraView) IsNormal(now time.Time) bool { return v.State(now) == viewNormal }
 
+// Guarded reports whether the view is being checked at all.
+func (v *cameraView) Guarded() bool { return v != nil && v.guarded() }
+
 // IsMoving reports whether the picture changes because the camera turns.
 func (v *cameraView) IsMoving(now time.Time) bool { return v.State(now) == viewMoving }
 
 // MoveSent must be called before a move is sent, so that no picture of the
-// new view is taken for the normal one.
-func (v *cameraView) MoveSent(now time.Time, lasting time.Duration, mustMove bool) {
+// new view is taken for the normal one. target may be nil.
+func (v *cameraView) MoveSent(now time.Time, lasting time.Duration, target *viewPosition) {
 	v.mu.Lock()
 	defer v.mu.Unlock()
 	v.movingUntil = now.Add(lasting + viewSettle)
-	v.expectMove = v.expectMove || mustMove
+	v.expectMove, v.target = true, target
+}
+
+// Stopping records that a move is being ended.
+func (v *cameraView) Stopping(now time.Time) {
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	v.movingUntil = now.Add(viewSettle)
 }
 
 // SceneChanged records that the whole picture changed, which may be a move that
@@ -127,6 +138,9 @@ func (v *cameraView) Read(position viewPosition, now time.Time) {
 	if v.last != nil && !v.last.near(position) {
 		v.movingUntil = now.Add(viewSettle)
 		v.expectMove = false
+	}
+	if v.target != nil && v.target.near(position) {
+		v.expectMove = false // it may have been there already
 	}
 	v.last, v.readAt = &position, now
 }
@@ -165,6 +179,7 @@ func (v *cameraView) Confirm(position viewPosition, now time.Time) error {
 			return fmt.Errorf("save normal view: %w", err)
 		}
 	}
-	v.normal, v.last, v.readAt, v.expectMove = &position, &position, now, false
+	v.normal, v.last, v.readAt = &position, &position, now
+	v.expectMove, v.target = false, nil
 	return nil
 }

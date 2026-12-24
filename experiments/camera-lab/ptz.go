@@ -39,6 +39,8 @@ var (
 type ptzPreset struct {
 	Token string `json:"token"`
 	Name  string `json:"name"`
+
+	position *viewPosition // as reported by the camera, if it does
 }
 
 // ptzService is the connected camera's PTZ service.
@@ -68,6 +70,7 @@ type ptzManager struct {
 
 type ptzStatus struct {
 	Enabled    bool          `json:"enabled"`
+	Guarded    bool          `json:"guarded"` // the view matters, also without camera control
 	Supported  bool          `json:"supported"`
 	View       string        `json:"view"`
 	NormalSet  bool          `json:"normalSet"`
@@ -95,7 +98,7 @@ func (p *ptzManager) Status(now time.Time) ptzStatus {
 	status := p.status
 	status.Presets = append([]ptzPreset{}, p.status.Presets...)
 	p.statusMu.Unlock()
-	status.Enabled = cfg.PTZEnabled
+	status.Enabled, status.Guarded = cfg.PTZEnabled, p.view.Guarded()
 	status.View = p.view.State(now)
 	status.NormalSet = p.view.HasNormal()
 	status.NeedNormal = viewDependent(cfg) && !status.NormalSet
@@ -133,7 +136,7 @@ func (p *ptzManager) Watch(ctx context.Context) {
 			p.report(func(status *ptzStatus) { status.Error = redactSecrets(safeError(err)) })
 		}
 	}
-	p.Stop()
+	_ = p.EndMove()
 }
 
 func (p *ptzManager) client() *onvifClient {
@@ -161,7 +164,6 @@ func (p *ptzManager) connectLocked(ctx context.Context) (*ptzService, error) {
 
 func (p *ptzManager) findService(ctx context.Context) (*ptzService, error) {
 	client := p.client()
-	defer client.http.CloseIdleConnections()
 	device, err := findONVIFDevice(ctx, client, p.config())
 	if err != nil {
 		return nil, err
@@ -223,7 +225,6 @@ func (p *ptzManager) sendLocked(ctx context.Context, service *ptzService, comman
 	ctx, cancel := context.WithTimeout(ctx, ptzTimeout)
 	defer cancel()
 	client := p.client()
-	defer client.http.CloseIdleConnections()
 	return client.request(ctx, service.address, command, "",
 		`<tptz:`+command+` xmlns:tptz="http://www.onvif.org/ver20/ptz/wsdl"><tptz:ProfileToken>`+xmlEscape(service.profile)+`</tptz:ProfileToken>`+body+`</tptz:`+command+`>`)
 }
@@ -286,7 +287,7 @@ func (p *ptzManager) Move(ctx context.Context, pan, tilt float64) error {
 	if err != nil {
 		return err
 	}
-	p.view.MoveSent(time.Now(), maxMoveTime, true)
+	p.view.MoveSent(time.Now(), maxMoveTime, nil)
 	// Armed before sending: a command whose answer is lost may still have moved
 	// the camera.
 	p.armStopLocked()
@@ -311,8 +312,21 @@ func (p *ptzManager) armStopLocked() {
 	})
 }
 
-// Stop ends a running move. It does nothing when none was sent.
-func (p *ptzManager) Stop() error {
+// Stop always sends a stop: a go-to may be running, or an earlier stop failed.
+func (p *ptzManager) Stop(ctx context.Context) error {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if !p.config().PTZEnabled {
+		return errPTZDisabled
+	}
+	if _, err := p.connectLocked(ctx); err != nil {
+		return err
+	}
+	return p.stopLocked()
+}
+
+// EndMove stops a move that is still being repeated, for example at shutdown.
+func (p *ptzManager) EndMove() error {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	if p.stop == nil {
@@ -321,11 +335,11 @@ func (p *ptzManager) Stop() error {
 	return p.stopLocked()
 }
 
+// stopLocked needs a connected service.
 func (p *ptzManager) stopLocked() error {
-	p.stop.Stop()
-	p.stop = nil
-	if p.service == nil {
-		return nil
+	if p.stop != nil {
+		p.stop.Stop()
+		p.stop = nil
 	}
 	var err error
 	for range ptzStopTries {
@@ -334,7 +348,7 @@ func (p *ptzManager) stopLocked() error {
 			break
 		}
 	}
-	p.view.MoveSent(time.Now(), 0, false)
+	p.view.Stopping(time.Now())
 	return p.sentLocked("stop", err)
 }
 
@@ -391,6 +405,10 @@ func (p *ptzManager) loadPresetsLocked(ctx context.Context, service *ptzService)
 		List []struct {
 			Token string `xml:"token,attr"`
 			Name  string `xml:"Name"`
+			At    *struct {
+				X float64 `xml:"x,attr"`
+				Y float64 `xml:"y,attr"`
+			} `xml:"PTZPosition>PanTilt"`
 		} `xml:"Body>GetPresetsResponse>Preset"`
 	}
 	if err := xml.Unmarshal(body, &response); err != nil {
@@ -398,7 +416,11 @@ func (p *ptzManager) loadPresetsLocked(ctx context.Context, service *ptzService)
 	}
 	presets := []ptzPreset{}
 	for _, preset := range response.List {
-		presets = append(presets, ptzPreset{preset.Token, shorten(strings.TrimSpace(preset.Name), maxPresetName)})
+		known := ptzPreset{Token: preset.Token, Name: shorten(strings.TrimSpace(preset.Name), maxPresetName)}
+		if preset.At != nil {
+			known.position = &viewPosition{preset.At.X, preset.At.Y}
+		}
+		presets = append(presets, known)
 	}
 	p.report(func(status *ptzStatus) { status.Presets = presets })
 	return nil
@@ -421,7 +443,8 @@ func (p *ptzManager) SavePreset(ctx context.Context, name string) error {
 // DeletePreset removes a saved view from the camera.
 func (p *ptzManager) DeletePreset(ctx context.Context, token string) error {
 	return p.changePresets(ctx, "RemovePreset", presetToken(token), func(_ *ptzService, presets []ptzPreset) error {
-		return knownPreset(presets, token)
+		_, err := findPreset(presets, token)
+		return err
 	})
 }
 
@@ -456,11 +479,17 @@ func (p *ptzManager) GotoPreset(ctx context.Context, token string) error {
 	if err != nil {
 		return err
 	}
-	if err := knownPreset(p.presets(), token); err != nil {
+	preset, err := findPreset(p.presets(), token)
+	if err != nil {
 		return err
 	}
-	// The camera may already be there, so no change of position is required.
-	p.view.MoveSent(time.Now(), gotoTime, false)
+	if p.stop != nil {
+		// Its automatic stop would end the go-to halfway.
+		if err := p.stopLocked(); err != nil {
+			return err
+		}
+	}
+	p.view.MoveSent(time.Now(), gotoTime, preset.position)
 	_, err = p.sendLocked(ctx, service, "GotoPreset", presetToken(token))
 	return p.sentLocked("go to view", err)
 }
@@ -475,13 +504,13 @@ func presetToken(token string) string {
 	return `<tptz:PresetToken>` + xmlEscape(token) + `</tptz:PresetToken>`
 }
 
-func knownPreset(presets []ptzPreset, token string) error {
+func findPreset(presets []ptzPreset, token string) (ptzPreset, error) {
 	for _, preset := range presets {
 		if preset.Token == token {
-			return nil
+			return preset, nil
 		}
 	}
-	return errors.New("the camera has no such view")
+	return ptzPreset{}, errors.New("the camera has no such view")
 }
 
 func (a *App) handlePTZ(w http.ResponseWriter, r *http.Request) {
@@ -507,7 +536,7 @@ func (a *App) handlePTZ(w http.ResponseWriter, r *http.Request) {
 		case "move":
 			err = a.ptz.Move(r.Context(), request.Pan, request.Tilt)
 		case "stop":
-			err = a.ptz.Stop()
+			err = a.ptz.Stop(r.Context())
 		case "goto":
 			err = a.ptz.GotoPreset(r.Context(), request.Preset)
 		case "save":

@@ -31,8 +31,11 @@ func TestMoveIsBoundedAndStopsByItself(t *testing.T) {
 		t.Fatal("the view must count as moving")
 	}
 	waitFor(t, "automatic stop", func() bool { return camera.count("Stop") == 1 })
-	if err := ptz.Stop(); err != nil || camera.count("Stop") != 1 {
-		t.Fatal("stopping again must not send anything")
+	if err := ptz.EndMove(); err != nil || camera.count("Stop") != 1 {
+		t.Fatal("there is no move left to end")
+	}
+	if err := ptz.Stop(context.Background()); err != nil || camera.count("Stop") != 2 {
+		t.Fatal("the stop button must always send a stop")
 	}
 	for _, speed := range []float64{0, 1.5} {
 		if ptz.Move(context.Background(), speed, 0) == nil {
@@ -48,14 +51,14 @@ func TestFailedMoveIsStillStopped(t *testing.T) {
 	if err := ptz.Move(context.Background(), 1, 0); err == nil || !strings.Contains(err.Error(), "motor busy") {
 		t.Fatalf("got %v", err)
 	}
-	if err := ptz.Stop(); err != nil || camera.count("Stop") != 1 {
+	if err := ptz.EndMove(); err != nil || camera.count("Stop") != 1 {
 		t.Fatalf("a move whose answer failed must be stopped too: %v", err)
 	}
 	camera.set(func() { camera.faults["ContinuousMove"], camera.faults["Stop"] = "", "no" })
 	if err := ptz.Move(context.Background(), 1, 0); err != nil {
 		t.Fatal(err)
 	}
-	if ptz.Stop() == nil || camera.count("Stop") != 1+ptzStopTries || ptz.Status(time.Now()).Error == "" {
+	if ptz.EndMove() == nil || camera.count("Stop") != 1+ptzStopTries || ptz.Status(time.Now()).Error == "" {
 		t.Fatal("a failed stop must be retried and shown")
 	}
 }
@@ -75,7 +78,7 @@ func TestMovingNeedsAConfirmedView(t *testing.T) {
 	if err := ptz.Move(ctx, 1, 0); err != nil || camera.count("ContinuousMove") != 1 {
 		t.Fatalf("got %v", err)
 	}
-	_ = ptz.Stop()
+	_ = ptz.EndMove()
 	cfg.PTZEnabled = false
 	if err := newTestPTZ(cfg).Move(ctx, 1, 0); !errors.Is(err, errPTZDisabled) {
 		t.Fatalf("got %v", err)
@@ -138,5 +141,24 @@ func TestPTZRequestsAreProtected(t *testing.T) {
 	}
 	if got := send(`{"action":"stop"}`, true); got != http.StatusOK || camera.count("Stop") != 1 {
 		t.Fatalf("got HTTP %d", got)
+	}
+}
+
+func TestGotoEndsARunningMoveFirst(t *testing.T) {
+	camera := newFakeCamera(t)
+	ptz := newTestPTZ(camera.config(t))
+	ctx := context.Background()
+	if err := ptz.LoadPresets(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if err := ptz.Move(ctx, 1, 0); err != nil {
+		t.Fatal(err)
+	}
+	if err := ptz.GotoPreset(ctx, "1"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(moveRenewal + 100*time.Millisecond)
+	if got := camera.count("Stop"); got != 1 {
+		t.Fatalf("%d stops: the automatic one interrupted the go-to", got)
 	}
 }

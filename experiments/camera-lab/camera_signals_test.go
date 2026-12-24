@@ -72,6 +72,13 @@ func TestLearnedSignalsBelongToOneCamera(t *testing.T) {
 	signals.SetCamera("first", nil)
 	report(signals, time.Now(), signalPerson)
 	trust(t, signals, signalPerson)
+	if again := newCameraSignals(path, modePixel, nil); again.Mode() != modePixel || len(again.settings.Trusted) != 1 {
+		t.Fatal("a mode that nobody chose on the page must follow the start configuration")
+	}
+	mode := modeONVIF
+	if _, err := signals.Update(signalChange{Mode: &mode}); err != nil {
+		t.Fatal(err)
+	}
 
 	restarted := newCameraSignals(path, modePixel, defaultDetectorClasses)
 	restarted.SetCamera("first", nil)

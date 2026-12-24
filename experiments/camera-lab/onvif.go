@@ -60,6 +60,8 @@ type onvifClient struct {
 func newONVIFClient(user, password string) *onvifClient {
 	transport := &http.Transport{
 		TLSClientConfig: &tls.Config{InsecureSkipVerify: true}, // LAN cameras use self-signed certificates.
+		// Cameras drop idle connections without notice, which would fail the next request.
+		DisableKeepAlives: true,
 	}
 	return &onvifClient{
 		user:     user,

@@ -290,7 +290,6 @@ func (m *onvifEventManager) subscribe(ctx context.Context) error {
 		return errors.New("camera login missing")
 	}
 	client := newONVIFClient(cfg.User, cfg.Password)
-	defer client.http.CloseIdleConnections()
 	device, err := findONVIFDevice(ctx, client, cfg)
 	if err != nil {
 		return err
@@ -526,13 +525,23 @@ func (s *onvifSubscription) release() {
 	}
 }
 
+// addressing returns the WS-Addressing headers; the lab camera was tested with
+// exactly this set.
 func addressing(to, action string) string {
+	id := make([]byte, 16)
+	_, _ = rand.Read(id) // never fails, and only has to differ
 	return `<wsa:Action xmlns:wsa="http://www.w3.org/2005/08/addressing">` + action + `</wsa:Action>` +
+		`<wsa:MessageID xmlns:wsa="http://www.w3.org/2005/08/addressing">` + fmt.Sprintf("urn:uuid:%x-%x-%x-%x-%x", id[:4], id[4:6], id[6:8], id[8:10], id[10:]) + `</wsa:MessageID>` +
 		`<wsa:ReplyTo xmlns:wsa="http://www.w3.org/2005/08/addressing"><wsa:Address>` + wsaAnonymous + `</wsa:Address></wsa:ReplyTo>` +
 		`<wsa:To xmlns:wsa="http://www.w3.org/2005/08/addressing">` + xmlEscape(to) + `</wsa:To>`
 }
 
-func xmlDuration(d time.Duration) string { return fmt.Sprintf("PT%dS", int(d.Seconds())) }
+func xmlDuration(d time.Duration) string {
+	if d >= time.Minute && d%time.Minute == 0 {
+		return fmt.Sprintf("PT%dM", int(d.Minutes()))
+	}
+	return fmt.Sprintf("PT%dS", int(d.Seconds()))
+}
 
 // leaseFrom returns how long the camera granted. Both times come from the
 // camera, so its clock does not have to be right.

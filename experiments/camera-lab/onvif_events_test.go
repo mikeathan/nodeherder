@@ -159,7 +159,15 @@ func (c *fakeCamera) serve(w http.ResponseWriter, r *http.Request) {
 		}
 		c.calls = append(c.calls, name)
 		c.lastBodies[name] = body
-		if fault := c.faults[name]; fault != "" {
+		fault := c.faults[name]
+		if name == "Subscribe" || name == "Renew" || name == "Unsubscribe" {
+			for _, header := range []string{"Action", "MessageID", "ReplyTo", "To"} {
+				if !strings.Contains(body, "<wsa:"+header+" ") {
+					fault = "missing " + header
+				}
+			}
+		}
+		if fault != "" {
 			w.WriteHeader(http.StatusInternalServerError)
 			_, _ = fmt.Fprintf(w, `<env:Envelope xmlns:env="http://www.w3.org/2003/05/soap-envelope"><env:Body><env:Fault><env:Reason><env:Text xml:lang="en">%s</env:Text></env:Reason></env:Fault></env:Body></env:Envelope>`, fault)
 			return
@@ -196,7 +204,7 @@ func (c *fakeCamera) serve(w http.ResponseWriter, r *http.Request) {
 		case "GetPresets":
 			content := ""
 			for i := range c.presets {
-				content += fmt.Sprintf(`<Preset token="%d"><Name>View %d</Name></Preset>`, i+1, i+1)
+				content += fmt.Sprintf(`<Preset token="%d"><Name>View %d</Name><PTZPosition><PanTilt x="0.%d" y="0"/></PTZPosition></Preset>`, i+1, i+1, i)
 			}
 			reply(name, content)
 		case "SetPreset":
@@ -270,6 +278,12 @@ func TestSubscriptionLifecycle(t *testing.T) {
 	_ = response.Body.Close()
 	if response.StatusCode != http.StatusOK || !signals.FindsMotion(time.Now()) {
 		t.Fatalf("got HTTP %d, status %+v", response.StatusCode, signals.Status(time.Now()))
+	}
+	camera.mu.Lock()
+	body := camera.lastBodies["Subscribe"]
+	camera.mu.Unlock()
+	if !strings.Contains(body, "InitialTerminationTime>PT10M<") {
+		t.Fatalf("got %s", body)
 	}
 	manager.Stop()
 	if camera.count("Unsubscribe") != 1 || signals.FindsMotion(time.Now()) {

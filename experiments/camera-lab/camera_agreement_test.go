@@ -51,3 +51,19 @@ func TestAgreementWaitsForUnfinishedEvents(t *testing.T) {
 		t.Fatalf("counted %d times, want once after it ended", got)
 	}
 }
+
+func TestAgreementIncludesASignalThatStillLasts(t *testing.T) {
+	now := time.Now()
+	signals := connectedSignals(modeShadow, now)
+	signals.Compare(nil, now)
+	began := now.Add(time.Second)
+	end := now.Add(10 * time.Second)
+	later := now.Add(time.Minute)
+	for at := began; !at.After(later); at = at.Add(time.Second) {
+		report(signals, at, signalMotion)
+	}
+	signals.Compare([]motionEvent{{ID: 1, Source: "motion", Time: began, EndTime: &end}}, later)
+	if got := signals.Status(later).Agreement[signalMotion]; got.Both != 1 || got.LocalOnly != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}

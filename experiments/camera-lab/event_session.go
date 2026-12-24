@@ -30,6 +30,7 @@ type eventSession struct {
 	recheckEvery   time.Duration
 
 	wantedAt time.Time // a camera report waits for its first picture since
+	seenAt   time.Time // latest camera report taken into account
 	pending  []byte    // picture that waits for the camera's label
 	skipped  bool      // the camera's label made local detection unnecessary
 }
@@ -45,17 +46,17 @@ type eventFrame struct {
 
 // observe handles one sampled frame.
 func (s *eventSession) observe(frame eventFrame, now time.Time) error {
-	trigger := s.trigger(now)
+	trigger := s.takeTrigger(now)
 	s.closeIfOver(now, trigger.active)
 	if frame.moving {
 		s.lastMotionAt = now
 	}
-	if frame.moving || trigger.active {
+	if frame.moving || trigger.active || !s.wantedAt.IsZero() {
 		s.box = frame.box
 	}
 	s.extend(trigger)
 	if s.eventID == 0 {
-		if !(frame.moving || trigger.active) || !s.detector.cooldownElapsed(now) {
+		if !(frame.moving || trigger.active || !s.wantedAt.IsZero()) || !s.detector.cooldownElapsed(now) {
 			return nil
 		}
 		return s.open(frame, now)
@@ -67,17 +68,18 @@ func (s *eventSession) observe(frame eventFrame, now time.Time) error {
 // tick keeps the session going between frames, which are missing while the
 // camera looks for movement itself.
 func (s *eventSession) tick(now time.Time) {
-	trigger := s.trigger(now)
+	trigger := s.takeTrigger(now)
 	s.closeIfOver(now, trigger.active)
 	s.extend(trigger)
 	switch {
 	case s.eventID != 0:
 		s.updateLabels()
 		s.decidePending(now)
-	case !trigger.active || !s.detector.cooldownElapsed(now):
-		s.wantedAt = time.Time{}
 	case s.wantedAt.IsZero():
-		s.wantedAt = now
+		// Kept until a picture arrives, even if the report ends before.
+		if trigger.active && s.detector.cooldownElapsed(now) {
+			s.wantedAt = now
+		}
 	case now.Sub(s.wantedAt) > pictureWait:
 		// Keep what the camera saw even when its stream fails.
 		s.begin(s.detector.recordWithoutPicture(s.wantedAt, "no picture from the camera"), s.wantedAt)
@@ -94,8 +96,19 @@ func (s *eventSession) trigger(now time.Time) cameraTrigger {
 	return s.detector.signals.Trigger(now, s.detector.view.IsMoving(now))
 }
 
+// takeTrigger is trigger, but a report that has come and gone since the last
+// look still counts once.
+func (s *eventSession) takeTrigger(now time.Time) cameraTrigger {
+	trigger := s.trigger(now)
+	if trigger.lastAt.After(s.seenAt) {
+		s.seenAt = trigger.lastAt
+		trigger.active = trigger.active || now.Sub(trigger.lastAt) <= labelLead
+	}
+	return trigger
+}
+
 func (s *eventSession) extend(trigger cameraTrigger) {
-	if trigger.active && trigger.lastAt.After(s.lastMotionAt) {
+	if trigger.lastAt.After(s.lastMotionAt) {
 		s.lastMotionAt = trigger.lastAt
 	}
 }
@@ -135,6 +148,9 @@ func (s *eventSession) open(frame eventFrame, now time.Time) error {
 	if !storable {
 		s.detector.withholdPicture(eventID)
 	}
+	if s.detector.view.IsMoving(now) {
+		s.detector.change(eventID, func(saved *savedMotionEvent) { saved.event.ViewMoving = true })
+	}
 	s.begin(eventID, startedAt)
 	s.updateLabels()
 	if !detectorEnabled {
@@ -151,6 +167,9 @@ func (s *eventSession) open(frame eventFrame, now time.Time) error {
 
 func (s *eventSession) begin(eventID int64, now time.Time) {
 	s.eventID, s.startedAt = eventID, now
+	if s.lastMotionAt.Before(now) {
+		s.lastMotionAt = now
+	}
 	s.burstRemaining = 0
 	s.recheckEvery = max(time.Duration(s.cfg.MotionCooldownSeconds)*time.Second, minRecheckInterval)
 	s.recheckAt = now.Add(s.recheckEvery)

@@ -24,7 +24,7 @@ func TestViewIsNormalOnlyWhenProven(t *testing.T) {
 	}
 	expect(viewNormal)
 
-	view.MoveSent(now, maxMoveTime, true)
+	view.MoveSent(now, maxMoveTime, nil)
 	expect(viewMoving)
 	if view.Confirm(home, now) == nil {
 		t.Fatal("a moving view was confirmed")
@@ -35,6 +35,17 @@ func TestViewIsNormalOnlyWhenProven(t *testing.T) {
 	view.Read(viewPosition{0.8, 0.2}, now)
 	now = now.Add(viewSettle)
 	expect(viewAway)
+	view.Read(home, now)
+	now = now.Add(viewSettle)
+	expect(viewNormal)
+
+	// A go-to is trusted only when the camera reports to have arrived.
+	target := viewPosition{0.5, 0.5}
+	view.MoveSent(now, 0, &target)
+	now = now.Add(viewSettle)
+	view.Read(home, now)
+	expect(viewUnknown)
+	view.MoveSent(now, 0, &home)
 	view.Read(home, now)
 	now = now.Add(viewSettle)
 	expect(viewNormal)
