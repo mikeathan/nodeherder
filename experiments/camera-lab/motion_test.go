@@ -295,3 +295,24 @@ func TestSilentCameraIsNoticedByComparingPictures(t *testing.T) {
 		t.Fatal("a silent camera is still relied on")
 	}
 }
+
+func TestWithheldPictureIsNotStoredByALaterDetection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"imageWidth":320,"imageHeight":180,"detected":true,"confidence":0.9,"detections":[{"label":"person","confidence":0.9,"bbox":[1,1,50,90]}],"boxes":[{"confidence":0.9,"bbox":[1,1,50,90]}]}`))
+	}))
+	defer server.Close()
+	for _, withheld := range []bool{false, true} {
+		detector := newTestMotionDetector(Config{DetectorURL: server.URL, StoreEventSnapshots: true})
+		id, _ := detector.recordEvent(nil, 0.1, time.Now(), 320, 180)
+		if withheld {
+			detector.withholdPicture(id)
+		}
+		detector.runPersonDetection(id, sceneJPEG(t, 20), nil, false)
+		if !detector.eventDetected(id) {
+			t.Fatal("the fake person was not found")
+		}
+		if _, stored := detector.Snapshot(id); stored == withheld {
+			t.Errorf("withheld=%v stored=%v", withheld, stored)
+		}
+	}
+}

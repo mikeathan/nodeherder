@@ -1,6 +1,6 @@
 # Spec: Camera lab ONVIF events and PTZ support
 
-ID: 147 | Status: Draft — planning only; no implementation authorized | Owner: agent draft for maintainer review | Updated: 2026-12-24
+ID: 147 | Status: Implemented in the lab, fake-camera tests only; live checks pending | Owner: agent draft for maintainer review | Updated: 2026-12-24
 Constitution: parent 1.0.0 (proposed) | Components: `experiments/camera-lab` (standalone Go lab + embedded HTML)
 
 ## Problem, scope, exclusions

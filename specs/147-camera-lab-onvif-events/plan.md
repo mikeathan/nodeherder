@@ -1,6 +1,6 @@
 # Plan: Camera lab ONVIF events and PTZ support
 
-Spec: [spec.md](spec.md) | Status: Draft — planning only; no implementation authorized | Author: agent draft for maintainer review | Updated: 2026-12-24
+Spec: [spec.md](spec.md) | Status: Implemented in the lab, fake-camera tests only; live checks pending | Author: agent draft for maintainer review | Updated: 2026-12-24
 Constitutions: parent 1.0.0 (proposed); backend 1.0.0 (proposed, applied to the Go lab); frontend N/A (no `frontend/` changes)
 
 ## Context and design
@@ -377,7 +377,8 @@ page ask it instead of checking camera details themselves.
 
 ## Constitution Check
 
-Planning status: design only; no source edits or tests run for this spec.
+Implemented on 2026-12-24 with fake-camera tests; see [Implementation record](#implementation-record). The
+"before merge" column still needs maintainer review and the live checks.
 
 | Rule | Design/verification evidence | Before implementation | Before merge |
 | --- | --- | --- | --- |
@@ -424,22 +425,22 @@ Planning status: design only; no source edits or tests run for this spec.
 
 | Requirement/acceptance IDs | Planned paths | Test/manual procedure | Actual result |
 | --- | --- | --- | --- |
-| FR-01, US-01 AC-01, AC-06, US-04 AC-04 | `config.go`, `settings.go`, `main.go`, `onvif_events.go`, `index.html` | Config default tests; listener disabled test; UI state transition tests/manual check | Pending — not implemented |
-| FR-02, US-01 AC-02, AC-05 | `onvif_events.go`, `onvif.go` (if shared helpers needed) | Fake SOAP subscribe/renew/expiry/failure tests; authorized C250 renewal check | Pending |
-| FR-03, FR-04, US-01 AC-03, AC-04, US-02 AC-02, AC-03 | `onvif_events.go`, `onvif_events_test.go` | XML fixture table tests: multi-message, duplicates, wrong source/content/size/topic, stale UtcTime | Pending |
-| FR-05, US-02 AC-01, AC-04, AC-05 | `motion.go`, `motion_test.go`, `event_store.go`/tests, `onvif_events.go` | Fake source state transitions; source compatibility fixture; fallback test | Pending |
-| FR-06, US-03 AC-01..AC-04 | `ptz.go`, `ptz_test.go`, `main.go`, `index.html`, `security.go` tests | Fake SOAP PTZ capabilities/move/preset/error tests; auth/CSRF route tests; UI manual check | Pending |
-| FR-07, US-03 AC-05, US-04 AC-01..AC-03 | `onvif_events.go`, `ptz.go`, `motion.go`, `index.html` | Controlled-clock suppression tests; auto-tracking manual check only when user enables it | Pending |
-| FR-08, FR-09, NFR-01..NFR-04, SC-03 | `README.md`, `.env.example`, `onvif_events.go`, `onvif.go`, `logging.go`, `security.go`, `index.html` | Fake capability-profile tests; docs review, redaction tests, UI trigger-state/capability checks, `gofmt`, `go test ./...`, `go vet ./...`, targeted `go test -race` | Pending |
-| FR-10, US-05 AC-01..AC-05, US-06 AC-02, AC-03, AC-06, SC-04 | `onvif_events.go`, `detection.go`, `motion.go`, `insights.go`, `event_store.go` and tests, `index.html` | Fixtures per item name; counting fake detector: trusted label runs none, untrusted verifies, fallback verifies; authorized capture | Pending |
-| FR-05, US-02 AC-06, AC-07 | `motion.go`, `motion_test.go`, `index.html`, `README.md` | Existing motion tests unchanged after the extraction; fake stream opened/released per event; masked picture test | Pending |
-| FR-18, US-07 AC-01..AC-07 | `feature_router.go`, `feature_router_test.go`, `settings.go`, `index.html` | Table tests for three fake camera levels, camera change, `local` override and fallback | Pending |
-| FR-11, US-06 AC-01, SC-06 | `onvif_events.go`, `motion.go` | Shadow run gives the same events as pixel; agreement counter tests; shadow period on the lab camera | Pending |
-| FR-12, US-06 AC-04, AC-05 | `activity.go`, `insights.go` and tests | Controlled clock: quiet pace kept while native is proven, ungated after heartbeat loss; silence never gives `Absent` | Pending |
-| FR-13, FR-14, US-01 AC-07..AC-10 | `onvif_events.go`, `motion.go` and tests | Fake camera: accepted but silent, dead after success, Renew fault, `Initialized`, unsubscribe on stop | Pending |
-| FR-15, US-03 AC-07, AC-08 | `ptz.go`, `main.go`, `motion.go`, `insights.go`, `settings.go` and tests | View-state tests: no stored picture, manual capture or snapshot with masks while away/unknown; no movement before the reference is confirmed; restore on return | Pending |
-| FR-16, US-03 AC-06 | `ptz.go`, `ptz_test.go` | Every move has a timeout of at most 2 s; Stop on lost renewals and shutdown | Pending |
-| FR-17, US-06 AC-07, SC-05 | `detection.go`, `pose_pipeline.go`, `metrics.go` and tests | Counter tests; measured pixel/native comparison | Pending |
+| FR-01, US-01 AC-01, AC-06, US-04 AC-04 | `config.go`, `settings.go`, `main.go`, `onvif_events.go`, `index.html` | Config default tests; listener disabled test; UI state transition tests/manual check | See [Implementation record](#implementation-record) |
+| FR-02, US-01 AC-02, AC-05 | `onvif_events.go`, `onvif.go` (if shared helpers needed) | Fake SOAP subscribe/renew/expiry/failure tests; authorized C250 renewal check | See [Implementation record](#implementation-record) |
+| FR-03, FR-04, US-01 AC-03, AC-04, US-02 AC-02, AC-03 | `onvif_events.go`, `onvif_events_test.go` | XML fixture table tests: multi-message, duplicates, wrong source/content/size/topic, stale UtcTime | See [Implementation record](#implementation-record) |
+| FR-05, US-02 AC-01, AC-04, AC-05 | `motion.go`, `motion_test.go`, `event_store.go`/tests, `onvif_events.go` | Fake source state transitions; source compatibility fixture; fallback test | See [Implementation record](#implementation-record) |
+| FR-06, US-03 AC-01..AC-04 | `ptz.go`, `ptz_test.go`, `main.go`, `index.html`, `security.go` tests | Fake SOAP PTZ capabilities/move/preset/error tests; auth/CSRF route tests; UI manual check | See [Implementation record](#implementation-record) |
+| FR-07, US-03 AC-05, US-04 AC-01..AC-03 | `onvif_events.go`, `ptz.go`, `motion.go`, `index.html` | Controlled-clock suppression tests; auto-tracking manual check only when user enables it | See [Implementation record](#implementation-record) |
+| FR-08, FR-09, NFR-01..NFR-04, SC-03 | `README.md`, `.env.example`, `onvif_events.go`, `onvif.go`, `logging.go`, `security.go`, `index.html` | Fake capability-profile tests; docs review, redaction tests, UI trigger-state/capability checks, `gofmt`, `go test ./...`, `go vet ./...`, targeted `go test -race` | See [Implementation record](#implementation-record) |
+| FR-10, US-05 AC-01..AC-05, US-06 AC-02, AC-03, AC-06, SC-04 | `onvif_events.go`, `detection.go`, `motion.go`, `insights.go`, `event_store.go` and tests, `index.html` | Fixtures per item name; counting fake detector: trusted label runs none, untrusted verifies, fallback verifies; authorized capture | See [Implementation record](#implementation-record) |
+| FR-05, US-02 AC-06, AC-07 | `motion.go`, `motion_test.go`, `index.html`, `README.md` | Existing motion tests unchanged after the extraction; fake stream opened/released per event; masked picture test | See [Implementation record](#implementation-record) |
+| FR-18, US-07 AC-01..AC-07 | `feature_router.go`, `feature_router_test.go`, `settings.go`, `index.html` | Table tests for three fake camera levels, camera change, `local` override and fallback | See [Implementation record](#implementation-record) |
+| FR-11, US-06 AC-01, SC-06 | `onvif_events.go`, `motion.go` | Shadow run gives the same events as pixel; agreement counter tests; shadow period on the lab camera | See [Implementation record](#implementation-record) |
+| FR-12, US-06 AC-04, AC-05 | `activity.go`, `insights.go` and tests | Controlled clock: quiet pace kept while native is proven, ungated after heartbeat loss; silence never gives `Absent` | See [Implementation record](#implementation-record) |
+| FR-13, FR-14, US-01 AC-07..AC-10 | `onvif_events.go`, `motion.go` and tests | Fake camera: accepted but silent, dead after success, Renew fault, `Initialized`, unsubscribe on stop | See [Implementation record](#implementation-record) |
+| FR-15, US-03 AC-07, AC-08 | `ptz.go`, `main.go`, `motion.go`, `insights.go`, `settings.go` and tests | View-state tests: no stored picture, manual capture or snapshot with masks while away/unknown; no movement before the reference is confirmed; restore on return | See [Implementation record](#implementation-record) |
+| FR-16, US-03 AC-06 | `ptz.go`, `ptz_test.go` | Every move has a timeout of at most 2 s; Stop on lost renewals and shutdown | See [Implementation record](#implementation-record) |
+| FR-17, US-06 AC-07, SC-05 | `detection.go`, `pose_pipeline.go`, `metrics.go` and tests | Counter tests; measured pixel/native comparison | See [Implementation record](#implementation-record) |
 | SC-01, SC-02, SC-04 | Lab on authorized C250 | Manual checklist: motion/people trigger, renewal, fallback, capability matrix, camera labels, reversible PTZ/preset, no event during settle | Pending authorization/implementation |
 
 ## Debt, risks, exceptions
@@ -471,11 +472,49 @@ Planning status: design only; no source edits or tests run for this spec.
   the experiment.
 - No exceptions requested or approved.
 
-## Completion
+## Implementation record
 
-Pending implementation. Before completion: record actual Go test/vet/race
-results, fake-fixture coverage for every AC, README/config/security updates,
-and authorized manual C250 evidence (including auto-tracking validation if/when
-enabled). This planning change adds no application code. The 2026-12-24 review of this plan
-checked it against the lab source and Home Assistant's published code; it ran no tests
-and did not contact the camera.
+2026-12-24, branch `feat/camera-lab-onvif-events`. The household camera was not contacted
+in this phase.
+
+| Check | Result |
+| --- | --- |
+| `gofmt -l .`, `go vet ./...` | clean |
+| `go test ./...`, `go test -race ./...` | pass |
+| `go build` to a temporary folder | pass; no new dependency |
+| Page in a headless browser against the fake camera | mode, trust, normal view, hold-to-move then Stop, event label, source filter; no script errors, no overflow at 390 px |
+| Deliberately broken behaviour, 12 cases | all noticed by the tests (one only after a test was added) |
+
+Main code: `event_session.go`, `camera_signals.go`, `feature_router.go`,
+`camera_agreement.go`, `onvif_events.go`, `camera_view.go`, `ptz.go`, `inference_stats.go`,
+with tests beside each.
+
+Different from the design above:
+
+- Mode, trusted labels, local overrides and the tracking flag are in their own file
+  (`CAMERA_SIGNALS_FILE`) and page panel, not in `settings.json`. `ONVIF_TRUSTED_LABELS` was
+  dropped: a label can be trusted only after this camera has sent it.
+- Hold time (10 s), label wait (1 s) and view settle (3 s) are constants. An event ends after
+  the existing cooldown gap.
+- The matrix shows `unavailable`, `advertised` and `observed`, not `configured`, because the
+  camera's own rule list was wrong.
+- `GetConfigurations` is not read; limits come from `GetNodes`.
+- A move must be followed by a changed position, or the arrival position of the chosen
+  preset. Otherwise the view stays unknown until confirmed again.
+- While auto-tracking is ticked, movement is found by the lab, and only person, pet and vehicle
+  signals start events during a turn.
+
+Not done or not proven:
+
+- Tamper does not pause insights; it is only recorded (US-05 AC-04 allows it).
+- Presence keeps the picture stream open, so the stream saving applies when presence, pose
+  and live view are off. The saving in model runs does not depend on that.
+- Default settings look for cats and dogs, so a trusted person does not replace presence
+  checks (US-06 AC-04).
+- Manual capture away from the normal view shares the tested code but has no test of its
+  own, because it needs a picture stream.
+- Between two position reads (2 s) a camera that turns by itself can still yield one picture
+  with misplaced masks.
+- Live checks T013, the rest of T018, and SC-01, SC-02, SC-04, SC-05, SC-06.
+
+Follow-up investigation: [facial features and exercise positions](research-face-exercise.md).
