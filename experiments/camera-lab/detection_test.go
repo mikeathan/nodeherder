@@ -108,18 +108,18 @@ func TestSharedDetectorReusesInference(t *testing.T) {
 	defer server.Close()
 	shared := newSharedDetector()
 	ctx := context.Background()
-	presence := shared.Detect(ctx, server.URL, nil, 0.40, []string{"person"}, []string{"person", "cat"})
+	presence := shared.Detect(ctx, inferencePresence, server.URL, nil, 0.40, []string{"person"}, []string{"person", "cat"})
 	if !presence.Detected || len(presence.Detections) != 1 {
 		t.Fatalf("presence should see only the person: %+v", presence)
 	}
-	boxes := shared.Detect(ctx, server.URL, nil, 0.45, []string{"person", "cat"}, nil)
+	boxes := shared.Detect(ctx, inferencePresence, server.URL, nil, 0.45, []string{"person", "cat"}, nil)
 	if boxes.Detected || len(boxes.Detections) != 1 || boxes.Detections[0].Label != "cat" {
 		t.Fatalf("higher threshold should keep only the cat: %+v", boxes)
 	}
 	if calls.Load() != 1 {
 		t.Fatalf("expected one shared inference, got %d", calls.Load())
 	}
-	shared.Detect(ctx, server.URL, nil, 0.30, []string{"person"}, nil)
+	shared.Detect(ctx, inferencePresence, server.URL, nil, 0.30, []string{"person"}, nil)
 	if calls.Load() != 2 {
 		t.Fatal("a lower threshold needs a new inference")
 	}

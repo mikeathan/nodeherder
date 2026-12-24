@@ -322,7 +322,7 @@ loop:
 			badFrames = 0
 		}
 	}
-	sampler.finishEvent()
+	sampler.session.finish()
 
 	d.mu.Lock()
 	d.running = false
@@ -335,26 +335,23 @@ loop:
 	log.Printf("motion: detection stopped samples=%d events=%d", samples, events)
 }
 
-// motionSampler turns frames into events. Ongoing motion extends the open event
-// instead of creating a new one per cooldown. It is owned by the run goroutine.
+// motionSampler compares frames and feeds the result to the event session. It is
+// owned by the run goroutine.
 type motionSampler struct {
 	detector *motionDetector
 	cfg      Config
 	comparer *gridComparer
 	history  [][]uint8 // oldest first, at most MotionWindowFrames
-
-	eventID        int64 // zero when no event is open
-	startedAt      time.Time
-	lastMotionAt   time.Time
-	box            *[4]float64
-	burstRemaining int
-	burstUntil     time.Time
-	recheckAt      time.Time
-	recheckEvery   time.Duration
+	session  *eventSession
 }
 
 func newMotionSampler(d *motionDetector, cfg Config) *motionSampler {
-	return &motionSampler{detector: d, cfg: cfg, comparer: newGridComparer(cfg.IgnoreRegions)}
+	return &motionSampler{
+		detector: d,
+		cfg:      cfg,
+		comparer: newGridComparer(cfg.IgnoreRegions),
+		session:  &eventSession{detector: d, cfg: cfg},
+	}
 }
 
 func (s *motionSampler) resetBaseline() { s.history = s.history[:0] }
@@ -370,39 +367,14 @@ func (s *motionSampler) sample(frame []byte, now time.Time) error {
 	if interval <= maxGatingInterval {
 		s.detector.activity.Observe(now, diff.Stirring || diff.SceneChange, 3*interval+time.Second)
 	}
-
-	if s.eventID != 0 && !s.detector.eventExists(s.eventID) {
-		// Deleted by the user or by cleanup; ongoing motion needs a new event.
-		s.eventID = 0
-	}
-	moving := diff.triggers(s.cfg.MotionThreshold, s.cfg.MotionMinBlobCells)
-	quietGap := max(time.Duration(s.cfg.MotionCooldownSeconds)*time.Second, 3*time.Second)
-	if s.eventID != 0 && (now.Sub(s.lastMotionAt) > quietGap || now.Sub(s.startedAt) > maxEventDuration) {
-		s.finishEvent()
-	}
-	if moving {
-		s.lastMotionAt = now
-		s.box = diff.Box
-	}
-	switch {
-	case s.eventID == 0:
-		if !moving || !s.detector.cooldownElapsed(now) {
-			return nil
-		}
-		return s.startEvent(frame, diff, now, width, height)
-	case s.burstRemaining > 0 && now.Before(s.burstUntil):
-		s.burstRemaining--
-		if s.detector.eventDetected(s.eventID) {
-			s.burstRemaining = 0
-			return nil
-		}
-		return s.detectAgain(frame)
-	case moving && !now.Before(s.recheckAt):
-		s.recheckEvery = min(2*s.recheckEvery, maxRecheckInterval)
-		s.recheckAt = now.Add(s.recheckEvery)
-		return s.detectAgain(frame)
-	}
-	return nil
+	return s.session.observe(eventFrame{
+		jpeg:   frame,
+		width:  width,
+		height: height,
+		moving: diff.triggers(s.cfg.MotionThreshold, s.cfg.MotionMinBlobCells),
+		score:  diff.Score,
+		box:    diff.Box,
+	}, now)
 }
 
 // compareWithHistory uses both the previous sample and the oldest one in the
@@ -427,42 +399,6 @@ func (s *motionSampler) compareWithHistory(grid []uint8) motionDiff {
 	}
 	s.history = append(s.history, grid)
 	return diff
-}
-
-func (s *motionSampler) startEvent(frame []byte, diff motionDiff, now time.Time, width, height int) error {
-	masked, err := applyPrivacyMasks(frame, s.cfg.IgnoreRegions)
-	if err != nil {
-		return err
-	}
-	eventID, detectorEnabled := s.detector.recordEvent(masked, diff.Score, now, width, height)
-	s.eventID, s.startedAt = eventID, now
-	s.burstRemaining = 0
-	s.recheckEvery = max(time.Duration(s.cfg.MotionCooldownSeconds)*time.Second, minRecheckInterval)
-	s.recheckAt = now.Add(s.recheckEvery)
-	if detectorEnabled {
-		s.detector.schedulePersonDetection(eventID, masked, s.box, false)
-		s.burstRemaining = s.cfg.MotionBurstFrames - 1
-		s.burstUntil = now.Add(time.Duration(s.cfg.MotionBurstWindowMs) * time.Millisecond)
-	}
-	return nil
-}
-
-func (s *motionSampler) detectAgain(frame []byte) error {
-	masked, err := applyPrivacyMasks(frame, s.cfg.IgnoreRegions)
-	if err != nil {
-		return err
-	}
-	s.detector.schedulePersonDetection(s.eventID, masked, s.box, true)
-	return nil
-}
-
-func (s *motionSampler) finishEvent() {
-	if s.eventID == 0 {
-		return
-	}
-	s.detector.finishEvent(s.eventID, s.lastMotionAt)
-	s.eventID = 0
-	s.burstRemaining = 0
 }
 
 func (d *motionDetector) cooldownElapsed(now time.Time) bool {
@@ -785,6 +721,7 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 	detectorURL := d.detectorURL
 	masked := len(d.cfg.IgnoreRegions) > 0
 	d.mu.Unlock()
+	d.shared.stats.add(inferenceEvent)
 	result := callPersonDetectorWithROI(d.detectorClient, detectorURL, image, bbox, threshold, classes)
 	if !masked {
 		// Masked frames hide areas that presence and live boxes still cover.

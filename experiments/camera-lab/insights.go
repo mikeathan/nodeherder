@@ -506,7 +506,7 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 			checkedAt = now
 			frame := latest
 			latest = nil
-			result := m.shared.Detect(ctx, detectorURL, frame, threshold, classes, cfg.DetectorClasses)
+			result := m.shared.Detect(ctx, inferencePresence, detectorURL, frame, threshold, classes, cfg.DetectorClasses)
 			if ctx.Err() != nil {
 				return
 			}
@@ -582,6 +582,7 @@ func (m *insightManager) runHandGesture(ctx context.Context, cfg Config) {
 				continue
 			}
 			calledAt = now
+			m.shared.stats.add(inferenceHand)
 			result, err := callHandGesture(ctx, m.client, detectorURL, sample.Frame, region)
 			if err != nil {
 				if ctx.Err() != nil {

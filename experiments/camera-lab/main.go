@@ -88,6 +88,7 @@ func newApp(cfg Config) *App {
 	app.motion = newMotionDetector(cfg, app.live, activity, shared)
 	app.overlay = newLiveOverlay(app.live, cfg, shared)
 	app.pose = newPoseGateway(cfg, app.live, activity)
+	app.pose.stats = shared.stats
 	app.exercise = newExerciseManager(cfg, app.pose)
 	app.insights = newInsightManager(cfg, app.live, app.pose, activity, shared)
 	target, err := url.Parse(cfg.RestreamerURL)

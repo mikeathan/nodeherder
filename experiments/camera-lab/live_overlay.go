@@ -154,7 +154,7 @@ func (o *liveOverlay) run(ctx context.Context, frames <-chan []byte, unsubscribe
 			threshold := o.threshold
 			classes := append([]string(nil), o.classes...)
 			o.mu.Unlock()
-			result := o.shared.Detect(ctx, o.detectorURL, frame, threshold, classes, []string{"person"})
+			result := o.shared.Detect(ctx, inferenceOverlay, o.detectorURL, frame, threshold, classes, []string{"person"})
 			now := time.Now()
 			o.mu.Lock()
 			detection := liveDetection{

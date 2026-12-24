@@ -13,17 +13,19 @@ type liveManager struct {
 	cfg      Config
 	mu       sync.Mutex
 	sessions map[string]*liveSession
+	closed   time.Duration // total open time of sessions that have ended
 }
 
 type liveSession struct {
-	path    string
-	subs    map[chan []byte]*liveSubscriber
-	cancel  context.CancelFunc
-	closer  interface{ Close() error }
-	state   string
-	lastErr string
-	frames  uint64
-	fps     float64
+	path     string
+	subs     map[chan []byte]*liveSubscriber
+	cancel   context.CancelFunc
+	closer   interface{ Close() error }
+	openedAt time.Time
+	state    string
+	lastErr  string
+	frames   uint64
+	fps      float64
 
 	fpsWindowStart  time.Time
 	fpsWindowFrames int
@@ -58,6 +60,7 @@ func (m *liveManager) Close() {
 		if session.closer != nil {
 			_ = session.closer.Close()
 		}
+		m.closed += time.Since(session.openedAt)
 	}
 	m.sessions = map[string]*liveSession{}
 }
@@ -70,10 +73,11 @@ func (m *liveManager) subscribe(path string, interval time.Duration) (<-chan []b
 	if session == nil {
 		ctx, cancel := context.WithCancel(context.Background())
 		session = &liveSession{
-			path:   path,
-			subs:   map[chan []byte]*liveSubscriber{},
-			cancel: cancel,
-			state:  "connecting",
+			path:     path,
+			subs:     map[chan []byte]*liveSubscriber{},
+			cancel:   cancel,
+			state:    "connecting",
+			openedAt: time.Now(),
 		}
 		m.sessions[path] = session
 		go m.run(ctx, session)
@@ -93,6 +97,7 @@ func (m *liveManager) subscribe(path string, interval time.Duration) (<-chan []b
 					_ = session.closer.Close()
 				}
 				if m.sessions[path] == session {
+					m.closed += time.Since(session.openedAt)
 					delete(m.sessions, path)
 				}
 			}
@@ -100,6 +105,18 @@ func (m *liveManager) subscribe(path string, interval time.Duration) (<-chan []b
 		})
 	}
 	return ch, unsubscribe
+}
+
+// openTime returns how long camera streams have been open in total, counting
+// parallel streams separately.
+func (m *liveManager) openTime(now time.Time) time.Duration {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	total := m.closed
+	for _, session := range m.sessions {
+		total += now.Sub(session.openedAt)
+	}
+	return total
 }
 
 // setInterval changes how often a subscriber receives frames.
