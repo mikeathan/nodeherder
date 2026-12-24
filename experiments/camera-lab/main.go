@@ -37,6 +37,10 @@ type App struct {
 	overlay         *liveOverlay
 	exercise        *exerciseManager
 	insights        *insightManager
+	signals         *cameraSignals
+	onvifEvents     *onvifEventManager
+	view            *cameraView
+	ptz             *ptzManager
 	metrics         *metricsTracker
 	docker          *dockerStats // guarded by metricsMu
 	restreamerProxy http.Handler
@@ -83,6 +87,15 @@ func newApp(cfg Config) *App {
 		docker:  newDockerStats(dockerSocketPath()),
 		snapURI: map[string]snapshotEntry{},
 	}
+	app.signals = newCameraSignals(cfg.SignalsFile, cfg.ONVIFEventSource, func() []string {
+		return app.configSnapshot().DetectorClasses
+	})
+	app.onvifEvents = newONVIFEventManager(app.configSnapshot, app.signals)
+	canTurn := func() bool { return cfg.PTZEnabled || app.signals.Tracking() }
+	app.view = newCameraView(cfg.CameraViewFile, canTurn, app.signals.Tracking)
+	app.ptz = newPTZManager(app.configSnapshot, app.view, canTurn, func() bool {
+		return !app.signals.LastActive().IsZero() && time.Since(app.signals.LastActive()) < signalHold
+	})
 	activity := newSceneActivity()
 	shared := newSharedDetector()
 	app.motion = newMotionDetector(cfg, app.live, activity, shared)
@@ -91,6 +104,8 @@ func newApp(cfg Config) *App {
 	app.pose.stats = shared.stats
 	app.exercise = newExerciseManager(cfg, app.pose)
 	app.insights = newInsightManager(cfg, app.live, app.pose, activity, shared)
+	app.motion.signals, app.motion.view = app.signals, app.view
+	app.insights.signals, app.insights.view = app.signals, app.view
 	target, err := url.Parse(cfg.RestreamerURL)
 	if err != nil {
 		app.restreamerProxy = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -134,6 +149,8 @@ func (a *App) routes() http.Handler {
 	mux.HandleFunc("/api/events/clear", a.handleEventsClear)
 	mux.HandleFunc("/api/events/manual", a.handleEventManual)
 	mux.HandleFunc("/api/settings", a.handleSettings)
+	mux.HandleFunc("/api/camera/signals", a.handleCameraSignals)
+	mux.HandleFunc("/api/camera/ptz", a.handlePTZ)
 	mux.HandleFunc("/api/insights/status", a.handleInsightsStatus)
 	mux.HandleFunc("/api/insights/stream", a.handleInsightsStream)
 	mux.HandleFunc("/api/insights/feedback", a.handleInsightsFeedback)
@@ -268,6 +285,10 @@ func (a *App) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if a.masksMisplaced(cfg) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": errMasksMisplaced.Error()})
+		return
+	}
 	var data []byte
 	var contentType string
 	var err error
@@ -285,6 +306,9 @@ func (a *App) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 			contentType = "image/jpeg"
 		}
 	}
+	if err == nil && a.masksMisplaced(cfg) {
+		err = errMasksMisplaced // it turned meanwhile
+	}
 	if err == nil && len(cfg.IgnoreRegions) > 0 {
 		data, err = applyPrivacyMasks(data, cfg.IgnoreRegions)
 		contentType = "image/jpeg"
@@ -296,6 +320,13 @@ func (a *App) handleSnapshot(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", contentType)
 	w.Header().Set("Cache-Control", "no-store")
 	_, _ = w.Write(data)
+}
+
+var errMasksMisplaced = errors.New("the camera is not at its normal view, so privacy masks would cover the wrong area")
+
+// masksMisplaced reports whether privacy masks are set but do not fit the view.
+func (a *App) masksMisplaced(cfg Config) bool {
+	return len(cfg.IgnoreRegions) > 0 && !a.view.IsNormal(time.Now())
 }
 
 func (a *App) resolveSnapshotEntry(token string) (snapshotEntry, error) {
@@ -475,6 +506,7 @@ func (a *App) handleEventManual(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	cfg := a.configSnapshot()
+	misplacedBefore := a.masksMisplaced(cfg)
 	frame, err := fetchRTSPJPEGContext(r.Context(), cfg, cfg.MotionStreamPath)
 	if err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": redactSecrets(err.Error())})
@@ -485,12 +517,19 @@ func (a *App) handleEventManual(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
 	}
-	frame, err = applyPrivacyMasks(frame, cfg.IgnoreRegions)
-	if err != nil {
+	picture := frame
+	if misplaced := misplacedBefore || a.masksMisplaced(cfg); misplaced {
+		picture = nil
+	} else if picture, err = applyPrivacyMasks(frame, cfg.IgnoreRegions); err != nil {
 		writeJSON(w, http.StatusBadGateway, map[string]string{"error": err.Error()})
 		return
+	} else {
+		frame = picture
 	}
-	eventID, detectorEnabled := a.motion.recordEventWithSource(frame, 0, time.Now(), width, height, "manual")
+	eventID, detectorEnabled := a.motion.recordEventWithSource(picture, 0, time.Now(), width, height, "manual")
+	if picture == nil {
+		a.motion.withholdPicture(eventID)
+	}
 	if detectorEnabled {
 		a.motion.schedulePersonDetection(eventID, append([]byte(nil), frame...), nil, false)
 	}
@@ -709,6 +748,8 @@ func (a *App) startBackground(ctx context.Context) {
 	if interval <= 0 {
 		interval = 10 * time.Minute
 	}
+	a.onvifEvents.Start(ctx)
+	go a.ptz.Watch(ctx)
 	go func() {
 		a.resumeWithStack(ctx)
 		ticker := time.NewTicker(interval)
@@ -732,6 +773,10 @@ func (a *App) shutdown(cfg Config) {
 	a.exercise.Stop()
 	a.insights.Stop()
 	a.motion.Stop()
+	a.onvifEvents.Stop()
+	if err := a.ptz.Stop(); err != nil {
+		log.Printf("shutdown: camera may still turn for up to %s", maxMoveTime)
+	}
 	a.overlay.Disable()
 	a.live.Close()
 	if cfg.StopStackOnExit && fileExists("vision/docker-compose.yml") {

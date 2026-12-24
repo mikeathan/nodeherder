@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha1"
 	"crypto/tls"
@@ -306,7 +307,13 @@ func (c *onvifClient) getStreamURI(endpoint, token string) (string, error) {
 }
 
 func (c *onvifClient) call(endpoint, action, actionBody string) ([]byte, int, error) {
-	var header string
+	return c.post(context.Background(), endpoint, action, "", actionBody)
+}
+
+// post sends one signed SOAP request. extraHeaders goes into the SOAP header
+// unchanged, so callers must escape it.
+func (c *onvifClient) post(ctx context.Context, endpoint, action, extraHeaders, actionBody string) ([]byte, int, error) {
+	header := "<s:Header>" + extraHeaders
 	if c.user != "" && c.password != "" {
 		nonce := make([]byte, 16)
 		if _, err := rand.Read(nonce); err != nil {
@@ -315,16 +322,16 @@ func (c *onvifClient) call(endpoint, action, actionBody string) ([]byte, int, er
 		created := time.Now().UTC().Format("2006-01-02T15:04:05.000Z")
 		digestInput := append(append(append([]byte{}, nonce...), []byte(created)...), []byte(c.password)...)
 		digest := sha1.Sum(digestInput)
-		header = `<s:Header><wsse:Security s:mustUnderstand="1" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">` +
+		header += `<wsse:Security s:mustUnderstand="1" xmlns:wsse="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-secext-1.0.xsd" xmlns:wsu="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-wssecurity-utility-1.0.xsd">` +
 			`<wsse:UsernameToken><wsse:Username>` + xmlEscape(c.user) + `</wsse:Username>` +
 			`<wsse:Password Type="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-username-token-profile-1.0#PasswordDigest">` + base64.StdEncoding.EncodeToString(digest[:]) + `</wsse:Password>` +
 			`<wsse:Nonce EncodingType="http://docs.oasis-open.org/wss/2004/01/oasis-200401-wss-soap-message-security-1.0#Base64Binary">` + base64.StdEncoding.EncodeToString(nonce) + `</wsse:Nonce>` +
-			`<wsu:Created>` + created + `</wsu:Created></wsse:UsernameToken></wsse:Security></s:Header>`
+			`<wsu:Created>` + created + `</wsu:Created></wsse:UsernameToken></wsse:Security>`
 	}
 	envelope := `<s:Envelope xmlns:s="http://www.w3.org/2003/05/soap-envelope" xmlns:tds="http://www.onvif.org/ver10/device/wsdl" xmlns:trt="http://www.onvif.org/ver10/media/wsdl" xmlns:tt="http://www.onvif.org/ver10/schema">` +
-		header + `<s:Body>` + actionBody + `</s:Body></s:Envelope>`
+		header + `</s:Header><s:Body>` + actionBody + `</s:Body></s:Envelope>`
 
-	req, err := http.NewRequest(http.MethodPost, endpoint, strings.NewReader(envelope))
+	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, strings.NewReader(envelope))
 	if err != nil {
 		return nil, 0, err
 	}
@@ -402,19 +409,24 @@ func isSOAPFault(body []byte) bool {
 	return bytes.Contains(body, []byte("Fault>"))
 }
 
+// soapFaultSummary returns the reason text of a SOAP 1.1 or 1.2 fault, whatever
+// namespace prefix the camera uses.
 func soapFaultSummary(body []byte) string {
-	text := string(body)
-	for _, tag := range []string{"faultstring", "Text", "Reason"} {
-		if start := strings.Index(text, "<"+tag); start >= 0 {
-			if end := strings.Index(text[start:], "</"+tag+">"); end > 0 {
-				fragment := text[start : start+end]
-				if idx := strings.Index(fragment, ">"); idx >= 0 {
-					return strings.TrimSpace(fragment[idx+1:])
-				}
-			}
+	decoder := xml.NewDecoder(bytes.NewReader(body))
+	for {
+		token, err := decoder.Token()
+		if err != nil {
+			return "SOAP fault"
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok || (start.Name.Local != "Text" && start.Name.Local != "faultstring") {
+			continue
+		}
+		var text string
+		if decoder.DecodeElement(&text, &start) == nil && strings.TrimSpace(text) != "" {
+			return strings.TrimSpace(text)
 		}
 	}
-	return "SOAP fault"
 }
 
 func xmlEscape(value string) string {

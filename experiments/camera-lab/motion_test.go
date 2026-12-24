@@ -228,3 +228,70 @@ func TestDetectorErrorClearsAfterSuccess(t *testing.T) {
 		t.Fatalf("got %+v", status)
 	}
 }
+
+func TestStreamIsOpenOnlyWhenNeeded(t *testing.T) {
+	now := time.Now()
+	detector := newTestMotionDetector(Config{CameraHost: "127.0.0.1", RTSPPort: 1, MotionStreamPath: "/x"})
+	loop := &motionLoop{detector: detector, cfg: detector.cfg, sampler: newMotionSampler(detector, detector.cfg)}
+	defer loop.closeStream()
+	loop.tick(now)
+	if loop.frames == nil {
+		t.Fatal("local detection needs the stream")
+	}
+	detector.signals = connectedSignals(modeONVIF, now)
+	loop.tick(now)
+	if loop.frames == nil {
+		t.Fatal("the first delivery check needs a picture")
+	}
+	loop.frame(sceneJPEG(t, -1), now)
+	now = now.Add(time.Second)
+	loop.tick(now)
+	if loop.frames != nil {
+		t.Fatal("the stream stayed open while the camera watches")
+	}
+	quietLater := now.Add(nativeActivityValid - time.Second)
+	if detector.activity.Observe(now.Add(-time.Minute), true, 0); !detector.activity.Quiet(now, 0) {
+		loop.tick(now)
+	}
+	if !detector.activity.Quiet(quietLater, time.Second) || detector.activity.Quiet(now.Add(time.Minute), time.Second) {
+		t.Fatal("quiet must be reported while the camera watches, and end with it")
+	}
+	report(detector.signals, now, signalMotion)
+	loop.tick(now)
+	if loop.frames == nil {
+		t.Fatal("an event needs pictures")
+	}
+}
+
+func TestSilentCameraIsNoticedByComparingPictures(t *testing.T) {
+	now := time.Now()
+	detector := newTestMotionDetector(Config{CameraHost: "127.0.0.1", RTSPPort: 1, MotionStreamPath: "/x"})
+	detector.signals = connectedSignals(modeONVIF, now)
+	loop := &motionLoop{detector: detector, cfg: detector.cfg, sampler: newMotionSampler(detector, detector.cfg)}
+	defer loop.closeStream()
+	look := func(subjectX int, reported bool) {
+		t.Helper()
+		now = now.Add(deliveryCheckInterval)
+		if reported {
+			report(detector.signals, now.Add(-10*time.Second), signalMotion)
+		}
+		loop.sampler.resetBaseline()
+		loop.frame(sceneJPEG(t, subjectX), now)
+	}
+	look(20, false)
+	look(200, true)
+	look(20, true)
+	if misses := detector.signals.Status(now).Misses; misses != 0 {
+		t.Fatalf("%d misses although the camera reported", misses)
+	}
+	look(200, false)
+	look(200, false)
+	if misses := detector.signals.Status(now).Misses; misses != 1 {
+		t.Fatalf("got %d misses, want 1", misses)
+	}
+	look(20, false)
+	look(200, false)
+	if detector.signals.FindsMotion(now) {
+		t.Fatal("a silent camera is still relied on")
+	}
+}

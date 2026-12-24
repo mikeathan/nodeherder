@@ -48,6 +48,11 @@ type Config struct {
 	InsightRestEnabled      bool
 	PostureBaseline         *postureBaseline
 	SettingsFile            string
+	PTZEnabled              bool
+	CameraViewFile          string // normal view; empty keeps it in memory
+	SignalsFile             string // camera signal settings; empty keeps them in memory
+	ONVIFEventSource        string // first mode, until one is chosen on the page
+	ONVIFCallbackAddr       string // local address for camera notifications; empty selects it
 	TLSCertFile             string
 	TLSKeyFile              string
 	User                    string
@@ -93,6 +98,11 @@ func loadConfig() Config {
 		InsightGestureEnabled:   envBool("INSIGHT_GESTURE_ENABLED", false),
 		InsightRestEnabled:      envBool("INSIGHT_REST_ENABLED", false),
 		SettingsFile:            envOrDefault("LAB_SETTINGS_FILE", "settings.json"),
+		PTZEnabled:              envBool("PTZ_ENABLED", false),
+		CameraViewFile:          envOrDefault("CAMERA_VIEW_FILE", "camera-view.json"),
+		SignalsFile:             envOrDefault("CAMERA_SIGNALS_FILE", "camera-signals.json"),
+		ONVIFEventSource:        envOrDefault("ONVIF_EVENT_SOURCE", modePixel),
+		ONVIFCallbackAddr:       os.Getenv("ONVIF_CALLBACK_ADDR"),
 		TLSCertFile:             os.Getenv("TLS_CERT_FILE"),
 		TLSKeyFile:              os.Getenv("TLS_KEY_FILE"),
 	}

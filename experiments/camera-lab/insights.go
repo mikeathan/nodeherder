@@ -75,6 +75,8 @@ type insightManager struct {
 	imageH          int
 	updatedAt       time.Time
 	calibration     *postureCalibration
+	signals         *cameraSignals
+	view            *cameraView // nil when the camera cannot turn
 	calibrationWait time.Duration
 	calibrationTime time.Duration
 	modelWait       time.Duration // how long one failing model may hold back the rest
@@ -91,6 +93,7 @@ func newInsightManager(cfg Config, live *liveManager, pose *poseGateway, activit
 		shared:          shared,
 		client:          &http.Client{Timeout: 8 * time.Second},
 		updated:         make(chan struct{}),
+		signals:         newCameraSignals("", modePixel, nil),
 		calibrationWait: 5 * time.Second,
 		calibrationTime: 3 * time.Second,
 		calibration:     &postureCalibration{},
@@ -499,6 +502,13 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 				m.setPresence(noFrames, noFrames)
 				continue
 			}
+			if cameraAnswersPresence(cfg) && m.signals.Route(signalPerson, now).Source == sourceCamera && m.signals.Active(signalPerson, now) {
+				// Only seeing someone counts: silence may be a person sitting still.
+				evaluator.SeenByCamera(now)
+				checkedAt = now
+				m.setPresence(evaluator.Feature(now), pets.Feature(now))
+				continue
+			}
 			quiet := m.activity.Quiet(now, presenceQuietAfter)
 			if latest == nil || now.Sub(checkedAt) < min(evaluator.checkInterval(quiet), pets.checkInterval(quiet)) {
 				continue
@@ -526,8 +536,12 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 				m.mu.Unlock()
 				continue
 			}
-			evaluator.Update(now, result, cfg.Zones)
-			pets.Update(now, result, cfg.Zones)
+			zones := cfg.Zones
+			if !m.view.IsNormal(now) {
+				zones = nil // they were drawn for another view
+			}
+			evaluator.Update(now, result, zones)
+			pets.Update(now, result, zones)
 			m.setPresence(evaluator.Feature(now), pets.Feature(now))
 		}
 	}
@@ -956,12 +970,19 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			lastPoseAt = now
 			var postureFeature, gestureFeature, restFeature insightFeature
 			var changed bool
-			update := posture.update(result.Landmarks, result.ImageWidth, result.ImageHeight, m.postureBaseline(), m.takeDeclared(), now)
+			baseline, normalView := m.postureBaseline(), m.view.IsNormal(now)
+			if !normalView {
+				baseline = nil
+			}
+			update := posture.update(result.Landmarks, result.ImageWidth, result.ImageHeight, baseline, m.takeDeclared(), now)
 			m.rememberPosition(rememberedPosition{posture.position, posture.view, cfg.MotionStreamPath, now})
 			m.setPostureTrace(posture.trace)
 			m.recordCalibration(update.reading, posture.view.current)
 			if cfg.InsightPostureEnabled {
 				postureFeature = update.feature
+				if !normalView {
+					postureFeature.Detail = strings.TrimSpace(postureFeature.Detail + " Not calibrated for this view.")
+				}
 				if update.changed {
 					log.Printf("insights: posture %s", posture.describe(update))
 				}
@@ -1064,6 +1085,19 @@ func (p *presenceEvaluator) Update(now time.Time, result personResult, zones []z
 		p.present = false
 		p.zone = ""
 	}
+}
+
+// SeenByCamera records that the camera itself reports a person.
+func (p *presenceEvaluator) SeenByCamera(now time.Time) {
+	p.known, p.present, p.lastSeen = true, true, now
+	p.streak = 2
+	p.confidence, p.zone = 0, ""
+}
+
+// cameraAnswersPresence reports whether a person report is all that presence
+// needs. Zones and pets need the local detector anyway.
+func cameraAnswersPresence(cfg Config) bool {
+	return len(cfg.Zones) == 0 && len(petClasses(cfg.DetectorClasses)) == 0
 }
 
 func (p *presenceEvaluator) Feature(now time.Time) insightFeature {

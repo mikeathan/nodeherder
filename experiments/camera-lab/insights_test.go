@@ -772,3 +772,32 @@ func TestPetsShownApartFromPeople(t *testing.T) {
 		t.Fatal("the pets card shows although the detector does not look for pets")
 	}
 }
+
+func TestPresenceFromTheCamera(t *testing.T) {
+	now := time.Now()
+	presence := &presenceEvaluator{}
+	presence.SeenByCamera(now)
+	if got := presence.Feature(now).State; got != "present" {
+		t.Fatalf("got %s", got)
+	}
+	// Silence proves nothing; only local checks may end it.
+	if got := presence.Feature(now.Add(time.Hour)).State; got != "present" {
+		t.Fatalf("silence became %s", got)
+	}
+	presence.Update(now.Add(time.Minute), personResult{Status: "done"}, nil)
+	if got := presence.Feature(now.Add(time.Minute)).State; got != "absent" {
+		t.Fatalf("got %s", got)
+	}
+	for name, test := range map[string]struct {
+		cfg  Config
+		want bool
+	}{
+		"person only": {Config{DetectorClasses: []string{"person"}}, true},
+		"with pets":   {Config{DetectorClasses: []string{"person", "cat"}}, false},
+		"with zones":  {Config{DetectorClasses: []string{"person"}, Zones: []zoneRegion{{Name: "door"}}}, false},
+	} {
+		if got := cameraAnswersPresence(test.cfg); got != test.want {
+			t.Errorf("%s: got %v", name, got)
+		}
+	}
+}

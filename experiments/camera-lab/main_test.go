@@ -82,3 +82,12 @@ func TestStreamMJPEGLimitsEachWrite(t *testing.T) {
 		}
 	}
 }
+
+func TestSnapshotRefusedWhenMasksDoNotFit(t *testing.T) {
+	app := newApp(Config{MotionStreamPath: "/x", PTZEnabled: true, IgnoreRegions: []regionRect{{X2: 0.1, Y2: 0.1}}})
+	recorder := httptest.NewRecorder()
+	app.handleSnapshot(recorder, httptest.NewRequest(http.MethodGet, "/api/snapshot", nil))
+	if recorder.Code != http.StatusConflict {
+		t.Fatalf("got HTTP %d", recorder.Code)
+	}
+}
