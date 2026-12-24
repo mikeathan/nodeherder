@@ -10,7 +10,7 @@ Constitutions: parent 1.0.0 (proposed); backend 1.0.0 (proposed, applied to the 
 - Lab code lives in `experiments/camera-lab/` and is embedded in the standalone
   Go server. It already has encrypted credentials/key security
   (`credentials.go`, `security.go`), lab auth + `X-Camera-Lab: 1` mutation
-  guard (`security.go`), mesh/event storage (`motion.go`, `event_store.go`),
+  guard (`security.go`), motion/event storage (`motion.go`, `event_store.go`),
   logs redaction (`logging.go`), and a browser UI (`index.html`).
 - `onvif.go` currently probes device/profiles/stream/snapshot URIs and event
   topics but does not subscribe or parse notifications. `main.go` dispatches
@@ -21,8 +21,8 @@ Constitutions: parent 1.0.0 (proposed); backend 1.0.0 (proposed, applied to the 
 - Live validation on the Tapo C250 firmware recorded in the spec showed:
   push WS-BaseNotification works with motion/people enabled without phone
   notifications; a `Notify` can batch multiple messages; `UtcTime` was stale;
-  repeated true notifications occur; PullPoint is broken; PTZ pan/tilt and
-  presets work; privacy shutter/masks are not ONVIF-supported; auto-tracking is
+  repeated true notifications occur; PullPoint failed as tested; PTZ pan/tilt and
+  presets are advertised but were not exercised; privacy shutter/masks are not ONVIF-supported; auto-tracking is
   a vendor app feature and cannot be toggled via ONVIF.
 - Existing camera-lab tests pass (`go test ./...` run during investigation);
   implementation checks are recorded in the tasks, not assumed passed.
@@ -37,7 +37,9 @@ all temporary probe files were removed.
 - **Device/services:** ONVIF device endpoint reachable and authenticated;
   `GetServices` advertises device, Media v10, Events, Analytics v20, Imaging
   v20, PTZ v20 and DeviceIO. Media2 is unsupported.
-- **Profiles:** `profile_1` mainStream H.264 3840x2160 15 fps;
+- **Profiles** (as ONVIF Media v10 reports them; that version cannot express H.265,
+  and RTSP `DESCRIBE` reports H.265 for `/stream1`):
+  `profile_1` mainStream H.264 3840x2160 15 fps;
   `profile_2` minorStream H.264 1280x720 15 fps; `profile_3` jpegStream JPEG
   640x360 1 fps. `GetSnapshotUri` faults on all profiles (existing lab falls
   back to JPEG `/stream8`).
@@ -81,7 +83,20 @@ all temporary probe files were removed.
   per-session address on port 1024/1025; TCP opens, but `PullMessages` with
   WS-Security closes the connection with no HTTP response (EOF). Requests
   without WS-Security or with Basic auth return HTTP 400
-  `ter:NotAuthorized`. PullPoint is not viable on this firmware.
+  `ter:NotAuthorized`. PullPoint failed as tested. The
+  probe used a copy of the lab code, whose SOAP helper sends no WS-Addressing headers,
+  so the probe probably sent none (its files are gone). The capture below repeated it with them.
+- **Not established by the probe:** any `false` value, the granted lease time, Renew,
+  Unsubscribe or `SetSynchronizationPoint`, the repeat interval, and any PTZ move.
+- **External evidence (not from this camera):** Home Assistant 2025.6.0
+  [parsers](https://github.com/home-assistant/core/blob/2025.6.0/homeassistant/components/onvif/parsers.py)
+  and [tests](https://github.com/home-assistant/core/blob/2025.6.0/tests/components/onvif/test_parsers.py)
+  handle `IsPeople`, `IsPet`, `IsVehicle`, `IsLineCross`, `IsTamper` and
+  `IsIntrusion` from Tapo cameras under both `CellMotionDetector/*` and dedicated
+  topics, with the same source tokens as this C250. Its
+  [subscription code](https://github.com/home-assistant/core/blob/2025.6.0/homeassistant/components/onvif/event.py)
+  uses a 10 minute lease renewed every 8, because leaked subscriptions cannot be
+  listed or removed.
 - **PTZ:** `GetServiceCapabilities`: `Reverse=true`, `EFlip=true`,
   `GetCompatibleConfigurations=false`. Node supports absolute, relative and
   continuous PanTilt spaces `[-1,1]` with speed `[0,1]`; no zoom space.
@@ -116,113 +131,249 @@ all temporary probe files were removed.
   were manual/read-only with the temporary files removed and repo clean before
   this planning change.
 
+### Live capture, part 1 (2026-12-24, authorized; no camera movement)
+
+A temporary tool outside the repository subscribed for one walk-through with phone
+notifications off. It resolves most of T018:
+
+- **PullPoint is ruled out.** With WS-Addressing headers and digest login
+  `PullMessages` still ends in EOF; without login it returns `ter:NotAuthorized`. Push
+  is the transport.
+- **Lifecycle works.** Ten minutes requested and granted; Renew and Unsubscribe succeed.
+  `SetSynchronizationPoint` is accepted but nothing followed it, so it does not prove
+  delivery on this firmware.
+- **`false` is sent** for motion, alarm and person, but not reliably: one of the nine
+  motion periods got none, and motion stayed "active" for 61 s until the next
+  `false`. `IsLineCross` was sent only as `true`.
+- **Repeats** arrive about once a second while active. The longest gap inside a period,
+  apart from the missing `false`, was 4.2 s.
+- **Person and motion start together**: in six starts, person came first by 0.2 to
+  0.5 s four times, together once, and 0.6 s after motion once, so a 1 s wait is enough.
+- **A person who stops moving goes silent.** Person ended after about 4 s and nothing
+  arrived for about 55 s while the user confirmed sitting still in view.
+- **The first message carried `PropertyOperation="Initialized"` and was a real person**
+  (30 s after subscribing), so `Initialized` cannot be treated as status only.
+- **`GetRules` is not a reliable list.** It showed only the motion rule while person and
+  line-crossing signals arrived. Tamper sensitivity did change from 0 to 50.
+- **Line crossing arrives as `LineCrossDetector/LineCross` `IsLineCross`**, during the
+  walk meant for intrusion; the app's default line or area was
+  left unchanged. No `IsIntrusion` was received.
+- **Still open:** intrusion, tamper (the lens could not be covered), pet, vehicle,
+  whether a raised hand alone gives a signal, and everything about camera movement.
+
+### What the camera can take over
+
+| Work | Today on the host | Camera route | State on this C250 | Plan |
+| --- | --- | --- | --- | --- |
+| Motion | 64x36 grid compare, 1 frame/s | `IsMotion`, `MotionAlarm State` | Received | Native trigger |
+| Person seen | YOLOX per event; presence up to 1/s while moving | `IsPeople` | Received | Trustable label; presence uses it |
+| Pet | YOLOX (cat, dog) | `IsPet` | Not observed; only a generic `IsTPSmartEvent` is advertised; known from other Tapo models | Capture, then trustable as "pet" |
+| Vehicle | Not in default classes | `IsVehicle` | Not observed; as above | Capture; new information at no host cost |
+| Line crossing | None | `IsLineCross` | Received | Native signal; new information |
+| Intrusion | None | `IsIntrusion` | Advertised, not received | Capture; new information |
+| Lens covered | None | `IsTamper` | Module present, sensitivity 50; not received | Capture; pauses view-dependent insights |
+| Excluding areas | `ignoreRegions` | Activity zones in the Tapo app | Not visible through ONVIF | Document; masks still apply to pictures |
+| JPEG scaling | None needed | `profile_3`, 640x360 JPEG | In use | Keep |
+| Moving the view | None | ONVIF PTZ | Readable, never moved | Manual control and presets |
+| Boxes, cat or dog, named zones | YOLOX | None found | - | Stays local |
+| Posture, gestures, rest, exercise | MediaPipe | None | - | Stays local, paced by camera signals |
+| Baby cry, abnormal sound, privacy shutter, tracking switch, SD recordings | None | None found through ONVIF | - | Out of scope |
+
+Where the saving comes from: comparing a small grid once a second is expected to be
+cheap, and `/stream8` stays open anyway while presence or pose insights subscribe to
+it. The larger gain should be fewer YOLOX and pose runs. That is an expectation; T019
+and SC-05 measure it.
+
+### Choosing who does each job
+
+A small `featureRouter` (new `experiments/camera-lab/feature_router.go`, no transport code)
+answers one question per feature: camera, local or unavailable. Events, presence and the
+page ask it instead of checking camera details themselves.
+
+| Feature | Camera signal received and trusted | Otherwise |
+| --- | --- | --- |
+| Motion | Camera (trust not needed; delivery check applies) | Pixel comparison |
+| Person, pet, vehicle | Camera | YOLOX; vehicle only if its classes are enabled |
+| Line crossing, intrusion, tamper | Camera | Unavailable; no local version is planned here |
+| Present or absent | Camera says present, a local check says absent | Local check |
+| Boxes, zones, cat or dog, posture, gestures, exercise | Always local | Always local |
+
+- Setting per feature: `auto` (default) or `local`. Trusted labels record the operator's
+  confirmation, so `auto` never skips local detection for an unconfirmed label.
+- What was received and trusted is stored per camera, keyed by manufacturer, model,
+  firmware and address. A change starts learning again; a firmware update can change
+  signals too.
+- The transport sits behind one interface. Push is built now. PullPoint, which needs no
+  listener, is added when there is a camera to test it on; it is not needed for this C250.
+
+### Problems in the existing code that shape the design
+
+1. `motionSampler.sample` is the only caller of `sceneActivity.Observe`. When it
+   stops, `Quiet()` turns false once `validUntil` passes, so presence checks every
+   second and the empty-room pose check speeds up. Pausing the sampler without a
+   replacement **increases** inference.
+2. Opening, extending, repeating and splitting an event all happen inside
+   `motionSampler`, driven by frames. Native events have no frames until the stream
+   is opened, and no motion box for the zoomed second detection pass.
+3. `recordEventWithSource` starts the cooldown only for source `motion`.
+4. `schedulePersonDetection` needs an event ID, and `detectQueue` holds one job, so
+   two triggers from one `Notify` would drop the second.
+5. `handleSettings` decodes a full settings object. New fields the page does not send
+   would be reset; `ignoreRegions`, `zones` and the calibration already have special
+   handling for this.
+6. `detectorInferences` counts event detection only, not presence, overlay or pose.
+7. `onvifClient.call` takes no context, so shutdown cannot cancel it.
+   `soapFaultSummary` looks for `<Text`, so a prefixed fault (`<env:Text`) is reported
+   only as "SOAP fault".
+8. The events page's source filter lists only Motion and Manual.
+
 ### Design decisions
 
-1. **Separate opt-in callback listener and native event manager.**
-   Add an `onvifEventManager` in a new `experiments/camera-lab/onvif_events.go`.
-   It owns:
-   - subscription lifecycle (Create/Subscribe push via existing SOAP/WS-Security
-     helper, renewal before termination, reconnect/backoff on failure);
-   - an optional callback HTTP listener only when configured, with explicit
-     bind address and reachable callback URL; never opened by default;
-   - callback validation (token path/config, camera source IP, POST/XML
-     content type, bounded body/rate, response timeout), allowlisted parsing,
-     and a small state machine;
-   - status snapshot and sanitized logs for UI/diagnostics.
-   Browser API routes remain behind `requireAuth`; callback routes are on the
-   separate listener and not exposed on the loopback UI surface.
+1. **Event manager and transport.** `onvifEventManager` in a new
+   `experiments/camera-lab/onvif_events.go` owns subscription, listener, parsing and
+   status. The capture ruled out PullPoint, so push is used as described in
+   [ADR-001](adr-001-camera-callback-listener.md):
+   - Separate listener, off by default, bound to the one local address that routes to
+     the camera (derived automatically; override for unusual networks), never to all
+     interfaces. The host firewall must allow it; the status says so when nothing
+     arrives.
+   - `POST /<token>` with a random 128-bit token made at each subscription start. The
+     path is short because some cameras limit the URL length. The token is passed to
+     the log redactor (`registerSecrets` or a sibling for single values).
+   - Source address must be the camera's, body at most 256 KiB, header/read timeouts,
+     a small concurrency limit, XML content type. Accepted requests are answered
+     before any detection work.
 
-2. **Receipt-time, edge-based event handling.**
-   Parse every `NotificationMessage` in a `Notify`. Map
-   `RuleEngine/CellMotionDetector/Motion` (`IsMotion`) and
-   `VideoSource/MotionAlarm` (`State`) to one shared motion state; map
-   `RuleEngine/PeopleDetector/People` (`IsPeople`) to a person hint. Parse
-   additional verified smart events through a capability-driven registry
-   (topic/rule/data-value mapping) rather than C250-only hardcoding. Ignore
-   unknown topics or unverified values safely. Use local receipt time (camera
-   `UtcTime` is not trusted). Start on false-to-true, refresh last-seen on
-   repeated true, and end after false plus a configurable settle/off delay.
-   Keep the parser and state machine independent of transports for unit
-   testing.
+2. **Subscription lifecycle.** Ask for 10 minutes and renew at 80% of the time granted,
+   computed from the difference between the camera's own `CurrentTime` and
+   `TerminationTime`, so its clock does not matter. If Renew fails: unsubscribe, then
+   subscribe again with backoff from 5 s to 5 min. Unsubscribe on stop, mode change
+   and shutdown. The camera allows 10 producers and ONVIF has no way to list leftovers,
+   which is why the lease is short. `SetSynchronizationPoint` is not used: this camera accepts it
+   but sends nothing, so only a real notification proves delivery. The
+   subscription address returned by the camera must be on the camera's host before
+   signed requests are sent to it. `onvifClient.call` gets a context.
 
-3. **Native trigger mode with pixel fallback.**
-   Add an opt-in config mode (for example `ONVIF_EVENT_SOURCE=pixel|onvif`,
-   default `pixel`; exact env names finalized with config tests/docs).
-   - `pixel`: unchanged current continuous sampler.
-   - `onvif`: while subscription is healthy, pause the continuous sampler and
-     let native active transitions create/end existing motion events with
-     `source: "onvif"` and schedule the same burst detector/snapshot path.
-     Fetch a JPEG snapshot for the event when needed. If the subscription is
-     unhealthy/renewing, report degraded status and resume pixel sampling.
-   - Preserve existing event files/schema; add `onvif` as an accepted source
-     where validation/serialization requires it, without rewriting old events.
+3. **Signals.** Parse every `NotificationMessage` into
+   `{kind, active, property, topic, rule, receivedAt}`. The kind comes from the data item
+   name under an allowlisted topic family (`RuleEngine/CellMotionDetector/*`,
+   `PeopleDetector/People`, `TPSmartEventDetector/TPSmartEvent`,
+   `TamperDetector/Tamper`, `LineCrossDetector/LineCross`,
+   `IntrusionDetector/Intrusion`, `VideoSource/MotionAlarm`). This C250 advertises
+   `TPSmartEvent` with the item `IsTPSmartEvent`, which does not say what was seen; if
+   that is all it sends, it stays a diagnostic and pets and vehicles remain local.
+   `Initialized` with an active value counts as a detection, but after a resubscription it
+   continues an event that is still open instead of starting another; an inactive value only
+   updates state. Each kind keeps its own active state, which ends on `false` plus a settle
+   delay or when the hold time passes without a repeat. Defaults are 3 s and
+   10 s: repeats come about every second, with one gap of 4.2 s. The
+   whole `Notify` is applied before anything acts on it.
 
-4. **PTZ controls through a bounded ONVIF client.**
-   Add `experiments/camera-lab/ptz.go` (and `ptz_test.go`) for capability
-   discovery (`GetNodes`, `GetConfigurations`, `GetStatus`, `GetPresets`) and
-   manual operations (`ContinuousMove`/`RelativeMove` or absolute per chosen
-   UI, `Stop`, `SetPreset`, `GotoPreset`, `RemovePreset`). Expose only pan/tilt
-   and presets that the device reports; no zoom UI unless a Zoom space exists.
-   Mutations use the existing authenticated `requireMutation` guard. UI adds a
-   collapsible PTZ panel with status, direction/stop controls and preset list;
-   errors are bounded/sanitized.
+4. **Modes** (`ONVIF_EVENT_SOURCE`):
+   - `pixel` (default): today's behaviour; no subscription or listener.
+   - `shadow`: pixel behaviour plus a subscription. Only counters change: per label
+     both, camera only, local only, and delay.
+   - `onvif`: native signals drive events once delivery is proven.
 
-5. **Movement guard for PTZ and auto-tracking.**
-   Lab-issued PTZ operations set a suppression/settle window in the motion
-   manager. For camera-initiated movement (including future Tapo auto
-   tracking), the event manager combines optional PTZ position sampling, the
-   existing large-frame/global-change rejection used for pixel motion, and a
-   settle delay; while moving/unsettled it marks view-dependent posture/zone
-   calibration as stale and suppresses new trigger creation. Auto-tracking
-   itself is not controlled or toggled through ONVIF. Manual validation with
-   auto-tracking enabled is a separate, authorized step (currently disabled on
-   the test device).
+   States shown: `disabled`, `waiting for first notification` (pixel still running),
+   `native active`, `pixel fallback` with the reason.
 
-6. **Diagnostics and UI.**
-   Extend lab status/diagnostics with subscription state/renewal/fallback and
-   PTZ capabilities/status. The Events/motion area must show the actual active
-   trigger path, not just the setting: distinct states `disabled`, `waiting for
-   first notification` (subscription accepted but unproven), `native active`
-   (with last notification receipt time/topic), and `pixel fallback` (with
-   sanitized reason). Also show a concise settings block for event source,
-   callback URL/listen configuration and PTZ controls. Update README,
-   `.env.example` and security notes. Keep credentials and callback tokens out
-   of logs, status JSON and browser storage.
+5. **Delivery check.** Silence can mean a quiet room or broken delivery. While native is
+   active, the lab compares one frame every 30 s with the previous one, using the
+   existing `gridComparer` (light changes and whole-scene changes are already ignored).
+   A change with no native signal in that interval is a miss. Each check opens a short single-frame session unless the stream is
+   already open. Three misses within 30
+   minutes switch to pixel fallback, and native is tried again after 15 minutes. This
+   finds dead delivery, not a single missed event. The numbers are provisional.
 
-7. **Capability discovery and native smart-signal hints.**
-   Use existing `GetServices`/`GetCapabilities`/`GetEventProperties` and
-   Analytics `GetAnalyticsModules`/`GetRules` plus observed notifications to
-   build a per-run capability matrix: advertised topics, configured rules,
-   last-seen values, and verification state (`unavailable`, `advertised-only`,
-   `configured`, `observed`). A generic `TPSmartEvent` payload parser maps only
-   values confirmed by an authorized per-feature discovery capture; unknown
-   values remain diagnostics. Verified signals act as **hints/triggers**, not
-   authoritative detector output:
-   - `PeopleDetector/People`: triggers an immediate local person-detection
-     check/presence evaluation and is stored as native provenance; local
-     YOLOX boxes/confidence still decide confirmed person results.
-   - Pet/animal smart signal (once its exact topic/value is discovered and
-     mapped): triggers local cat/dog YOLOX verification; until then local
-     detection remains the only pet result.
-   - Tamper: native tamper state/hint can pause view-dependent insights and is
-     marked camera-reported, not local detection.
-   - Line-crossing/intrusion and other smart events: consumed only when the
-     camera reports configured/verified rules; recorded with native
-     provenance, no device actuation.
-   - Native motion remains the primary event trigger; native person/pet/smart
-     hints do not create duplicate events, and local detection/posture/
-     exercise/gesture logic remains authoritative.
+6. **One event session for both sources.** Extract open/extend/burst/repeat/split/finish
+   from `motionSampler` into an `eventSession` owned by the `motionDetector.run`
+   goroutine. Pixel diffs and native signals both feed it, so there is still one writer.
+   In native mode it subscribes to `/stream8` when an event opens and releases it when
+   the event ends. The first frames also give the motion box for the zoomed pass.
+   Cooldown applies to every automatic source. If no frame arrives, the event is kept
+   with a picture error. This step changes no behaviour and is done first.
+
+7. **Trusted labels** (`ONVIF_TRUSTED_LABELS`, also in Settings; empty by default).
+   `motionEvent` gains an optional `native` list (label, topic, rule, first/last
+   received). It is separate from `Person`, whose `Detected` keeps meaning "found by the
+   local detector". `Person.Status` gains `skipped` for events where the camera label was
+   enough.
+
+   | Open event contains | Local object detection |
+   | --- | --- |
+   | Motion only | Yes: burst and repeat checks as today |
+   | An untrusted label | Yes: verify, keep both results |
+   | Only trusted labels, with or without motion | None starts after the label arrives |
+   | Any label during pixel fallback | Yes |
+
+   If motion arrives before the label, the first detection waits up to 1 s for one
+   (the capture showed at most 0.6 s). A later label stops the remaining burst and
+   repeat checks. Tradeoff, stated in Settings: such an event has no box and does not say
+   whether a cat or dog was also there.
+
+8. **Pacing presence and pose.** The manager calls `sceneActivity.Observe` with
+   `moving=true` on active signals and with `moving=false` as a heartbeat only while
+   delivery is proven. On fallback the heartbeat stops and the pixel sampler takes over,
+   so consumers never wait on a dead signal. With person trusted, an active person signal
+   sets `Present`. It replaces the once-a-second checks during movement only if no zones
+   are configured and the detector does not look for pets: `runPresence` answers person,
+   pets and zone from one inference, so skipping it would lose the other two. The default
+   classes include cat and dog, so by default the saving is in events, not presence. The existing slow
+   local check (10 s present, 30 s absent) stays, because a still person may be silent.
+   Pets are treated the same but shown as "Pet" until a local check says cat or dog.
+   Gestures need smaller motion than the camera may report, so T018 also checks that
+   raising a hand wakes the pose pipeline.
+
+9. **PTZ.** `ptz.go` reads `GetNodes`, `GetConfigurations`, `GetStatus` and `GetPresets` and
+   offers `ContinuousMove`, `Stop`, `SetPreset`, `GotoPreset` and `RemovePreset`.
+   - Every continuous move carries `Timeout` of at most 2 s. The page renews it while the
+     button is held; the server sends Stop when renewals end, and on shutdown.
+     `GotoPreset` ends by itself.
+   - One move at a time; speed limited to the advertised range. A failed Stop is retried
+     and shown. A sent command is shown as "sent", not as the reached position.
+   - Routes use `requireAuth` and `requireMutation`.
+   - Presets are the useful part: named views, a reference view, and a "look away" view
+     facing a wall. The last one is a convenience, **not** a privacy shutter: the camera
+     keeps streaming.
+
+10. **View guard.** Works in every event mode but only when `PTZ_ENABLED` or the
+    auto-tracking flag is on; otherwise no position is read and today's behaviour stays.
+    It ships before the movement controls. If masks, zones or calibration exist without a
+    saved reference, enabling PTZ asks the operator to confirm the current view first. After
+    a restart the view is unknown until `GetStatus` answers. It applies to event pictures
+    and to `handleEventManual` and `handleSnapshot`, which mask pictures on their own path:
+    while masks are set and the view is wrong, a manual event is saved without a picture and
+    a snapshot is refused with the reason. The lab stores the reference position with masks, zones and posture
+    calibration. A lab move, or a `GetStatus` position change outside a tolerance, marks the
+    view `moving`, then `away` or `reference`. Position is read every 2 s during an event or
+    move and every 30 s otherwise. While away or unknown after a move: no stored pictures if
+    masks are set, no zone names, posture "not calibrated for this view". Live preview is not
+    masked today and that does not change. While moving, motion alone opens no event; a
+    person, pet or vehicle signal does. Until T018 shows that position or motion signals are
+    reliable during tracking, pixel sampling stays on whenever the operator says auto-tracking
+    is enabled, for its whole-scene-change evidence.
+
+11. **Diagnostics.** The status shows mode, trigger state, last signal and time, lease expiry,
+    misses, shadow counters, inferences per consumer (event, presence, overlay, pose, hand),
+    PTZ and view state. The capability matrix has `unavailable`, `advertised`, `configured`
+    and `observed`. A received signal always wins, because this camera's rule list omits
+    rules that are active. Unknown items are counted by name, at most 50 names. Tokens and
+    credentials never appear.
 
 ### Alternatives considered
 
 | Alternative | Why not chosen |
 | --- | --- |
-| Poll PullPoint as the primary event transport | Observed firmware `PullMessages` returns EOF/NotAuthorized; push works. Keep PullPoint out of scope unless a later camera needs it. |
+| PullPoint as the event transport | Would need no listener, but `PullMessages` fails on this firmware with and without WS-Addressing. |
+| Always verify camera labels locally (earlier draft) | Every signal would start a YOLOX run, so the camera's work saves almost nothing. Kept as the default per label until shadow results justify trust. |
+| Trust all camera labels at once | Accuracy on this camera is unmeasured and pet/vehicle delivery is unconfirmed. |
+| Treat camera silence as an empty, quiet room | Indistinguishable from failed delivery, and a still person may be silent. |
 | Replace the existing pixel sampler unconditionally | Breaks the default/offline camera path and risks missed events when push fails; opt-in native mode with automatic fallback preserves behaviour. |
 | Put callback endpoint on the existing browser listener | Default is loopback, and browser auth/CSRF is inappropriate for camera-initiated SOAP POSTs; a separate explicit listener is easier to restrict and disable. |
 | Use camera analytics rules to create line-crossing/people rules via ONVIF | C250 has rules configured only through its app (configured motion/people observed; LineCross/Intrusion/TPSmartEvent advertised but not configured), and supported-rule lists are empty. Keep rule creation unsupported; discover/use only configured, verified signals and keep unknown ones diagnostics-only. |
 | Control Tapo auto-tracking via ONVIF | No ONVIF operation for it was found; support means tolerant motion handling and stale-view reporting, not a tracking toggle. |
-| Add a vendor Tapo cloud API | Out of scope for the local lab, privacy/credential expansion, and not needed for ONVIF events/PTZ. |
+| Tapo cloud or unofficial local API (for example pytapo) | It may expose the privacy and tracking switches ONVIF lacks, but it needs wider credentials, is undocumented and is reported to break with firmware updates. Would need its own spec. |
 
 ## Constitution Check
 
@@ -230,28 +381,33 @@ Planning status: design only; no source edits or tests run for this spec.
 
 | Rule | Design/verification evidence | Before implementation | Before merge |
 | --- | --- | --- | --- |
-| NH-01 | Spec outcomes, exclusions, ACs and open questions above; default-off/fallback defined | Pending review; resolve Q1/Q2 assumptions before dependent work | Pending implementation/spec review |
-| NH-02 | Repeated ONVIF values edge-debounced without discarding state; device semantics unchanged; PTZ user-initiated and guarded against motion feedback; no device actions added | Pending fake event/state tests | Pending race/device-semantics tests |
-| NH-03 | Callback opt-in, source-IP/token/content/body bounds; credentials stay encrypted and redacted; PTZ mutations behind existing auth/CSRF; no cloud/vendor call | Pending security review of callback config/path token | Pending callback rejection/redaction tests |
-| NH-04 | Parser/state/client separated from HTTP handlers; no new Go dependencies; config/docs and event `source` compatibility explicit; no persistence schema rewrite | Pending design review | Pending handler/parser boundary tests and docs |
+| NH-01 | Spec outcomes, exclusions, ACs and open questions above; default-off/fallback defined | Pending review; Q1 and Q7 accepted in chat; Q9 blocks native mode with auto-tracking | Pending implementation/spec review |
+| NH-02 | Repeated ONVIF values extend state rather than being dropped; camera labels kept distinct from local results; PTZ user-initiated, time-bounded, shown as sent rather than confirmed, and guarded against motion feedback; no device actions added | Pending fake event/state tests | Pending race/device-semantics tests |
+| NH-03 | Callback opt-in and recorded in ADR-001 (needs review), one interface, source-IP/token/content/body bounds; masks fail closed when the view moves; credentials stay encrypted and redacted; PTZ mutations behind existing auth/CSRF; no cloud/vendor call | Pending security review of callback config/path token | Pending callback rejection/redaction tests |
+| NH-04 | Parser/state/client separated from HTTP handlers; one shared event session; no new Go dependencies; ADR-001 for the listener; config/docs and event `source`/`native` compatibility explicit; no persistence rewrite | Pending design review | Pending handler/parser boundary tests and docs |
 | NH-05 | Every FR/AC mapped to fake tests/manual C250 checks; routine tests use fake ONVIF/callback fixtures; manual household-device check separately authorized | Pending test plan in tasks | Pending actual `go test`, `go vet`, race results |
 | NH-06 | Subscription/listener/worker ownership, renewal/backoff, shutdown, fallback, bounded bodies/timeouts, status of failures and stale-view marker; event receipt-time policy defined | Pending lifecycle design confirmation | Pending lifecycle/race/fallback tests |
 | BE-01 | `onvif_events.go` and `ptz.go` own external calls/validation; handlers delegate; fake server tests avoid live camera/broker | Pending test boundary setup | Pending unit tests with fakes |
 | BE-02 | No `DeviceLifetimeService`/automation changes; repeated notifications explicitly handled with edge state; existing pixel event semantics preserved | Pending state tests | Pending regression tests for repeated/active/off transitions |
 | BE-03 | Context-owned manager, cancelable subscription/renewal/listener, timeout/retry bounds; controlled-clock tests and race checks planned | Pending lifecycle implementation | Pending `go test -race` on affected lab package |
-| BE-04 | Event timestamps use receipt time; camera `UtcTime` diagnostic only; existing events remain readable; no new storage schema | Pending event compatibility test | Pending fixture/compat tests |
+| BE-04 | Event timestamps use receipt time; camera `UtcTime` diagnostic only; additive optional `native` field and `skipped` status; old files load and an older build ignores the field | Pending old-file and rollback fixtures | Pending fixture/compat tests |
 | BE-05 | New routes documented with auth/mutation guard; callback endpoint explicitly not browser API; errors sanitized | Pending route docs | Pending auth/CSRF/error tests |
 | Frontend rules | N/A — no `frontend/` source changes; embedded lab HTML only | N/A | N/A |
 
 ## Contracts, data, rollout
 
-- **Config/env**: opt-in ONVIF event source/callback/listener and PTZ
-  settle/suppression settings, default disabled/pixel; document in
-  `.env.example` and README. Do not put real camera credentials or callback
+- **Config/env**: `ONVIF_EVENT_SOURCE` (`pixel`), `ONVIF_TRUSTED_LABELS` (empty),
+  `ONVIF_CALLBACK_ADDR` (automatic), `PTZ_ENABLED` (`false`), hold/settle times, and
+  an auto-tracking flag;
+  document in `.env.example` and README. Final names may change in implementation.
+  Fields saved in `settings.json` keep their current value when a settings request
+  omits them; an explicit empty list clears trusted labels. Do not put real camera credentials or callback
   tokens in examples.
 - **Lab internal event contract**: existing event metadata keeps `source`
-  values `motion`/`manual`, adds `onvif` for native-triggered events; old event
-  JSON files continue loading with defaults.
+  values `motion`/`manual`, adds `onvif` for native-triggered events, an optional
+  `native` list and the `Person.Status` value `skipped`. Old event files load
+  unchanged; an older build ignores the new field. The page's source and object
+  filters, event cards and details are the consumers to update.
 - **HTTP routes**: PTZ mutation routes require existing lab session and
   `X-Camera-Lab: 1`; status/diagnostics are read-only behind auth. Callback
   listener is a separate LAN-only opt-in endpoint with no browser route.
@@ -259,8 +415,9 @@ Planning status: design only; no source edits or tests run for this spec.
   UI side effects; rolling back to the previous lab build leaves current event
   files and settings readable. Failed subscription/PTZ service returns bounded
   errors and leaves pixel motion/UI usable.
-- **Deployment**: no Docker stack changes required; callback bind/URL is an
-  operator configuration and must be reachable from the camera on the LAN.
+- **Deployment**: no Docker stack changes required; if push is used, the
+  callback address is derived automatically, can be overridden, and must be reachable
+  from the camera on the LAN.
   No new external dependency; Go stdlib only.
 
 ## Traceability and verification
@@ -274,23 +431,38 @@ Planning status: design only; no source edits or tests run for this spec.
 | FR-06, US-03 AC-01..AC-04 | `ptz.go`, `ptz_test.go`, `main.go`, `index.html`, `security.go` tests | Fake SOAP PTZ capabilities/move/preset/error tests; auth/CSRF route tests; UI manual check | Pending |
 | FR-07, US-03 AC-05, US-04 AC-01..AC-03 | `onvif_events.go`, `ptz.go`, `motion.go`, `index.html` | Controlled-clock suppression tests; auto-tracking manual check only when user enables it | Pending |
 | FR-08, FR-09, NFR-01..NFR-04, SC-03 | `README.md`, `.env.example`, `onvif_events.go`, `onvif.go`, `logging.go`, `security.go`, `index.html` | Fake capability-profile tests; docs review, redaction tests, UI trigger-state/capability checks, `gofmt`, `go test ./...`, `go vet ./...`, targeted `go test -race` | Pending |
-| FR-10, US-05 AC-01..AC-05, SC-04 | `onvif_events.go`, `detection.go`, `motion.go`, `insights.go`, `event_store.go` and tests, `index.html` | Fake native signal fixtures with provenance; local-verification/hint tests; authorized per-feature discovery capture (person, pet, tamper/others) | Pending |
-| SC-01, SC-02, SC-04 | Lab on authorized C250 | Manual checklist: motion/people trigger, renewal, fallback, capability matrix, verified smart hints, reversible PTZ/preset, no event during settle | Pending authorization/implementation |
+| FR-10, US-05 AC-01..AC-05, US-06 AC-02, AC-03, AC-06, SC-04 | `onvif_events.go`, `detection.go`, `motion.go`, `insights.go`, `event_store.go` and tests, `index.html` | Fixtures per item name; counting fake detector: trusted label runs none, untrusted verifies, fallback verifies; authorized capture | Pending |
+| FR-05, US-02 AC-06, AC-07 | `motion.go`, `motion_test.go`, `index.html`, `README.md` | Existing motion tests unchanged after the extraction; fake stream opened/released per event; masked picture test | Pending |
+| FR-18, US-07 AC-01..AC-07 | `feature_router.go`, `feature_router_test.go`, `settings.go`, `index.html` | Table tests for three fake camera levels, camera change, `local` override and fallback | Pending |
+| FR-11, US-06 AC-01, SC-06 | `onvif_events.go`, `motion.go` | Shadow run gives the same events as pixel; agreement counter tests; shadow period on the lab camera | Pending |
+| FR-12, US-06 AC-04, AC-05 | `activity.go`, `insights.go` and tests | Controlled clock: quiet pace kept while native is proven, ungated after heartbeat loss; silence never gives `Absent` | Pending |
+| FR-13, FR-14, US-01 AC-07..AC-10 | `onvif_events.go`, `motion.go` and tests | Fake camera: accepted but silent, dead after success, Renew fault, `Initialized`, unsubscribe on stop | Pending |
+| FR-15, US-03 AC-07, AC-08 | `ptz.go`, `main.go`, `motion.go`, `insights.go`, `settings.go` and tests | View-state tests: no stored picture, manual capture or snapshot with masks while away/unknown; no movement before the reference is confirmed; restore on return | Pending |
+| FR-16, US-03 AC-06 | `ptz.go`, `ptz_test.go` | Every move has a timeout of at most 2 s; Stop on lost renewals and shutdown | Pending |
+| FR-17, US-06 AC-07, SC-05 | `detection.go`, `pose_pipeline.go`, `metrics.go` and tests | Counter tests; measured pixel/native comparison | Pending |
+| SC-01, SC-02, SC-04 | Lab on authorized C250 | Manual checklist: motion/people trigger, renewal, fallback, capability matrix, camera labels, reversible PTZ/preset, no event during settle | Pending authorization/implementation |
 
 ## Debt, risks, exceptions
 
-- **Callback reachability/security**: push requires a LAN-reachable listener
-  from the camera; opt-in configuration and source-IP/token restrictions are
+- **Callback reachability/security**: push requires a listener the camera can
+  reach; opt-in configuration and source-IP/token restrictions are
   required. If the deployment cannot expose one, native events are unavailable
   on this firmware and pixel mode remains the fallback.
+- **Trusting the camera**: a false or missed camera label is not corrected locally once
+  trusted. Mitigation: off by default, per label, shadow counts first, and the camera
+  origin is always shown.
+- **Camera settings live in the Tapo app**: detection switches, sensitivity and activity
+  zones must be on there, and turning one off silently ends that signal. The delivery
+  check covers motion only; a trusted label can go missing unnoticed, so the last time
+  each label was received is shown.
 - **UtcTime/stale/repeated notifications**: observed behavior means timestamps
   are receipt-time based and repeated active messages are deduped; unknown
   camera quirks need regression fixtures.
 - **Auto-tracking validation gap**: auto-tracking is user-disabled; the guard
   must be conservative and marked unvalidated until enabled for a manual test.
   No claim of tracking control through ONVIF.
-- **Unsupported/unverified device features**: privacy shutter/masks and
-  PullPoint remain unsupported; line-crossing/intrusion/TPSmartEvent and pet
+- **Unsupported/unverified device features**: privacy shutter/masks remain
+  unsupported, and PullPoint does not work; line-crossing/intrusion/TPSmartEvent and pet
   smart values are consumed only after their configured/delivered payload is
   verified by an authorized discovery capture. Advertised-only topics remain
   diagnostics.
@@ -304,4 +476,6 @@ Planning status: design only; no source edits or tests run for this spec.
 Pending implementation. Before completion: record actual Go test/vet/race
 results, fake-fixture coverage for every AC, README/config/security updates,
 and authorized manual C250 evidence (including auto-tracking validation if/when
-enabled). This planning change adds no application code.
+enabled). This planning change adds no application code. The 2026-12-24 review of this plan
+checked it against the lab source and Home Assistant's published code; it ran no tests
+and did not contact the camera.
