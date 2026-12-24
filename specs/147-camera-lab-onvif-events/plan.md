@@ -483,7 +483,7 @@ in this phase.
 | `go test ./...`, `go test -race ./...` | pass |
 | `go build` to a temporary folder | pass; no new dependency |
 | Page in a headless browser against the fake camera | mode, trust, normal view, hold-to-move then Stop, event label, source filter; no script errors, no overflow at 390 px |
-| Deliberately broken behaviour, 12 cases | all noticed by the tests (one only after a test was added) |
+| Deliberately broken behaviour, 10 cases | all noticed by the tests (one only after a test was added) |
 
 Main code: `event_session.go`, `camera_signals.go`, `feature_router.go`,
 `camera_agreement.go`, `onvif_events.go`, `camera_view.go`, `ptz.go`, `inference_stats.go`,
