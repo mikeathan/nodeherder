@@ -3,7 +3,7 @@ import type { Page, TestInfo } from '@playwright/test';
 import { test, expect, signIn, waitForContentReady, APP_WS_URL, HUB_API } from './support/fixtures';
 import { MOCK } from './support/mock';
 
-const INPUT_NAME = 'Search devices, automations, integrations and settings';
+const INPUT_NAME = 'Search devices, automations, integrations, pages and settings';
 
 async function openSearch(page: Page, testInfo?: TestInfo): Promise<void> {
   if (testInfo?.project.name === 'mobile') {
@@ -152,6 +152,20 @@ test('keyboard shortcut Enter opens a matching settings section with the canonic
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/settings\?section=storage$/);
   await expect(page.getByRole('heading', { name: 'Storage & retention', level: 2 })).toBeVisible();
+});
+
+test('search finds the Power page and opens its Home lens', async ({ page }) => {
+  await signIn(page, '/groupdashboard');
+  await openSearch(page);
+  const dialog = page.getByRole('dialog', { name: 'Search' });
+  const input = dialog.getByRole('combobox', { name: INPUT_NAME });
+  await input.fill('power');
+  const option = dialog.getByRole('option', { name: /Power.*Pages/ });
+  await expect(option).toBeVisible();
+  await option.click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL(/\/groupdashboard\?lens=power$/);
+  await expect(page.getByRole('tab', { name: 'Power', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
 test('search opens an automation editor from the loaded WebSocket inventory', async ({ page }) => {

@@ -352,7 +352,8 @@ export type LiveQuantitySummary = {
   aggregateLabel: 'Total' | 'Average';
   /** Canonical aggregated value from live readings only; `null` when none are live. */
   value: number | null;
-  min: 0;
+  /** Gauge lower bound; negative for signed quantities whose live aggregate is negative. */
+  min: number;
   max: number;
   reporting: number;
   total: number;
@@ -412,14 +413,16 @@ export function summarizeLiveQuantities(
         : definition.aggregate === 'sum'
           ? accumulator.sum
           : accumulator.sum / accumulator.reporting;
+    const signed = quantity !== 'power_factor' && value !== null && value < 0;
+    const span = gaugeCeiling(quantity, value === null ? null : Math.abs(value));
     return {
       quantity,
       label: definition.label,
       aggregate: definition.aggregate,
       aggregateLabel: definition.aggregate === 'sum' ? 'Total' : 'Average',
       value,
-      min: 0,
-      max: gaugeCeiling(quantity, value),
+      min: signed ? -span : 0,
+      max: quantity === 'power_factor' ? 100 : span,
       reporting: accumulator.reporting,
       total: accumulator.total,
     };

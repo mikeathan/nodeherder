@@ -40,7 +40,9 @@ History tab. Per-sensor rows link to each device's existing History tab.
     sensors: additive quantities (power, current, apparent/reactive power) show
     totals; voltage/frequency/power factor show labelled averages; power factor uses
     a fixed 0–100% scale; other gauges use a nice rounded ceiling; every gauge shows
-    value, aggregate meaning, reporting coverage and scale.
+    value, aggregate meaning, reporting coverage and scale. Signed values (for example
+    solar export or negative reactive power) preserve their sign and use a symmetric
+    signed gauge range rather than being clamped or converted to absolute values.
   - **Live freshness rules:** only enabled, online/fresh sensors with finite numeric
     readings contribute to live gauges; quiet/stale/offline/disabled/missing/invalid
     readings are labelled last known/unavailable and excluded from current totals;
@@ -71,6 +73,11 @@ History tab. Per-sensor rows link to each device's existing History tab.
     invalid custom range, offline snapshot retention, all excluded, partial coverage,
     per-sensor errors/retry and no positive consumption; default-view pinning for
     `power` while preserving all existing defaults/migrations.
+- **Browser-local period preference:** the selected preset (or valid custom wall-time
+  bounds) is restored after reload; malformed storage, unknown presets, invalid custom
+  times/ranges fall back to 24 h; no measurements/timestamps are persisted.
+- **Command palette entry:** the global search palette includes a `Pages` group entry
+  for `Power` that opens `/groupdashboard?lens=power`.
 - Reuse existing per-device history requests (`POST /api/metrics/query`,
   `history:true`) through the shared frontend history queue with bounded batches
   (16), generation/cancellation, release on range/inclusion/unmount/logout and
@@ -99,12 +106,15 @@ Independent verification: frontend domain/composable Jest tests and Playwright
 - AC-01: Given a signed-in hub, when Home renders, then the lens tabs include
   `Rooms`, `All devices`, `Needs a look` and `Power`; activating Power sets
   `/groupdashboard?lens=power`; `/power` redirects there; reload/back/forward keep
-  the lens; pinning Power stores/restores the `power` default view.
+  the lens; pinning Power stores/restores the `power` default view. Searching `power`
+  in the global command palette shows a Pages result that opens the Power lens.
 - AC-02: Given included devices exposing multiple supported quantities, then a gauge
   renders for each present live quantity with its value, total/average label,
   reporting coverage, scale and accessible name; additive quantities sum fresh
   readings (units normalised) and voltage/frequency/power factor show averages;
-  power factor is scaled 0–100%; loading never shows a misleading zero total.
+  power factor is scaled 0–100%; negative power/reactive readings preserve their
+  signed values and render a symmetric signed scale; loading never shows a misleading
+  zero total.
 - AC-03: Given no enabled device has a supported sensor, an empty state explains the
   accepted measurements/units and links to the device list; no `0 W`/`0 kWh` total is
   shown.
@@ -143,7 +153,9 @@ period/chart/history scenarios.
 - AC-09: Period selector offers existing presets with 24 h default; custom invalid or
   over-31-day ranges show the existing validation message and send no query; valid
   changes use hub timezone boundaries and reload included counters plus only the
-  selected sensor-history request.
+  selected sensor-history request. The chosen preset or valid custom bounds are
+  restored after reload, invalid/malformed stored period data falls back to 24 h, and
+  no readings are stored in that preference.
 - AC-10: Counter aggregation normalises units to kWh, uses the last reading of
   aggregated rollups, sums observed same-range deltas, treats flat complete counters
   as measured zero, marks resets/decreases/null gaps/missing endpoints/partial series
@@ -176,14 +188,16 @@ existing Home/default-view/layout suites.
 ## Requirements and success
 
 - FR-01: Home MUST offer `Power` at `/groupdashboard?lens=power`, `/power` MUST
-  redirect there, and default-view `power` MUST round-trip without changing existing
-  views; acceptance: AC-01, AC-15.
+  redirect there, the global search palette MUST expose a `Power` page result opening
+  that lens, and default-view `power` MUST round-trip without changing existing views;
+  acceptance: AC-01, AC-15.
 - FR-02: Discovery MUST classify numeric measurement sensors by the documented unit
   tables and power-factor name guard, normalise canonical units and assign
   counter/period/instant roles; acceptance: AC-05, AC-06, AC-10.
 - FR-03: Live gauges MUST aggregate only fresh online enabled included readings,
-  label totals vs averages, coverage and scale, and exclude stale/missing values from
-  totals; acceptance: AC-02, AC-04, AC-05.
+  label totals vs averages, coverage and scale, preserve signed negative values with
+  a symmetric signed scale, and exclude stale/missing values from totals; acceptance:
+  AC-02, AC-04, AC-05.
 - FR-04: Per-sensor rows and sensor-level exclusions MUST support the documented
   states, history links, local versioned persistence, include-all and all-excluded
   handling; acceptance: AC-06, AC-07.
@@ -191,13 +205,14 @@ existing Home/default-view/layout suites.
   partial, measured-zero and share rules; acceptance: AC-10, AC-11.
 - FR-06: On-demand sensor history MUST fetch only the selected sensor and choose line
   vs consumption-bar chart by sensor role; acceptance: AC-09, AC-12.
-- FR-07: Loading/error/offline/partial/retry/cancellation/range behavior MUST reuse
-  the bounded history service and isolate failures; acceptance: AC-08, AC-09, AC-12,
-  AC-14.
+- FR-07: Loading/error/offline/partial/retry/cancellation/range and browser-local
+  period-preference behavior MUST reuse the bounded history service and isolate
+  failures; acceptance: AC-08, AC-09, AC-12, AC-14.
 - FR-08: The lens MUST remain responsive/accessible at desktop and phone widths and
   preserve navigation/panel compatibility; acceptance: AC-13, AC-14.
-- NFR-01: No backend/API/WS/MQTT/MCP/storage/auth change, no new dependency and no
-  device command; browser storage contains only exclusion identifiers.
+- NFR-01: No backend/API/WS/MQTT/MCP/storage/auth change, no new dependency, no new
+  device command and no device control; browser storage contains only versioned
+  exclusion sensor references and period preferences (no measurements).
 - NFR-02: History reads MUST reuse existing queue/cancellation with bounded batch
   size and no polling loop; verified by composable tests/code review.
 - SC-01: Domain Jest tests cover classification, unit factors, freshness/gauges,
@@ -217,8 +232,12 @@ existing Home/default-view/layout suites.
 - **URL contract:** `/groupdashboard?lens=power`; `/power` redirect; `DefaultView`
   adds `power` without changing existing values/migrations.
 - **Browser preference:** versioned `nodeherder_power_excluded` stores only validated
-  `(deviceId, expose)` pairs; no readings, timestamps, units or totals; storage
-  failures leave an in-memory session preference.
+  `(deviceId, expose)` pairs; versioned `nodeherder_power_period` stores only an
+  allowed preset or validated custom wall-time bounds; neither stores readings,
+  timestamps, units or totals; storage failures leave in-memory session state.
+- **Global search contract:** `GlobalSearchCategory` adds `page` (`Pages`), and the
+  candidate list adds a `Power` navigation target to the Home lens query; existing
+  categories/ranking and other results are preserved.
 - **Authorization:** existing authenticated session/history route only (NH-03).
 
 ## Questions and assumptions

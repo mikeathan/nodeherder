@@ -121,6 +121,7 @@ test('groups results in fixed category order and drops empty categories', () => 
     candidate('d2', 'Kitchen light', 'device'),
     candidate('i1', 'Weather', 'integration'),
     candidate('a1', 'Light timer', 'automation'),
+    candidate('p1', 'Power', 'page'),
   ];
   expect(groupSearchResults(results).map((group) => ({
     category: group.category,
@@ -130,6 +131,7 @@ test('groups results in fixed category order and drops empty categories', () => 
     { category: 'device', label: GLOBAL_SEARCH_CATEGORY_LABELS.device, ids: ['d1', 'd2'] },
     { category: 'automation', label: GLOBAL_SEARCH_CATEGORY_LABELS.automation, ids: ['a1'] },
     { category: 'integration', label: GLOBAL_SEARCH_CATEGORY_LABELS.integration, ids: ['i1'] },
+    { category: 'page', label: GLOBAL_SEARCH_CATEGORY_LABELS.page, ids: ['p1'] },
     { category: 'setting', label: GLOBAL_SEARCH_CATEGORY_LABELS.setting, ids: ['s1'] },
   ]);
   expect(groupSearchResults([candidate('a1', 'Only automation', 'automation')]).map((group) => group.category)).toEqual([

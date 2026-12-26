@@ -1,5 +1,5 @@
 import type { Page } from '@playwright/test';
-import { test, expect, signIn } from './support/fixtures';
+import { test, expect, signIn, APP_WS_URL } from './support/fixtures';
 
 type HistoryRequest = {
   history: boolean;
@@ -254,12 +254,74 @@ test('period selection, sensor history charts and per-meter failure retry work',
   await expect.poll(() => requests.at(-1)).toMatchObject({ deviceIds: ['meter-a'], exposes: ['energy'] });
 
   const before = requests.length;
-  await page.getByRole('combobox', { name: 'Period' }).selectOption({ label: '7d' });
+  const period = page.getByRole('combobox', { name: 'Period' });
+  await period.selectOption({ label: '7d' });
   await expect.poll(() => requests.length).toBeGreaterThanOrEqual(before + 3);
   for (const request of requests.slice(before)) {
     expect(Date.parse(request.time.to) - Date.parse(request.time.from)).toBeGreaterThan(6.9 * 24 * 3_600_000);
   }
-  await page.getByRole('combobox', { name: 'Period' }).selectOption({ label: 'Custom' });
+  await expect(period.locator('option:checked')).toHaveText('7d');
+  await page.reload();
+  await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
+  await expect(page.getByRole('combobox', { name: 'Period' }).locator('option:checked')).toHaveText('7d');
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nodeherder_power_period') ?? '{}'))).toEqual({
+    v: 1,
+    preset: '168',
+  });
+
+  const customPeriod = page.getByRole('combobox', { name: 'Period' });
+  const beforeCustom = requests.length;
+  await customPeriod.selectOption({ label: 'Custom' });
   await expect(page.getByText('Choose a valid period of at most 31 days.')).toBeVisible();
+  await page.getByLabel('From', { exact: true }).fill('2026-12-20T10:00');
+  await page.getByLabel('To', { exact: true }).fill('2026-12-21T10:00');
+  await expect(page.getByText('Choose a valid period of at most 31 days.')).toHaveCount(0);
+  await expect.poll(() => requests.length).toBeGreaterThanOrEqual(beforeCustom + 3);
+  expect(await page.evaluate(() => JSON.parse(localStorage.getItem('nodeherder_power_period') ?? '{}'))).toEqual({
+    v: 1,
+    preset: 'custom',
+    custom: { from: '2026-12-20T10:00', to: '2026-12-21T10:00' },
+  });
+  await page.reload();
+  await expect(page.getByRole('combobox', { name: 'Period' }).locator('option:checked')).toHaveText('Custom');
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('2026-12-20T10:00');
+  await expect(page.getByLabel('To', { exact: true })).toHaveValue('2026-12-21T10:00');
+  await expect(page.getByText('Choose a valid period of at most 31 days.')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('all sensors excluded shows an explicit state and Include all restores totals and gauges', async ({ page }) => {
+  await installPowerFixture(page);
+  await signIn(page, '/power');
+  await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
+  await expect(page.locator('.nh-power-gauge')).toHaveCount(5);
+  const boxes = page.locator('.nh-power-sensor-row input[type=checkbox]');
+  const count = await boxes.count();
+  expect(count).toBe(14);
+  for (let index = 0; index < count; index += 1) await boxes.nth(index).uncheck();
+  await expect(page.getByText('All power sensors are excluded from totals and charts.')).toBeVisible();
+  await expect(page.locator('.nh-power-total-value')).toHaveText('—');
+  await expect(page.getByText('Include cumulative energy counters to chart consumption over this period.')).toBeVisible();
+  await expect(page.locator('.nh-power-gauge')).toHaveCount(0);
+  const includeAll = page.getByRole('button', { name: 'Include all', exact: true });
+  await expect(includeAll.first()).toBeVisible();
+  await includeAll.first().click();
+  await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
+  await expect(page.locator('.nh-power-gauge')).toHaveCount(5);
+  await expect(page.getByText('All power sensors are excluded from totals and charts.')).toHaveCount(0);
+});
+
+test('offline snapshot retains live rows without requesting history', async ({ page }) => {
+  const { requests } = await installPowerFixture(page);
+  await page.routeWebSocket(APP_WS_URL, (route) => {
+    route.close({ code: 1012 });
+  });
+  await signIn(page, '/power');
+  await expect(page.getByText(/Offline — showing the last hub snapshot/)).toBeVisible();
+  await expect(page.locator('.nh-power-total-value')).toHaveText('—');
+  await expect(page.locator('.nh-power-total-note')).toContainText('Connect to the hub to load recorded consumption.');
+  await expect(page.getByText('Connect to load recorded consumption.')).toBeVisible();
+  await expect(page.locator('.nh-power-gauge')).toHaveCount(5);
+  await expect(page.locator('.nh-power-sensor-row')).toHaveCount(14);
+  expect(requests).toHaveLength(0);
 });

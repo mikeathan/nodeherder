@@ -25,6 +25,7 @@ to compatible clients.
 ## What you can do
 
 - View device state, availability, exposes, and controls in grouped dashboards.
+- Review live electricity and recorded power/energy consumption from Home → Power, with unit-aware gauges and charts for power, energy, current, voltage, frequency, power factor and apparent/reactive power.
 - Inspect Zigbee2MQTT’s Zigbee mesh topology, weak links and unmatched nodes from the All devices mesh-map layout.
 - Search devices, automations, integrations and settings from one palette (header on wide screens, navigation drawer on narrow screens; `Ctrl+K`/`Cmd+K` outside panel mode).
 - Create device-triggered, sun-based, integration-signal and scheduled automations with conditions, actions and notifications.

@@ -103,11 +103,12 @@ revived by this follow-up. FEUI findings from the same review are recorded in
 review pending). Read-only Home `Power` lens at `/groupdashboard?lens=power` (`/power`
 redirect), with generic unit-based discovery for power, energy, current, voltage,
 frequency, power factor, apparent/reactive power; adaptive radial gauges (totals vs
-averages); period consumption from cumulative energy counters with reset/gap/partial/
-zero semantics; bar and contribution charts; on-demand sensor history; sensor-level
-include/exclude stored as browser-local references only; reuse of existing per-device
-history contract/queue with bounded batches and cancellation. Cost/tariff and a
-server aggregate endpoint remain out of scope/deferred debt.
+averages, signed negative scales for generation/export); period consumption from
+cumulative energy counters with reset/gap/partial/zero semantics; bar and contribution
+charts; on-demand sensor history; sensor-level include/exclude and selected-period
+preferences stored as browser-local references/settings only; command-palette Pages entry;
+reuse of existing per-device history contract/queue with bounded batches and cancellation.
+Cost/tariff and a server aggregate endpoint remain out of scope/deferred debt.
 
 **FEAT-13 Multiple automations per device / standalone trigger sources.** The current
 automation identity model keys one recipe by the host device ID, which limits a device

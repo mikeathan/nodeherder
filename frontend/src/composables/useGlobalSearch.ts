@@ -114,6 +114,20 @@ function integrationCandidates(): GlobalSearchCandidate[] {
   });
 }
 
+function pageCandidates(): GlobalSearchCandidate[] {
+  return [
+    {
+      id: 'power',
+      category: 'page',
+      title: 'Power',
+      description: 'Live electricity and recorded consumption',
+      keywords: ['power', 'energy', 'electricity', 'consumption', 'watt', 'kwh', 'overview', 'home'],
+      icon: ICONS.power,
+      to: { name: RouteName.GroupDashboard, query: { lens: 'power' } },
+    },
+  ];
+}
+
 function settingCandidates(): GlobalSearchCandidate[] {
   return SETTINGS_SECTIONS.map((section) => {
     const query = sectionQueryValue(section);
@@ -169,6 +183,7 @@ export function useGlobalSearch() {
     ...deviceCandidates(),
     ...automationCandidates(),
     ...integrationCandidates(),
+    ...pageCandidates(),
     ...settingCandidates(),
   ]);
 

@@ -180,7 +180,29 @@ describe('power sensor readings and gauges', () => {
       sensors,
       new Map(sensors.map((sensor) => [sensor.key, { sensor, value: 0, live: false, state: 'offline' as const }]))
     );
-    expect(noLive[0]).toMatchObject({ value: null, reporting: 0, total: 3, max: 1000 });
+    expect(noLive[0]).toMatchObject({ value: null, reporting: 0, total: 3, min: 0, max: 1000 });
+  });
+
+  test('negative generation or export readings use a symmetric signed gauge scale', () => {
+    const devices = [socket({ last_seen: at(0) }, [numeric('power', 'W', -500), numeric('reactive_power', 'var', -200)])];
+    const sensors = discoverPowerSensors(devices, () => false);
+    const readings = evaluateSensorReadings(
+      sensors,
+      new Map(devices.map((item) => [item.id, item])),
+      () => false,
+      NOW
+    );
+    const gauges = summarizeLiveQuantities(sensors, readings);
+    expect(gauges.find((gauge) => gauge.quantity === 'power')).toMatchObject({
+      value: -500,
+      min: -1000,
+      max: 1000,
+    });
+    expect(gauges.find((gauge) => gauge.quantity === 'reactive_power')).toMatchObject({
+      value: -200,
+      min: -500,
+      max: 500,
+    });
   });
 
   test('gauge ceilings are nice and bounded; defaults exist for no value', () => {

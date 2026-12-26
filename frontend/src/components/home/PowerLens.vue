@@ -14,8 +14,14 @@
   import { fromDateTimeLocalValue } from '@/domain/datetime/zone-calendar';
   import { formatHistoryRange } from '@/domain/history/format';
   import { counterConsumption, overviewChartBuckets } from '@/domain/power/overview';
+  import {
+    readPowerPeriodPreference,
+    writePowerPeriodPreference,
+    type PowerPeriodPreference,
+  } from '@/domain/power/preferences';
   import { powerQuantityLabel, sensorStateLabel, type PowerSensor, type SensorReading } from '@/domain/power/sensors';
   import { formatQuantity } from '@/utils/units';
+  import { safeStorage } from '@/utils/storage';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiCard from '@/components/ui/UiCard.vue';
   import UiChip from '@/components/ui/UiChip.vue';
@@ -28,11 +34,12 @@
   import PowerGauge from '@/components/power/PowerGauge.vue';
 
   const periodOptions = HISTORY_PRESETS.map((preset) => ({ value: preset.value, label: preset.label }));
-  const preset = ref('24');
-  const customFrom = ref('');
-  const customTo = ref('');
-  const rangeEnd = ref(Date.now());
   const { timezone, label: zoneLabel } = useHubTimezone();
+  const storedPeriod = readPowerPeriodPreference(safeStorage, timezone.value);
+  const preset = ref(storedPeriod.preset);
+  const customFrom = ref(storedPeriod.customFrom);
+  const customTo = ref(storedPeriod.customTo);
+  const rangeEnd = ref(Date.now());
   const range = computed(() => {
     const candidate = historyRange(preset.value, rangeEnd.value, timezone.value, customFrom.value, customTo.value);
     return validHistoryRange(candidate) ? candidate : null;
@@ -60,6 +67,13 @@
     preset.value = value;
     rangeEnd.value = Date.now();
   }
+
+  function periodPreference(): PowerPeriodPreference {
+    return { preset: preset.value, customFrom: customFrom.value, customTo: customTo.value };
+  }
+  watch([preset, customFrom, customTo], () => {
+    writePowerPeriodPreference(safeStorage, periodPreference(), timezone.value);
+  });
 
   const selectedKey = ref('');
   function setSelectedSensor(value: unknown) {

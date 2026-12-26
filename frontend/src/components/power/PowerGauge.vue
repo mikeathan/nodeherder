@@ -18,6 +18,9 @@
   });
   const fill = computed(() => ARC * ratio.value);
   const valueText = computed(() => formatQuantity(props.summary.value, props.summary.quantity));
+  const minText = computed(() =>
+    props.summary.min === 0 ? '0' : formatQuantity(props.summary.min, props.summary.quantity)
+  );
   const maxText = computed(() => formatQuantity(props.summary.max, props.summary.quantity));
   const coverageText = computed(() => {
     const { reporting, total } = props.summary;
@@ -26,7 +29,7 @@
   });
   const ariaLabel = computed(
     () =>
-      `${props.summary.label} ${props.summary.aggregateLabel.toLowerCase()}: ${valueText.value}. ${coverageText.value}. Scale 0 to ${maxText.value}.`
+      `${props.summary.label} ${props.summary.aggregateLabel.toLowerCase()}: ${valueText.value}. ${coverageText.value}. Scale ${minText.value} to ${maxText.value}.`
   );
 </script>
 
@@ -44,7 +47,7 @@
     </div>
     <figcaption>
       <span>{{ coverageText }}</span>
-      <small>Scale 0–{{ maxText }}</small>
+      <small>Scale {{ minText }}–{{ maxText }}</small>
     </figcaption>
   </figure>
 </template>

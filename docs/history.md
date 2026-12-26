@@ -1,7 +1,10 @@
 # Device history
 
 Open a device's History tab or choose **View full history** from an entity dialog. The dialog
-link keeps the selected entity, ahead of a saved preference. History stays device-scoped. On phones,
+link keeps the selected entity, ahead of a saved preference. History stays device-scoped. For
+household-wide electricity, open Home → Power (`/groupdashboard?lens=power`): it reads the same
+per-device history series for gauge, consumption and sensor-history charts without changing the
+device-scoped History view. On phones,
 use the header hamburger drawer for Home, Devices, Automations, Assistant and all other destinations;
 there is no bottom navigation strip.
 
