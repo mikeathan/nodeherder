@@ -162,6 +162,10 @@ func (d *DeviceLifetimeService) OnConfigUpdated(cfg *settings.DeviceConfig) {
 
 }
 
+// Update accepts one report on the owning device lane. An online device reporting
+// only unchanged, non-publishable values refreshes last_seen in memory and returns
+// without automation, metrics, observation or spatial work. Changed values, event
+// values, writable echoes and availability restoration keep the normal path.
 func (d *DeviceLifetimeService) Update(payload map[string]interface{}) {
 	d.monitorMu.Lock()
 	stopped := d.stopped
@@ -171,9 +175,16 @@ func (d *DeviceLifetimeService) Update(payload map[string]interface{}) {
 	}
 
 	live, delta, sampled := d.collectUpdate(payload)
+	lastSeen := devices.LastSeenFrom(payload)
+	d.device.SetLastSeen(lastSeen)
+	// A changed expose always enters live.Data; a writable echo can enter it
+	// without a delta. Only availability restoration needs the normal path when
+	// there is no live output.
+	if !live.HasData() && d.device.IsAvailable() {
+		return
+	}
 	d.restoreAvailability(live)
-	live.LastSeen = devices.LastSeenFrom(payload)
-	d.device.SetLastSeen(live.LastSeen)
+	live.LastSeen = lastSeen
 
 	// Accepted state is visible to automation before any output callback.
 	if len(delta) > 0 {
