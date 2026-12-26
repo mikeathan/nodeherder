@@ -12,6 +12,17 @@ test('percent and speed keep their documented spacing', () => {
   expect(formatQuantity(18, 'speed')).toBe('18 km/h');
 });
 
+test('electricity quantities share canonical units and precision', () => {
+  expect(formatQuantity(1234.5, 'power')).toBe('1234.5 W');
+  expect(formatQuantity(1.234, 'energy')).toBe('1.23 kWh');
+  expect(formatQuantity(0.36, 'current')).toBe('0.36 A');
+  expect(formatQuantity(230.04, 'voltage')).toBe('230 V');
+  expect(formatQuantity(50, 'frequency')).toBe('50 Hz');
+  expect(formatQuantity(1800, 'apparent_power')).toBe('1800 VA');
+  expect(formatQuantity(250, 'reactive_power')).toBe('250 var');
+  expect(formatQuantity(95, 'power_factor')).toBe('95%');
+});
+
 test('other quantities use one owner for unit and precision', () => {
   expect(formatQuantity(2.54, 'precipitation')).toBe('2.5 mm');
   expect(formatQuantity(1013, 'pressure')).toBe('1013 hPa');

@@ -1,6 +1,6 @@
 # Plan: New features
 
-Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending); FEAT-04 by [spec 102](../../specs/102-last-known-device-state/spec.md) and FEAT-05 by [spec 103](../../specs/103-backup-ui-and-scheduling/spec.md) (local checks; maintainer review pending); FEAT-06 by [spec 104](../../specs/104-sun-based-triggers/spec.md), FEAT-07 (ntfy-only v1) by [spec 105](../../specs/105-outbound-notifications/spec.md), FEAT-09 by [spec 108](../../specs/108-https-tls-profile/spec.md), FEAT-11 by [spec 110](../../specs/110-panel-kiosk/spec.md) and FEAT-10 by [spec 116](../../specs/116-storage-compaction-and-operator-metrics/spec.md) (local checks; maintainer review pending); automation recipes moved under `DATA_DIR/automations` by [spec 106](../../specs/106-automation-storage-data-dir/spec.md); spec 071 and spec 107 implemented locally (2026-12-10); persistent history/failure inbox by spec 115 and operations/accessibility polish by spec 117 (local checks; maintainer review pending) | Updated: 2026-12-14
+Status: Draft; FEAT-01 implemented by [spec 082](../../specs/082-system-health/spec.md); FEAT-02 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEAT-08 by [spec 095](../../specs/095-long-range-history-rollups/spec.md) (local checks; maintainer review pending); FEAT-04 by [spec 102](../../specs/102-last-known-device-state/spec.md) and FEAT-05 by [spec 103](../../specs/103-backup-ui-and-scheduling/spec.md) (local checks; maintainer review pending); FEAT-06 by [spec 104](../../specs/104-sun-based-triggers/spec.md), FEAT-07 (ntfy-only v1) by [spec 105](../../specs/105-outbound-notifications/spec.md), FEAT-09 by [spec 108](../../specs/108-https-tls-profile/spec.md), FEAT-11 by [spec 110](../../specs/110-panel-kiosk/spec.md) and FEAT-10 by [spec 116](../../specs/116-storage-compaction-and-operator-metrics/spec.md) (local checks; maintainer review pending); automation recipes moved under `DATA_DIR/automations` by [spec 106](../../specs/106-automation-storage-data-dir/spec.md); spec 071 and spec 107 implemented locally (2026-12-10); persistent history/failure inbox by spec 115 and operations/accessibility polish by spec 117 (local checks; maintainer review pending); follow-up review 2026-12-26 added FEAT-12 (implemented by spec 149, local checks; maintainer review pending) and FEAT-13 | Updated: 2026-12-26
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Features (FEAT)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -27,6 +27,8 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 9 | FEAT-09 | HTTPS out of the box (implemented: spec 108) | Med | M | SEC-08, DEP-03 |
 | 10 | FEAT-10 | Prometheus `/metrics` for operators (implemented: spec 116) | Low | S | PERF-00 |
 | 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell (implemented: spec 110) | Med | M | FEUI-06 |
+| 12 | FEAT-12 | Generic power consumption overview (Home → Power lens; implemented: [spec 149](../../specs/149-power-consumption-overview/spec.md), local checks) | High | M | FEAT-08, FEUI-10 |
+| 13 | FEAT-13 | Multiple automations per device / standalone trigger sources | High | L | specs 071/107 identity ADR |
 
 Already planned elsewhere (not duplicated): automation run history and duplicate —
 [spec 071](../../specs/071-automation-run-history/spec.md) (implemented locally: WS
@@ -88,16 +90,46 @@ were descoped in spec 075.
 **FEAT-11 Panel kiosk.** Implements FEUI-06 as a user-facing feature with settings (wake lock on/off,
 exit PIN, dim schedule tie-in with the existing ambient-light night mode).
 
+### Follow-up review (2026-12-26)
+
+Read-only investigation of the current tree added the following features. The existing
+programme remains the source for FEAT-01…11; evidence below was verified on 2026-12-26.
+FEAT-03 remains unshipped and the plan index records it as dropped with SEC-03; it is not
+revived by this follow-up. FEUI findings from the same review are recorded in
+[plan 04](04-frontend-ui.md#follow-up-review-2026-12-26).
+
+**FEAT-12 Generic power consumption overview.** Implemented by
+[spec 149](../../specs/149-power-consumption-overview/spec.md) (local checks; maintainer
+review pending). Read-only Home `Power` lens at `/groupdashboard?lens=power` (`/power`
+redirect), with generic unit-based discovery for power, energy, current, voltage,
+frequency, power factor, apparent/reactive power; adaptive radial gauges (totals vs
+averages, signed negative scales for generation/export); period consumption from
+cumulative energy counters with reset/gap/partial/zero semantics; bar and contribution
+charts; on-demand sensor history; sensor-level include/exclude and selected-period
+preferences stored as browser-local references/settings only; command-palette Pages entry;
+reuse of existing per-device history contract/queue with bounded batches and cancellation.
+Cost/tariff and a server aggregate endpoint remain out of scope/deferred debt.
+
+**FEAT-13 Multiple automations per device / standalone trigger sources.** The current
+automation identity model keys one recipe by the host device ID, which limits a device
+to one automation and keeps triggers device-bound. The design review (`docs/design/device-automation-editor-review.md`,
+F3) and [spec 071](../../specs/071-automation-run-history/spec.md) Q-03 /
+[spec 107](../../specs/107-orphaned-automation-recovery/adr-001-retarget-identity.md)
+explicitly deferred generated automation IDs and source-indexed triggers. This is a
+high-value strategic feature, but needs its own ADR/spec covering storage-key
+migration, run-history/retarget identity, device-page context, WS/HTTP/MCP contracts and
+automation feedback-loop compatibility (spec 068). Not started.
+
 ## Constitution check (programme level; each spec repeats it in detail)
 
 | Rule | Evidence | Before implementation | Before merge |
 | --- | --- | --- | --- |
-| NH-01 | One spec per feature; this plan is the outline | PASS (plan) | pending |
-| NH-02 | FEAT-04 distinguishes last-known vs confirmed; FEAT-06 obeys spec 068 guard; FEAT-07 never actuates devices | PASS (design) | pending |
-| NH-03 | FEAT-01/10 exclude household values; FEAT-07 secrets in keyring; FEAT-03 enforces server-side | PASS (design) | pending |
-| NH-04 | New routes/events/settings documented; ADRs for roles (FEAT-03) and storage (FEAT-04/08) | PASS (design) | pending |
-| NH-05 | Each spec maps acceptance to tests; e2e for new UI on desktop + mobile | PASS (design) | pending |
-| NH-06 | Backups, migrations, rollups define recovery and missing-data semantics | PASS (design) | pending |
+| NH-01 | One spec per picked-up feature; this plan is the outline; FEAT-12 implemented by spec 149; FEAT-13 deferred pending ADR | PASS (plan) | pending |
+| NH-02 | FEAT-04 distinguishes last-known vs confirmed; FEAT-06 obeys spec 068 guard; FEAT-07 never actuates devices; FEAT-12 is read-only and issues no commands; FEAT-13 must preserve spec 068 | PASS (design) | pending |
+| NH-03 | FEAT-01/10 exclude household values; FEAT-07 secrets in keyring; FEAT-03 enforces server-side; FEAT-12 uses existing authenticated history and stores only excluded `(deviceId, expose)` references locally | PASS (design) | pending |
+| NH-04 | New routes/events/settings documented; ADRs for roles (FEAT-03) and storage (FEAT-04/08); FEAT-12 adds no backend contract; FEAT-13 requires identity ADR | PASS (design) | pending |
+| NH-05 | Each spec maps acceptance to tests; e2e for new UI on desktop + mobile; FEAT-12 spec/plan map domain, queue and browser checks | PASS (design) | pending |
+| NH-06 | Backups, migrations, rollups define recovery and missing-data semantics; FEAT-12 keeps gaps/stale/partial distinct from measured zero and defines counter reset behavior | PASS (design) | pending |
 | BE-01…05 | Applied per feature spec (scheduler lifecycle for FEAT-06, query meaning for FEAT-08) | PASS (design) | pending |
 | FE-01…05 | Applied per feature spec (status states, accessibility, sensitive data) | PASS (design) | pending |
 
@@ -105,3 +137,4 @@ exit PIN, dim schedule tie-in with the existing ambient-light night mode).
 
 Each feature is a MINOR bump (`X.Y.0` in `frontend/package.json`) per AGENTS.md; FEAT-03 may become
 MAJOR if role enforcement changes access for existing service clients without a compatibility window.
+FEAT-12 is a frontend-only MINOR bump; FEAT-13 will require its own compatibility/versioning assessment.

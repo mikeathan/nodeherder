@@ -2,7 +2,7 @@ import { defaultView, defaultViewTarget, isDefaultView, postLoginTarget, storedD
 import { RouteName } from '@/types/router';
 
 describe('browser default view policy', () => {
-  it.each(['home', 'devices', 'devices-table', 'attention', 'panel'] as const)('accepts current view %s', (view) => {
+  it.each(['home', 'devices', 'devices-table', 'attention', 'power', 'panel'] as const)('accepts current view %s', (view) => {
     expect(isDefaultView(view)).toBe(true);
     expect(defaultView(view)).toBe(view);
   });
@@ -30,6 +30,7 @@ describe('browser default view policy', () => {
     expect(defaultViewTarget('devices')).toEqual({ name: RouteName.GroupDashboard, query: { lens: 'devices' } });
     expect(defaultViewTarget('devices-table')).toEqual({ name: RouteName.GroupDashboard, query: { lens: 'devices', layout: 'table' } });
     expect(defaultViewTarget('attention')).toEqual({ name: RouteName.GroupDashboard, query: { lens: 'attention' } });
+    expect(defaultViewTarget('power')).toEqual({ name: RouteName.GroupDashboard, query: { lens: 'power' } });
     expect(defaultViewTarget('panel')).toEqual({ name: RouteName.Panel });
   });
 
@@ -39,6 +40,7 @@ describe('browser default view policy', () => {
     expect(viewForRoute(RouteName.GroupDashboard, { lens: 'devices' })).toBe('devices');
     expect(viewForRoute(RouteName.GroupDashboard, { lens: 'devices', layout: 'table' })).toBe('devices-table');
     expect(viewForRoute(RouteName.GroupDashboard, { lens: 'attention' })).toBe('attention');
+    expect(viewForRoute(RouteName.GroupDashboard, { lens: 'power' })).toBe('power');
     expect(viewForRoute(RouteName.DevicePage, {})).toBeNull();
     expect(viewForRoute(RouteName.Settings, {})).toBeNull();
   });

@@ -1,12 +1,13 @@
 import type { RouteLocationRaw } from 'vue-router';
 
 /** Categories searched by the global command palette, in display order. */
-export type GlobalSearchCategory = 'device' | 'automation' | 'integration' | 'setting';
+export type GlobalSearchCategory = 'device' | 'automation' | 'integration' | 'page' | 'setting';
 
 export const GLOBAL_SEARCH_CATEGORIES: readonly GlobalSearchCategory[] = [
   'device',
   'automation',
   'integration',
+  'page',
   'setting',
 ];
 
@@ -14,6 +15,7 @@ export const GLOBAL_SEARCH_CATEGORY_LABELS: Readonly<Record<GlobalSearchCategory
   device: 'Devices',
   automation: 'Automations',
   integration: 'Integrations',
+  page: 'Pages',
   setting: 'Settings',
 };
 

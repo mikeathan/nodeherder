@@ -135,6 +135,16 @@ test('builds navigation candidates from loaded devices, automations, integration
   });
   expect(integrationResult.keywords).toContain('XX1 1XX');
 
+  const pageResults = candidates.filter((item) => item.category === 'page');
+  expect(pageResults).toHaveLength(1);
+  expect(pageResults[0]).toMatchObject({
+    id: 'power',
+    title: 'Power',
+    description: 'Live electricity and recorded consumption',
+    to: { name: RouteName.GroupDashboard, query: { lens: 'power' } },
+  });
+  expect(pageResults[0].keywords).toEqual(expect.arrayContaining(['power', 'energy', 'consumption']));
+
   const settings = candidates.filter((item) => item.category === 'setting');
   expect(settings).toHaveLength(SETTINGS_SECTIONS.length);
   for (const section of SETTINGS_SECTIONS) {

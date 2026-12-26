@@ -1,7 +1,7 @@
 <script setup lang="ts">
   /*
    * Global search command palette (spec 136). Mounted once in the non-panel app shell;
-   * one query searches loaded devices, automations, integrations and settings sections,
+   * one query searches loaded devices, automations, integrations, pages and settings sections,
    * with keyboard combobox/listbox behavior inside the shared dialog focus trap.
    */
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
@@ -166,8 +166,8 @@
         autocomplete="off"
         spellcheck="false"
         autofocus
-        placeholder="Search devices, automations, integrations and settings"
-        aria-label="Search devices, automations, integrations and settings"
+        placeholder="Search devices, automations, integrations, pages and settings"
+        aria-label="Search devices, automations, integrations, pages and settings"
         aria-autocomplete="list"
         aria-haspopup="listbox"
         :aria-expanded="showList ? 'true' : 'false'"
@@ -182,7 +182,7 @@
     <span v-if="resultStatus" class="sr-only" role="status" aria-live="polite">{{ resultStatus }}</span>
 
     <p v-if="!query.trim()" class="nh-search-hint">
-      Search devices, automations, integrations and settings. Use ↑ ↓ to move, Enter to open and Esc to close.
+      Search devices, automations, integrations, pages and settings. Use ↑ ↓ to move, Enter to open and Esc to close.
     </p>
     <div
       v-else-if="showList"
@@ -224,7 +224,7 @@
       v-else
       icon="search"
       title="No matches"
-      :text="`Nothing matches “${query.trim()}”. Try a device name, automation, integration or setting.`" />
+      :text="`Nothing matches “${query.trim()}”. Try a device name, automation, integration, page or setting.`" />
 
     <template #footer>
       <span class="nh-search-footer-hint">

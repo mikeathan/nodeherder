@@ -25,6 +25,10 @@ const routes: RouteRecordRaw[] = [
     redirect: (to) => ({ name: RouteName.GroupDashboard, query: { ...to.query, lens: 'attention' } }),
   },
   {
+    path: '/power',
+    redirect: (to) => ({ name: RouteName.GroupDashboard, query: { ...to.query, lens: 'power' } }),
+  },
+  {
     path: '/groupdashboard',
     alias: '/home',
     name: RouteName.GroupDashboard,

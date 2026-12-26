@@ -3,7 +3,7 @@ import { test, expect, signIn, lazyModuleMatcher, waitForContentReady } from './
 import { MOCK } from './support/mock';
 
 // Spec 007 NFR-01, NFR-06: no screen scrolls sideways at desktop or phone width.
-const PATHS = ['/overview', '/groupdashboard', '/devicedashboard', '/devicelist', `/devicepage/${MOCK.atticSocket.id}`, '/viewer', `/editor/${MOCK.presenceAutomation.id}`, '/creator', '/assistant', '/settings', '/consoleviewer', '/panel'];
+const PATHS = ['/overview', '/groupdashboard', '/groupdashboard?lens=power', '/devicedashboard', '/devicelist', `/devicepage/${MOCK.atticSocket.id}`, '/viewer', `/editor/${MOCK.presenceAutomation.id}`, '/creator', '/assistant', '/settings', '/consoleviewer', '/panel'];
 
 // Spec 059 AC-16 / spec 117: every registered settings section fits without a horizontal scroll.
 const SETTINGS_SECTIONS = [

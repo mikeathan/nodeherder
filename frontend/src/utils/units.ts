@@ -13,6 +13,12 @@ export type QuantityKind =
   | 'pressure'
   | 'power'
   | 'energy'
+  | 'current'
+  | 'voltage'
+  | 'frequency'
+  | 'apparent_power'
+  | 'reactive_power'
+  | 'power_factor'
   | 'illuminance'
   | 'uv'
   | 'direction'
@@ -49,6 +55,12 @@ const QUANTITIES: Record<Exclude<QuantityKind, 'distance' | 'bytes'>, UnitSpec> 
   pressure: { unit: 'hPa', digits: 0, spaced: true },
   power: { unit: 'W', digits: 1, spaced: true },
   energy: { unit: 'kWh', digits: 2, spaced: true },
+  current: { unit: 'A', digits: 2, spaced: true },
+  voltage: { unit: 'V', digits: 1, spaced: true },
+  frequency: { unit: 'Hz', digits: 1, spaced: true },
+  apparent_power: { unit: 'VA', digits: 0, spaced: true },
+  reactive_power: { unit: 'var', digits: 0, spaced: true },
+  power_factor: { unit: '%', digits: 0 },
   illuminance: { unit: 'lx', digits: 0, spaced: true },
   uv: { unit: '', digits: 1 },
   direction: { unit: '°', digits: 0 },
