@@ -1,7 +1,7 @@
 <script setup lang="ts">
   /*
    * Global search command palette (spec 136). Mounted once in the non-panel app shell;
-   * one query searches loaded devices, automations, integrations and settings sections,
+   * one query searches loaded devices, automations, integrations, pages and settings sections,
    * with keyboard combobox/listbox behavior inside the shared dialog focus trap.
    */
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
