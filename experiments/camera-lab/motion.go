@@ -7,6 +7,7 @@ import (
 	"log"
 	"net/http"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -25,6 +26,12 @@ const (
 	maxRecheckInterval = time.Minute
 	// maxGatingInterval is the slowest motion sampling that may gate insights.
 	maxGatingInterval = 2 * time.Second
+	// nativeActivityValid is how long one look at the camera's reports counts.
+	nativeActivityValid = 4 * time.Second
+	// deliveryCheckInterval is how often a picture is compared while the camera
+	// reports nothing.
+	deliveryCheckInterval = 30 * time.Second
+	shadowCompareInterval = 10 * time.Second
 )
 
 type motionEvent struct {
@@ -42,6 +49,10 @@ type motionEvent struct {
 	SnapshotBytes int          `json:"snapshotBytes,omitempty"`
 	PictureError  string       `json:"pictureError,omitempty"`
 	Person        personResult `json:"person"`
+	// Native is what the camera itself reported during the event.
+	Native []nativeLabel `json:"native,omitempty"`
+	// ViewMoving is set when the camera was turning as the event began.
+	ViewMoving bool `json:"viewMoving,omitempty"`
 }
 
 type personBox struct {
@@ -75,6 +86,8 @@ type objectDetection struct {
 type savedMotionEvent struct {
 	event    motionEvent
 	snapshot []byte
+	// noPicture is set once privacy masks did not fit the view.
+	noPicture bool
 }
 
 type motionStatus struct {
@@ -116,6 +129,8 @@ type motionDetector struct {
 	live           *liveManager
 	activity       *sceneActivity
 	shared         *sharedDetector
+	signals        *cameraSignals
+	view           *cameraView // nil when the camera cannot turn
 	detectorURL    string
 	detectorClient *http.Client
 	detectQueue    chan struct{}
@@ -188,6 +203,7 @@ func newMotionDetector(cfg Config, live *liveManager, activity *sceneActivity, s
 		live:           live,
 		activity:       activity,
 		shared:         shared,
+		signals:        newCameraSignals("", modePixel, nil),
 		detectorURL:    strings.TrimRight(cfg.DetectorURL, "/"),
 		detectorClient: &http.Client{Timeout: 8 * time.Second},
 		detectQueue:    make(chan struct{}, 1),
@@ -288,41 +304,8 @@ func (d *motionDetector) run(ctx context.Context) {
 	d.mu.Lock()
 	cfg := d.cfg
 	d.mu.Unlock()
-	interval := time.Duration(cfg.MotionIntervalMs) * time.Millisecond
-	frames, unsubscribe := d.live.subscribe(cfg.MotionStreamPath, interval)
-	defer unsubscribe()
-	sampler := newMotionSampler(d, cfg)
-	timeout := max(motionFrameTimeout, 3*interval)
-	stalled := time.NewTimer(timeout)
-	defer stalled.Stop()
-	badFrames := 0
-loop:
-	for {
-		select {
-		case <-ctx.Done():
-			break loop
-		case <-stalled.C:
-			message := d.live.status(cfg.MotionStreamPath).Error
-			if message == "" {
-				message = "camera frames unavailable"
-			}
-			d.recordError(errors.New(message))
-			sampler.resetBaseline()
-			stalled.Reset(timeout)
-		case frame := <-frames:
-			stalled.Reset(timeout)
-			now := time.Now()
-			if err := sampler.sample(frame, now); err != nil {
-				// Single damaged frames are normal; report only a lasting fault.
-				if badFrames++; badFrames >= maxBadFrames {
-					d.recordError(err)
-				}
-				continue
-			}
-			badFrames = 0
-		}
-	}
-	sampler.finishEvent()
+	loop := &motionLoop{detector: d, cfg: cfg, sampler: newMotionSampler(d, cfg)}
+	loop.run(ctx)
 
 	d.mu.Lock()
 	d.running = false
@@ -335,26 +318,147 @@ loop:
 	log.Printf("motion: detection stopped samples=%d events=%d", samples, events)
 }
 
-// motionSampler turns frames into events. Ongoing motion extends the open event
-// instead of creating a new one per cooldown. It is owned by the run goroutine.
+// motionLoop drives detection. It reads camera frames all the time, or only for
+// events and an occasional check while the camera looks for movement itself.
+// Everything in it belongs to one goroutine.
+type motionLoop struct {
+	detector *motionDetector
+	cfg      Config
+	sampler  *motionSampler
+
+	frames      <-chan []byte // nil while no stream is open
+	unsubscribe func()
+	lastFrameAt time.Time // or when the stream was opened
+	badFrames   int
+	comparedAt  time.Time
+	check       deliveryCheck
+}
+
+// deliveryCheck looks now and then whether the picture changed while the camera
+// reported nothing, which means that its reports do not arrive.
+type deliveryCheck struct {
+	grid []uint8
+	at   time.Time
+}
+
+func (l *motionLoop) run(ctx context.Context) {
+	defer l.closeStream()
+	ticker := time.NewTicker(time.Second)
+	defer ticker.Stop()
+	l.tick(time.Now())
+	for {
+		select {
+		case <-ctx.Done():
+			l.sampler.session.finish()
+			return
+		case <-ticker.C:
+			l.tick(time.Now())
+		case <-l.detector.signals.Wake():
+			l.tick(time.Now())
+		case frame := <-l.frames:
+			l.frame(frame, time.Now())
+		}
+	}
+}
+
+func (l *motionLoop) tick(now time.Time) {
+	signals, session := l.detector.signals, l.sampler.session
+	session.tick(now)
+	native := signals.FindsMotion(now)
+	if native {
+		trigger := signals.Trigger(now, false)
+		l.detector.activity.Observe(now, trigger.active, nativeActivityValid)
+		l.detector.recordIdle()
+	} else {
+		l.check = deliveryCheck{}
+	}
+	if signals.Mode() == modeShadow && now.Sub(l.comparedAt) >= shadowCompareInterval {
+		l.comparedAt = now
+		signals.Compare(l.detector.Events(), now)
+	}
+	if !native || session.needsFrames() || now.Sub(l.check.at) >= deliveryCheckInterval {
+		l.openStream(now)
+	} else {
+		l.closeStream()
+	}
+	if l.frames != nil && now.Sub(l.lastFrameAt) > max(motionFrameTimeout, 3*l.interval()) {
+		message := l.detector.live.status(l.cfg.MotionStreamPath).Error
+		if message == "" {
+			message = "camera frames unavailable"
+		}
+		l.detector.recordError(errors.New(message))
+		l.sampler.resetBaseline()
+		l.lastFrameAt = now
+	}
+}
+
+func (l *motionLoop) interval() time.Duration {
+	return time.Duration(l.cfg.MotionIntervalMs) * time.Millisecond
+}
+
+func (l *motionLoop) openStream(now time.Time) {
+	if l.frames != nil {
+		return
+	}
+	l.frames, l.unsubscribe = l.detector.live.subscribe(l.cfg.MotionStreamPath, l.interval())
+	l.lastFrameAt = now
+	l.sampler.resetBaseline()
+}
+
+func (l *motionLoop) closeStream() {
+	if l.frames == nil {
+		return
+	}
+	l.unsubscribe()
+	l.frames, l.unsubscribe = nil, nil
+}
+
+func (l *motionLoop) frame(frame []byte, now time.Time) {
+	l.lastFrameAt = now
+	if err := l.sampler.sample(frame, now); err != nil {
+		// Single damaged frames are normal; report only a lasting fault.
+		if l.badFrames++; l.badFrames >= maxBadFrames {
+			l.detector.recordError(err)
+		}
+		return
+	}
+	l.badFrames = 0
+	if l.detector.signals.FindsMotion(now) && now.Sub(l.check.at) >= deliveryCheckInterval {
+		l.checkDelivery(now)
+	}
+}
+
+func (l *motionLoop) checkDelivery(now time.Time) {
+	grid := l.sampler.history[len(l.sampler.history)-1]
+	previous := l.check
+	l.check = deliveryCheck{grid, now}
+	if previous.grid == nil {
+		return
+	}
+	diff := l.sampler.comparer.compare(previous.grid, grid, l.cfg.MotionPixelDelta)
+	if diff.triggers(l.cfg.MotionThreshold, l.cfg.MotionMinBlobCells) && !diff.SceneChange &&
+		l.detector.signals.LastActive().Before(previous.at) {
+		l.detector.signals.Missed(now)
+	}
+}
+
+// motionSampler compares frames and feeds the result to the event session. It is
+// owned by the run goroutine.
 type motionSampler struct {
 	detector *motionDetector
 	cfg      Config
 	comparer *gridComparer
 	history  [][]uint8 // oldest first, at most MotionWindowFrames
-
-	eventID        int64 // zero when no event is open
-	startedAt      time.Time
-	lastMotionAt   time.Time
-	box            *[4]float64
-	burstRemaining int
-	burstUntil     time.Time
-	recheckAt      time.Time
-	recheckEvery   time.Duration
+	session  *eventSession
 }
 
 func newMotionSampler(d *motionDetector, cfg Config) *motionSampler {
-	return &motionSampler{detector: d, cfg: cfg, comparer: newGridComparer(cfg.IgnoreRegions)}
+	return &motionSampler{
+		detector: d,
+		cfg:      cfg,
+		comparer: newGridComparer(cfg.IgnoreRegions),
+		session:  &eventSession{detector: d, cfg: cfg},
+	}
 }
 
 func (s *motionSampler) resetBaseline() { s.history = s.history[:0] }
@@ -365,44 +469,24 @@ func (s *motionSampler) sample(frame []byte, now time.Time) error {
 		return err
 	}
 	diff := s.compareWithHistory(grid)
+	if diff.SceneChange {
+		s.detector.view.SceneChanged(now)
+	}
 	s.detector.recordSample(diff.Score, now)
+	native := s.detector.signals.FindsMotion(now)
 	interval := time.Duration(s.cfg.MotionIntervalMs) * time.Millisecond
-	if interval <= maxGatingInterval {
-		s.detector.activity.Observe(now, diff.Stirring || diff.SceneChange, 3*interval+time.Second)
+	if interval <= maxGatingInterval && !native {
+		stirring := diff.Stirring || diff.SceneChange || s.session.trigger(now).active
+		s.detector.activity.Observe(now, stirring, 3*interval+time.Second)
 	}
-
-	if s.eventID != 0 && !s.detector.eventExists(s.eventID) {
-		// Deleted by the user or by cleanup; ongoing motion needs a new event.
-		s.eventID = 0
-	}
-	moving := diff.triggers(s.cfg.MotionThreshold, s.cfg.MotionMinBlobCells)
-	quietGap := max(time.Duration(s.cfg.MotionCooldownSeconds)*time.Second, 3*time.Second)
-	if s.eventID != 0 && (now.Sub(s.lastMotionAt) > quietGap || now.Sub(s.startedAt) > maxEventDuration) {
-		s.finishEvent()
-	}
-	if moving {
-		s.lastMotionAt = now
-		s.box = diff.Box
-	}
-	switch {
-	case s.eventID == 0:
-		if !moving || !s.detector.cooldownElapsed(now) {
-			return nil
-		}
-		return s.startEvent(frame, diff, now, width, height)
-	case s.burstRemaining > 0 && now.Before(s.burstUntil):
-		s.burstRemaining--
-		if s.detector.eventDetected(s.eventID) {
-			s.burstRemaining = 0
-			return nil
-		}
-		return s.detectAgain(frame)
-	case moving && !now.Before(s.recheckAt):
-		s.recheckEvery = min(2*s.recheckEvery, maxRecheckInterval)
-		s.recheckAt = now.Add(s.recheckEvery)
-		return s.detectAgain(frame)
-	}
-	return nil
+	return s.session.observe(eventFrame{
+		jpeg:   frame,
+		width:  width,
+		height: height,
+		moving: !native && !s.detector.view.IsMoving(now) && diff.triggers(s.cfg.MotionThreshold, s.cfg.MotionMinBlobCells),
+		score:  diff.Score,
+		box:    diff.Box,
+	}, now)
 }
 
 // compareWithHistory uses both the previous sample and the oldest one in the
@@ -427,42 +511,6 @@ func (s *motionSampler) compareWithHistory(grid []uint8) motionDiff {
 	}
 	s.history = append(s.history, grid)
 	return diff
-}
-
-func (s *motionSampler) startEvent(frame []byte, diff motionDiff, now time.Time, width, height int) error {
-	masked, err := applyPrivacyMasks(frame, s.cfg.IgnoreRegions)
-	if err != nil {
-		return err
-	}
-	eventID, detectorEnabled := s.detector.recordEvent(masked, diff.Score, now, width, height)
-	s.eventID, s.startedAt = eventID, now
-	s.burstRemaining = 0
-	s.recheckEvery = max(time.Duration(s.cfg.MotionCooldownSeconds)*time.Second, minRecheckInterval)
-	s.recheckAt = now.Add(s.recheckEvery)
-	if detectorEnabled {
-		s.detector.schedulePersonDetection(eventID, masked, s.box, false)
-		s.burstRemaining = s.cfg.MotionBurstFrames - 1
-		s.burstUntil = now.Add(time.Duration(s.cfg.MotionBurstWindowMs) * time.Millisecond)
-	}
-	return nil
-}
-
-func (s *motionSampler) detectAgain(frame []byte) error {
-	masked, err := applyPrivacyMasks(frame, s.cfg.IgnoreRegions)
-	if err != nil {
-		return err
-	}
-	s.detector.schedulePersonDetection(s.eventID, masked, s.box, true)
-	return nil
-}
-
-func (s *motionSampler) finishEvent() {
-	if s.eventID == 0 {
-		return
-	}
-	s.detector.finishEvent(s.eventID, s.lastMotionAt)
-	s.eventID = 0
-	s.burstRemaining = 0
 }
 
 func (d *motionDetector) cooldownElapsed(now time.Time) bool {
@@ -552,6 +600,104 @@ func (d *motionDetector) recordSample(score float64, now time.Time) {
 	d.errText = ""
 }
 
+// recordIdle clears an old error while no frames are needed.
+func (d *motionDetector) recordIdle() {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	if d.state == "starting" {
+		d.state = "running"
+	}
+}
+
+// change updates one event and stores it.
+func (d *motionDetector) change(eventID int64, update func(*savedMotionEvent)) {
+	d.mu.Lock()
+	saved, ok := d.byID[eventID]
+	if ok {
+		update(saved)
+		d.revision++
+	}
+	d.mu.Unlock()
+	if ok {
+		d.persist(eventID, nil)
+	}
+}
+
+// recordWithoutPicture stores an event that only the camera saw.
+func (d *motionDetector) recordWithoutPicture(at time.Time, reason string) int64 {
+	eventID, _ := d.recordEventWithSource(nil, 0, at, 0, 0, "onvif")
+	d.change(eventID, func(saved *savedMotionEvent) {
+		saved.event.PictureError = reason
+		if saved.event.Person.Status == "queued" {
+			saved.event.Person = personResult{Status: "error", Error: reason}
+		}
+	})
+	return eventID
+}
+
+// withholdPicture keeps pictures of an event from being stored, because the
+// privacy masks do not fit what the camera shows.
+func (d *motionDetector) withholdPicture(eventID int64) {
+	d.mu.Lock()
+	saved, ok := d.byID[eventID]
+	known := !ok || saved.noPicture
+	d.mu.Unlock()
+	if known {
+		return
+	}
+	d.change(eventID, func(saved *savedMotionEvent) {
+		saved.noPicture = true
+		if saved.event.SnapshotBytes == 0 {
+			saved.event.PictureError = "the camera was not at its normal view"
+		}
+	})
+}
+
+// skipDetection records that the camera's label replaced local detection.
+func (d *motionDetector) skipDetection(eventID int64) {
+	d.change(eventID, func(saved *savedMotionEvent) {
+		if saved.event.Person.Status == "queued" {
+			saved.event.Person.Status = "skipped"
+		}
+	})
+}
+
+// setNativeLabels attaches what the camera reported. Only a new label is worth
+// a write; later times are stored when the event ends.
+func (d *motionDetector) setNativeLabels(eventID int64, labels []nativeLabel) {
+	d.mu.Lock()
+	saved, ok := d.byID[eventID]
+	if !ok || len(labels) == 0 {
+		d.mu.Unlock()
+		return
+	}
+	merged := mergeNativeLabels(saved.event.Native, labels)
+	isNew := len(merged) != len(saved.event.Native)
+	saved.event.Native = merged
+	if isNew {
+		d.revision++
+	}
+	d.mu.Unlock()
+	if isNew {
+		log.Printf("motion: event id=%d camera reports %s", eventID, merged[len(merged)-1].Label)
+		d.persist(eventID, nil)
+	}
+}
+
+// mergeNativeLabels returns a new list, since readers may hold the old one.
+func mergeNativeLabels(known, latest []nativeLabel) []nativeLabel {
+	merged := slices.Clone(known)
+	for _, label := range latest {
+		at := slices.IndexFunc(merged, func(other nativeLabel) bool { return other.Label == label.Label })
+		if at < 0 {
+			merged = append(merged, label)
+		} else if label.LastAt.After(merged[at].LastAt) {
+			merged[at].LastAt = label.LastAt
+		}
+	}
+	return merged
+}
+
 func (d *motionDetector) recordError(err error) {
 	message := redactSecrets(err.Error())
 	d.mu.Lock()
@@ -610,7 +756,7 @@ func (d *motionDetector) recordEventWithSource(frame []byte, score float64, now 
 	}
 	d.eventCount++
 	d.revision++
-	if source == "motion" {
+	if source != "manual" {
 		// A manual capture must not suppress motion events during the cooldown.
 		d.lastEventAt = now
 	}
@@ -785,6 +931,7 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 	detectorURL := d.detectorURL
 	masked := len(d.cfg.IgnoreRegions) > 0
 	d.mu.Unlock()
+	d.shared.stats.add(inferenceEvent)
 	result := callPersonDetectorWithROI(d.detectorClient, detectorURL, image, bbox, threshold, classes)
 	if !masked {
 		// Masked frames hide areas that presence and live boxes still cover.
@@ -806,7 +953,7 @@ func (d *motionDetector) runPersonDetection(eventID int64, image []byte, bbox *[
 	attempts, topScore := merged.Attempts, merged.TopScore
 	var picture []byte
 	// Keep an existing picture in step with the boxes drawn on it.
-	storeSnapshots := d.cfg.StoreEventSnapshots || saved.event.SnapshotBytes > 0
+	storeSnapshots := !saved.noPicture && (d.cfg.StoreEventSnapshots || saved.event.SnapshotBytes > 0)
 	if result.Status == "done" {
 		d.detectorInferences++
 		d.detectorLastMs = result.InferenceMs

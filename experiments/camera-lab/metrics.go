@@ -40,6 +40,9 @@ type metricsResponse struct {
 	App        appMetrics         `json:"app"`
 	Containers []containerMetrics `json:"containers"`
 	GPU        string             `json:"gpu"`
+	// Totals since the start.
+	Inferences    map[string]uint64 `json:"inferences"`
+	StreamSeconds float64           `json:"streamSeconds"`
 }
 
 type metricsTracker struct {
@@ -115,6 +118,9 @@ func (a *App) handleMetrics(w http.ResponseWriter, r *http.Request) {
 		App:        a.metrics.sample(),
 		Containers: a.docker.collect(r.Context()),
 		GPU:        "not used (CPU-only ONNX Runtime)",
+
+		Inferences:    a.motion.shared.stats.snapshot(),
+		StreamSeconds: a.live.openTime(time.Now()).Seconds(),
 	}
 	a.metricsCache = response
 	a.metricsCacheAt = time.Now()

@@ -153,7 +153,7 @@ Generated from 144 spec directories on 2026-12-23.
 | 144 | [Declutter the All devices toolbar and place configuration controls](144-devices-toolbar-placement/spec.md) | Implemented (local checks; maintainer review pending) |
 | 145 | [Grouped settings navigation with section tabs](145-grouped-settings-navigation/spec.md) | Implemented (local checks; maintainer review pending) |
 | 146 | [Clear stack-start prerequisite preflight](146-stack-prerequisite-preflight/spec.md) | Implemented (local checks; maintainer review pending) |
-| 147 | [Camera lab ONVIF events and PTZ support](147-camera-lab-onvif-events/spec.md) | Draft — planning only; no implementation authorized |
+| 147 | [Camera lab ONVIF events and PTZ support](147-camera-lab-onvif-events/spec.md) | Implemented in the lab, fake-camera tests only; live checks pending |
 
 ## Notes
 

@@ -172,6 +172,8 @@
     }
     .pill.ok { border-color: color-mix(in srgb, var(--ok) 35%, var(--border)); background: color-mix(in srgb, var(--ok) 10%, transparent); }
     .view-group { display: inline-flex; gap: .25rem; }
+    .view-group [data-pan] { touch-action: none; user-select: none; min-width: 2.6rem; }
+    .table-scroll { overflow-x: auto; }
     .view-btn.active { background: var(--panel-strong); font-weight: 650; }
     .event-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: .8rem; }
     .event-card { border: 1px solid var(--border); border-radius: 12px; padding: .7rem; display: flex; flex-direction: column; gap: .4rem; background: var(--panel); }
@@ -393,13 +395,18 @@
       <div id="exerciseInstructions" class="muted"></div>
       <div id="exerciseScore" class="exercise-score" hidden>
         <div><div id="exerciseCount" class="exercise-count">0</div><div id="exerciseCountLabel" class="muted">reps</div></div>
-        <div id="exerciseFeedback" class="muted" aria-live="polite"></div>
+        <div>
+          <div id="exerciseFeedback" class="muted" aria-live="polite"></div>
+          <div id="exerciseViewHint" class="warn" aria-live="polite"></div>
+        </div>
       </div>
       <div id="exerciseError" class="bad"></div>
       <div id="exerciseWrap" class="preview-wrap" hidden>
         <img id="exerciseLive" class="preview" alt="Exercise pose preview">
         <canvas id="exerciseCanvas" class="overlay-layer"></canvas>
       </div>
+      <h3>Progress</h3>
+      <div id="exerciseProgress" class="muted"></div>
       <h3>History <span id="exerciseHistoryStatus" class="muted"></span></h3>
       <div id="exerciseHistory" class="muted">No sessions yet.</div>
     </section>
@@ -423,7 +430,8 @@
         </select>
         <select id="eventsFilterSource" aria-label="Filter source">
           <option value="all">Any source</option>
-          <option value="motion">Motion</option>
+          <option value="motion">Found by the lab</option>
+          <option value="onvif">Found by the camera</option>
           <option value="manual">Manual</option>
         </select>
         <select id="eventsFilterTime" aria-label="Filter time">
@@ -447,6 +455,60 @@
       <div id="motionEvents" class="muted">No events yet.</div>
       <button id="eventsMore" hidden>Show more</button>
     </section>
+
+    <details class="diagnostics" id="cameraDetails">
+      <summary>Camera features</summary>
+      <div class="muted section-note">The camera can detect movement and people itself. The lab can compare or use those signals, and does the rest itself.</div>
+      <div class="bar">
+        <label>Camera signals <select id="signalsMode">
+          <option value="pixel">Off: the lab detects everything</option>
+          <option value="shadow">Compare: show both, change nothing</option>
+          <option value="onvif">Use: the camera starts events</option>
+        </select></label>
+        <span id="signalsState" class="pill muted">—</span>
+        <span id="signalsReason" class="muted"></span>
+      </div>
+      <div id="signalsError" class="bad" role="alert"></div>
+      <div class="table-scroll"><table>
+        <thead><tr><th>Feature</th><th>Done by</th><th>Why</th><th>Last signal</th><th>Trust the camera</th><th>Always local</th></tr></thead>
+        <tbody id="signalsBody"></tbody>
+      </table></div>
+      <p class="muted section-note">Trusting a label skips the lab's own check for it: such an event has no box, and does not say whether a cat or dog was there too. When signals stop, the lab detects locally again. The camera does not know the lab's privacy masks: to ignore an area, also set an activity zone in the Tapo app.</p>
+      <label class="insight-toggle"><input type="checkbox" id="signalsTracking"> The camera follows people by itself (auto-tracking is on in the Tapo app)</label>
+      <div id="signalsAgreement" hidden>
+        <h3>Comparison</h3>
+        <div class="table-scroll"><table>
+          <thead><tr><th>Feature</th><th>Both</th><th>Only camera</th><th>Only lab</th><th>Camera later by</th></tr></thead>
+          <tbody id="agreementBody"></tbody>
+        </table></div>
+      </div>
+      <h3>Model runs since start</h3>
+      <div id="signalsInferences" class="muted">—</div>
+      <div id="signalsUnknown" class="muted"></div>
+      <h3>Move the camera</h3>
+      <div id="ptzState" class="muted">—</div>
+      <div id="ptzError" class="bad" role="alert"></div>
+      <button id="ptzConfirm" hidden>This is the normal view</button>
+      <div id="ptzControls" hidden>
+        <div class="bar">
+          <div class="view-group" role="group" aria-label="Hold to move the camera">
+            <button data-pan="-0.5" data-tilt="0" aria-label="Hold to turn left">←</button>
+            <button data-pan="0" data-tilt="0.5" aria-label="Hold to tilt up">↑</button>
+            <button data-pan="0" data-tilt="-0.5" aria-label="Hold to tilt down">↓</button>
+            <button data-pan="0.5" data-tilt="0" aria-label="Hold to turn right">→</button>
+          </div>
+          <button id="ptzStop">Stop</button>
+        </div>
+        <div class="bar">
+          <select id="ptzPresets" aria-label="Saved views"></select>
+          <button id="ptzGoto">Go to view</button>
+          <button id="ptzDelete">Delete view</button>
+          <input id="ptzName" type="text" maxlength="32" placeholder="Name" aria-label="Name for the current view">
+          <button id="ptzSave">Save current view</button>
+          <button id="ptzRefresh">Reload views</button>
+        </div>
+      </div>
+    </details>
 
     <details class="diagnostics" id="settingsDetails">
       <summary>Settings</summary>
@@ -1147,6 +1209,7 @@
       if (p.status === 'queued') return 'checking…';
       if (p.status === 'dropped') return 'detector busy';
       if (p.status === 'disabled') return '—';
+      if (p.status === 'skipped') return 'left to the camera';
       if (p.status === 'error') return 'error: ' + (p.error || 'unknown');
       if (p.status === 'done') {
         if (!p.detected) {
@@ -1181,6 +1244,15 @@
       const objects = eventDetections(event).filter((d) => d.label !== 'person');
       if (objects.length === 0) return '—';
       return objects.map((d) => `${d.label} ${Math.round((d.confidence || 0) * 100)}%`).join(', ');
+    }
+
+    const signalNames = {
+      motion: 'Movement', person: 'Person', pet: 'Pet', vehicle: 'Vehicle',
+      lineCross: 'Line crossed', intrusion: 'Entered area', tamper: 'Lens covered',
+    };
+
+    function cameraLabels(event) {
+      return (event.native || []).map((item) => signalNames[item.label] || item.label).join(', ');
     }
 
     function eventTime(event) {
@@ -1267,6 +1339,7 @@
       return currentEvents.filter((event) => {
         const p = event.person || {};
         const labels = eventDetections(event).map((d) => d.label);
+        for (const item of event.native || []) labels.push(item.label);
         if (objectFilter === 'none' && (labels.length > 0 || p.status !== 'done')) return false;
         if (objectFilter === 'error' && p.status !== 'error' && p.status !== 'dropped') return false;
         if (['person', 'cat', 'dog'].includes(objectFilter) && !labels.includes(objectFilter)) return false;
@@ -1304,12 +1377,15 @@
           person.textContent = personLabel(event.person);
           const meta = document.createElement('div');
           meta.className = 'muted';
-          meta.textContent = `motion ${((event.score || 0) * 100).toFixed(1)}% · ${inferenceLabel(event.person)}`;
+          meta.textContent = `${event.source === 'onvif' ? 'found by the camera' : `motion ${((event.score || 0) * 100).toFixed(1)}%`} · ${inferenceLabel(event.person)}`;
           const objects = objectsLabel(event);
           const objectLine = document.createElement('div');
           objectLine.className = 'muted';
           objectLine.textContent = `objects: ${objects}`;
-          card.append(time, person, objectLine, meta, eventActionButtons(event));
+          const cameraLine = document.createElement('div');
+          cameraLine.className = 'muted';
+          cameraLine.textContent = `camera: ${cameraLabels(event) || '—'}`;
+          card.append(time, person, objectLine, cameraLine, meta, eventActionButtons(event));
           grid.appendChild(card);
         }
         $('motionEvents').replaceChildren(grid);
@@ -1318,7 +1394,7 @@
       const table = document.createElement('table');
       const head = document.createElement('thead');
       const headRow = document.createElement('tr');
-      for (const label of ['Time', 'Motion', 'Person', 'Objects', 'Inference', 'Snapshot', 'Actions']) {
+      for (const label of ['Time', 'Motion', 'Person', 'Objects', 'Camera says', 'Inference', 'Snapshot', 'Actions']) {
         const th = document.createElement('th');
         th.textContent = label;
         headRow.appendChild(th);
@@ -1330,7 +1406,7 @@
         const timeCell = document.createElement('td');
         timeCell.textContent = eventTime(event);
         const scoreCell = document.createElement('td');
-        scoreCell.textContent = `${((event.score || 0) * 100).toFixed(1)}%`;
+        scoreCell.textContent = event.source === 'onvif' ? 'camera' : `${((event.score || 0) * 100).toFixed(1)}%`;
         const p = event.person || {};
         const personCell = cell(personLabel(p), personClass(p));
         if (p.error) personCell.title = p.error;
@@ -1342,7 +1418,7 @@
         imageCell.appendChild(makeEventImage(event, '120px', true));
         const actionCell = document.createElement('td');
         actionCell.appendChild(eventActionButtons(event));
-        tr.append(timeCell, scoreCell, personCell, objectCell, inferenceCell, imageCell, actionCell);
+        tr.append(timeCell, scoreCell, personCell, objectCell, cell(cameraLabels(event)), inferenceCell, imageCell, actionCell);
         body.appendChild(tr);
       }
       table.append(head, body);
@@ -1394,6 +1470,8 @@
         ['Motion score', `${((event.score || 0) * 100).toFixed(1)}%`],
         ['Person', personLabel(p)],
         ['Objects', objectsLabel(event)],
+        ['Camera says', (event.native || []).map((item) =>
+          `${signalNames[item.label] || item.label} ${new Date(item.firstAt).toLocaleTimeString()}–${new Date(item.lastAt).toLocaleTimeString()}${item.rule ? ` (${item.rule})` : ''}`).join(', ') || '—'],
         ['Detections', eventDetections(event).map((d) => `${d.label} ${(d.confidence * 100).toFixed(0)}%`).join(', ') || '—'],
         ['Top person score', p.topScore ? `${(p.topScore * 100).toFixed(1)}%` : '—'],
         ['Person confidence', p.detected ? `${((p.confidence || 0) * 100).toFixed(1)}%` : '—'],
@@ -1406,6 +1484,7 @@
         ['Image size', event.width && event.height ? `${event.width}x${event.height}` : '—'],
         ['Snapshot size', event.snapshotBytes ? `${(event.snapshotBytes / 1024).toFixed(1)} KB` : 'not stored'],
       ];
+      if (event.viewMoving) rows.push(['View', 'the camera was turning']);
       if (p.error) rows.push(['Error', p.error]);
       for (const [label, value] of rows) {
         const tr = document.createElement('tr');
@@ -1815,6 +1894,9 @@
     let exerciseRequestInFlight = false;
     let exerciseStatusData = null;
     let exerciseTypes = [];
+    let exerciseSessions = [];
+    const shownExerciseSessions = 30;
+    const shownExerciseWeeks = 8;
 
     function renderExerciseInstructions() {
       const selected = exerciseTypes.find((item) => item.name === $('exerciseType').value);
@@ -1842,6 +1924,7 @@
           }));
           if (exerciseTypes.some((item) => item.name === previous)) select.value = previous;
           renderExerciseInstructions();
+          renderExerciseProgress();
         }
       } catch (err) {
         $('exerciseInstructions').textContent = 'Could not load exercise definitions: ' + err.message;
@@ -1898,7 +1981,7 @@
       const lower = el.textContent.toLowerCase();
       if (lower.startsWith('good rep')) el.className = 'ok';
       else if (lower.includes('error')) el.className = 'bad';
-      else if (lower.startsWith('too ') || lower.includes('lost') || lower.includes('low confidence') || lower.includes('posture')) el.className = 'warn';
+      else if (lower.startsWith('too ') || lower.startsWith('not counted') || lower.includes('lost') || lower.includes('low confidence') || lower.includes('posture')) el.className = 'warn';
       else el.className = 'muted';
     }
 
@@ -1919,6 +2002,7 @@
       // Also covers a session that was already running when the page opened.
       if (data.active) showExerciseView();
       renderExerciseScore(data, session);
+      $('exerciseViewHint').textContent = data.viewHint || '';
       if (data.active) {
         const exercise = session.exercise || $('exerciseType').value;
         renderExerciseFeedback(data.feedback || '');
@@ -2023,6 +2107,39 @@
       }
     }
 
+    function weekStart(time) {
+      const day = new Date(time);
+      day.setHours(0, 0, 0, 0);
+      day.setDate(day.getDate() - (day.getDay() + 6) % 7);
+      return day.getTime();
+    }
+
+    // One line per week in which the chosen exercise was done, newest first.
+    function renderExerciseProgress() {
+      const chosen = $('exerciseType').value;
+      const weeks = new Map();
+      for (const session of exerciseSessions.filter((item) => item.exercise === chosen)) {
+        const start = weekStart(session.startTime);
+        const week = weeks.get(start) || { sessions: 0, reps: 0, good: 0, hold: 0, isHold: session.mode === 'hold' };
+        week.sessions += 1;
+        week.reps += session.reps || 0;
+        week.good += session.goodReps || 0;
+        week.hold = Math.max(week.hold, session.longestHoldSeconds || 0);
+        weeks.set(start, week);
+      }
+      if (weeks.size === 0) {
+        $('exerciseProgress').textContent = 'Nothing saved for this exercise yet.';
+        return;
+      }
+      const lines = [...weeks].sort((a, b) => b[0] - a[0]).slice(0, shownExerciseWeeks).map(([start, week]) => {
+        const line = document.createElement('div');
+        const result = week.isHold ? `best hold ${week.hold.toFixed(0)} s` : `${week.reps} reps, ${week.good} good`;
+        line.textContent = `Week of ${new Date(start).toLocaleDateString()}: ${result} · ${week.sessions} session(s)`;
+        return line;
+      });
+      $('exerciseProgress').replaceChildren(...lines);
+    }
+
     async function refreshExerciseHistory() {
       $('exerciseHistoryStatus').textContent = 'Loading…';
       try {
@@ -2030,7 +2147,10 @@
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
         const sessions = data.sessions || [];
-        $('exerciseHistoryStatus').textContent = `${sessions.length} session(s)`;
+        exerciseSessions = sessions;
+        renderExerciseProgress();
+        $('exerciseHistoryStatus').textContent = sessions.length > shownExerciseSessions
+          ? `newest ${shownExerciseSessions} of ${sessions.length} sessions` : `${sessions.length} session(s)`;
         if (sessions.length === 0) {
           $('exerciseHistory').textContent = 'No exercise sessions yet.';
           return;
@@ -2045,7 +2165,7 @@
         }
         head.appendChild(hr);
         const body = document.createElement('tbody');
-        for (const session of sessions) {
+        for (const session of sessions.slice(0, shownExerciseSessions)) {
           const tr = document.createElement('tr');
           const del = document.createElement('button');
           del.textContent = 'Delete';
@@ -2098,7 +2218,10 @@
 
     $('exerciseStart').addEventListener('click', startExercise);
     $('exerciseStop').addEventListener('click', stopExercise);
-    $('exerciseType').addEventListener('change', renderExerciseInstructions);
+    $('exerciseType').addEventListener('change', () => {
+      renderExerciseInstructions();
+      renderExerciseProgress();
+    });
     window.addEventListener('resize', () => {
       if (exerciseActive) drawExerciseSkeleton(exerciseStatusData);
       if (insightsStatus) drawLiveSkeleton(insightsStatus);
@@ -2242,6 +2365,197 @@
     $('settingsSensitivity').addEventListener('change', applySensitivity);
     for (const key of Object.keys(SENSITIVITY.normal)) $(settingsInputs[key]).addEventListener('input', syncSensitivity);
 
+    // --- camera features ---
+    const stateNames = {
+      disabled: 'off', connecting: 'connecting', waiting: 'waiting for the first signal',
+      active: 'receiving', fallback: 'not working, the lab detects',
+    };
+    let signalsBusy = false;
+    let signalsRendered = '';
+
+    async function sendJSON(url, body) {
+      const res = await request(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', 'X-Camera-Lab': '1' },
+        body: JSON.stringify(body),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+      return data;
+    }
+
+    async function saveSignals(change) {
+      signalsBusy = true;
+      try {
+        renderSignals(await sendJSON('/api/camera/signals', change));
+        $('signalsError').textContent = '';
+      } catch (err) {
+        $('signalsError').textContent = 'Not saved: ' + err.message;
+        signalsRendered = ''; // put the controls back
+      } finally {
+        signalsBusy = false;
+      }
+      refreshCamera();
+    }
+
+    function kindToggle(features, feature, field, label) {
+      const td = document.createElement('td');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.checked = feature[field];
+      input.setAttribute('aria-label', `${label}: ${signalNames[feature.kind]}`);
+      input.addEventListener('change', () => {
+        const kinds = features.filter((f) => (f.kind === feature.kind ? input.checked : f[field])).map((f) => f.kind);
+        saveSignals({ [field]: kinds });
+      });
+      td.appendChild(input);
+      return td;
+    }
+
+    function renderSignals(data) {
+      $('signalsState').textContent = stateNames[data.state] || data.state;
+      $('signalsState').className = `pill ${data.state === 'active' ? 'ok' : 'muted'}`;
+      $('signalsReason').textContent = data.reason || '';
+      const text = JSON.stringify(data);
+      if (text === signalsRendered) return; // keeps the focus while nothing changes
+      signalsRendered = text;
+      $('signalsMode').value = data.mode;
+      $('signalsTracking').checked = data.tracking;
+      const sources = { camera: 'Camera', local: 'Lab', unavailable: 'Nobody' };
+      $('signalsBody').replaceChildren(...data.features.map((feature) => {
+        const tr = document.createElement('tr');
+        tr.append(
+          cell(signalNames[feature.kind]),
+          cell(sources[feature.source], feature.source === 'camera' ? 'ok' : ''),
+          cell(feature.reason),
+          cell(feature.active ? 'now' : (feature.lastAt ? new Date(feature.lastAt).toLocaleString() : (feature.state === 'advertised' ? 'offered, not received' : 'never'))),
+          feature.canTrust || feature.trusted ? kindToggle(data.features, feature, 'trusted', 'Trust the camera') : cell(''),
+          feature.canBeLocal ? kindToggle(data.features, feature, 'local', 'Always local') : cell(''),
+        );
+        return tr;
+      }));
+      const agreement = Object.entries(data.agreement || {});
+      $('signalsAgreement').hidden = data.mode !== 'shadow' && agreement.length === 0;
+      $('agreementBody').replaceChildren(...agreement.map(([kind, count]) => {
+        const tr = document.createElement('tr');
+        tr.append(cell(signalNames[kind]), cell(count.both), cell(count.cameraOnly), cell(count.localOnly),
+          cell(count.both ? `${count.delaySeconds.toFixed(1)} s` : ''));
+        return tr;
+      }));
+      const unknown = Object.entries(data.unknown || {});
+      $('signalsUnknown').textContent = unknown.length
+        ? `Signals the lab does not know: ${unknown.map(([name, count]) => `${name} (${count})`).join(', ')}` : '';
+    }
+
+    function renderPTZ(data) {
+      const views = { normal: 'normal view', away: 'away from the normal view', moving: 'moving', unknown: 'view not known' };
+      const parts = [];
+      if (!data.enabled) parts.push('Moving from here is off (PTZ_ENABLED=true in .env turns it on)');
+      if (data.guarded) {
+        parts.push(views[data.view] || data.view);
+        if (data.position) parts.push(`pan ${data.position.pan.toFixed(2)}, tilt ${data.position.tilt.toFixed(2)}`);
+        if (data.lastSent) parts.push(`last command sent: ${data.lastSent}`);
+        if (data.needNormal) parts.push('confirm the normal view, for which masks, zones or posture were set up');
+      }
+      $('ptzState').textContent = parts.join(' · ');
+      $('ptzControls').hidden = !data.enabled;
+      $('ptzConfirm').hidden = !data.guarded;
+      const blocked = data.needNormal;
+      for (const button of document.querySelectorAll('[data-pan], #ptzGoto')) button.disabled = blocked;
+      const presets = data.presets || [];
+      const select = $('ptzPresets');
+      if ([...select.options].map((o) => o.value + o.text).join() !== presets.map((p) => p.token + (p.name || p.token)).join()) {
+        select.replaceChildren(...presets.map((p) => new Option(p.name || p.token, p.token)));
+      }
+      $('ptzGoto').disabled = blocked || presets.length === 0;
+      $('ptzDelete').disabled = presets.length === 0;
+      $('ptzSave').disabled = data.maxPresets > 0 && presets.length >= data.maxPresets;
+      if (data.error) $('ptzError').textContent = data.error;
+    }
+
+    async function ptzCommand(body) {
+      try {
+        const data = await sendJSON('/api/camera/ptz', body);
+        $('ptzError').textContent = '';
+        renderPTZ(data);
+        return true;
+      } catch (err) {
+        $('ptzError').textContent = err.message;
+        return false;
+      }
+    }
+
+    async function refreshCamera() {
+      if (!$('cameraDetails').open || signalsBusy) return;
+      signalsBusy = true;
+      try {
+        const [signals, ptz, metrics] = await Promise.all(['/api/camera/signals', '/api/camera/ptz', '/api/metrics'].map(async (url) => {
+          const res = await request(url);
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+          return data;
+        }));
+        renderSignals(signals);
+        renderPTZ(ptz);
+        const runs = metrics.inferences || {};
+        const names = { event: 'events', presence: 'presence', overlay: 'live boxes', pose: 'pose', hand: 'hand signs' };
+        $('signalsInferences').textContent = Object.entries(names).map(([key, name]) => `${name} ${runs[key] || 0}`).join(' · ')
+          + ` · camera stream open ${formatUptime(metrics.streamSeconds)}`;
+      } catch (err) {
+        $('signalsReason').textContent = 'Status unavailable: ' + err.message;
+      } finally {
+        signalsBusy = false;
+      }
+    }
+
+    // A move ends by itself on the server unless it is repeated while held.
+    let moving = null;
+    async function startMove(button) {
+      if (moving) return;
+      const move = { held: true };
+      moving = move;
+      const command = { action: 'move', pan: Number(button.dataset.pan), tilt: Number(button.dataset.tilt) };
+      while (move.held && await ptzCommand(command)) {
+        await new Promise((resolve) => { setTimeout(resolve, 400); });
+      }
+      // Sent last, so that it cannot overtake a move.
+      const failure = $('ptzError').textContent;
+      await ptzCommand({ action: 'stop' });
+      if (failure) $('ptzError').textContent = failure;
+      moving = null;
+    }
+    function endMove() { if (moving) moving.held = false; }
+    for (const button of document.querySelectorAll('[data-pan]')) {
+      button.addEventListener('pointerdown', (ev) => { button.setPointerCapture(ev.pointerId); startMove(button); });
+      for (const name of ['pointerup', 'pointercancel', 'lostpointercapture', 'keyup', 'blur']) button.addEventListener(name, endMove);
+      button.addEventListener('keydown', (ev) => {
+        if (ev.key !== ' ' && ev.key !== 'Enter') return;
+        ev.preventDefault();
+        startMove(button);
+      });
+    }
+    document.addEventListener('visibilitychange', () => { if (document.hidden) endMove(); });
+    window.addEventListener('blur', endMove);
+
+    $('signalsMode').addEventListener('change', () => saveSignals({ mode: $('signalsMode').value }));
+    $('signalsTracking').addEventListener('change', () => saveSignals({ tracking: $('signalsTracking').checked }));
+    $('ptzStop').addEventListener('click', () => { endMove(); ptzCommand({ action: 'stop' }); });
+    $('ptzConfirm').addEventListener('click', () => {
+      if (confirm('Use the current view as the normal one? Privacy masks, zones and posture must fit this view.')) ptzCommand({ action: 'confirmView' });
+    });
+    $('ptzGoto').addEventListener('click', () => ptzCommand({ action: 'goto', preset: $('ptzPresets').value }));
+    $('ptzDelete').addEventListener('click', () => {
+      if (confirm(`Delete "${$('ptzPresets').selectedOptions[0].text}" from the camera?`)) ptzCommand({ action: 'delete', preset: $('ptzPresets').value });
+    });
+    $('ptzSave').addEventListener('click', async () => {
+      if (await ptzCommand({ action: 'save', name: $('ptzName').value })) $('ptzName').value = '';
+    });
+    $('ptzRefresh').addEventListener('click', () => ptzCommand({ action: 'refresh' }));
+    $('cameraDetails').addEventListener('toggle', async () => {
+      await refreshCamera();
+      if ($('cameraDetails').open && !$('ptzControls').hidden) ptzCommand({ action: 'refresh' });
+    });
+
     // --- boot + polling ---
     loadConfig();
     refreshStack(false);
@@ -2273,6 +2587,7 @@
     }, 1000);
     pollWhileVisible(() => { refreshMotion(); refreshLiveStatus(); }, 2000);
     pollWhileVisible(() => { if (!$('logPanel').hidden) loadLogs(); }, 4000);
+    pollWhileVisible(refreshCamera, 3000);
     pollWhileVisible(() => refreshStack(false), 10000);
     pollWhileVisible(refreshMetrics, 15000);
 

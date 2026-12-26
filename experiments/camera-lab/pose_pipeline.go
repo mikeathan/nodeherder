@@ -73,6 +73,7 @@ type poseGateway struct {
 	activity    *sceneActivity
 	client      *http.Client
 	detectorURL string
+	stats       *inferenceStats
 
 	mu      sync.Mutex
 	subs    map[chan poseSample]poseDemand
@@ -259,6 +260,7 @@ func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) 
 		}
 		frame := latest
 		latest = nil
+		g.stats.add(inferencePose)
 		response, err := requestPose(ctx, g.client, g.detectorURL, frame)
 		if ctx.Err() != nil {
 			return

@@ -54,3 +54,16 @@ func TestLivePublishHonorsIntervals(t *testing.T) {
 		t.Fatal("subscribers must not share the stream's reused buffer")
 	}
 }
+
+func TestOpenTimeCountsOpenAndClosedStreams(t *testing.T) {
+	manager := newLiveManager(Config{CameraHost: "127.0.0.1", RTSPPort: 1})
+	_, release := manager.subscribe("/x", time.Second)
+	if got := manager.openTime(time.Now().Add(time.Minute)); got < time.Minute {
+		t.Fatalf("open stream not counted: %s", got)
+	}
+	release()
+	closed := manager.openTime(time.Now())
+	if closed <= 0 || manager.openTime(time.Now().Add(time.Hour)) != closed {
+		t.Fatalf("closed stream still counts: %s", closed)
+	}
+}

@@ -20,6 +20,9 @@ person detector.
 - **Motion events**: event-gated detector sampling `/stream8` (default 1 fps),
   comparing downscaled grayscale grids, persisting bounded event metadata + snapshots
   under `data/` with retention/quota, and reporting CPU/RSS stats.
+- **Camera features** (off by default): receives the camera's own motion, person, pet and
+  other signals over ONVIF, compares them with the lab's, or uses them instead. Turns the
+  camera and saves views. See [Using the camera's own features](#using-the-cameras-own-features).
 - **Object/person detection**: on a motion event, the lab app POSTs that frame to the
   local ONNX Runtime + YOLOX-Nano sidecar (CPU only, Apache-2.0, COCO-80 classes).
   `DETECTOR_CLASSES` defaults to `person,cat,dog` and is editable in Settings; events
@@ -109,11 +112,16 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
 - **Exercise**: on-demand sessions with MediaPipe
   Pose Landmarker Lite over MJPEG frames, skeleton overlay, live angle/confidence/
   inference/rep status, feedback (`Good rep!`, `Too shallow`, `Too fast — rep not
-  counted`, pose/confidence guidance), and persisted session summaries (reps, good
+  counted`, `Not counted — use the full range`, pose/confidence guidance), and persisted session summaries (reps, good
   reps, duration, min/max angle, confidence, inference, per-rep quality) under
   `data/exercises/`. Pose angles are median-filtered, tracking gaps restart the filter, and
   the more visible side is used when one side is occluded; reps shorter than 600 ms
-  are rejected. Good-rep depth thresholds are per-exercise lab defaults (`goodPeak`
+  are rejected. A rep is timed from leaving the start position until back in it (before
+  2026-12-24 only from the lowest point, so older durations are shorter).
+  **Stand sideways for squats, lunges and deadlifts**: angles are measured in the flat
+  picture, which hides the depth from the front. The page says when to turn.
+  Sessions are kept for up to a year, at most 1000, independent of events, with a summary
+  per week. Good-rep depth thresholds are per-exercise lab defaults (`goodPeak`
   in `/api/exercise/types`); torso-lean form checks flag `sloppy` reps with the
   affected flag. Not clinical form scoring.
   Supported movement families:
@@ -216,6 +224,7 @@ variables take precedence.
 | `EXERCISE_FPS` | `8` | Pose sampling rate during an exercise session (1–10) |
 | `INSIGHT_FPS` | `6` | Pose rate for gestures while the person moves (1–10); posture/rest alone use at most 2 fps |
 | `EXERCISE_MAX_SECONDS` | `600` | Maximum exercise session duration |
+| `EXERCISE_RETENTION_DAYS` | `365` | How long session summaries are kept, at most 1000; `0` keeps them until that limit |
 | `INSIGHT_PRESENCE_ENABLED` | `false` | Enable presence insight on stack start (also editable in UI) |
 | `INSIGHT_POSTURE_ENABLED` | `false` | Enable posture/ergonomics insight on stack start |
 | `INSIGHT_GESTURE_ENABLED` | `false` | Enable coarse gesture insight on stack start |
@@ -244,10 +253,53 @@ variables take precedence.
 | `EVENT_CLEANUP_INTERVAL_MIN` | `10` | Periodic retention/quota sweep interval |
 | `STOP_STACK_ON_EXIT` | `true` | Stop Docker stack on graceful app shutdown |
 | `LAB_SETTINGS_FILE` | `settings.json` | Persisted UI settings/zones file (gitignored) |
+| `ONVIF_EVENT_SOURCE` | `pixel` | Camera signals at first start: `pixel` (off), `shadow` (compare) or `onvif` (use). A choice on the page outranks it |
+| `ONVIF_CALLBACK_ADDR` | automatic | Local `IP:port` where the camera delivers signals; all interfaces is refused |
+| `CAMERA_SIGNALS_FILE` | `camera-signals.json` | Signals received, trusted and set to local (gitignored) |
+| `PTZ_ENABLED` | `false` | Allow turning the camera from the page |
+| `CAMERA_VIEW_FILE` | `camera-view.json` | Position of the normal view (gitignored) |
 | `TLS_CERT_FILE` / `TLS_KEY_FILE` | unset | Serve lab UI over HTTPS when both set |
 | `MOTION_BURST_FRAMES` | `3` | Frames per event sent for person detection (1–5; stops early once found) |
 | `MOTION_BURST_WINDOW_MS` | `3500` | Follow-up window for burst frames |
 | `MOTION_WINDOW_FRAMES` | `4` | Also compare against a frame ~N samples old to catch slow motion |
+
+### Using the camera's own features
+
+Open **Camera features** on the page. Switch the detections on in the Tapo app first; phone
+notifications can stay off.
+
+1. **Compare** for a few days. Nothing changes; the table counts what both, only the camera
+   or only the lab saw.
+2. **Use**: the camera starts events. The lab opens the picture stream for events and one
+   short check every 30 s (presence, live view and pose still keep it open while they are on).
+3. **Trust the camera** per label, once the comparison looks good. The lab then skips its own
+   check for that label. Such an event has no box, and does not say whether a cat or dog was
+   there too.
+
+The table shows who does each job and why. It depends only on what the camera has really
+sent, so another camera is learned from zero. What a camera lacks, the lab does. If signals
+stop, or the camera misses three visible movements within 30 minutes, the lab detects locally
+again and retries later.
+
+- Silence is never read as "nobody there": a person sitting still may produce no signal.
+- The camera does not know the lab's privacy masks. To ignore an area, also set an activity
+  zone in the Tapo app.
+- The signal listener is a separate port, open only in Compare and Use. It accepts requests
+  from the camera's address with a random token, and nothing else. The traffic is not
+  encrypted, so someone on your network could forge signals. They can create or hide lab
+  events, but they do not operate any device.
+
+**Moving the camera** needs `PTZ_ENABLED=true`. Hold an arrow to turn; it stops on release, or by itself
+within 2 s when the page is gone. Masks, zones and posture belong to one view, so
+confirm **This is the normal view** first. In any other view, and until the camera reports
+its position, the lab stores no pictures while masks are set, names no zones and does not
+compare posture. The live picture is never masked. If the camera follows people by itself, tick that
+box; the lab then checks the position every 2 s, and a picture taken in between may still show
+the new view.
+
+This code has only run against a simulated camera so far; the open checks are in
+[LIVE_TESTS.md](LIVE_TESTS.md). The signal format, renewal and
+unsubscribing were tried by hand on the C250; turning the camera was not.
 
 ### How the login is protected
 
@@ -306,9 +358,8 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
   For always-on deployments, lowering `INSIGHT_FPS` (e.g. to 4) cuts active CPU
   further. Dashboard metrics poll every 15 s while the page is visible.
 - Runtime settings/zones persist in `settings.json` (`0600`, gitignored).
-- ONVIF Events are probe-reported only; native ONVIF event subscription is not wired yet
-  (Tapo C250 topic support is unverified). Manual **Capture event** is available for
-  testing; schema has `source` to distinguish `motion`/`manual` and future `onvif`.
+- Camera signals are off by default. When on, they arrive on their own listener; see
+  [Using the camera's own features](#using-the-cameras-own-features).
 
 ## Camera findings (Tapo C250, firmware 1.2.3 Build 260518 Rel.23495n)
 

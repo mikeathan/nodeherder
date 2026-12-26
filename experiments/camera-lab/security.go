@@ -13,6 +13,7 @@ import (
 	"html"
 	"net/http"
 	"net/url"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -65,6 +66,15 @@ func registerSecrets(user, password string) {
 	sort.Slice(secretStore.values, func(i, j int) bool {
 		return len(secretStore.values[i]) > len(secretStore.values[j])
 	})
+}
+
+// registerSecretValue adds one secret that is not a login.
+func registerSecretValue(value string) {
+	secretStore.Lock()
+	defer secretStore.Unlock()
+	if value != "" && !slices.Contains(secretStore.values, value) {
+		secretStore.values = append(secretStore.values, value)
+	}
 }
 
 func redactSecrets(value string) string {

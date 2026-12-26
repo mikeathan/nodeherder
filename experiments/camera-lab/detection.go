@@ -21,6 +21,7 @@ const sharedDetectionMaxAge = 900 * time.Millisecond
 // live boxes) reuse one inference instead of each running the model.
 type sharedDetector struct {
 	client *http.Client
+	stats  *inferenceStats
 
 	callMu    sync.Mutex // serializes inference so concurrent callers share it
 	mu        sync.Mutex
@@ -31,12 +32,13 @@ type sharedDetector struct {
 }
 
 func newSharedDetector() *sharedDetector {
-	return &sharedDetector{client: &http.Client{Timeout: 8 * time.Second}}
+	return &sharedDetector{client: &http.Client{Timeout: 8 * time.Second}, stats: newInferenceStats()}
 }
 
 // Detect returns detections at or above threshold for the classes, reusing a
-// recent inference when it covers the request.
-func (s *sharedDetector) Detect(ctx context.Context, baseURL string, image []byte, threshold float64, classes, alsoWanted []string) personResult {
+// recent inference when it covers the request. A new inference is counted for
+// consumer.
+func (s *sharedDetector) Detect(ctx context.Context, consumer, baseURL string, image []byte, threshold float64, classes, alsoWanted []string) personResult {
 	s.callMu.Lock()
 	defer s.callMu.Unlock()
 	if result, ok := s.recent(time.Now(), threshold, classes); ok {
@@ -48,6 +50,7 @@ func (s *sharedDetector) Detect(ctx context.Context, baseURL string, image []byt
 			requested = append(requested, class)
 		}
 	}
+	s.stats.add(consumer)
 	result := callPersonDetectorRequest(ctx, s.client, baseURL, image, nil, threshold, requested)
 	s.Store(time.Now(), result, threshold, requested)
 	return filterDetections(result, threshold, classes)

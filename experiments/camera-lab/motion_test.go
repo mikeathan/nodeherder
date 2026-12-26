@@ -228,3 +228,91 @@ func TestDetectorErrorClearsAfterSuccess(t *testing.T) {
 		t.Fatalf("got %+v", status)
 	}
 }
+
+func TestStreamIsOpenOnlyWhenNeeded(t *testing.T) {
+	now := time.Now()
+	detector := newTestMotionDetector(Config{CameraHost: "127.0.0.1", RTSPPort: 1, MotionStreamPath: "/x"})
+	loop := &motionLoop{detector: detector, cfg: detector.cfg, sampler: newMotionSampler(detector, detector.cfg)}
+	defer loop.closeStream()
+	loop.tick(now)
+	if loop.frames == nil {
+		t.Fatal("local detection needs the stream")
+	}
+	detector.signals = connectedSignals(modeONVIF, now)
+	loop.tick(now)
+	if loop.frames == nil {
+		t.Fatal("the first delivery check needs a picture")
+	}
+	loop.frame(sceneJPEG(t, -1), now)
+	now = now.Add(time.Second)
+	loop.tick(now)
+	if loop.frames != nil {
+		t.Fatal("the stream stayed open while the camera watches")
+	}
+	quietLater := now.Add(nativeActivityValid - time.Second)
+	if detector.activity.Observe(now.Add(-time.Minute), true, 0); !detector.activity.Quiet(now, 0) {
+		loop.tick(now)
+	}
+	if !detector.activity.Quiet(quietLater, time.Second) || detector.activity.Quiet(now.Add(time.Minute), time.Second) {
+		t.Fatal("quiet must be reported while the camera watches, and end with it")
+	}
+	report(detector.signals, now, signalMotion)
+	loop.tick(now)
+	if loop.frames == nil {
+		t.Fatal("an event needs pictures")
+	}
+}
+
+func TestSilentCameraIsNoticedByComparingPictures(t *testing.T) {
+	now := time.Now()
+	detector := newTestMotionDetector(Config{CameraHost: "127.0.0.1", RTSPPort: 1, MotionStreamPath: "/x"})
+	detector.signals = connectedSignals(modeONVIF, now)
+	loop := &motionLoop{detector: detector, cfg: detector.cfg, sampler: newMotionSampler(detector, detector.cfg)}
+	defer loop.closeStream()
+	look := func(subjectX int, reported bool) {
+		t.Helper()
+		now = now.Add(deliveryCheckInterval)
+		if reported {
+			report(detector.signals, now.Add(-10*time.Second), signalMotion)
+		}
+		loop.sampler.resetBaseline()
+		loop.frame(sceneJPEG(t, subjectX), now)
+	}
+	look(20, false)
+	look(200, true)
+	look(20, true)
+	if misses := detector.signals.Status(now).Misses; misses != 0 {
+		t.Fatalf("%d misses although the camera reported", misses)
+	}
+	look(200, false)
+	look(200, false)
+	if misses := detector.signals.Status(now).Misses; misses != 1 {
+		t.Fatalf("got %d misses, want 1", misses)
+	}
+	look(20, false)
+	look(200, false)
+	if detector.signals.FindsMotion(now) {
+		t.Fatal("a silent camera is still relied on")
+	}
+}
+
+func TestWithheldPictureIsNotStoredByALaterDetection(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_, _ = w.Write([]byte(`{"imageWidth":320,"imageHeight":180,"detected":true,"confidence":0.9,"detections":[{"label":"person","confidence":0.9,"bbox":[1,1,50,90]}],"boxes":[{"confidence":0.9,"bbox":[1,1,50,90]}]}`))
+	}))
+	defer server.Close()
+	for _, withheld := range []bool{false, true} {
+		detector := newTestMotionDetector(Config{DetectorURL: server.URL, StoreEventSnapshots: true})
+		id, _ := detector.recordEvent(nil, 0.1, time.Now(), 320, 180)
+		if withheld {
+			detector.withholdPicture(id)
+		}
+		detector.runPersonDetection(id, sceneJPEG(t, 20), nil, false)
+		if !detector.eventDetected(id) {
+			t.Fatal("the fake person was not found")
+		}
+		if _, stored := detector.Snapshot(id); stored == withheld {
+			t.Errorf("withheld=%v stored=%v", withheld, stored)
+		}
+	}
+}

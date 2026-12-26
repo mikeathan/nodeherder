@@ -278,6 +278,10 @@ func (a *App) handleInsightsCalibrate(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "position must be sitting or standing"})
 		return
 	}
+	if !a.view.IsNormal(time.Now()) {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "turn the camera to its normal view first"})
+		return
+	}
 	err := a.insights.startCalibration(position, func(baseline postureBaseline, wanted func() bool) error {
 		now := time.Now().UTC()
 		baseline.CalibratedAt = &now
