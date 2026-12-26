@@ -6,9 +6,9 @@ import { RouteName } from '@/types/router';
  * devices" does not silently pin the Rooms lens, and the table layout keeps its own value so a
  * legacy Device list default stays a table. Legacy route-name values migrate once.
  */
-export type DefaultView = 'home' | 'devices' | 'devices-table' | 'attention' | 'panel';
+export type DefaultView = 'home' | 'devices' | 'devices-table' | 'attention' | 'power' | 'panel';
 
-const VIEWS: readonly DefaultView[] = ['home', 'devices', 'devices-table', 'attention', 'panel'];
+const VIEWS: readonly DefaultView[] = ['home', 'devices', 'devices-table', 'attention', 'power', 'panel'];
 
 /** Route names stored by earlier versions. Unknown values are not treated as a preference. */
 const LEGACY_VIEWS: Readonly<Record<string, DefaultView>> = {
@@ -52,6 +52,8 @@ export function defaultViewTarget(value: unknown): RouteLocationRaw {
       return { name: RouteName.GroupDashboard, query: { lens: 'devices', layout: 'table' } };
     case 'attention':
       return { name: RouteName.GroupDashboard, query: { lens: 'attention' } };
+    case 'power':
+      return { name: RouteName.GroupDashboard, query: { lens: 'power' } };
     default:
       return { name: RouteName.GroupDashboard };
   }
@@ -64,6 +66,7 @@ export function viewForRoute(name: unknown, query: LocationQuery): DefaultView |
   const lens = query.lens;
   if (lens === 'devices') return query.layout === 'table' ? 'devices-table' : 'devices';
   if (lens === 'attention') return 'attention';
+  if (lens === 'power') return 'power';
   return 'home';
 }
 

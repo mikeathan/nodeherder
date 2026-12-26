@@ -1,6 +1,6 @@
 # Plan: Frontend and UI
 
-Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-06 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEUI-08 by [spec 117](../../specs/117-automation-operations-and-accessibility/spec.md), and FEUI-10 global search by [spec 136](../../specs/136-global-search-command-palette/spec.md) (local checks; maintainer review pending); FEUI-10 system health by [spec 082](../../specs/082-system-health/spec.md); bulk device actions remain open | Updated: 2026-12-20
+Status: Draft; FEUI-01 implemented by [spec 075](../../specs/075-security-backend-hardening/spec.md); FEUI-04 implemented with [spec 081](../../specs/081-ci-supply-chain-and-coverage/spec.md); FEUI-06 by [spec 110](../../specs/110-panel-kiosk/spec.md) (local checks; maintainer review pending); FEUI-07 by [spec 092](../../specs/092-hub-settings-and-perf-hygiene/spec.md); FEUI-08 by [spec 117](../../specs/117-automation-operations-and-accessibility/spec.md), and FEUI-10 global search by [spec 136](../../specs/136-global-search-command-palette/spec.md) (local checks; maintainer review pending); FEUI-10 system health by [spec 082](../../specs/082-system-health/spec.md); bulk device actions remain open; follow-up review 2026-12-26 added FEUI-11…19 (planning only) | Updated: 2026-12-26
 Source: codebase review of 2026-12-03 ([index](README.md)) | Area: Frontend/UI (FEUI)
 Constitutions: parent v1.0.0 (proposed); backend v1.0.0, frontend v1.0.0 (proposed)
 
@@ -91,6 +91,88 @@ decision before any migration; no migration is planned here.
 command palette (global search implemented locally by [spec 136](../../specs/136-global-search-command-palette/spec.md),
 including integrations; bulk actions remain open); bulk enable/disable/assign-area in the Devices lens.
 Each is its own spec with FE-04 keyboard/viewport verification.
+
+### Follow-up review (2026-12-26)
+
+Read-only review of the current v3.27.1 tree after specs 121–148. The original
+programme workstreams above are unchanged; these candidates are new workstreams.
+Each behaviour-changing candidate still needs its own spec/plan/tasks (NH-01).
+
+| ID | Workstream | Sev | Effort | Depends |
+| --- | --- | --- | --- | --- |
+| FEUI-10 (open) | Bulk device actions in the Devices lens (existing workstream; still absent) | M | M–L | — |
+| FEUI-11 | Cross-signal "Needs a look" verdict and ranked list | M | M | spec 115/117/134/082 |
+| FEUI-12 | Actionable failed-automation notifications | M | S | FEUI-11 |
+| FEUI-13 | Automation search across flows and status filters | M | S | — |
+| FEUI-14 | Related automations on the device page | M | M | FEUI-13, FEAT-13 |
+| FEUI-15 | Unified Add device onboarding (Zigbee + ESPHome) | M | M | — |
+| FEUI-16 | Configurable Panel night window | L | S | — |
+| FEUI-17 | Per-area health summary on Home | L | S | FEUI-11 |
+| FEUI-18 | Command palette actions | M | M | — |
+| FEUI-19 | Assistant stop/cancel and conversation search | L | S | — |
+
+**Evidence (verified 2026-12-26).**
+
+- **FEUI-10:** `components/home/DevicesLens.vue` has search/filter/sort/layout but no
+  selection; `components/device/DeviceActions.vue` is per-row. Device settings already
+  support `disabled` and `metricsEnabled` (`DeviceConfigurationSettings.vue`). A bulk
+  flow needs count-aware confirmation, clear partial-failure feedback and no queued
+  commands while offline.
+- **FEUI-11:** `domain/overview.ts` ranks device issues only; `components/home/HomeAttention.vue`
+  can show "Everything looks fine" while `components/overview/NotificationDigest.vue`
+  contains a failed automation or `ConnectionsPage.vue` shows an integration needing
+  attention; system health is only in `SystemHealthIndicator`/Settings. Unify the
+  verdict/list by reading existing summaries (automation run failures already in the
+  inventory/run-history summary, integration attention from the loaded board,
+  `hub/systemHealth`) without adding polling, and keep device ranking primary.
+- **FEUI-12:** `store/modules/ws/index.ts` creates the failed-run inbox item but points
+  its action at the generic `RouteName.Viewer` list; a failed automation should open
+  that automation's editor/history with a fallback when the recipe no longer exists.
+- **FEUI-13:** `components/automations/AutomationList.vue` searches only
+  `friendlyname` and `description`; add matching over rendered WHEN/THEN device and
+  trigger names plus status filters (unready, failed history, enabled/disabled) while
+  preserving the existing `?view=` contract and URL state.
+- **FEUI-14:** `components/device/DevicePage.vue` tabs are Controls/Presence/History/
+  Settings/About (`domain/devices/page.ts`); `DeviceActions.vue` only has bridge
+  actions. Show the device's automation and last run (today one automation per device
+  ID; FEAT-13 makes this a list) with Edit/Create links and empty state.
+- **FEUI-15:** Zigbee `Permit join` lives in `NavSidebar.vue` footer and the banner;
+  ESPHome add lives under Settings → Devices → ESPHome devices
+  (`ESPHomeDevicesSection.vue`); `DevicesLens.vue` empty state only mentions pairing
+  and has no CTA. Add a unified additive entry point/empty-state flow covering both
+  existing paths and discovery status; keep the decluttered devices toolbar (spec 144).
+- **FEUI-16:** `components/panel/PanelMode.vue` hard-codes night start/end at 22:30 and
+  06:30 while ambient-light night triggering and night essentials are configurable
+  (`PanelEssentialsDialog.vue`, `usePanelAmbient.ts`, `usePanelKiosk.ts`). Expose the
+  night window with the current values as defaults in Panel settings.
+- **FEUI-17:** `components/home/AreaCard.vue` renders only the title, tiles and edit
+  actions; it has no per-area problem summary. Derive a compact count/label from the
+  devices actually shown in that area (cards/placements, not unplaced group devices)
+  and link to the filtered devices lens; status must not depend on colour alone.
+- **FEUI-18:** The header button is labelled "Command palette" but
+  `domain/global-search.ts`/`composables/useGlobalSearch.ts` only return navigation
+  candidates for devices, automations, integrations and settings. Add an Actions group
+  for safe existing operations (open Panel, start/stop Permit join with confirmation,
+  create automation, run an eligible automation, open settings sections) with existing
+  permissions/confirmations, truthful command feedback and no queued actions offline.
+- **FEUI-19:** `composables/useAssistant.ts` has request cancellation plumbing but the
+  composer is disabled while loading with no stop control; `HistoryList.vue` has no
+  search/rename. Add stop/cancel for an in-flight request (verify backend cancellation
+  semantics) and local conversation filtering; renaming needs its own conversation
+  metadata API decision and is out of immediate scope.
+
+**Follow-up design checks.** These are candidate directions, not approved specs.
+FEUI-11/12/14/18 only read existing hub/automation/run-history state and must not widen
+automation execution or device commands (NH-02/spec 068); FEUI-15 reuses existing
+pairing/ESPHome endpoints and must show failure/retry states; FEUI-16 stays a
+browser-local Panel preference; FEUI-17 reads existing device presentation truth;
+FEUI-18 actions must not queue when disconnected and must explain/confirm scope
+(FE-03/FE-04); FEUI-19 cancellation must not claim server rollback unless the backend
+supports it. Every picked-up item needs its own FE-04 desktop/mobile keyboard/axe
+checks and NH-05 traceability before implementation; no implementation or approval is
+recorded here. `FEAT-12` (Power consumption overview) is the selected follow-up and is
+recorded in [plan 09](09-features.md#follow-up-review-2026-12-26) /
+[spec 149](../../specs/149-power-consumption-overview/spec.md).
 
 ## Constitution check
 

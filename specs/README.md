@@ -154,6 +154,7 @@ Generated from 144 spec directories on 2026-12-23.
 | 145 | [Grouped settings navigation with section tabs](145-grouped-settings-navigation/spec.md) | Implemented (local checks; maintainer review pending) |
 | 146 | [Clear stack-start prerequisite preflight](146-stack-prerequisite-preflight/spec.md) | Implemented (local checks; maintainer review pending) |
 | 147 | [Camera lab ONVIF events and PTZ support](147-camera-lab-onvif-events/spec.md) | Implemented in the lab, fake-camera tests only; live checks pending |
+| 149 | [Power consumption overview](149-power-consumption-overview/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

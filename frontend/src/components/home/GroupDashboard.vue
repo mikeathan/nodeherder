@@ -28,14 +28,16 @@
   import HomeStandaloneCard from './HomeStandaloneCard.vue';
   import HomeAttention from './HomeAttention.vue';
   import DevicesLens from './DevicesLens.vue';
+  import PowerLens from './PowerLens.vue';
   import DeviceGroupsDialog from '@/components/groups/DeviceGroupsDialog.vue';
 
-  type HomeLens = 'rooms' | 'devices' | 'attention';
+  type HomeLens = 'rooms' | 'devices' | 'attention' | 'power';
 
   const LENSES: readonly { id: HomeLens; label: string; icon: IconName }[] = [
     { id: 'rooms', label: 'Rooms', icon: 'home' },
     { id: 'devices', label: 'All devices', icon: 'devices' },
     { id: 'attention', label: 'Needs a look', icon: 'warn' },
+    { id: 'power', label: 'Power', icon: 'power' },
   ];
 
   const route = useRoute();
@@ -66,7 +68,7 @@
   /** Reads the Home view from the URL; unknown values fall back to Rooms. */
   const lens = computed<HomeLens>(() => {
     const value = route.query.lens;
-    return value === 'devices' || value === 'attention' ? value : 'rooms';
+    return value === 'devices' || value === 'attention' || value === 'power' ? value : 'rooms';
   });
   const fileInput = ref<HTMLInputElement | null>(null);
   const dragging = ref(false);
@@ -83,6 +85,7 @@
   const feedback = computed(() => error.value ?? files.error.value);
   const subtitle = computed(() => {
     if (lens.value === 'devices') return `${devices.value.length} devices`;
+    if (lens.value === 'power') return 'Live electricity and recorded consumption';
     if (lens.value === 'attention') {
       return issues.value.length ? `${issues.value.length} open · ranked by consequence` : `Everything looks fine · ${snapshot.value}`;
     }
@@ -282,6 +285,11 @@
       role="tabpanel"
       aria-labelledby="home-lens-devices"
       @manage-groups="groupsOpen = true" />
+    <PowerLens
+      v-else-if="lens === 'power'"
+      id="home-power-panel"
+      role="tabpanel"
+      aria-labelledby="home-lens-power" />
     <HomeAttention
       v-else
       id="home-attention-panel"
