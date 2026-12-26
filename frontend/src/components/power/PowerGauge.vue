@@ -9,6 +9,7 @@
   import { formatQuantity } from '@/utils/units';
 
   const props = defineProps<{ summary: LiveQuantitySummary }>();
+  const MAX_VISIBLE_SOURCES = 3;
   const R = 70;
   const CIRCUMFERENCE = 2 * Math.PI * R;
   const ARC = CIRCUMFERENCE * 0.75;
@@ -27,10 +28,30 @@
     if (reporting === 0) return `No live readings · 0 of ${total} reporting`;
     return `${reporting} of ${total} included sensor${total === 1 ? '' : 's'} reporting`;
   });
-  const ariaLabel = computed(
-    () =>
-      `${props.summary.label} ${props.summary.aggregateLabel.toLowerCase()}: ${valueText.value}. ${coverageText.value}. Scale ${minText.value} to ${maxText.value}.`
+  const reportingSources = computed(() =>
+    props.summary.sources.filter((source) => source.live).map((source) => source.label)
   );
+  const nonReportingSources = computed(() =>
+    props.summary.sources.filter((source) => !source.live).map((source) => source.label)
+  );
+  function sourceSummary(labels: readonly string[]) {
+    const visible = labels.slice(0, MAX_VISIBLE_SOURCES);
+    const hidden = labels.length - visible.length;
+    const joined = visible.join(', ');
+    return hidden > 0 ? `${joined} +${hidden} more in Sensors below` : joined;
+  }
+  const reportingSummary = computed(() => sourceSummary(reportingSources.value));
+  const nonReportingSummary = computed(() => sourceSummary(nonReportingSources.value));
+  const sourceText = computed(() => {
+    const parts: string[] = [];
+    if (reportingSources.value.length) parts.push(`Reporting: ${reportingSources.value.join(', ')}`);
+    if (nonReportingSources.value.length) parts.push(`Not reporting: ${nonReportingSources.value.join(', ')}`);
+    return parts.join('. ');
+  });
+  const ariaLabel = computed(() => {
+    const sources = sourceText.value ? ` ${sourceText.value}.` : '';
+    return `${props.summary.label} ${props.summary.aggregateLabel.toLowerCase()}: ${valueText.value}. ${coverageText.value}.${sources} Scale ${minText.value} to ${maxText.value}.`;
+  });
 </script>
 
 <template>
@@ -47,6 +68,12 @@
     </div>
     <figcaption>
       <span>{{ coverageText }}</span>
+      <span v-if="reportingSources.length" class="nh-power-gauge-sources">
+        Reporting: {{ reportingSummary }}
+      </span>
+      <span v-if="nonReportingSources.length" class="nh-power-gauge-sources">
+        Not reporting: {{ nonReportingSummary }}
+      </span>
       <small>Scale {{ minText }}–{{ maxText }}</small>
     </figcaption>
   </figure>
@@ -116,10 +143,16 @@
     flex-direction: column;
     align-items: center;
     gap: 0.12rem;
+    width: 100%;
+    min-width: 0;
     text-align: center;
     font-size: 0.72rem;
     color: var(--nh-text-muted);
     line-height: 1.3;
+  }
+  .nh-power-gauge-sources {
+    max-width: 100%;
+    overflow-wrap: anywhere;
   }
   figcaption small {
     font-size: 0.66rem;

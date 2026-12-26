@@ -159,9 +159,14 @@
     () => overview.sensors.value.filter((sensor) => overview.excludedKeys.value.has(sensor.key)).length
   );
   const allExcluded = computed(() => overview.sensors.value.length > 0 && includedCount.value === 0);
-  const includedCounterCount = computed(() => overview.includedSensors.value.filter((sensor) => sensor.role === 'counter').length);
+  const includedCounterSensors = computed(() =>
+    overview.includedSensors.value.filter((sensor) => sensor.role === 'counter')
+  );
+  const includedCounterCount = computed(() => includedCounterSensors.value.length);
   const energy = computed(() => overview.energy.value);
-  const energyValue = computed(() => formatQuantity(energy.value.totalKwh, 'energy'));
+  const energyValue = computed(() =>
+    energy.value.pendingCount > 0 ? '—' : formatQuantity(energy.value.totalKwh, 'energy')
+  );
   const energyStatus = computed(() => {
     const current = energy.value;
     if (current.totalCount === 0) return 'Include cumulative energy counters below to calculate period consumption.';
@@ -192,6 +197,16 @@
   function readingClass(state: SensorReading['state']) {
     return `is-${state}`;
   }
+  function sensorHistoryRoute(sensor: PowerSensor) {
+    return {
+      name: RouteName.DevicePage,
+      params: { id: sensor.deviceId },
+      query: { tab: 'history', expose: sensor.exposeName },
+    };
+  }
+  function sensorHistoryAriaLabel(sensor: PowerSensor) {
+    return `View ${sensor.label} history for ${sensor.deviceName}`;
+  }
   function describePeriod(row: SensorRow) {
     if (!row.included) return 'Excluded from totals and charts';
     if (row.error) return row.error;
@@ -203,28 +218,10 @@
 
 <template>
   <section class="nh-power" aria-label="Power overview">
-    <div class="nh-power-toolbar">
-      <label class="nh-power-field" for="power-period">
-        <span>Period</span>
-        <UiSelect
-          id="power-period"
-          :model-value="preset"
-          :options="periodOptions"
-          label="Period"
-          @update:model-value="setPreset" />
-      </label>
-      <UiButton icon="refresh" :disabled="!isConnected" @click="refresh">Refresh</UiButton>
-    </div>
-    <p class="nh-power-zone">{{ zoneLabel }}<template v-if="rangeLabel"> · {{ rangeLabel }}</template></p>
-    <div v-if="preset === 'custom'" class="nh-power-custom-range">
-      <label for="power-from">From<input id="power-from" v-model="customFrom" class="nh-input" type="datetime-local" step="0.001" /></label>
-      <label for="power-to">To<input id="power-to" v-model="customTo" class="nh-input" type="datetime-local" step="0.001" /></label>
-    </div>
     <p v-if="!isConnected" class="nh-alert is-warn" role="status">
       <UiIcon name="offline" />
       <span>Offline — showing the last hub snapshot. Live readings may be last known and history refresh resumes when connected.</span>
     </p>
-    <p v-if="rangeMessage" class="nh-alert is-warn" role="status">{{ rangeMessage }}</p>
 
     <UiEmpty
       v-if="!overview.sensors.value.length"
@@ -245,97 +242,132 @@
       <section v-if="overview.gauges.value.length" class="nh-power-section" aria-labelledby="power-live-heading">
         <header class="nh-power-section-head">
           <h2 id="power-live-heading">Live electricity</h2>
-          <p>Totals sum fresh online readings; voltage, frequency and power factor show averages. Stale, offline or missing sensors are excluded from the live value.</p>
+          <p>Totals sum fresh online readings; voltage, frequency and power factor show averages. Stale, offline or missing sensors are excluded from the live value. These readings are current and are not filtered by the recorded period below.</p>
         </header>
         <div class="nh-power-gauges">
           <PowerGauge v-for="summary in overview.gauges.value" :key="summary.quantity" :summary="summary" />
         </div>
       </section>
 
-      <template v-if="range">
-        <UiCard title="Energy consumption" icon="power" :heading-level="2">
-          <template #tools>
-            <UiChip v-if="energy.partial" tone="warn" icon="warn">Partial coverage</UiChip>
-          </template>
-          <div class="nh-power-total">
-            <span class="nh-power-total-label">Observed consumption</span>
-            <strong class="nh-power-total-value">{{ energyValue }}</strong>
-            <p class="nh-power-total-note" role="status">{{ energyStatus }}</p>
-          </div>
-          <p v-if="!includedCounterCount" class="nh-muted nh-power-note">
-            Cumulative counters (for example energy or total_energy in kWh/Wh) are summed here. Period readings such as
-            energy_today or energy_month are listed below but never added to totals.
-          </p>
-        </UiCard>
-
-        <div class="nh-power-charts">
-          <UiCard title="Consumption over period" icon="chart" :heading-level="2">
-            <p v-if="!includedCounterCount" class="nh-muted">
-              Include cumulative energy counters to chart consumption over this period.
-            </p>
-            <p v-else-if="!isConnected && energy.readyCount === 0" class="nh-muted" role="status">
-              Connect to load recorded consumption.
-            </p>
-            <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0 && energy.pendingCount > 0" role="status">
-              Loading recorded consumption…
-            </p>
-            <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0" class="nh-alert is-warn" role="alert">
-              Recorded consumption could not be loaded. Use Retry on the affected sensor below.
-            </p>
-            <PowerBarChart v-else :buckets="overview.chartBuckets.value" :zone="timezone" label="Household energy consumption" />
-          </UiCard>
-          <UiCard title="Consumption by sensor" icon="chart" :heading-level="2">
-            <p v-if="!includedCounterCount" class="nh-muted">
-              Include cumulative energy counters to see each sensor's share.
-            </p>
-            <p v-else-if="!isConnected && energy.readyCount === 0" class="nh-muted" role="status">
-              Connect to load consumption shares.
-            </p>
-            <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0 && energy.pendingCount > 0" role="status">
-              Loading consumption shares…
-            </p>
-            <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0" class="nh-alert is-warn" role="alert">
-              Consumption shares are unavailable until an included counter loads.
-            </p>
-            <PowerContributionRing v-else :slices="overview.contributions.value" />
-          </UiCard>
+      <section class="nh-power-section nh-power-recorded" aria-labelledby="power-recorded-heading">
+        <header class="nh-power-section-head">
+          <h2 id="power-recorded-heading">Recorded consumption</h2>
+          <p>Choose a period for cumulative energy totals, charts and sensor history.</p>
+        </header>
+        <div class="nh-power-toolbar">
+          <label class="nh-power-field" for="power-period">
+            <span>Period</span>
+            <UiSelect
+              id="power-period"
+              :model-value="preset"
+              :options="periodOptions"
+              label="Period"
+              @update:model-value="setPreset" />
+          </label>
+          <UiButton icon="refresh" :disabled="!isConnected" @click="refresh">Refresh</UiButton>
         </div>
+        <p class="nh-power-zone">{{ zoneLabel }}<template v-if="rangeLabel"> · {{ rangeLabel }}</template></p>
+        <div v-if="preset === 'custom'" class="nh-power-custom-range">
+          <label for="power-from">From<input id="power-from" v-model="customFrom" class="nh-input" type="datetime-local" step="0.001" /></label>
+          <label for="power-to">To<input id="power-to" v-model="customTo" class="nh-input" type="datetime-local" step="0.001" /></label>
+        </div>
+        <p v-if="rangeMessage" class="nh-alert is-warn" role="status">{{ rangeMessage }}</p>
 
-        <UiCard title="Sensor history" icon="chart" :heading-level="2">
-          <div class="nh-power-history-controls">
-            <label class="nh-power-field" for="power-sensor-history">
-              <span>Sensor</span>
-              <UiSelect
-                id="power-sensor-history"
-                :model-value="selectedKey"
-                :options="sensorOptions"
-                label="Sensor to chart"
-                placeholder="Choose a sensor"
-                @update:model-value="setSelectedSensor" />
-            </label>
-            <UiButton v-if="selectedSensor" icon="refresh" :disabled="!isConnected" @click="sensorHistory.refresh()">Refresh history</UiButton>
+        <template v-if="range">
+          <UiCard title="Energy consumption" icon="power" :heading-level="2">
+            <template #tools>
+              <UiChip v-if="energy.partial && energy.pendingCount === 0" tone="warn" icon="warn">Partial coverage</UiChip>
+            </template>
+            <div class="nh-power-total">
+              <span class="nh-power-total-label">Observed consumption</span>
+              <strong class="nh-power-total-value">{{ energyValue }}</strong>
+              <p class="nh-power-total-note" role="status">{{ energyStatus }}</p>
+            </div>
+            <div v-if="includedCounterCount" class="nh-power-included-sources">
+              <span class="nh-power-sources-label">Included counters</span>
+              <ul aria-label="Included energy counters">
+                <li v-for="sensor in includedCounterSensors" :key="sensor.key">
+                  <RouterLink :to="sensorHistoryRoute(sensor)" class="nh-power-device-link">
+                    {{ sensor.deviceName }} · {{ sensor.label }}
+                  </RouterLink>
+                </li>
+              </ul>
+            </div>
+            <p v-if="!includedCounterCount" class="nh-muted nh-power-note">
+              Cumulative counters (for example energy or total_energy in kWh/Wh) are summed here. Period readings such as
+              energy_today or energy_month are listed below but never added to totals.
+            </p>
+          </UiCard>
+
+          <div class="nh-power-charts">
+            <UiCard title="Consumption over period" icon="chart" :heading-level="2">
+              <p v-if="!includedCounterCount" class="nh-muted">
+                Include cumulative energy counters to chart consumption over this period.
+              </p>
+              <p v-else-if="!isConnected && energy.readyCount === 0" class="nh-muted" role="status">
+                Connect to load recorded consumption.
+              </p>
+              <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0 && energy.pendingCount > 0" role="status">
+                Loading recorded consumption…
+              </p>
+              <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0" class="nh-alert is-warn" role="alert">
+                Recorded consumption could not be loaded. Use Retry on the affected sensor below.
+              </p>
+              <PowerBarChart v-else :buckets="overview.chartBuckets.value" :zone="timezone" label="Household energy consumption" />
+            </UiCard>
+            <UiCard title="Consumption by sensor" icon="chart" :heading-level="2">
+              <p v-if="!includedCounterCount" class="nh-muted">
+                Include cumulative energy counters to see each sensor's share.
+              </p>
+              <p v-else-if="!isConnected && energy.readyCount === 0" class="nh-muted" role="status">
+                Connect to load consumption shares.
+              </p>
+              <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0 && energy.pendingCount > 0" role="status">
+                Loading consumption shares…
+              </p>
+              <p v-else-if="energy.totalCount > 0 && energy.readyCount === 0" class="nh-alert is-warn" role="alert">
+                Consumption shares are unavailable until an included counter loads.
+              </p>
+              <PowerContributionRing v-else :slices="overview.contributions.value" />
+            </UiCard>
           </div>
-          <p v-if="!selectedSensor" class="nh-muted">
-            Choose a sensor to chart its recorded history for the selected period. Instantaneous readings use a line chart;
-            cumulative energy counters use consumption bars.
-          </p>
-          <p v-else-if="!isConnected" class="nh-alert is-warn" role="status">History is unavailable while offline.</p>
-          <p v-else-if="sensorHistory.entry.value?.status === 'loading'" role="status">Loading sensor history…</p>
-          <p v-else-if="sensorHistory.entry.value?.status === 'error'" class="nh-alert is-danger" role="alert">
-            {{ sensorHistory.entry.value.error }}
-          </p>
-          <p v-else-if="!sensorSeries" role="status">No recorded history for this sensor in the selected period.</p>
-          <template v-else>
-            <PowerBarChart
-              v-if="selectedSensor.role === 'counter'"
-              :buckets="sensorCounterBuckets"
-              :zone="timezone"
-              :label="`${selectedSensor.deviceName} · ${selectedSensor.label}`" />
-            <NumericHistory v-else :series="sensorSeries" :expose="selectedSensor.expose" />
-          </template>
-        </UiCard>
-      </template>
-      <p v-else class="nh-muted">Choose a valid period to load energy consumption and sensor history.</p>
+
+          <UiCard title="Sensor history" icon="chart" :heading-level="2">
+            <div class="nh-power-history-controls">
+              <label class="nh-power-field" for="power-sensor-history">
+                <span>Sensor</span>
+                <UiSelect
+                  id="power-sensor-history"
+                  :model-value="selectedKey"
+                  :options="sensorOptions"
+                  label="Sensor to chart"
+                  placeholder="Choose a sensor"
+                  @update:model-value="setSelectedSensor" />
+              </label>
+              <UiButton v-if="selectedSensor" icon="refresh" :disabled="!isConnected" @click="sensorHistory.refresh()">Refresh history</UiButton>
+            </div>
+            <p v-if="!selectedSensor" class="nh-muted">
+              Choose a sensor to chart its recorded history for the selected period. Instantaneous readings use a line chart;
+              cumulative energy counters use consumption bars.
+            </p>
+            <p v-else-if="!isConnected" class="nh-alert is-warn" role="status">History is unavailable while offline.</p>
+            <p v-else-if="sensorHistory.entry.value?.status === 'loading'" role="status">Loading sensor history…</p>
+            <p v-else-if="sensorHistory.entry.value?.status === 'error'" class="nh-alert is-danger" role="alert">
+              {{ sensorHistory.entry.value.error }}
+            </p>
+            <p v-else-if="!sensorSeries" role="status">No recorded history for this sensor in the selected period.</p>
+            <template v-else>
+              <PowerBarChart
+                v-if="selectedSensor.role === 'counter'"
+                :buckets="sensorCounterBuckets"
+                :zone="timezone"
+                :label="`${selectedSensor.deviceName} · ${selectedSensor.label}`" />
+              <NumericHistory v-else :series="sensorSeries" :expose="selectedSensor.expose" />
+            </template>
+          </UiCard>
+        </template>
+        <p v-else class="nh-muted">Choose a valid period to load energy consumption and sensor history.</p>
+      </section>
 
       <UiCard title="Sensors" icon="devices" :heading-level="2">
         <template #tools>
@@ -356,9 +388,9 @@
             <div class="nh-power-sensor-main">
               <span class="nh-power-sensor-names">
                 <RouterLink
-                  :to="{ name: RouteName.DevicePage, params: { id: row.sensor.deviceId }, query: { tab: 'history', expose: row.sensor.exposeName } }"
+                  :to="sensorHistoryRoute(row.sensor)"
                   class="nh-power-device-link"
-                  :aria-label="`View ${row.sensor.label} history for ${row.sensor.deviceName}`">
+                  :aria-label="sensorHistoryAriaLabel(row.sensor)">
                   {{ row.sensor.deviceName }}
                 </RouterLink>
                 <span class="nh-power-sensor-label">
@@ -461,6 +493,11 @@
   .nh-power-section {
     min-width: 0;
   }
+  .nh-power-recorded {
+    display: flex;
+    flex-direction: column;
+    gap: var(--nh-space);
+  }
   .nh-power-section-head {
     margin-bottom: 0.65rem;
   }
@@ -501,6 +538,26 @@
     margin: 0.45rem 0 0;
     font-size: 0.78rem;
     line-height: 1.4;
+  }
+  .nh-power-included-sources {
+    margin-top: 0.55rem;
+    color: var(--nh-text-muted);
+    font-size: 0.75rem;
+  }
+  .nh-power-sources-label {
+    font-weight: 600;
+  }
+  .nh-power-included-sources ul {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.2rem 0.75rem;
+    margin: 0.25rem 0 0;
+    padding: 0;
+    list-style: none;
+  }
+  .nh-power-included-sources .nh-power-device-link {
+    font-size: 0.75rem;
+    font-weight: 600;
   }
   .nh-power-charts {
     display: grid;

@@ -6,7 +6,7 @@ is copied from the spec header and may lag the implementation; verify code and c
 before treating a spec as complete. See the [SDD workflow](../docs/sdd/README.md) and
 the [improvement plans](../docs/improvement-plans/README.md) for programme context.
 
-Generated from 144 spec directories on 2026-12-23.
+Generated from 148 spec directories on 2026-12-26.
 
 | ID | Spec | Status |
 | --- | --- | --- |
@@ -155,6 +155,7 @@ Generated from 144 spec directories on 2026-12-23.
 | 146 | [Clear stack-start prerequisite preflight](146-stack-prerequisite-preflight/spec.md) | Implemented (local checks; maintainer review pending) |
 | 147 | [Camera lab ONVIF events and PTZ support](147-camera-lab-onvif-events/spec.md) | Implemented in the lab, fake-camera tests only; live checks pending |
 | 149 | [Power consumption overview](149-power-consumption-overview/spec.md) | Implemented (local checks; maintainer review pending) |
+| 150 | [Power lens summary clarity for sources and recorded periods](150-power-lens-summary-clarity/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 
