@@ -175,12 +175,18 @@ describe('power sensor readings and gauges', () => {
     );
     const [power] = summarizeLiveQuantities(sensors, readings);
     expect(power).toMatchObject({ quantity: 'power', value: 300, reporting: 1, total: 3 });
+    expect(power.sources.map((source) => [source.label, source.live])).toEqual([
+      ['Fresh · Power', true],
+      ['Offline · Power', false],
+      ['Quiet · Power', false],
+    ]);
 
     const noLive = summarizeLiveQuantities(
       sensors,
       new Map(sensors.map((sensor) => [sensor.key, { sensor, value: 0, live: false, state: 'offline' as const }]))
     );
     expect(noLive[0]).toMatchObject({ value: null, reporting: 0, total: 3, min: 0, max: 1000 });
+    expect(noLive[0].sources.every((source) => !source.live)).toBe(true);
   });
 
   test('negative generation or export readings use a symmetric signed gauge scale', () => {

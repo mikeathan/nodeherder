@@ -129,9 +129,17 @@ function historySeries(deviceId: string, exposeName: string, from: number, to: n
   };
 }
 
-async function installPowerFixture(page: Page, options: { failFirst?: string } = {}) {
+type HoldRequests = {
+  active: () => boolean;
+  skip: number;
+  started: () => void;
+  wait: Promise<void>;
+};
+
+async function installPowerFixture(page: Page, options: { failFirst?: string; hold?: HoldRequests } = {}) {
   const requests: HistoryRequest[] = [];
   let failures = options.failFirst ? 1 : 0;
+  let heldRequests = 0;
   await page.route('**/api/hubstate', async (route) => {
     const response = await route.fetch();
     const body = await response.json();
@@ -161,6 +169,10 @@ async function installPowerFixture(page: Page, options: { failFirst?: string } =
       await route.fulfill({ status: 500, json: { error: 'history failed' } });
       return;
     }
+    if (options.hold?.active() && ++heldRequests > options.hold.skip) {
+      options.hold.started();
+      await options.hold.wait;
+    }
     const from = Date.parse(request.time.from);
     const to = Date.parse(request.time.to);
     const series = historySeries(deviceId, expose, from, to);
@@ -180,13 +192,27 @@ test('Power lens shows generic electricity gauges, summaries, charts and device 
   await expect(page.getByRole('button', { name: 'Unpin view as the default on this browser' })).toBeVisible();
   expect(await page.evaluate(() => localStorage.getItem('nodeherder_default_view'))).toBe('power');
 
-  await expect(page.getByRole('img', { name: /Power total: 1500 W\. 2 of 3 included sensors reporting\./ })).toBeVisible();
+  const powerGauge = page.getByRole('img', {
+    name: /Power total: 1500 W\. 2 of 3 included sensors reporting\. Reporting: Kitchen meter · Power, Utility plug · Power\. Not reporting: Offline meter · Power\./,
+  });
+  await expect(powerGauge).toBeVisible();
+  await expect(powerGauge).toContainText('Reporting: Kitchen meter · Power, Utility plug · Power');
+  await expect(powerGauge).toContainText('Not reporting: Offline meter · Power');
   await expect(page.getByRole('img', { name: /Current total: 5\.2 A\./ })).toBeVisible();
   await expect(page.getByRole('img', { name: /Voltage average: 235 V\./ })).toBeVisible();
   await expect(page.getByRole('img', { name: /Frequency average: 55 Hz\./ })).toBeVisible();
   await expect(page.getByRole('img', { name: /Power factor average: 90%\./ })).toBeVisible();
   await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
   await expect(page.locator('.nh-power-total-note')).toContainText('complete coverage');
+  const energyCard = page.locator('.nh-card', { has: page.getByRole('heading', { name: 'Energy consumption' }) });
+  const includedCounters = energyCard.getByRole('list', { name: 'Included energy counters' });
+  await expect(includedCounters).toContainText('Kitchen meter · Energy');
+  await expect(includedCounters).toContainText('Utility plug · Energy');
+  await expect(includedCounters).toContainText('Offline meter · Energy');
+  await expect(includedCounters.getByRole('link', { name: 'Kitchen meter · Energy' })).toHaveAttribute(
+    'href',
+    '/devicepage/meter-a?tab=history&expose=energy'
+  );
   await expect(page.getByRole('img', { name: /Household energy consumption: 12 buckets with data/ })).toBeVisible();
   await expect(page.locator('.nh-power-bars-canvas[data-ready="true"]')).toBeVisible();
   await expect(page.getByRole('img', { name: /Consumption by sensor:.*Kitchen meter · Energy 5 kWh/ })).toBeVisible();
@@ -220,6 +246,8 @@ test('excluding one overlapping energy sensor updates totals/charts and persists
   await toggle.uncheck();
   await expect(page.locator('.nh-power-total-value')).toHaveText('6 kWh');
   await expect(page.locator('.nh-power-total-note')).toContainText('Observed across 2 included counters');
+  const energyCard = page.locator('.nh-card', { has: page.getByRole('heading', { name: 'Energy consumption' }) });
+  await expect(energyCard.getByRole('list', { name: 'Included energy counters' })).not.toContainText('Utility plug');
   await expect(page.getByRole('img', { name: /Consumption by sensor:/ })).not.toContainText('Utility plug · Energy');
   const stored = await page.evaluate(() => JSON.parse(localStorage.getItem('nodeherder_power_excluded') ?? '{}'));
   expect(stored).toEqual({ v: 1, excluded: [{ deviceId: 'meter-b', expose: 'energy' }] });
@@ -239,6 +267,8 @@ test('period selection, sensor history charts and per-meter failure retry work',
   const failedRow = page.locator('[data-device-id="meter-b"][data-expose="energy"]');
   await expect(failedRow).toContainText('Could not load history');
   await expect(page.locator('.nh-power-total-note')).toContainText('total is incomplete');
+  const updatedEnergyCard = page.locator('.nh-card', { has: page.getByRole('heading', { name: 'Energy consumption' }) });
+  await expect(updatedEnergyCard.getByText('Partial coverage', { exact: true })).toBeVisible();
   await failedRow.getByRole('button', { name: /Retry history for Utility plug/ }).click();
   await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
   await expect(page.locator('.nh-power-total-note')).toContainText('complete coverage');
@@ -287,6 +317,46 @@ test('period selection, sensor history charts and per-meter failure retry work',
   await expect(page.getByLabel('From', { exact: true })).toHaveValue('2026-12-20T10:00');
   await expect(page.getByLabel('To', { exact: true })).toHaveValue('2026-12-21T10:00');
   await expect(page.getByText('Choose a valid period of at most 31 days.')).toHaveCount(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('recorded period is separated from live gauges and pending history never shows a partial total', { tag: '@responsive' }, async ({ page }) => {
+  let holdActive = false;
+  let holdStarted!: () => void;
+  let releaseHold!: () => void;
+  const started = new Promise<void>((resolve) => {
+    holdStarted = resolve;
+  });
+  const wait = new Promise<void>((resolve) => {
+    releaseHold = resolve;
+  });
+  await installPowerFixture(page, {
+    hold: { active: () => holdActive, skip: 1, started: () => holdStarted(), wait },
+  });
+  await signIn(page, '/power');
+  await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
+
+  const live = page.locator('section[aria-labelledby="power-live-heading"]');
+  const recorded = page.locator('section.nh-power-recorded');
+  await expect(recorded.getByRole('heading', { name: 'Recorded consumption' })).toBeVisible();
+  await expect(recorded.getByRole('combobox', { name: 'Period' })).toBeVisible();
+  await expect(live.getByRole('combobox', { name: 'Period' })).toHaveCount(0);
+  await expect(live).toContainText('not filtered by the recorded period below');
+  const livePower = live.locator('.nh-power-gauge').first();
+  await expect(livePower).toContainText('1500 W');
+  const energyCard = page.locator('.nh-card', { has: page.getByRole('heading', { name: 'Energy consumption' }) });
+
+  holdActive = true;
+  await recorded.getByRole('combobox', { name: 'Period' }).selectOption({ label: '7d' });
+  await started;
+  await expect(page.locator('.nh-power-total-note')).toContainText('Loading history');
+  await expect(page.locator('.nh-power-total-value')).toHaveText('—');
+  await expect(energyCard.getByText('Partial coverage', { exact: true })).toHaveCount(0);
+  await expect(livePower).toContainText('1500 W');
+
+  releaseHold();
+  await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
+  await expect(page.locator('.nh-power-total-note')).toContainText('complete coverage');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
 

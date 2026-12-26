@@ -345,6 +345,14 @@ export function evaluateSensorReadings(
   return readings;
 }
 
+/** One included sensor's identity and live state within a quantity summary. */
+export type LiveQuantitySource = {
+  key: string;
+  /** Combined `deviceName · expose label` for visible source attribution. */
+  label: string;
+  live: boolean;
+};
+
 export type LiveQuantitySummary = {
   quantity: PowerQuantity;
   label: string;
@@ -357,6 +365,8 @@ export type LiveQuantitySummary = {
   max: number;
   reporting: number;
   total: number;
+  /** Included sensors in discovery order, with their evaluated live state. */
+  sources: LiveQuantitySource[];
 };
 
 /** Smallest readable ceiling for a non-negative gauge; rounds up to 1/2/5×10ⁿ. */
@@ -380,27 +390,37 @@ export function gaugeCeiling(quantity: PowerQuantity, value: number | null): num
  * Aggregates live readings into one summary per present non-energy quantity.
  *
  * Additive quantities sum their fresh included readings; voltage, frequency and power
- * factor show a labelled average. Non-live/excluded sensor counts remain visible so a
- * partial total is never mistaken for every sensor reporting.
+ * factor show a labelled average. Non-live/excluded sensor counts and source names
+ * remain visible so a partial total is never mistaken for every sensor reporting.
  *
  * @param includedSensors Included sensors in display order.
  * @param readings Evaluated readings keyed by sensor key.
- * @returns Summaries in POWER_QUANTITIES order for each quantity present.
+ * @returns Summaries in POWER_QUANTITIES order for each quantity present, including
+ *   each included sensor's combined device/expose label and live state.
  */
 export function summarizeLiveQuantities(
   includedSensors: readonly PowerSensor[],
   readings: ReadonlyMap<string, SensorReading>
 ): LiveQuantitySummary[] {
-  type Accumulator = { total: number; reporting: number; sum: number };
+  type Accumulator = { total: number; reporting: number; sum: number; sources: LiveQuantitySource[] };
   const byQuantity = new Map<PowerQuantity, Accumulator>();
   for (const sensor of includedSensors) {
     if (sensor.quantity === 'energy') continue;
-    const accumulator = byQuantity.get(sensor.quantity) ?? { total: 0, reporting: 0, sum: 0 };
+    const accumulator = byQuantity.get(sensor.quantity) ?? { total: 0, reporting: 0, sum: 0, sources: [] };
     accumulator.total += 1;
     const reading = readings.get(sensor.key);
-    if (reading?.live && reading.value !== null && Number.isFinite(reading.value)) {
+    const liveValue =
+      reading?.live === true && reading.value !== null && Number.isFinite(reading.value)
+        ? reading.value
+        : null;
+    accumulator.sources.push({
+      key: sensor.key,
+      label: `${sensor.deviceName} · ${sensor.label}`,
+      live: liveValue !== null,
+    });
+    if (liveValue !== null) {
       accumulator.reporting += 1;
-      accumulator.sum += reading.value;
+      accumulator.sum += liveValue;
     }
     byQuantity.set(sensor.quantity, accumulator);
   }
@@ -425,6 +445,7 @@ export function summarizeLiveQuantities(
       max: quantity === 'power_factor' ? 100 : span,
       reporting: accumulator.reporting,
       total: accumulator.total,
+      sources: accumulator.sources,
     };
   });
 }
