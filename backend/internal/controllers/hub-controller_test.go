@@ -42,6 +42,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+	berrors "go.etcd.io/bbolt/errors"
 )
 
 const device1BatterySource = `{"id":"device 1","conn":"mqtt","power_source":"battery","humidity":92.49999999999999,"temperature":19.000000000000004,"availability":"online","last_seen":"2023-07-20T19:48:35+01:00","linkquality":47,"battery":98}`
@@ -1257,18 +1258,20 @@ func TestProcessorStoresMetricsForExistingDevice(t *testing.T) {
 
 	// The mock/template pipeline enqueues updates on a device lane. Poll for the
 	// persisted samples instead of assuming the final enqueue completed by the last sleep.
+	// Before the first metrics write the database has no metrics bucket yet, so that
+	// specific "not found" is a retryable empty state rather than a terminal failure.
 	var dialMetrics *metrics.DeviceMetricsResult
 	sampleDeadline := time.Now().Add(5 * time.Second)
 	for {
 		dialMetrics, err = store.ViewMetrics(dialDevice, from, time.Now())
-		if err != nil {
-			t.Fatalf("ViewMetrics failed. err %v ", err)
-		}
-		if metricSampleCount(dialMetrics) >= numTriggers {
+		if err == nil && metricSampleCount(dialMetrics) >= numTriggers {
 			break
 		}
+		if err != nil && !errors.Is(err, berrors.ErrBucketNotFound) {
+			t.Fatalf("ViewMetrics failed. err %v ", err)
+		}
 		if time.Now().After(sampleDeadline) {
-			t.Fatalf("timed out waiting for %d dial samples; last result = %+v", numTriggers, dialMetrics)
+			t.Fatalf("timed out waiting for %d dial samples; last result = %+v err = %v", numTriggers, dialMetrics, err)
 		}
 		time.Sleep(10 * time.Millisecond)
 	}
