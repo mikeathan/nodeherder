@@ -412,6 +412,78 @@ func TestDeviceLifetimeService_UpdateWithSameData(t *testing.T) {
 	}
 }
 
+func TestDeviceLifetimeService_UnchangedOnlineReportOnlyRefreshesLastSeen(t *testing.T) {
+	device := devices.NewDevice("unchanged-online")
+	device.SetAvailability(devices.OnlineAvailability)
+	for _, entity := range []*devices.Entity{
+		spatialTestEntity("target_x", bridge.NumericDataType, "mm", float64(1000)),
+		spatialTestEntity("target_y", bridge.NumericDataType, "mm", float64(2000)),
+		spatialTestEntity("target_active", bridge.BinaryDataType, "", true),
+	} {
+		device.Exposes[entity.Name] = entity
+	}
+	old := time.Now().Add(-time.Hour).Format(time.RFC3339)
+	device.SetLastSeen(old)
+
+	app := settings.NewAppConfig()
+	cfg := settings.NewDeviceConfig(device.Id)
+	cfg.Spatial = &settings.SpatialConfig{Scale: 6000, Mappings: []settings.SpatialMapping{{X: "target_x", Y: "target_y", Active: "target_active"}}}
+	app.AddDeviceConfig(cfg)
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, app, &sync.RWMutex{})
+	events := &devices.DeviceRequestEvents{
+		OnDeviceUpdated:             func(*devices.Device, *devices.UpdatePackage) { t.Error("unchanged report published a live update") },
+		OnDeviceAutomationTriggered: func(*devices.Device, map[string]interface{}) { t.Error("unchanged report triggered automation") },
+		OnDeviceMeasurementsUpdated: func(*devices.Device, map[string]interface{}) { t.Error("unchanged report stored metrics") },
+		OnDeviceStateAccepted:       func(*devices.Device, map[string]interface{}) { t.Error("unchanged report notified accepted state") },
+		OnSpatialTargets:            func(*devices.SpatialFrame) { t.Error("unchanged report published spatial targets") },
+	}
+	service := services.NewDeviceLifetimeService(device, events, cache, mocks.NewMockAutomationDeviceQuerier(), utils.NewRealClock())
+	t.Cleanup(service.Close)
+
+	before := time.Now().Truncate(time.Second)
+	service.Update(map[string]interface{}{
+		"target_x":      float64(1000),
+		"target_y":      float64(2000),
+		"target_active": true,
+	})
+	after := time.Now()
+
+	seen, err := time.Parse(time.RFC3339, device.GetLastSeen())
+	if err != nil {
+		t.Fatalf("last_seen %q is not RFC3339: %v", device.GetLastSeen(), err)
+	}
+	if seen.Before(before) || seen.After(after) {
+		t.Fatalf("last_seen %s was not refreshed to receipt time", seen)
+	}
+}
+
+func TestDeviceLifetimeService_UnchangedReportStillRestoresAvailability(t *testing.T) {
+	for _, availability := range []devices.AvailabilityType{devices.UnknownAvailability, devices.OfflineAvailability} {
+		t.Run(string(availability), func(t *testing.T) {
+			state := utils_test.CreateEntity("state", "enum", "OFF")
+			device := utils_test.CreateDeviceWithExposes("unchanged-restore-"+string(availability), "Restored sensor", []*devices.Entity{state})
+			device.SetAvailability(availability)
+			device.SetLastSeen(time.Now().Add(-time.Hour).Format(time.RFC3339))
+			cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+			var updates []*devices.UpdatePackage
+			service := services.NewDeviceLifetimeService(device, &devices.DeviceRequestEvents{
+				AvailabilityTimeout: time.Hour,
+				OnDeviceUpdated:     func(_ *devices.Device, update *devices.UpdatePackage) { updates = append(updates, update) },
+			}, cache, mocks.NewMockAutomationDeviceQuerier(), utils.NewRealClock())
+			t.Cleanup(service.Close)
+
+			service.Update(map[string]interface{}{"state": "OFF"})
+
+			if got := device.GetAvailability(); got != devices.OnlineAvailability {
+				t.Fatalf("availability = %q, want online", got)
+			}
+			if len(updates) != 1 || updates[0].Availability != devices.OnlineAvailability || updates[0].HasData() {
+				t.Fatalf("updates = %+v, want one availability-only restoration", updates)
+			}
+		})
+	}
+}
+
 func TestDeviceLifetimeService_UpdateWithDebouncer(t *testing.T) {
 
 	device := utils_test.CreateLightDevice("x01234", "testDevice", "brightness", 124.1)
