@@ -46,9 +46,9 @@ async function addConnection(page: Page, openDetails = true) {
     .getByRole('combobox', { name: 'Choose your address' })
     .selectOption({ label: '1 Synthetic Street, Test Town' });
   await page.getByRole('button', { name: 'Save integration' }).click();
-  await expect(page.getByRole('link', { name: 'Open Bin collections integration', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open WhenIsBins integration', exact: true })).toBeVisible();
   if (openDetails) {
-    await page.getByRole('link', { name: 'Open Bin collections integration', exact: true }).click();
+    await page.getByRole('link', { name: 'Open WhenIsBins integration', exact: true }).click();
     await expect(page.getByRole('heading', { name: 'Blue bin', exact: true })).toBeVisible();
   }
 }
@@ -433,7 +433,7 @@ test('board shows saved results and direct row navigation', async ({ page }, tes
   await page.screenshot({ path: testInfo.outputPath('board.png'), fullPage: true });
   await widget.getByRole('button', { name: 'Refresh Bin collections', exact: true }).click();
   await expect(page).toHaveURL(/\/integrations$/);
-  const link = widget.getByRole('link', { name: 'Open Bin collections integration', exact: true });
+  const link = widget.getByRole('link', { name: 'Open WhenIsBins integration', exact: true });
   await link.focus();
   await link.press('Enter');
   await expect(page.getByRole('heading', { name: 'Blue bin', exact: true })).toBeVisible();
@@ -487,7 +487,7 @@ test('mobile inventory uses selects and compact cards without overflow', { tag: 
   await expect(page.locator('.type-rail')).toBeHidden();
   await expect(page.locator('.c-desktop-toolbar')).toBeHidden();
   await expect(page.locator('.inv-head')).toBeHidden();
-  await expect(page.locator('.inv-group-row')).toBeHidden();
+  await expect(page.locator('.inv-group-row')).toHaveCount(0);
   const typeSelect = page.getByRole('combobox', { name: 'Filter by type' });
   const statusSelect = page.getByRole('combobox', { name: 'Filter by status' });
   await expect(typeSelect).toBeVisible();
@@ -549,11 +549,112 @@ test('add integration uses type then provider steps', async ({ page }) => {
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('inventory defaults to List and switches to persisted Card view with repeated types', { tag: '@responsive' }, async ({ page }, testInfo) => {
+  await signInConnections(page);
+  await addConnection(page, false);
+  const weatherFixture = JSON.parse(
+    readFileSync(resolve(process.cwd(), 'src/__tests__/fixtures/integrations/weather.json'), 'utf8')
+  ) as Record<string, unknown>;
+  await page.route('**/api/integrations/instances', async (route) => {
+    if (route.request().method() !== 'GET') return route.fallback();
+    const response = await route.fetch({ url: route.request().url().replace(HUB_API, AUTOMATION_HUB_API) });
+    const payload = (await response.json()) as { data: ConnectionInstance[]; error: null };
+    const base = payload.data[0];
+    if (!base) throw new Error('Expected the added integration');
+    const weather = (id: string, providerKey: string): ConnectionInstance => ({
+      ...base,
+      id,
+      name: 'Weather',
+      provider_key: providerKey,
+      postcode: 'S8 9ED',
+      resources: [{ ...weatherFixture, instance_id: id }] as unknown as ConnectionInstance['resources'],
+      operation_id: undefined,
+      last_error: null,
+    });
+    payload.data = [
+      weather('weather-met', 'weather/met_office'),
+      weather('weather-open', 'weather/open_meteo'),
+      base,
+    ];
+    await route.fulfill({ response, json: payload });
+  });
+  await page.reload();
+  const viewSwitch = page.getByRole('group', { name: 'Integration view' });
+  await expect(viewSwitch.getByRole('button', { name: 'List', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(viewSwitch.getByRole('button', { name: 'Card', exact: true })).toHaveAttribute('aria-pressed', 'false');
+  await expect(page.locator('.inv-group-row')).toHaveCount(0);
+  await expect(page.locator('.inv-head')).toHaveCount(1);
+  await expect(page.locator('.inv-row')).toHaveCount(3);
+  await expect(page.locator('.inv-card')).toHaveCount(0);
+  const weatherRows = page
+    .locator('.inv-row')
+    .filter({ has: page.locator('.inv-type-label', { hasText: /^Weather$/ }) });
+  await expect(weatherRows).toHaveCount(2);
+  await expect(weatherRows.nth(0).locator('.inv-link')).toContainText('Met Office (UK)');
+  await expect(weatherRows.nth(1).locator('.inv-link')).toContainText('Open-Meteo');
+  await expect(weatherRows.locator('.inv-type-label')).toHaveText(['Weather', 'Weather']);
+
+  const search = page.getByRole('searchbox', { name: 'Search integrations' });
+  await search.fill('Weather');
+  await expect(page.locator('.inv-row')).toHaveCount(2);
+  await viewSwitch.getByRole('button', { name: 'Card', exact: true }).click();
+  await expect(viewSwitch.getByRole('button', { name: 'Card', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(page.locator('.inv-card')).toHaveCount(2);
+  await expect(page.locator('.inv-row')).toHaveCount(0);
+  await expect(search).toHaveValue('Weather');
+  const weatherCards = page
+    .locator('.inv-card')
+    .filter({ has: page.locator('.inv-type-label', { hasText: /^Weather$/ }) });
+  await expect(weatherCards.nth(0).locator('.inv-link')).toContainText('Met Office (UK)');
+  await expect(weatherCards.nth(1).locator('.inv-link')).toContainText('Open-Meteo');
+  await expect(weatherCards.locator('.inv-type-label')).toHaveText(['Weather', 'Weather']);
+  await page.screenshot({ path: testInfo.outputPath('board-cards.png'), fullPage: true, animations: 'disabled' });
+  await search.fill('');
+  await expect(page.locator('.inv-card')).toHaveCount(3);
+  expect(await page.evaluate(() => localStorage.getItem('nodeherder_integrations_view'))).toBe('card');
+
+  await page.reload();
+  await expect(page.locator('.inv-card')).toHaveCount(3);
+  await expect(page.locator('.inv-row')).toHaveCount(0);
+  await expect(
+    page.getByRole('group', { name: 'Integration view' }).getByRole('button', { name: 'Card', exact: true })
+  ).toHaveAttribute('aria-pressed', 'true');
+
+  for (const width of [1280, 736, 390, 320]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(page.locator('.inv-card')).toHaveCount(3);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(
+      await page.locator('.inv-card').evaluateAll((cards) => cards.every((card) => card.scrollWidth <= card.clientWidth))
+    ).toBe(true);
+  }
+  await page.setViewportSize({ width: 390, height: 844 });
+  const smallCardTargets = await page
+    .locator('.connections-board-page .inv-card button, .connections-board-page .view-toggle button')
+    .evaluateAll((buttons) =>
+      buttons
+        .filter((button) => (button as HTMLElement).offsetParent !== null)
+        .map((button) => ({
+          label: button.getAttribute('aria-label') || button.textContent?.trim() || '',
+          height: button.getBoundingClientRect().height,
+        }))
+        .filter((entry) => entry.height < 43.5)
+    );
+  expect(smallCardTargets).toEqual([]);
+  await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Hide Weather from page', exact: true }).first()).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save layout', exact: true })).toBeVisible();
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await page.getByRole('group', { name: 'Integration view' }).getByRole('button', { name: 'List', exact: true }).click();
+  await expect(page.locator('.inv-row')).toHaveCount(3);
+  expect(await page.evaluate(() => localStorage.getItem('nodeherder_integrations_view'))).toBeNull();
+});
+
 test('hide/save survives reload and restore keeps the existing configured address', async ({ page }) => {
   await signInConnections(page);
   await addConnection(page, false);
   await page.getByRole('button', { name: 'Edit layout', exact: true }).click();
-  await expect(page.getByRole('link', { name: 'Open Bin collections integration', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Open WhenIsBins integration', exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Hide Bin collections from page', exact: true }).click();
   await page.getByRole('button', { name: 'Cancel', exact: true }).click();
   await expect(page.locator('.inv-row')).toHaveCount(1);
@@ -757,7 +858,7 @@ test('cached navigation keeps the header and content stable while reads are pend
       return { y: rectangle.y, height: rectangle.height, tabsY: tabs?.y };
     });
   try {
-    await page.getByRole('link', { name: 'Open Bin collections integration', exact: true }).click();
+    await page.getByRole('link', { name: 'Open WhenIsBins integration', exact: true }).click();
     // The real saved identity and data are already available from the board; no placeholder flash.
     await expect(page.locator('.connection-detail h1')).toHaveText('Bin collections');
     await expect(page.locator('.connection-detail .nh-sub')).toHaveText('WhenIsBins · XX1 1XX');
@@ -945,7 +1046,7 @@ test('weather details retain five-day mobile pages and desktop scrolling', { tag
   await page.getByRole('button', { name: 'Find location' }).click();
   await page.getByRole('combobox', { name: 'Choose your location' }).selectOption({ label: 'Bristol' });
   await page.getByRole('button', { name: 'Save integration', exact: true }).click();
-  await page.getByRole('link', { name: 'Open Weather integration', exact: true }).click();
+  await page.getByRole('link', { name: 'Open Open-Meteo integration', exact: true }).click();
   await expect(page.getByRole('heading', { name: 'Weather', exact: true })).toBeVisible();
   await expect(page.getByRole('heading', { name: '15-day forecast' })).toBeVisible();
   const days = page.getByRole('region', { name: 'Daily forecast' });

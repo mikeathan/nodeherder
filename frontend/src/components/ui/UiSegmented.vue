@@ -1,6 +1,14 @@
 <script setup lang="ts" generic="T">
-  /* Segmented choice for 2–6 short options. */
-  defineProps<{ modelValue: T; options: readonly { value: T; label: string }[]; label: string; disabled?: boolean }>();
+  /* Segmented choice for 2–6 short options; options may include a meaningful icon. */
+  import UiIcon from './UiIcon.vue';
+  import type { IconName } from './icons';
+
+  defineProps<{
+    modelValue: T;
+    options: readonly { value: T; label: string; icon?: IconName }[];
+    label: string;
+    disabled?: boolean;
+  }>();
   defineEmits<{ (e: 'update:modelValue', value: T): void }>();
 </script>
 
@@ -13,7 +21,8 @@
       :aria-pressed="opt.value === modelValue"
       :disabled="disabled"
       @click="$emit('update:modelValue', opt.value)">
-      {{ opt.label }}
+      <UiIcon v-if="opt.icon" :name="opt.icon" />
+      <span>{{ opt.label }}</span>
     </button>
   </div>
 </template>
@@ -29,6 +38,10 @@
     max-width: 100%;
   }
   .nh-seg button {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.35rem;
     border: 0;
     background: none;
     color: var(--nh-text);
@@ -37,6 +50,10 @@
     min-height: calc(var(--nh-ctl-h) * 0.85);
     cursor: pointer;
     border-right: var(--nh-border-w) solid var(--nh-border);
+  }
+  .nh-seg button .nh-ic {
+    width: 0.95rem;
+    height: 0.95rem;
   }
   .nh-seg button:last-child {
     border-right: 0;
