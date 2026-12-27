@@ -42,7 +42,7 @@ async function mixedHomeFixture(page: Page) {
     .getByRole('combobox', { name: 'Choose your address' })
     .selectOption({ label: '1 Synthetic Street, Test Town' });
   await page.getByRole('button', { name: 'Save integration' }).click();
-  await expect(page.getByRole('link', { name: 'Open Bin collections integration', exact: true })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Open WhenIsBins integration', exact: true })).toBeVisible();
   await page.goto('/groupdashboard');
   await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
 }

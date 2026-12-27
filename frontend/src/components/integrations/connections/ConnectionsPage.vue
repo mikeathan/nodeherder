@@ -3,10 +3,14 @@
   import UiPageHeader from '@/components/ui/UiPageHeader.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
+  import UiSegmented from '@/components/ui/UiSegmented.vue';
+  import type { IconName } from '@/components/ui/icons';
   import ConnectionFeedback from '../shared/ConnectionFeedback.vue';
   import ConnectionBoard from './ConnectionBoard.vue';
   import ConnectionCatalogDialog from './ConnectionCatalogDialog.vue';
   import { useConnectionsBoard } from '@/composables/integrations/useConnectionsBoard';
+  import { useIntegrationView } from '@/composables/integrations/useIntegrationView';
+  import type { IntegrationView } from '@/domain/integrations/integration-view';
   import {
     integrationTypeIcon,
     integrationTypeRank,
@@ -16,10 +20,15 @@
     connectionAttentionSummary,
     connectionEntryStatus,
     connectionMatchesQuery,
+    connectionProviderName,
     type ConnectionEntryStatus,
   } from '@/domain/integrations/connection-board';
-  import type { ConnectionInstance } from '@/types/integrations';
   import '../connections.css';
+
+  const VIEW_OPTIONS: readonly { value: IntegrationView; label: string; icon: IconName }[] = [
+    { value: 'list', label: 'List', icon: 'list' },
+    { value: 'card', label: 'Card', icon: 'cards' },
+  ];
 
   const {
     state,
@@ -35,6 +44,7 @@
   } = useConnectionsBoard();
   const { editing, visible, hidden } = layout;
   const { open } = catalog;
+  const { view, setView } = useIntegrationView();
 
   const root = ref<HTMLElement | null>(null);
   const search = ref('');
@@ -126,12 +136,8 @@
   function attentionLabel(count: number): string {
     return `${count} ${count === 1 ? 'needs' : 'need'} attention`;
   }
-  function providerName(item: ConnectionInstance): string {
-    const typeId = item.provider_key.split('/')[0];
-    return (
-      state.value.catalog?.providers.find((provider) => provider.key === item.provider_key)?.name ??
-      integrationTypeTitle(typeId, state.value.catalog)
-    );
+  function changeView(next: IntegrationView) {
+    setView(next);
   }
   async function focusAction(action: string) {
     await nextTick();
@@ -337,9 +343,17 @@
                 ? `Showing ${filteredCount} of ${visibleInstances.length} integrations`
                 : `${visibleInstances.length} configured integrations`
             }}</span>
-            <button v-if="hasFilters && filteredCount" type="button" class="link-btn" @click="clearFilters">
-              Clear filters
-            </button>
+            <div class="meta-actions">
+              <button v-if="hasFilters && filteredCount" type="button" class="link-btn" @click="clearFilters">
+                Clear filters
+              </button>
+              <UiSegmented
+                class="view-toggle"
+                :model-value="view"
+                :options="VIEW_OPTIONS"
+                label="Integration view"
+                @update:model-value="changeView" />
+            </div>
           </div>
         </div>
 
@@ -390,9 +404,17 @@
                 ? `Showing ${filteredCount} of ${visibleInstances.length} integrations`
                 : `${visibleInstances.length} configured integrations`
             }}</span>
-            <button v-if="hasFilters && filteredCount" type="button" class="link-btn" @click="clearFilters">
-              Clear filters
-            </button>
+            <div class="meta-actions">
+              <button v-if="hasFilters && filteredCount" type="button" class="link-btn" @click="clearFilters">
+                Clear filters
+              </button>
+              <UiSegmented
+                class="view-toggle"
+                :model-value="view"
+                :options="VIEW_OPTIONS"
+                label="Integration view"
+                @update:model-value="changeView" />
+            </div>
           </div>
         </div>
 
@@ -402,8 +424,9 @@
             <div class="copy">
               <strong>{{ item.name }}</strong>
               <span
-                >{{ providerName(item) }}<template v-if="item.postcode"> · {{ item.postcode }}</template> ·
-                configured, hidden from this page</span
+                >{{ connectionProviderName(item, state.catalog)
+                }}<template v-if="item.postcode"> · {{ item.postcode }}</template> · configured, hidden from this
+                page</span
               >
             </div>
             <UiButton :disabled="busy" :aria-label="`Show ${item.name} on page`" @click="restore(item.id)"
@@ -420,6 +443,7 @@
           :editing="editing"
           :busy="busy"
           :show-type-label="!typeFilter"
+          :view="view"
           @open="remember"
           @refresh="refresh"
           @move="layout.move"
@@ -751,6 +775,12 @@
   .link-btn:hover {
     text-decoration: underline;
   }
+  .meta-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+  }
   .c-mobile-toolbar {
     display: none;
   }
@@ -932,6 +962,10 @@
     .c-mobile-toolbar .link-btn {
       min-height: 2.75rem;
       padding: 0 0.25rem;
+    }
+    .view-toggle :deep(button) {
+      min-height: 2.75rem;
+      padding: 0 0.7rem;
     }
   }
 </style>

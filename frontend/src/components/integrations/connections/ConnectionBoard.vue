@@ -1,14 +1,15 @@
 <script setup lang="ts">
-  // Inventory rows grouped by type; layout actions stay in the page and each entry remains presentation-only.
+  // Flat inventory shared by list and card presentations; layout actions stay in the page.
   import { computed } from 'vue';
   import type {
     ConnectionBoardEntry,
     ConnectionCatalog,
     ConnectionInstance,
   } from '@/types/integrations';
-  import { integrationTypeIcon, integrationTypeRank, integrationTypeTitle } from '@/domain/integrations/catalog';
+  import type { IntegrationView } from '@/domain/integrations/integration-view';
+  import { connectionProviderName, groupBoardInstances } from '@/domain/integrations/connection-board';
   import IntegrationEntry from '../entries/IntegrationEntry.vue';
-  import UiIcon from '@/components/ui/UiIcon.vue';
+  import IntegrationCard from '../entries/IntegrationCard.vue';
 
   const props = defineProps<{
     entries: ConnectionBoardEntry[];
@@ -17,6 +18,7 @@
     editing: boolean;
     busy: boolean;
     showTypeLabel: boolean;
+    view: IntegrationView;
   }>();
   const emit = defineEmits<{
     move: [id: string, offset: number];
@@ -25,68 +27,60 @@
     open: [id: string, event: MouseEvent];
   }>();
 
-  interface EntryGroup {
-    id: string;
-    title: string;
-    icon: ReturnType<typeof integrationTypeIcon>;
-    items: ConnectionInstance[];
-  }
-
-  const groups = computed<EntryGroup[]>(() => {
-    const grouped = new Map<string, EntryGroup>();
-    for (const entry of props.entries) {
-      const item = props.instances.get(entry.instance_id);
-      if (!item) continue;
-      const typeId = item.provider_key.split('/')[0];
-      const group = grouped.get(typeId) ?? {
-        id: typeId,
-        title: integrationTypeTitle(typeId, props.catalog),
-        icon: integrationTypeIcon(typeId),
-        items: [],
-      };
-      group.items.push(item);
-      grouped.set(typeId, group);
-    }
-    return Array.from(grouped.values()).sort(
-      (left, right) =>
-        integrationTypeRank(left.id) - integrationTypeRank(right.id) || left.title.localeCompare(right.title)
-    );
-  });
-  function providerName(item: ConnectionInstance): string {
-    return props.catalog?.providers.find((provider) => provider.key === item.provider_key)?.name ?? '';
-  }
+  const rendered = computed(() =>
+    groupBoardInstances(props.entries, props.instances, props.catalog).flatMap((group) =>
+      group.items.map((item, index) => ({
+        item,
+        typeTitle: group.title,
+        providerName: connectionProviderName(item, props.catalog),
+        first: index === 0,
+        last: index === group.items.length - 1,
+      }))
+    )
+  );
 </script>
 
 <template>
-  <div class="inv-table">
+  <div v-if="view === 'list'" class="inv-table">
     <div class="inv-head" aria-hidden="true">
       <span>Integration</span>
       <span>Current result</span>
       <span>Status</span>
       <span>Actions</span>
     </div>
-    <section v-for="group in groups" :key="group.id" class="inv-group" :aria-label="group.title">
-      <h2 class="inv-group-row">
-        <UiIcon :name="group.icon" />
-        <span>{{ group.title }}</span>
-        <span class="group-count">{{ group.items.length }}</span>
-      </h2>
-      <IntegrationEntry
-        v-for="(item, index) in group.items"
-        :key="item.id"
-        :item="item"
-        :type-title="group.title"
-        :provider-name="providerName(item)"
-        :show-type-label="showTypeLabel"
-        :editing="editing"
-        :busy="busy"
-        :first="index === 0"
-        :last="index === group.items.length - 1"
-        @open="emit('open', item.id, $event)"
-        @refresh="emit('refresh', item)"
-        @hide="emit('hide', item.id)"
-        @move="emit('move', item.id, $event)" />
-    </section>
+    <IntegrationEntry
+      v-for="entry in rendered"
+      :key="entry.item.id"
+      :item="entry.item"
+      :type-title="entry.typeTitle"
+      :provider-name="entry.providerName"
+      :show-type-label="showTypeLabel"
+      :editing="editing"
+      :busy="busy"
+      :first="entry.first"
+      :last="entry.last"
+      @open="emit('open', entry.item.id, $event)"
+      @refresh="emit('refresh', entry.item)"
+      @hide="emit('hide', entry.item.id)"
+      @move="emit('move', entry.item.id, $event)" />
+  </div>
+
+  <div v-else class="inv-cards">
+    <IntegrationCard
+      v-for="entry in rendered"
+      :key="entry.item.id"
+      :item="entry.item"
+      :type-title="entry.typeTitle"
+      :provider-name="entry.providerName"
+      :show-type-label="showTypeLabel"
+      :editing="editing"
+      :busy="busy"
+      :first="entry.first"
+      :last="entry.last"
+      @open="emit('open', entry.item.id, $event)"
+      @refresh="emit('refresh', entry.item)"
+      @hide="emit('hide', entry.item.id)"
+      @move="emit('move', entry.item.id, $event)" />
   </div>
 </template>
 
@@ -111,39 +105,12 @@
     text-transform: uppercase;
     letter-spacing: 0.08em;
   }
-  .inv-group {
-    display: block;
-  }
-  .inv-group-row {
-    display: flex;
-    align-items: center;
-    gap: 0.45rem;
-    margin: 0;
-    padding: 0.5rem 0.8rem;
-    background: color-mix(in srgb, var(--nh-surface-2) 60%, var(--nh-surface));
-    border-bottom: 1px solid var(--nh-border);
-    color: var(--nh-text-muted);
-    font-size: 0.68rem;
-    font-weight: 750;
-    text-transform: uppercase;
-    letter-spacing: 0.075em;
-  }
-  .inv-group-row .nh-ic {
-    width: 0.85rem;
-    height: 0.85rem;
-    color: var(--nh-accent);
-  }
-  .group-count {
+  .inv-cards {
     display: grid;
-    place-items: center;
-    min-width: 1.4rem;
-    height: 1.4rem;
-    margin-left: auto;
-    padding: 0 0.35rem;
-    border-radius: 999px;
-    background: var(--nh-surface-2);
-    color: var(--nh-text-muted);
-    font-size: 0.68rem;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 21rem), 1fr));
+    gap: 0.9rem;
+    align-items: stretch;
+    min-width: 0;
   }
 
   @container integrations-page (max-width: 900px) {
@@ -156,13 +123,6 @@
       overflow: visible;
     }
     .inv-head {
-      display: none;
-    }
-    .inv-group {
-      display: grid;
-      gap: 0.625rem;
-    }
-    .inv-group-row {
       display: none;
     }
   }

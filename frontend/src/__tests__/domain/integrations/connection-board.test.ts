@@ -4,12 +4,14 @@ import {
   connectionAttentionSummary,
   connectionEntryState,
   connectionEntryStatus,
+  connectionIdentity,
   connectionMatchesQuery,
   connectionWidget,
+  groupBoardInstances,
   moveBoardEntry,
   reconcileBoard,
 } from '@/domain/integrations/connection-board';
-import type { ConnectionCatalog, ConnectionInstance, WasteSchedule } from '@/types/integrations';
+import type { ConnectionBoardEntry, ConnectionCatalog, ConnectionInstance, WasteSchedule } from '@/types/integrations';
 const examples = JSON.parse(
   readFileSync(
     resolve(__dirname, '../../../../../specs/032-external-integrations/contracts/waste_schedule.v1.examples.json'),
@@ -191,4 +193,56 @@ test('search matches catalog provider display names and attention summary stays 
   expect(connectionAttentionSummary([item])).toBe('');
   const extra = { ...errored, id: 'four', name: 'Fuel', last_error: { code: 'offline', message: 'Down' } };
   expect(connectionAttentionSummary([errored, stale, extra])).toContain('1 more');
+});
+
+test('identity uses provider as title for default names and keeps custom names primary', () => {
+  expect(connectionIdentity({ name: 'Bin collections' }, 'Bin collections', 'WhenIsBins')).toEqual({
+    title: 'WhenIsBins',
+    typeLabel: 'Bin collections',
+    providerLabel: '',
+  });
+  expect(connectionIdentity({ name: 'Bin collections' }, 'Bin collections', '')).toEqual({
+    title: 'Bin collections',
+    typeLabel: '',
+    providerLabel: '',
+  });
+  expect(connectionIdentity({ name: 'My collection dates' }, 'Bin collections', 'WhenIsBins')).toEqual({
+    title: 'My collection dates',
+    typeLabel: 'Bin collections',
+    providerLabel: 'WhenIsBins',
+  });
+  expect(connectionIdentity({ name: 'WhenIsBins' }, 'Bin collections', 'WhenIsBins')).toEqual({
+    title: 'WhenIsBins',
+    typeLabel: 'Bin collections',
+    providerLabel: '',
+  });
+});
+
+test('groups keep multiple same-type entries adjacent without changing entry order', () => {
+  const waste = {
+    ...instance(),
+    id: 'waste',
+    name: 'Bin collections',
+    provider_key: 'waste_collection/whenisbins',
+  };
+  const weatherA = { ...instance(), id: 'weather-a', name: 'Weather', provider_key: 'weather/met_office' };
+  const weatherB = { ...instance(), id: 'weather-b', name: 'Weather', provider_key: 'weather/open_meteo' };
+  const entries: ConnectionBoardEntry[] = [
+    { instance_id: 'waste', hidden: false },
+    { instance_id: 'weather-a', hidden: false },
+    { instance_id: 'weather-b', hidden: false },
+    { instance_id: 'missing', hidden: false },
+  ];
+  const groups = groupBoardInstances(
+    entries,
+    new Map([
+      [waste.id, waste],
+      [weatherA.id, weatherA],
+      [weatherB.id, weatherB],
+    ]),
+    null
+  );
+  expect(groups.map((group) => group.id)).toEqual(['weather', 'waste_collection']);
+  expect(groups[0].items.map((item) => item.id)).toEqual(['weather-a', 'weather-b']);
+  expect(groups[1].items.map((item) => item.id)).toEqual(['waste']);
 });

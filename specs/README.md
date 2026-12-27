@@ -156,6 +156,7 @@ Generated from 148 spec directories on 2026-12-26.
 | 147 | [Camera lab ONVIF events and PTZ support](147-camera-lab-onvif-events/spec.md) | Implemented in the lab, fake-camera tests only; live checks pending |
 | 149 | [Power consumption overview](149-power-consumption-overview/spec.md) | Implemented (local checks; maintainer review pending) |
 | 150 | [Power lens summary clarity for sources and recorded periods](150-power-lens-summary-clarity/spec.md) | Implemented (local checks; maintainer review pending) |
+| 151 | [Integrations list/card views and reusable inventory entries](151-integrations-view-switcher/spec.md) | Implemented (local checks; maintainer review pending) |
 
 ## Notes
 

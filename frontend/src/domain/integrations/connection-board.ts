@@ -6,7 +6,7 @@ import type {
   IntegrationResource,
 } from '@/types/integrations';
 import { connectionPresentation } from '@/integrations/registry';
-import { integrationTypeTitle, matchesCatalogQuery } from './catalog';
+import { integrationTypeRank, integrationTypeTitle, matchesCatalogQuery } from './catalog';
 export type {
   IntegrationWidget as ConnectionWidgetSummary,
   IntegrationWidgetRow as ConnectionWidgetRow,
@@ -69,6 +69,96 @@ export function moveBoardEntry(
 /** Project a widget through its registered capability without inspecting resource payloads. */
 export function connectionWidget(instance: ConnectionInstance) {
   return connectionPresentation(instance);
+}
+
+/**
+ * Resolve the catalog display name for a configured integration's provider.
+ * @param instance Configured instance whose `provider_key` is looked up.
+ * @param catalog Loaded catalog, or null while unavailable.
+ * @returns Provider display name, or an empty string when the catalog does not know the key.
+ */
+export function connectionProviderName(
+  instance: Pick<ConnectionInstance, 'provider_key'>,
+  catalog: ConnectionCatalog | null
+): string {
+  return catalog?.providers.find((provider) => provider.key === instance.provider_key)?.name ?? '';
+}
+
+/** Non-repeating labels used by every inventory entry presentation. */
+export interface ConnectionIdentity {
+  /** Primary visible name: provider for default-named entries, otherwise the instance name. */
+  title: string;
+  /** Type label when it adds information beyond the title; empty when it would repeat the title. */
+  typeLabel: string;
+  /** Provider label when distinct from both the title and type; empty otherwise. */
+  providerLabel: string;
+}
+
+/**
+ * Derive one provider-first identity without repeating the integration type.
+ *
+ * Instances whose name still equals the type title are labelled by provider (falling back to the
+ * stored name when the catalog has not loaded). Custom names stay primary and keep the provider as
+ * secondary metadata when it adds information.
+ * @param instance Configured instance providing the stored display name.
+ * @param typeTitle Human-readable integration type title.
+ * @param providerName Catalog provider display name, if known.
+ * @returns Primary title and optional type/provider labels with duplicates suppressed.
+ */
+export function connectionIdentity(
+  instance: Pick<ConnectionInstance, 'name'>,
+  typeTitle: string,
+  providerName = ''
+): ConnectionIdentity {
+  const name = instance.name.trim();
+  const type = typeTitle.trim();
+  const provider = providerName.trim();
+  const lowerType = type.toLowerCase();
+  const usesDefaultTypeName = !name || name.toLowerCase() === lowerType;
+  const title = (usesDefaultTypeName ? provider || name : name) || type;
+  const lowerTitle = title.toLowerCase();
+  const typeLabel = type && lowerType !== lowerTitle ? type : '';
+  const providerLabel =
+    provider && provider.toLowerCase() !== lowerTitle && provider.toLowerCase() !== lowerType ? provider : '';
+  return { title, typeLabel, providerLabel };
+}
+
+/** One rendered type group; headings are intentionally not derived from it by flat inventories. */
+export interface IntegrationBoardGroup {
+  id: string;
+  title: string;
+  items: ConnectionInstance[];
+}
+
+/**
+ * Group visible board entries by integration type in stable display order.
+ *
+ * Groups follow the existing type rank/title ordering; items inside each group keep the accepted
+ * board entry order. Flattening the result renders multiple entries of the same type adjacent
+ * without adding a repeated type heading.
+ * @param entries Visible/accepted board placements in stored order.
+ * @param instances Map of live instances keyed by ID.
+ * @param catalog Loaded catalog used for type titles.
+ * @returns Fresh groups containing only resolvable instances; input arrays are unchanged.
+ */
+export function groupBoardInstances(
+  entries: readonly ConnectionBoardEntry[],
+  instances: ReadonlyMap<string, ConnectionInstance>,
+  catalog: ConnectionCatalog | null
+): IntegrationBoardGroup[] {
+  const grouped = new Map<string, IntegrationBoardGroup>();
+  for (const entry of entries) {
+    const item = instances.get(entry.instance_id);
+    if (!item) continue;
+    const id = item.provider_key.split('/')[0];
+    const group = grouped.get(id) ?? { id, title: integrationTypeTitle(id, catalog), items: [] };
+    group.items.push(item);
+    grouped.set(id, group);
+  }
+  return Array.from(grouped.values()).sort(
+    (left, right) =>
+      integrationTypeRank(left.id) - integrationTypeRank(right.id) || left.title.localeCompare(right.title)
+  );
 }
 
 export type ConnectionEntryStatus = 'ready' | 'attention' | 'disabled';
