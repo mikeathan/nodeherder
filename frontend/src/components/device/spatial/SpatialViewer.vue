@@ -27,12 +27,17 @@
       distanceOption?: boolean;
       /** Editing canvases need an explicit hand tool; read-only views pan directly. */
       editMode?: boolean;
+      /**
+       * Whether the view-control panel starts expanded on wide screens. Positions passes false
+       * so secondary display controls stay quiet until opened; live surfaces keep the default.
+       */
+      defaultOpen?: boolean;
       /** Optional zoom centre, e.g. the active recorded sample. */
       focus?: { x: number; y: number } | null;
       /** Changes on session or view switches; clears pan. */
       resetKey?: string | number;
     }>(),
-    { editMode: false, focus: null, resetKey: '' }
+    { editMode: false, defaultOpen: true, focus: null, resetKey: '' }
   );
   const emit = defineEmits<{
     'update:zoom': [value: number];
@@ -46,7 +51,7 @@
   }>();
 
   const compact = useMediaQuery('(max-width: 899px)');
-  const open = ref(!compact.value);
+  const open = ref(!compact.value && props.defaultOpen);
   const bodyId = useId();
   const viewport = ref<HTMLElement | null>(null);
   const pan = ref({ x: 0, y: 0 });
@@ -61,6 +66,9 @@
   const panActive = computed(() => panTool.value || spaceHeld.value || panning.value);
   const pannable = computed(() => !props.editMode || panActive.value);
   const panMode = computed(() => panTool.value || spaceHeld.value || panning.value);
+  // At 1× a read-only map fits its content, so a touch drag should scroll the page instead of
+  // panning an out-of-bounds view. Zoomed views and the explicit pan tool capture touch movement.
+  const touchPans = computed(() => props.editMode || props.zoom > 1);
 
   const viewBox = computed(() => {
     const { x, y, width, height } = base.value;
@@ -115,6 +123,7 @@
     // Keep Space-to-pan working after a canvas click, including in edit mode.
     element.focus({ preventScroll: true });
     if (!pannable.value || event.button !== 0) return;
+    if (event.pointerType === 'touch' && !touchPans.value) return;
     drag = {
       pointerId: event.pointerId,
       x: event.clientX,
@@ -239,7 +248,11 @@
     <div
       ref="viewport"
       class="nh-viewport"
-      :class="{ 'is-pannable': pannable, 'is-panning': panning }"
+      :class="{
+        'is-pannable': pannable,
+        'is-touch-pan': pannable && touchPans,
+        'is-panning': panning,
+      }"
       tabindex="0"
       role="group"
       aria-label="Spatial view"
@@ -349,6 +362,9 @@
   }
   .nh-viewport.is-pannable {
     cursor: grab;
+    touch-action: pan-y;
+  }
+  .nh-viewport.is-pannable.is-touch-pan {
     touch-action: none;
   }
   .nh-viewport.is-panning {

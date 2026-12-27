@@ -30,7 +30,7 @@ export const MAX_RECORDING_MARKS = 60;
 /** Server-side bound for `Session.Samples` (`MaxSamplesPerSession`). */
 export const MAX_SESSION_SAMPLES = 240;
 
-/** One session placed inside the preset window, expressed as percentages of that window. */
+/** True position count for one recording inside the filter, which may exceed its drawn marks. */
 export type SessionSegment = {
   id: string;
   from: number;
@@ -40,9 +40,9 @@ export type SessionSegment = {
   points: number;
   slots: number[];
   capped: boolean;
-  /** Recorded positions inside this recording, placed as a percentage of it. */
+  /** Recorded positions inside this recording, placed as a percentage of it, one per unique time. */
   activity: RecordingMovement[];
-  /** True sample count, which may exceed the rendered blocks (see MAX_RECORDING_MARKS). */
+  /** Validated payload timestamps (bounded by the server session cap), including same-frame slots. */
   sampleCount: number;
 };
 
@@ -114,10 +114,12 @@ export function sessionSegments(
 }
 
 /**
- * Places a recording's recorded positions inside the span it is actually drawn over. Times outside
- * that span are dropped rather than clamped to an edge, so a mark always names a time the drawn
- * segment holds, and their percentage is relative to the drawn span. Dense spans are reduced to at
- * most MAX_RECORDING_MARKS evenly spread marks.
+ * Places one recording's recorded positions inside the span it is actually drawn over. Times
+ * outside that span are dropped rather than clamped to an edge, so a mark always names a time the
+ * drawn segment holds, and their percentage is relative to the drawn span. Two slots recorded in
+ * the same frame share a timestamp, so marks are placed per unique time (one tick cannot be drawn
+ * twice at the same pixel), while `sampleCount` keeps every stored position. Dense spans are
+ * reduced to at most MAX_RECORDING_MARKS evenly spread marks.
  */
 function activityMarks(
   recorded: readonly number[],
@@ -126,27 +128,33 @@ function activityMarks(
 ): RecordingMovement[] {
   const span = Math.max(1, end - start);
   const inside = recorded.filter((at) => at >= start && at <= end);
-  const step = Math.ceil(inside.length / MAX_RECORDING_MARKS) || 1;
-  return inside
+  const unique: number[] = [];
+  for (const at of inside) {
+    if (unique[unique.length - 1] !== at) unique.push(at);
+  }
+  const step = Math.ceil(unique.length / MAX_RECORDING_MARKS) || 1;
+  return unique
     .filter((_, index) => index % step === 0)
     .map((at) => ({ at, pct: clampPct(((at - start) / span) * 100) }));
 }
 
 /**
  * Validates the additive `samples` field at the browser ingress. The field is optional (an older
- * hub omits it) and untrusted: only finite, ordered, duplicated-free numbers are kept, bounded to
- * the server's own per-session cap. Absent or invalid data becomes no blocks rather than
- * corrupting playback state.
+ * hub omits it) and untrusted: only finite, non-negative numbers are kept, sorted ascending,
+ * bounded to the server's own per-session cap. Duplicate timestamps are preserved because two
+ * slots can be recorded in the same frame and each is a stored position; only the drawn mark
+ * placement collapses them. Absent or invalid data becomes no marks rather than corrupting
+ * playback state.
  */
 export function sanitiseSamples(value: unknown): number[] {
   if (!Array.isArray(value)) return [];
-  const kept = new Set<number>();
+  const kept: number[] = [];
   for (const entry of value) {
     if (typeof entry !== 'number' || !Number.isFinite(entry) || entry < 0) continue;
-    kept.add(entry);
-    if (kept.size >= MAX_SESSION_SAMPLES) break;
+    kept.push(entry);
+    if (kept.length >= MAX_SESSION_SAMPLES) break;
   }
-  return [...kept].sort((a, b) => a - b);
+  return kept.sort((a, b) => a - b);
 }
 
 /**

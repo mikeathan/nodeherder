@@ -70,6 +70,28 @@ export function playbackTrail(slot: number, points: readonly SpatialPoint[]): Pl
 }
 
 /**
+ * The whole recording's path per slot, as a faint preview behind the played trail.
+ *
+ * The player fits the whole recording up front; showing its full shape dimmed makes the first
+ * sample self-explanatory instead of leaving an apparently empty canvas. Slots stay separate for
+ * the same reason as `playbackTrail`: interleaved targets must never be joined into one line.
+ *
+ * @param points Recorded positions, ordered by `at`.
+ * @returns One trail per slot in ascending slot order; empty when there are no points.
+ */
+export function sessionPreviewTrails(points: readonly SpatialPoint[]): PlaybackTrail[] {
+  const bySlot = new Map<number, SpatialPoint[]>();
+  for (const point of points) {
+    const list = bySlot.get(point.slot) ?? [];
+    list.push(point);
+    bySlot.set(point.slot, list);
+  }
+  return [...bySlot.entries()]
+    .sort(([a], [b]) => a - b)
+    .map(([slot, slotPoints]) => playbackTrail(slot, slotPoints));
+}
+
+/**
  * Connectors between consecutive samples that are far apart in time or space.
  *
  * A position that appears somewhere else must explain where it came from, otherwise a large jump

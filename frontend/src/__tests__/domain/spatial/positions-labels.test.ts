@@ -4,12 +4,15 @@ import {
   distanceProgressLabel,
   emptyRecordingLabel,
   fallbackMarkLabel,
+  heatCellTitle,
+  heatLegendLabel,
   hasPlayableSpan,
   idleRecordingLabel,
   movementChapterLabel,
   movementCountLabel,
   movementMarkLabel,
   playbackValueLabel,
+  positionReadoutLabel,
   railMetaLabel,
   railTimeLabel,
   rangeHeadlineLabel,
@@ -75,12 +78,23 @@ describe('positions labels', () => {
     const single = railMetaLabel(session({ from: 5, to: 5, points: 1 }));
     expect(single).toBe('1 sample · slot 1');
     const many = railMetaLabel(session({ from: 0, to: 120_000, points: 4, slots: [1, 2] }));
-    expect(many).toBe('2 min · slots 1, 2');
+    expect(many).toBe('2 min · 4 positions · slots 1, 2');
     // A window under an hour needs seconds, or four recordings print identical ranges; at an
     // hour and beyond the date/minute precision carries enough.
     expect(railTimeLabel(session({ from: 0, to: 60_000 }), 3_599_999)).toMatch(/\d{2}:\d{2}:\d{2}/);
     expect(railTimeLabel(session({ from: 0, to: 60_000 }), 3_600_000)).not.toMatch(/\d{2}:\d{2}:\d{2}/);
     expect(railTimeLabel(session({ from: 0, to: 60_000 }), 86_400_000)).not.toMatch(/\d{2}:\d{2}:\d{2}/);
+  });
+
+  test('describes the current recorded coordinates and heatmap scale truthfully', () => {
+    const live = positionReadoutLabel({ slot: 2, x: -450, y: 2000, state: 'live' });
+    expect(live).toBe('Slot 2 · X -0.45 m · Y 2 m · 2.05 m from sensor');
+    expect(positionReadoutLabel({ slot: 1, x: 0, y: 0, state: 'idle' })).toContain('no movement');
+    expect(positionReadoutLabel({ slot: 1, x: 100, y: 0, state: 'held' })).toContain('last known');
+    expect(positionReadoutLabel({ slot: 1, x: 100, y: 0, state: 'live' })).not.toContain('last known');
+    expect(heatCellTitle(1)).toBe('1 recorded sample');
+    expect(heatCellTitle(7)).toBe('7 recorded samples');
+    expect(heatLegendLabel(7)).toBe('Busiest cell: 7 recorded samples');
   });
 
   test('summarises movements and the range head', () => {

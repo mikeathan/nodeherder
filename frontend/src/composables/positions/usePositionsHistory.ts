@@ -35,6 +35,9 @@ export function usePositionsHistory(deviceId: () => string) {
   const preset = ref<PositionsPreset>('24h');
   const to = ref(Date.now());
   const from = computed(() => to.value - POSITIONS_PRESET_SPANS[preset.value]);
+  /** Range key whose heat cells the latest successful heatmap reply confirmed. */
+  const loadedHeatmapKey = ref('');
+  const heatmapKey = computed(() => `${from.value}:${to.value}`);
 
   const sessions = ref<SpatialSession[]>([]);
   const points = ref<SpatialPoint[]>([]);
@@ -119,28 +122,49 @@ export function usePositionsHistory(deviceId: () => string) {
     }
   }
 
-  /** Loads the heat cells for the filter. A superseded reply is ignored. */
+  /**
+   * Loads the heat cells for the filter. A superseded reply is ignored. Records the range key
+   * only on success so a failed request stays retryable, and clears cells on failure rather than
+   * leaving a range's heat on screen under an error.
+   */
   async function loadHeatmap(): Promise<void> {
     const request = ++heatmapRequest;
+    const key = heatmapKey.value;
     heatmapLoading.value = true;
     heatmapError.value = '';
     try {
       const next = await spatialHistoryApi.heatmap(deviceId(), from.value, to.value);
       if (request !== heatmapRequest) return;
       cells.value = next;
+      loadedHeatmapKey.value = key;
     } catch (cause) {
       if (request !== heatmapRequest) return;
       heatmapError.value = (cause as Error).message;
       cells.value = [];
+      loadedHeatmapKey.value = '';
     } finally {
       if (request === heatmapRequest) heatmapLoading.value = false;
     }
   }
 
-  /** Re-reads the current filter without changing it. */
+  /**
+   * Loads the heatmap only when the current range has not been confirmed yet and nothing is in
+   * flight. Callers invoke this when the Heatmap view opens or its range changes; the Player
+   * view never triggers the request.
+   */
+  async function ensureHeatmap(): Promise<void> {
+    if (heatmapLoading.value || loadedHeatmapKey.value === heatmapKey.value) return;
+    await loadHeatmap();
+  }
+
+  /**
+   * Re-reads the current filter with a fresh end time. If heatmap data had been loaded before,
+   * refresh it too so a later view switch cannot show the previous window.
+   */
   function refresh(): void {
+    to.value = Date.now();
     void loadSessions();
-    void loadHeatmap();
+    if (loadedHeatmapKey.value) void loadHeatmap();
   }
 
   /**
@@ -149,18 +173,23 @@ export function usePositionsHistory(deviceId: () => string) {
    */
   function choosePreset(value: PositionsPreset): void {
     if (preset.value === value) {
-      to.value = Date.now();
       refresh();
       return;
     }
     preset.value = value;
   }
 
-  // One owner for "the filter changed": no caller has to remember to reload and reset.
+  // One owner for "the filter changed": no caller has to remember to reload and reset. Heat cells
+  // belong to the previous range/device, so they are dropped and any in-flight reply invalidated;
+  // the Heatmap view requests fresh cells through ensureHeatmap when it needs them.
   watch([preset, deviceId], () => {
     to.value = Date.now();
+    heatmapRequest++;
+    heatmapLoading.value = false;
+    heatmapError.value = '';
+    cells.value = [];
+    loadedHeatmapKey.value = '';
     void loadSessions();
-    void loadHeatmap();
   }, { immediate: true });
 
   return {
@@ -182,6 +211,7 @@ export function usePositionsHistory(deviceId: () => string) {
     loadPoints,
     loadSessions,
     loadHeatmap,
+    ensureHeatmap,
     refresh,
     choosePreset,
   };

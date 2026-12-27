@@ -8,7 +8,7 @@ import {
   positionPct,
   renderSegments,
   sampleMarks,
-  totalSampleCount,
+  totalRecordedPositions,
 } from '@/domain/spatial/positions-strip';
 import type { SessionSegment } from '@/domain/spatial/playback';
 
@@ -92,9 +92,14 @@ describe('positions strip geometry', () => {
     });
   });
 
-  test('totals recorded positions across recordings', () => {
-    expect(totalSampleCount([segment({ sampleCount: 2 }), segment({ sampleCount: 3 })])).toBe(5);
-    expect(totalSampleCount([])).toBe(0);
+  test('totals recorded positions from each summary, not the capped sample list', () => {
+    expect(
+      totalRecordedPositions([
+        segment({ points: 8, sampleCount: 2 }),
+        segment({ points: 300, sampleCount: 240 }),
+      ])
+    ).toBe(308);
+    expect(totalRecordedPositions([])).toBe(0);
   });
 
   test('resolves the recorded position nearest a click', () => {

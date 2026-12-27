@@ -651,6 +651,11 @@ test.describe('devices', () => {
     await expect(firstTargetLabel).toHaveText(/· \d+(?:\.\d+)? m$/);
     await replayDistance.uncheck();
     await expect(firstTargetLabel).not.toHaveText(/· \d+(?:\.\d+)? m$/);
+    // The current recorded coordinates stay readable without turning the map into a text panel,
+    // and the whole recording is previewed faintly so a first-sample view never looks empty.
+    await expect(page.locator('.nh-viewer-readout')).toContainText('Slot 1');
+    await expect(page.locator('.nh-viewer-readout')).toContainText('from sensor');
+    await expect(page.locator('polyline.nh-trail-preview')).toHaveCount(1);
     const fovToggle = page.getByLabel('Field of view', { exact: true });
     await expect(fovToggle).toBeEnabled();
     await expect(fovToggle).not.toBeChecked();
@@ -662,6 +667,7 @@ test.describe('devices', () => {
     await expect(page.locator('polyline.nh-trail:not(.is-recent)')).toHaveCount(1);
     await page.getByLabel('Path', { exact: true }).uncheck();
     await expect(page.locator('polyline.nh-trail')).toHaveCount(0);
+    await expect(page.locator('polyline.nh-trail-preview')).toHaveCount(0);
     await page.getByLabel('Path', { exact: true }).check();
     await page.getByRole('button',{name:'Play',exact:true}).click();
     await expect(page.getByRole('button',{name:'Pause',exact:true})).toBeVisible();
@@ -702,6 +708,7 @@ test.describe('devices', () => {
     // regression this guards: narrowing the canvas made the player its own monument.
     const transportBox = await page.locator('.nh-transport').boundingBox();
     expect(transportBox!.height).toBeLessThanOrEqual(canvasRestored!.height * 0.6);
+    await page.screenshot({ path: info.outputPath('positions-player-1440.png'), fullPage: true });
     const viewBoxWidth = async () =>
       Number((await page.locator('.nh-spatial-canvas').getAttribute('viewBox'))!.split(' ')[2]);
     const canvasBox = await page.locator('.nh-spatial-canvas').boundingBox();
@@ -741,9 +748,15 @@ test.describe('devices', () => {
     await page.getByRole('button', { name: 'Reset view', exact: true }).click();
     await expect.poll(async () => page.locator('.nh-spatial-canvas').getAttribute('viewBox')).toBe(fittedView);
 
-    // The field-of-view cone is available on the heatmap canvas too.
+    // The field-of-view cone is available on the heatmap canvas too. Positions starts its View
+    // panel collapsed on the new surface, so open it before reaching the display controls.
     await page.getByRole('button', { name: 'Heatmap', exact: true }).click();
     await expect(page.getByRole('img', { name: 'Recorded heatmap canvas' })).toBeVisible();
+    await expect(page.locator('.nh-heat-legend')).toContainText(/Busiest cell: \d+ recorded samples?/);
+    await page.screenshot({ path: info.outputPath('positions-heatmap-1440.png'), fullPage: true });
+    const heatViewControls = page.locator('.nh-positions-heatmap').getByRole('button', { name: 'View controls' });
+    await expect(heatViewControls).toHaveAttribute('aria-expanded', 'false');
+    await heatViewControls.click();
     const heatFov = page.getByLabel('Field of view', { exact: true });
     await heatFov.check();
     await expect(page.locator('polygon.nh-fov')).toHaveCount(1);
@@ -924,6 +937,18 @@ test.describe('devices', () => {
     // AC-15/AC-16: recordings move into the bottom sheet without losing the selection.
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(page.locator('.nh-positions-rail')).toBeHidden();
+    // On a phone the map and its transport stay together ahead of the range timeline.
+    const mobileMap = await page.locator('.nh-spatial-canvas').boundingBox();
+    const mobileTransport = await page.locator('.nh-transport').boundingBox();
+    const mobileCoverage = await page.locator('.nh-coverage').boundingBox();
+    expect(mobileTransport!.y).toBeGreaterThanOrEqual(mobileMap!.y + mobileMap!.height - 1);
+    expect(mobileTransport!.y).toBeLessThan(mobileCoverage!.y);
+    expect(mobileMap!.height).toBeLessThanOrEqual(17 * 16 + 1);
+    // At 1× a read-only map lets a vertical swipe scroll the page instead of panning the map.
+    expect(
+      await page.locator('.nh-viewport').evaluate((element) => getComputedStyle(element).touchAction)
+    ).toBe('pan-y');
+    await page.screenshot({ path: info.outputPath('positions-player-390.png'), fullPage: true });
     const openRecordings = page.getByRole('button', { name: /Recordings \(4\)/ });
     await openRecordings.click();
     const sheet = page.getByRole('dialog', { name: 'Recordings' });

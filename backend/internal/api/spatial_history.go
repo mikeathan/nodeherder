@@ -48,8 +48,10 @@ func NewSpatialHistoryHandler(source func() SpatialHistorySource) http.Handler {
 		switch mode {
 		case "sessions":
 			payload, err = history.Sessions(device, from, to)
+			// Sessions arrive oldest-first; keep the newest window so a range with more than the
+			// cap still opens the recordings an operator is most likely to look for.
 			if sessions, ok := payload.([]spatialhistory.Session); ok && len(sessions) > maxSpatialSessions {
-				payload = sessions[:maxSpatialSessions]
+				payload = sessions[len(sessions)-maxSpatialSessions:]
 			}
 		case "points":
 			session := r.URL.Query().Get("session")

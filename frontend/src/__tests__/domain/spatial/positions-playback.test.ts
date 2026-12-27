@@ -5,6 +5,7 @@ import {
   playbackTracks,
   playbackTrail,
   recordedEnvelope,
+  sessionPreviewTrails,
 } from '@/domain/spatial/positions-playback';
 import type { SpatialPoint, SpatialSession } from '@/services/spatial-history.service';
 
@@ -35,6 +36,20 @@ describe('positions playback derivation', () => {
       { id: 2, x: 10, y: 20, distance: 0 },
       { id: 2, x: 30, y: 40, distance: 0 },
     ]);
+  });
+
+  test('previews the whole recording per slot in ascending slot order', () => {
+    const trails = sessionPreviewTrails([
+      point(1_000, 2, 200, 0),
+      point(1_000, 1, 0, 0),
+      point(2_000, 1, 100, 0),
+    ]);
+    expect(trails.map((trail) => trail.id)).toEqual([1, 2]);
+    expect(trails[0].targets.map((target) => [target.x, target.y])).toEqual([
+      [0, 0],
+      [100, 0],
+    ]);
+    expect(sessionPreviewTrails([])).toEqual([]);
   });
 
   test('connects a pause or a spatial hop but not ordinary movement', () => {

@@ -3,7 +3,7 @@
  * frame analytics were removed with the browser recorder; positions now come from the hub.
  */
 
-/** Aggregated target-seconds for one heat cell. */
+/** Aggregated recorded samples (movement-gated positions) for one heat cell. */
 export type HeatCell = { x: number; y: number; count: number; intensity: number };
 /** Milliseconds per second for sampling and display conversions. */
 export const MILLISECONDS_PER_SECOND = 1000;
