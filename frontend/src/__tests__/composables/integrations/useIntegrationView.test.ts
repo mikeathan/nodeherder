@@ -41,3 +41,6 @@ test('ignores unsupported runtime values without touching storage', async () => 
   expect(setItem).not.toHaveBeenCalled();
   expect(removeItem).not.toHaveBeenCalled();
 });
+
+// Keep this test file a module so its mock fn bindings do not share the global script scope.
+export {};
