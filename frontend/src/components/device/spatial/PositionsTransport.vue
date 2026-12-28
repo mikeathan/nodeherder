@@ -143,6 +143,7 @@
           class="nh-transport-play"
           size="sm"
           variant="primary"
+          :icon="playing ? 'pause' : 'run'"
           :disabled="!hasPoints"
           @click="emit('toggle')">
           {{ playing ? 'Pause' : 'Play' }}
@@ -159,7 +160,7 @@
       </div>
       <div class="nh-transport-metrics">
         <label class="nh-transport-speed">Speed
-          <select v-model.number="speedModel" class="nh-input">
+          <select v-model.number="speedModel" class="nh-input" aria-label="Playback speed">
             <option :value="1">1×</option>
             <option :value="2">2×</option>
             <option :value="4">4×</option>
@@ -172,7 +173,7 @@
             @change="emit('update:showPath', ($event.target as HTMLInputElement).checked)" />
           Path
         </label>
-        <span class="nh-transport-distance">{{ distanceProgress }}</span>
+        <span v-if="totalDistanceMm > 0" class="nh-transport-distance">{{ distanceProgress }}</span>
       </div>
     </div>
     <!--
@@ -279,6 +280,15 @@
     align-items: center;
     gap: 0.3rem;
   }
+  .nh-transport-path input {
+    width: 1rem;
+    height: 1rem;
+    margin: 0;
+    accent-color: var(--nh-accent-strong);
+  }
+  .nh-transport-distance {
+    font-variant-numeric: tabular-nums;
+  }
   /* Fixed width stops Play ↔ Pause from shifting the rest of the row. */
   .nh-transport-play {
     min-width: 4.75rem;
@@ -375,23 +385,35 @@
     font-variant-numeric: tabular-nums;
   }
   @media (max-width: 899px) {
+    .nh-transport {
+      padding: 0.4rem 0.55rem 0.5rem;
+      gap: 0.25rem;
+    }
     .nh-transport-recordings :deep(.nh-btn),
     .nh-transport-row :deep(.nh-btn) {
       min-width: 44px;
       min-height: 44px;
     }
-    .nh-transport-speed :deep(.nh-input) {
+    .nh-transport-speed .nh-input {
       min-height: 44px;
     }
-    /*
-     * On a phone the transport already owns most of the width, so the proportional clock would be
-     * as tall as the touch targets around it. Step it down once, keep the tabular face.
-     */
+    .nh-transport-path {
+      min-height: 44px;
+    }
     .nh-transport-clock {
+      margin-inline-start: auto;
       font-size: 1rem;
     }
+    .nh-transport-controls,
+    .nh-transport-metrics {
+      gap: 0.35rem 0.55rem;
+    }
+    .nh-transport-status {
+      min-height: 1rem;
+      overflow-wrap: anywhere;
+    }
     .nh-transport-row {
-      gap: 0.35rem 0.5rem;
+      gap: 0.3rem 0.5rem;
     }
   }
 </style>

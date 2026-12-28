@@ -150,7 +150,11 @@ export function positionedSpan(
   return { left: `${left}%`, width: `${Math.max(0, right - left)}%` };
 }
 
-/** Total recorded positions across recordings; the range head states it once. */
-export function totalSampleCount(segments: readonly SessionSegment[]): number {
-  return segments.reduce((total, segment) => total + segment.sampleCount, 0);
+/**
+ * Total recorded positions across recordings, taken from each summary's true position count.
+ * The payload's `samples` array is downsampled to a fixed cap by the hub, so summing its length
+ * would under-report a dense recording; `points` is the count the hub stored inside the range.
+ */
+export function totalRecordedPositions(segments: readonly SessionSegment[]): number {
+  return segments.reduce((total, segment) => total + segment.points, 0);
 }

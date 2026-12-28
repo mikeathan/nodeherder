@@ -17,7 +17,7 @@
     nearestPositionAt,
     renderSegments,
     sampleMarks,
-    totalSampleCount,
+    totalRecordedPositions,
   } from '@/domain/spatial/positions-strip';
   import { useElementSize } from '@/composables/positions/useElementSize';
   import { useHubTimezone } from '@/composables/useHubTimezone';
@@ -51,7 +51,7 @@
   const showDate = computed(() => timeLabelOptions(span.value).date);
   const ticks = computed(() => [props.from, props.from + span.value / 2, props.to]);
   const headline = computed(() => rangeHeadlineLabel(props.segments.length, props.from, props.to));
-  const totalSamples = computed(() => totalSampleCount(props.segments));
+  const totalPositions = computed(() => totalRecordedPositions(props.segments));
   /*
    * One global mark budget, split evenly across the recordings. Without it a 500-recording filter
    * could put thousands of focus stops ahead of the transport. A segment with no marks still gets
@@ -167,7 +167,7 @@
         {{ headline }}
       </span>
       <span class="nh-muted">
-        {{ countLabel(totalSamples, 'recorded position') }}<template v-if="shownMarkCount < totalSamples"> · {{ shownMarkCount }} marks shown</template>
+        {{ countLabel(totalPositions, 'recorded position') }}<template v-if="shownMarkCount < totalPositions"> · {{ shownMarkCount }} marks shown</template>
       </span>
     </div>
     <div ref="track" class="nh-coverage-track" role="group" aria-label="Recordings in the selected range">

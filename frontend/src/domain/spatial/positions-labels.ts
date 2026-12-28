@@ -205,10 +205,11 @@ export function railTimeLabel(session: SpatialSession, spanMs: number): string {
 }
 
 /**
- * The rail row's second line.
+ * The rail row's second line: duration, stored position count and slots.
  *
  * A single sample is not "0 s · 1 point"; it is one sample from one slot. Zero-second durations
- * are an artefact of sampling, not a length worth reading.
+ * are an artefact of sampling, not a length worth reading. Otherwise the position count is named
+ * so a busy recording can be told from a short one of the same duration.
  */
 export function railMetaLabel(session: SpatialSession): string {
   const slotLabel = session.slots.length === 1 ? `slot ${session.slots.join(', ')}` : `slots ${
@@ -217,7 +218,42 @@ export function railMetaLabel(session: SpatialSession): string {
   const duration = session.to - session.from;
   const length =
     duration >= 1_000 ? durationLabel(duration) : countLabel(session.points, 'sample');
-  return `${length} · ${slotLabel}`;
+  const positions = duration >= 1_000 ? ` · ${countLabel(session.points, 'position')}` : '';
+  return `${length}${positions} · ${slotLabel}`;
+}
+
+/**
+ * The player's current recorded position for one slot, in metres from the sensor origin.
+ * Negative X is to the sensor's left; the distance is the straight-line distance from the sensor.
+ * A held or idle track keeps its last recorded coordinates and says so, never implying current
+ * movement.
+ */
+export function positionReadoutLabel(track: {
+  slot: number;
+  x: number;
+  y: number;
+  state?: string;
+}): string {
+  const distance = Math.hypot(track.x, track.y);
+  const state = track.state ? (READOUT_STATE_NOTES[track.state] ?? '') : '';
+  return `Slot ${track.slot} · X ${formatMillimetres(track.x)} · Y ${formatMillimetres(
+    track.y
+  )} · ${formatMillimetres(distance)} from sensor${state}`;
+}
+
+const READOUT_STATE_NOTES: Readonly<Record<string, string>> = {
+  idle: ' · no movement',
+  held: ' · last known',
+};
+
+/** Accessible cell tooltip: stored movement-gated positions, never a dwell-time claim. */
+export function heatCellTitle(count: number): string {
+  return countLabel(count, 'recorded sample');
+}
+
+/** Heatmap legend summary: the busiest cell's stored-sample count for the current range. */
+export function heatLegendLabel(maxCount: number): string {
+  return `Busiest cell: ${countLabel(maxCount, 'recorded sample')}`;
 }
 
 /**

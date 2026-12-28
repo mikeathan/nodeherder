@@ -39,6 +39,7 @@
   } from '@/domain/spatial/canvas';
   import { screenPoint, sensorPoint } from '@/domain/spatial/workspace';
   import { radarGridOffsets, radarViewBox, rotatePoint, spatialTargetLabel } from '@/domain/spatial/radar';
+  import { heatCellTitle } from '@/domain/spatial/positions-labels';
   import { SpatialViewIds, isSpatialEditView, type SpatialViewId } from '@/domain/spatial/view';
   import { ICONS } from '@/components/ui/icons';
 
@@ -60,6 +61,8 @@
       mode: SpatialViewId;
       selectedId: string;
       trails: { id: number; targets: SpatialTarget[] }[];
+      /** Whole-recording path preview drawn faintly behind the played trail; omitted by live surfaces. */
+      previewTrails?: { id: number; targets: SpatialTarget[] }[];
       cells: HeatCell[];
       showGrid: boolean;
       showRoomContext: boolean;
@@ -145,6 +148,7 @@
   const zones = computed(() => (heatmap.value ? [] : props.workspace.zones));
   const tracks = computed(() => (heatmap.value ? [] : props.tracks));
   const trails = computed(() => (heatmap.value ? [] : props.trails));
+  const previewTrails = computed(() => (heatmap.value ? [] : props.previewTrails ?? []));
   // Optional Position-player cues; live surfaces pass none, so nothing changes for them.
   const recentTrails = computed(() => (heatmap.value ? [] : props.recentTrails ?? []));
   const hopLinks = computed(() =>
@@ -187,6 +191,27 @@
         : track.label;
       return { key: track.id, label, state: track.state, colorIndex: track.colorIndex, at: track.at, point, heading };
     })
+  );
+
+  const targetRadius = computed(
+    () => (props.scale * CANVAS_TARGET_RADIUS_RATIO * (props.targetScale ?? 1)) / symbolScale.value
+  );
+  /**
+   * The Sensor caption sits below its marker where a target resting on the sensor would collide
+   * with the slot label and icon. Omit the caption when a track is within clearance; the marker
+   * itself (and its title) stays visible.
+   */
+  const sensorLabelVisible = computed(
+    () =>
+      !devicePoint.value.offscreen &&
+      !renderedTracks.value.some(
+        (track) =>
+          Math.hypot(
+            track.point.x - devicePoint.value.x,
+            track.point.y - devicePoint.value.y
+          ) <
+          deviceRadius.value * 2.4 + targetRadius.value
+      )
   );
 
   function zonePoints(points: readonly SpatialPoint[]) {
@@ -276,7 +301,7 @@
       :points="heatPoints(cell)"
       :fill="heatCellColor(cell.intensity)"
       :opacity="HEAT_CELL_OPACITY">
-      <title>{{ cell.count }} target-second samples</title>
+      <title>{{ heatCellTitle(cell.count) }}</title>
     </polygon>
     <!-- Above heat cells so the illustrative cone is visible on the heatmap as well. -->
     <polygon v-if="contextVisible && showFov !== false && fov" :points="fov" class="nh-fov" />
@@ -298,6 +323,11 @@
         {{ zone.name }} · {{ zone.kind }}
       </text>
     </g>
+    <polyline
+      v-for="(trail, index) in previewTrails"
+      :key="`preview-${trail.id}-${index}`"
+      :points="trailPoints(trail.targets)"
+      class="nh-trail-preview" />
     <polyline v-for="(trail, index) in trails" :key="index" :points="trailPoints(trail.targets)" class="nh-trail" />
     <polyline v-for="(trail, index) in recentTrails" :key="`recent-${index}`" :points="trailPoints(trail.targets)" class="nh-trail is-recent" />
     <line
@@ -333,7 +363,7 @@
         </g>
       </g>
       <text
-        v-if="!devicePoint.offscreen"
+        v-if="sensorLabelVisible"
         :x="devicePoint.x + scale * CANVAS_SENSOR_LABEL_X_RATIO / symbolScale"
         :y="devicePoint.y + scale * CANVAS_SENSOR_LABEL_Y_RATIO / symbolScale"
         :font-size="scale * CANVAS_SENSOR_FONT_RATIO / symbolScale">
@@ -498,6 +528,17 @@
     stroke: var(--nh-accent);
     stroke-opacity: 0.35;
     stroke-width: 3;
+    pointer-events: none;
+  }
+  /* Whole-recording preview: quiet enough to read as context, not a second played path. */
+  .nh-trail-preview {
+    fill: none;
+    stroke: var(--nh-text-muted);
+    stroke-opacity: 0.3;
+    stroke-width: 2;
+    stroke-dasharray: 4 5;
+    stroke-linecap: round;
+    stroke-linejoin: round;
     pointer-events: none;
   }
   .nh-trail.is-recent {

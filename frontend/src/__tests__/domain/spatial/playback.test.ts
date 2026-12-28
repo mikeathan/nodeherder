@@ -101,11 +101,25 @@ describe('positions playback helpers', () => {
     expect(durationLabel(3_660_000)).toBe('1 h 1 min');
   });
 
-  test('accepts only finite, non-negative, de-duplicated movement timestamps', () => {
+  test('accepts finite, non-negative timestamps and keeps duplicate same-frame positions', () => {
     expect(sanitiseSamples(undefined)).toEqual([]);
     expect(sanitiseSamples('nope')).toEqual([]);
+    // Two slots recorded in the same frame share a timestamp; each is a stored position.
     expect(sanitiseSamples([5, 0, -2, 'x', 5, Number.NaN, Number.POSITIVE_INFINITY, 1])).toEqual([
-      0, 1, 5,
+      0, 1, 5, 5,
+    ]);
+  });
+
+  test('counts duplicate sample timestamps but draws one range mark per instant', () => {
+    const [segment] = sessionSegments(
+      [session({ id: 'a', from: 0, to: 100, points: 4, samples: [0, 0, 50, 50] })],
+      0,
+      100
+    );
+    expect(segment.sampleCount).toBe(4);
+    expect(segment.activity.map(({ at, pct }) => ({ at, pct }))).toEqual([
+      { at: 0, pct: 0 },
+      { at: 50, pct: 50 },
     ]);
   });
 

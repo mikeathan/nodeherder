@@ -2,6 +2,7 @@ package api_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -11,12 +12,18 @@ import (
 	"node-herder/internal/spatialhistory"
 )
 
-type fakeSpatialHistory struct{ calls int }
+type fakeSpatialHistory struct {
+	calls    int
+	sessions []spatialhistory.Session
+}
 
 func (f *fakeSpatialHistory) Sessions(device string, from, to time.Time) ([]spatialhistory.Session, error) {
 	f.calls++
 	if device != "radar" {
 		return nil, nil
+	}
+	if f.sessions != nil {
+		return f.sessions, nil
 	}
 	return []spatialhistory.Session{{ID: "s1", From: from.UnixMilli(), To: to.UnixMilli(), Points: 2, Slots: []int{1}, Samples: []int64{from.UnixMilli()}}}, nil
 }
@@ -68,5 +75,32 @@ func TestSpatialHistoryHandlerRequiresDeviceAndServesModes(t *testing.T) {
 		if recorder.Code != http.StatusOK {
 			t.Fatalf("%s status = %d", mode, recorder.Code)
 		}
+	}
+}
+
+func TestSpatialHistorySessionsCapKeepsNewestInOrder(t *testing.T) {
+	const total = 501
+	sessions := make([]spatialhistory.Session, 0, total)
+	for index := 0; index < total; index++ {
+		sessions = append(sessions, spatialhistory.Session{
+			ID: fmt.Sprintf("s%03d", index), From: int64(index), To: int64(index), Points: 1, Slots: []int{1},
+		})
+	}
+	source := &fakeSpatialHistory{sessions: sessions}
+	handler := api.NewSpatialHistoryHandler(func() api.SpatialHistorySource { return source })
+	recorder := httptest.NewRecorder()
+	handler.ServeHTTP(recorder, httptest.NewRequest(http.MethodGet, "/api/spatial/history?device=radar&mode=sessions&from=0&to=999", nil))
+	if recorder.Code != http.StatusOK {
+		t.Fatalf("status = %d", recorder.Code)
+	}
+	var body []spatialhistory.Session
+	if err := json.Unmarshal(recorder.Body.Bytes(), &body); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	if len(body) != 500 {
+		t.Fatalf("len = %d, want 500", len(body))
+	}
+	if body[0].ID != "s001" || body[len(body)-1].ID != "s500" {
+		t.Fatalf("range = %s..%s, want s001..s500 (newest kept, chronological order)", body[0].ID, body[len(body)-1].ID)
 	}
 }

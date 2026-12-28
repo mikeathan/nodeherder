@@ -12,10 +12,18 @@
   import type { ZoneOccupancy } from '@/domain/spatial/occupancy';
   import { type HeatCell } from '@/domain/spatial/analytics';
   import { useDeviceSettings } from '@/composables/useDeviceSettings';
-  import { usePositionsHistory, POSITIONS_PRESETS } from '@/composables/positions/usePositionsHistory';
+  import {
+    usePositionsHistory,
+    POSITIONS_PRESETS,
+    type PositionsPreset,
+  } from '@/composables/positions/usePositionsHistory';
   import { usePositionsPlayback } from '@/composables/positions/usePositionsPlayback';
   import { useElementSize } from '@/composables/positions/useElementSize';
-  import { emptyRecordingLabel } from '@/domain/spatial/positions-labels';
+  import {
+    emptyRecordingLabel,
+    heatLegendLabel,
+    positionReadoutLabel,
+  } from '@/domain/spatial/positions-labels';
   import {
     POSITIONS_HOP_MM,
     POSITIONS_IDLE_GAP_MS,
@@ -31,6 +39,7 @@
     playbackTrail,
     playbackTracks,
     recordedEnvelope,
+    sessionPreviewTrails,
   } from '@/domain/spatial/positions-playback';
   import SpatialCanvas from './SpatialCanvas.vue';
   import SpatialViewer from './SpatialViewer.vue';
@@ -39,6 +48,9 @@
   import PositionsTransport from './PositionsTransport.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiDialog from '@/components/ui/UiDialog.vue';
+  import UiSegmented from '@/components/ui/UiSegmented.vue';
+
+  type PositionsView = 'player' | 'heatmap';
 
   const props = defineProps<{ deviceId: string }>();
   const { settings } = useDeviceSettings(() => props.deviceId);
@@ -65,7 +77,7 @@
     pointsError,
     heatmapError,
     loadPoints,
-    loadHeatmap,
+    ensureHeatmap,
     refresh,
     choosePreset,
   } = history;
@@ -89,7 +101,15 @@
     playback,
   } = playbackState;
 
-  const view = ref<'player' | 'heatmap'>('player');
+  const VIEW_OPTIONS: readonly { value: PositionsView; label: string }[] = [
+    { value: 'player', label: 'Player' },
+    { value: 'heatmap', label: 'Heatmap' },
+  ];
+  const RANGE_OPTIONS: readonly { value: PositionsPreset; label: string }[] = POSITIONS_PRESETS.map(
+    (value) => ({ value, label: value })
+  );
+
+  const view = ref<PositionsView>('player');
   const showPath = ref(true);
   const showGrid = ref(true);
   const sheetOpen = ref(false);
@@ -114,10 +134,14 @@
     sessionSegments(sessions.value, overview.value.from, overview.value.to)
   );
   const cellCount = computed(() => cells.value.length);
+  const heatMax = computed(() =>
+    cells.value.reduce((max, cell) => Math.max(max, cell.count), 0)
+  );
+  const legendLabel = computed(() => heatLegendLabel(heatMax.value));
 
   /** Heat cells with their intensity normalised for the canvas. */
   const heat = computed<HeatCell[]>(() => {
-    const max = Math.max(1, ...cells.value.map((cell) => cell.count));
+    const max = Math.max(1, heatMax.value);
     return cells.value.map((cell) => ({ ...cell, intensity: cell.count / max }));
   });
 
@@ -130,11 +154,15 @@
   );
   const shownHeatCells = computed(() => (view.value === 'heatmap' ? cells.value : []));
 
-  /** Fitted view box for the canvas; zoom shrinks it around the anchor. */
+  /**
+   * Fitted view box for the canvas; zoom shrinks it around the anchor. The player contains the
+   * confirmed recording's points; the heatmap contains the range's heat cells (not a single
+   * recording's points), so confirming a session in the background cannot move the heatmap.
+   */
   const fittedBounds = computed(() =>
     fittedPointsBounds({
       workspace: workspace.value,
-      points: projectedPoints.value,
+      points: view.value === 'player' ? projectedPoints.value : [],
       heatCells: shownHeatCells.value,
       orientation: SPATIAL_DEFAULT_ORIENTATION,
     })
@@ -189,6 +217,8 @@
       .filter((group) => group.recent.length > 1)
       .map((group) => playbackTrail(group.slot, group.recent))
   );
+  /** Full-recording path preview, shown behind the played trail so the canvas never looks empty. */
+  const previewTrails = computed(() => sessionPreviewTrails(points.value));
   const currentSampleAt = computed(() => latestSampleAt(points.value, time.value));
 
   /**
@@ -206,6 +236,8 @@
   const tracks = computed(() =>
     playbackTracks(points.value, time.value, activeIdleGap.value !== null, POSITIONS_LAST_KNOWN_MS)
   );
+  /** Current recorded coordinates per slot, in the same units the canvas draws. */
+  const readoutLines = computed(() => tracks.value.map((track) => positionReadoutLabel(track)));
   const hopLinks = computed(() =>
     playbackHopLinks(points.value, time.value, POSITIONS_IDLE_GAP_MS, POSITIONS_HOP_MM)
   );
@@ -285,18 +317,38 @@
   // without it the zoom keeps the previous recording's target. Post-flush so the new playhead is
   // already placed when the anchor is read.
   watch(confirmed, () => captureZoomAnchor(), { flush: 'post' });
+  // Heat cells arrive after the view switch on a fresh range; anchor on their centre only when
+  // the operator is already zoomed, and only once the current range's data is on screen.
+  watch(
+    cells,
+    () => {
+      if (view.value === 'heatmap' && zoom.value > 1) captureZoomAnchor();
+    },
+    { flush: 'post' }
+  );
 
-  function chooseView(value: 'player' | 'heatmap'): void {
-    /*
-     * The transport is unmounted in the heatmap, so a running clock would keep crossing recording
-     * boundaries and issuing points requests for a surface nobody can see. Leaving the player is a
-     * pause, not a hidden play.
-     */
+  /**
+   * Switching views is an explicit change of surface: the clock pauses leaving Player, zoom and
+   * its anchor reset so a deep zoom on one surface cannot open the other on an empty corner, and
+   * the Heatmap view asks for its cells lazily.
+   */
+  function chooseView(value: PositionsView): void {
+    if (value === view.value) return;
     if (value === 'heatmap') playback.pause();
+    zoom.value = 1;
+    zoomAnchor.value = null;
     view.value = value;
-    captureZoomAnchor();
-    if (value === 'heatmap') void loadHeatmap();
   }
+
+  // The heatmap loads on demand for the current range; toggling Player↔Heatmap for the same
+  // range reuses confirmed cells, while a range or device change makes them stale.
+  watch(
+    [from, to, view],
+    () => {
+      if (view.value === 'heatmap') void ensureHeatmap();
+    },
+    { flush: 'post' }
+  );
 
   // The filter or device changed: stop the clock and drop a now-meaningless zoom anchor. The
   // history composable owns re-reading the data, so this only resets playback.
@@ -319,70 +371,50 @@
       (view === 'heatmap' && heatmapLoading)
     ">
     <div class="nh-positions-toolbar">
-      <div role="group" aria-label="Positions view">
-        <UiButton
-          size="sm"
-          :variant="view === 'player' ? 'primary' : 'ghost'"
-          :pressed="view === 'player'"
-          @click="chooseView('player')">
-          Player
-        </UiButton>
-        <UiButton
-          size="sm"
-          :variant="view === 'heatmap' ? 'primary' : 'ghost'"
-          :pressed="view === 'heatmap'"
-          @click="chooseView('heatmap')">
-          Heatmap
-        </UiButton>
-      </div>
+      <UiSegmented
+        :model-value="view"
+        :options="VIEW_OPTIONS"
+        label="Positions view"
+        @update:model-value="chooseView" />
       <div class="nh-positions-actions">
-        <div role="group" aria-label="History range">
+        <UiSegmented
+          :model-value="preset"
+          :options="RANGE_OPTIONS"
+          label="History range"
+          @update:model-value="choosePreset" />
+        <div class="nh-positions-actions-buttons">
           <UiButton
-            v-for="option in POSITIONS_PRESETS"
-            :key="option"
+            v-if="view === 'player' && hasRecordings"
+            class="nh-play-all"
             size="sm"
-            :variant="preset === option ? 'primary' : 'ghost'"
-            :pressed="preset === option"
-            @click="choosePreset(option)">
-            {{ option }}
+            icon="run"
+            @click="playAll">
+            Play all recordings
           </UiButton>
+          <UiButton
+            v-if="view === 'player'"
+            class="nh-recordings-open"
+            size="sm"
+            variant="ghost"
+            @click="sheetOpen = true">
+            Recordings ({{ sessions.length }})
+          </UiButton>
+          <UiButton
+            v-if="view === 'player' && !railOpen"
+            class="nh-recordings-show"
+            size="sm"
+            variant="ghost"
+            @click="railOpen = true">
+            Show recordings ({{ sessions.length }})
+          </UiButton>
+          <UiButton
+            size="sm"
+            variant="ghost"
+            icon="refresh"
+            label="Refresh"
+            :loading="sessionsLoading"
+            @click="refresh" />
         </div>
-        <!--
-          One action for the whole filtered  The viewer opens on the newest recording
-          (spec 057 AC-04), so without this the operator would have to page backwards before a
-          continuous play could mean anything.
-        -->
-        <UiButton
-          v-if="view === 'player' && hasRecordings"
-          class="nh-play-all"
-          size="sm"
-          icon="run"
-          @click="playAll">
-          Play all recordings
-        </UiButton>
-        <UiButton
-          v-if="view === 'player'"
-          class="nh-recordings-open"
-          size="sm"
-          variant="ghost"
-          @click="sheetOpen = true">
-          Recordings ({{ sessions.length }})
-        </UiButton>
-        <UiButton
-          v-if="view === 'player' && !railOpen"
-          class="nh-recordings-show"
-          size="sm"
-          variant="ghost"
-          @click="railOpen = true">
-          Show recordings ({{ sessions.length }})
-        </UiButton>
-        <UiButton
-          size="sm"
-          variant="ghost"
-          :loading="sessionsLoading"
-          @click="refresh">
-          Refresh
-        </UiButton>
       </div>
     </div>
 
@@ -402,10 +434,12 @@
       :class="{ 'is-rail-collapsed': !railOpen }">
       <div class="nh-positions-main">
         <SpatialViewer
+          class="nh-positions-viewer"
           v-model:zoom="zoom"
           v-model:show-grid="showGrid"
           v-model:show-fov="showFov"
           v-model:show-distances="showDistances"
+          :default-open="false"
           distance-option
           :base-view-box="baseViewBox"
           :focus="zoom > 1 ? zoomAnchor : null"
@@ -423,6 +457,7 @@
                 :mode="SpatialViewIds.Live"
                 selected-id=""
                 :trails="showPath ? trails : []"
+                :preview-trails="showPath ? previewTrails : []"
                 :recent-trails="showPath ? recentTrails : []"
                 :hop-links="hopLinks"
                 :pulse-at="currentSampleAt"
@@ -438,11 +473,21 @@
                 :cells="[]"
                 :show-grid="showGrid"
                 :show-room-context="true" />
+              <p v-if="sessionsLoading || pointsLoading" class="nh-viewer-flag" role="status">
+                Loading…
+              </p>
+              <ul
+                v-if="readoutLines.length"
+                class="nh-viewer-readout"
+                aria-label="Current recorded position">
+                <li v-for="line in readoutLines" :key="line">{{ line }}</li>
+              </ul>
             </div>
           </template>
         </SpatialViewer>
 
         <PositionsCoverageBar
+          class="nh-positions-coverage"
           :segments="segments"
           :selected-id="confirmed"
           :pending-id="pendingId"
@@ -456,12 +501,13 @@
           points inside the filter, the detail returns them). Saying only "no positions" leaves the
           operator thinking the recording is broken, so state both numbers when they disagree.
         -->
-        <p v-if="confirmed && !pointsLoading && !points.length" class="nh-muted">
+        <p v-if="confirmed && !pointsLoading && !points.length" class="nh-muted nh-positions-empty">
           {{ emptyRecordingText }}
         </p>
 
         <PositionsTransport
           v-if="activeSession"
+          class="nh-positions-transport"
           :session="activeSession"
           :neighbours="neighbours"
           :time="time"
@@ -507,17 +553,19 @@
       </aside>
     </div>
 
-    <div v-else class="nh-positions-main">
+    <div v-else class="nh-positions-main nh-positions-heatmap">
       <SpatialViewer
+        class="nh-positions-viewer"
         v-model:zoom="zoom"
         v-model:show-grid="showGrid"
         v-model:show-fov="showFov"
+        :default-open="false"
         :base-view-box="baseViewBox"
         :focus="zoom > 1 ? zoomAnchor : null"
         :fov-angle="displayFov"
         :reset-key="resetKey">
         <template #default="{ viewBox: canvasViewBox, panMode }">
-          <div ref="viewer" class="nh-viewer">
+          <div ref="viewer" class="nh-viewer" :class="{ 'is-loading': heatmapLoading }">
             <SpatialCanvas
               :workspace="workspace"
               :tracks="[]"
@@ -538,9 +586,18 @@
               :cells="heat"
               :show-grid="showGrid"
               :show-room-context="true" />
+            <p v-if="heatmapLoading" class="nh-viewer-overlay" role="status">
+              Loading heatmap…
+            </p>
           </div>
         </template>
       </SpatialViewer>
+      <div v-if="cellCount && !heatmapError" class="nh-heat-legend">
+        <span>Fewer</span>
+        <span class="nh-heat-swatch" aria-hidden="true" />
+        <span>More</span>
+        <span class="nh-heat-legend-count">{{ legendLabel }}</span>
+      </div>
       <p v-if="heatmapError" class="nh-alert is-danger" role="alert">
         {{ heatmapError }}
       </p>
@@ -565,7 +622,7 @@
   .nh-positions-toolbar {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.5rem;
+    gap: 0.45rem 0.6rem;
     align-items: center;
     justify-content: space-between;
     margin-block: 0.5rem;
@@ -573,7 +630,14 @@
   .nh-positions-actions {
     display: flex;
     flex-wrap: wrap;
-    gap: 0.4rem;
+    gap: 0.4rem 0.5rem;
+    align-items: center;
+    min-width: 0;
+  }
+  .nh-positions-actions-buttons {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.3rem;
     align-items: center;
   }
   .nh-positions-layout {
@@ -589,6 +653,7 @@
     min-width: 0;
   }
   .nh-viewer {
+    position: relative;
     width: 100%;
   }
   /* Wide viewer with a fixed height so the timeline and transport stay reachable. */
@@ -596,6 +661,77 @@
     aspect-ratio: auto;
     height: clamp(16rem, 40vh, 24rem);
     max-height: none;
+    transition: opacity var(--nh-motion);
+  }
+  .nh-viewer.is-loading :deep(.nh-spatial-canvas) {
+    opacity: 0.4;
+  }
+  .nh-viewer-flag {
+    position: absolute;
+    top: 0.5rem;
+    inset-inline-end: 0.5rem;
+    margin: 0;
+    padding: 0.15rem 0.5rem;
+    border: 1px solid var(--nh-border);
+    border-radius: 99px;
+    background: var(--nh-surface);
+    color: var(--nh-text-muted);
+    font-size: 0.72rem;
+    pointer-events: none;
+  }
+  .nh-viewer-readout {
+    position: absolute;
+    left: 0.5rem;
+    bottom: 0.5rem;
+    z-index: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 0.05rem;
+    max-width: calc(100% - 1rem);
+    margin: 0;
+    padding: 0.25rem 0.5rem;
+    border: 1px solid var(--nh-border);
+    border-radius: var(--nh-radius-s);
+    background: color-mix(in srgb, var(--nh-surface) 88%, transparent);
+    color: var(--nh-text);
+    font-size: 0.74rem;
+    font-variant-numeric: tabular-nums;
+    line-height: 1.3;
+    list-style: none;
+    pointer-events: none;
+  }
+  .nh-viewer-overlay {
+    position: absolute;
+    inset: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    margin: 0;
+    border-radius: var(--nh-radius-m);
+    color: var(--nh-text);
+    font-size: 0.85rem;
+    font-weight: 500;
+    pointer-events: none;
+  }
+  .nh-heat-legend {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.3rem 0.5rem;
+    margin: 0;
+    color: var(--nh-text-muted);
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .nh-heat-swatch {
+    width: 6.5rem;
+    height: 0.55rem;
+    border: 1px solid var(--nh-border);
+    border-radius: 99px;
+    background: linear-gradient(90deg, hsl(240 80% 50%), hsl(0 80% 50%));
+  }
+  .nh-heat-legend-count {
+    color: var(--nh-text);
   }
   .nh-positions-rail {
     display: none;
@@ -623,6 +759,62 @@
   .nh-positions-layout.is-rail-collapsed {
     grid-template-columns: minmax(0, 1fr);
   }
+  @media (max-width: 899px) {
+    .nh-positions-toolbar {
+      align-items: stretch;
+      gap: 0.35rem;
+    }
+    .nh-positions-toolbar > :deep(.nh-seg) {
+      flex: 1 1 100%;
+      display: flex;
+    }
+    .nh-positions-toolbar > :deep(.nh-seg) button {
+      flex: 1;
+    }
+    .nh-positions-actions {
+      flex: 1 1 100%;
+      gap: 0.35rem;
+    }
+    .nh-positions-actions > :deep(.nh-seg) {
+      flex: 1 1 auto;
+      display: flex;
+    }
+    .nh-positions-actions > :deep(.nh-seg) button {
+      flex: 1;
+    }
+    .nh-positions-actions-buttons {
+      flex: 1 1 100%;
+    }
+    /* Keep the map and its transport together on a phone; the range timeline follows them. */
+    .nh-positions-main {
+      gap: 0.45rem;
+    }
+    .nh-positions-viewer {
+      gap: 0.35rem;
+    }
+    .nh-positions-layout .nh-positions-viewer {
+      order: 1;
+    }
+    .nh-positions-layout .nh-positions-empty {
+      order: 2;
+    }
+    .nh-positions-layout .nh-positions-transport {
+      order: 3;
+    }
+    .nh-positions-layout .nh-positions-coverage {
+      order: 4;
+    }
+    .nh-viewer :deep(.nh-spatial-canvas) {
+      height: clamp(11.5rem, 32vh, 17rem);
+    }
+    .nh-viewer-readout {
+      left: 0.35rem;
+      bottom: 0.35rem;
+      max-width: calc(100% - 0.7rem);
+      padding: 0.2rem 0.4rem;
+      font-size: 0.7rem;
+    }
+  }
   @media (min-width: 900px) {
     .nh-positions-layout {
       grid-template-columns: minmax(0, 1fr) minmax(15rem, 18rem);
@@ -640,7 +832,7 @@
     }
     .nh-positions-rail > .nh-session-rail {
       min-height: 0;
-      padding: 0.5rem 0.65rem 0.65rem;
+      padding: 0.45rem 0.55rem 0.6rem;
       overflow: auto;
     }
     .nh-recordings-open {
