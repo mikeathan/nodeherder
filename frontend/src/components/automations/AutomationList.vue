@@ -1,7 +1,7 @@
 <script setup lang="ts">
   /*
-   * Automations screen (specs 007, 122, 132): URL-backed Cards / List / Compact views,
-   * search, live counts, enable, manual run, history, export, copy and delete.
+   * Automations screen (specs 007, 122, 132, 154): URL-backed Cards / List / Compact views,
+   * search, live counts, enable, manual run, history, export, import, copy and delete.
    */
   import { computed, ref, watch } from 'vue';
   import { useRoute, useRouter } from 'vue-router';
@@ -12,7 +12,7 @@
   import { automationViewFromQuery, automationViewQuery, type AutomationView } from '@/domain/automation-view';
   import { useAutomations } from '@/composables/useAutomations';
   import { useIntegrationSignalsCatalog } from '@/composables/useIntegrationSignals';
-  import { findDevice } from '@/composables/useHub';
+  import { findDevice, useHub } from '@/composables/useHub';
   import { confirm } from '@/composables/useConfirm';
   import { deviceIcon, ICONS } from '@/components/ui/icons';
   import UiPageHeader from '@/components/ui/UiPageHeader.vue';
@@ -20,6 +20,7 @@
   import UiEmpty from '@/components/ui/UiEmpty.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import AutomationHistoryDialog from './AutomationHistoryDialog.vue';
+  import AutomationImportDialog from './AutomationImportDialog.vue';
   import AutomationViewSwitch from './AutomationViewSwitch.vue';
   import AutomationCardItem from './AutomationCardItem.vue';
   import AutomationListItem from './AutomationListItem.vue';
@@ -30,11 +31,13 @@
   import { store } from '@/store';
 
   const { automations, loaded, setEnabled, remove, run } = useAutomations();
+  const { devices } = useHub();
   const integrationSignals = useIntegrationSignalsCatalog();
   const route = useRoute();
   const router = useRouter();
   const query = ref('');
   const historyFor = ref<Automation | null>(null);
+  const importOpen = ref(false);
 
   const hasMany = computed(() => automations.value.length > 4);
   const view = computed<AutomationView>(() => automationViewFromQuery(route.query));
@@ -101,11 +104,11 @@
   }
 
   function exportOne(a: Automation) {
-    downloadAutomations([a], `automation-${a.friendlyname}`);
+    downloadAutomations([a], { name: `automation-${a.friendlyname}`, devices: devices.value });
   }
 
   function exportAll() {
-    downloadAutomations(automations.value);
+    downloadAutomations(automations.value, { devices: devices.value });
   }
 
   async function copyId(a: Automation) {
@@ -128,6 +131,7 @@
     <UiPageHeader title="Automations" :subtitle="`${automations.length} automations · ${enabledRunnableCount(automations)} on`">
       <template #actions>
         <UiButton v-if="automations.length" icon="export" @click="exportAll">Export all</UiButton>
+        <UiButton icon="import" @click="importOpen = true">Import</UiButton>
         <UiButton variant="primary" icon="add" :to="{ name: RouteName.Creator }">New automation</UiButton>
       </template>
     </UiPageHeader>
@@ -174,6 +178,7 @@
     </div>
 
     <AutomationHistoryDialog v-if="historyFor" :key="historyFor.id" :automation="historyFor" @close="historyFor = null" />
+    <AutomationImportDialog v-if="importOpen" @close="importOpen = false" />
   </div>
 </template>
 

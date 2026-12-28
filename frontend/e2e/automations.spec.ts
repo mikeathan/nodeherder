@@ -806,6 +806,158 @@ test.describe('automations', () => {
   });
 });
 
+test('template gallery creates a disabled sunset automation from compatible devices', async ({ page, ws }) => {
+  await signInAutomationHub(page, '/creator');
+  await expect(page.getByRole('heading', { name: 'Start from a template' })).toBeVisible();
+  const gallery = page.locator('.nh-tpl-section');
+  await expect(gallery.locator('.nh-tpl-card')).toHaveCount(5);
+  await gallery.getByRole('button', { name: 'Use template Light on at sunset' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Light on at sunset' });
+  await expect(dialog).toBeVisible();
+  const light = dialog.getByRole('combobox', { name: 'Light or smart plug', exact: true });
+  await expect(light.getByRole('option')).toHaveText(['Choose a compatible device', 'Test light']);
+  await light.selectOption({ label: 'Test light' });
+  await expect(light.locator('option:checked')).toHaveText('Test light');
+  await expect(dialog.locator('.nh-tpl-preview')).toContainText('When the sun sets, then set Test light state to On.');
+  await expect(dialog.getByRole('button', { name: 'Create automation' })).toBeEnabled();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => {
+    const scrollers = [
+      document.documentElement,
+      ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content, .nh-dialog-body')),
+    ];
+    return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((delta) => delta > 1);
+  });
+  expect(overflow).toEqual([]);
+  await expect(dialog.getByRole('button', { name: 'Create automation' })).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await dialog.getByRole('button', { name: 'Create automation' }).click();
+  const saved = await ws.waitForSent('saveAutomation', (payload) => payload.id === '0x0000000000000002');
+  expect(saved.payload).toMatchObject({
+    id: '0x0000000000000002',
+    friendlyname: 'Test light',
+    enabled: false,
+    triggers: [
+      {
+        type: 'sun',
+        event: 'sunset',
+        offsetMinutes: 0,
+        conditions: [],
+        actions: [{ id: '0x0000000000000002', type: 'trigger', exposes: [{ name: 'state', data: 'ON' }] }],
+      },
+    ],
+  });
+  await expect(page).toHaveURL(/\/editor\/0x0000000000000002$/);
+  await expect(page.locator('.nh-sentence')).toContainText('When the sun sets, then set Test light state to On.');
+  await expect(ui.editor.enabled(page)).not.toBeChecked();
+});
+
+test('import maps referenced devices, rejects malformed files and supports explicit replacement', async ({ page, ws }) => {
+  const bundle = {
+    version: 2,
+    exportedAt: '2026-12-28T10:00:00.000Z',
+    devices: [
+      { id: 'old-dial', friendly_name: 'Test dial' },
+      { id: 'old-light', friendly_name: 'Test light' },
+    ],
+    automations: [
+      {
+        id: 'old-dial',
+        type: 'device',
+        friendlyname: 'Old dial rule',
+        description: 'Imported test',
+        enabled: true,
+        schedules: [],
+        triggers: [
+          {
+            name: 'action',
+            type: 'deviceTrigger',
+            conditions: [{ type: 'expose', name: 'action', value: 'button_1_press_release', equality: '=' }],
+            actions: [{ id: 'old-light', type: 'trigger', exposes: [{ name: 'state', data: 'ON' }], publishMode: 'batch' }],
+          },
+        ],
+      },
+    ],
+  };
+  const importDialog = () => page.getByRole('dialog', { name: 'Import automations' });
+  await signInAutomationHub(page, ui.automations.path);
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  let dialog = importDialog();
+  await expect(dialog).toBeVisible();
+  const input = dialog.getByLabel('Automation export file');
+  await input.setInputFiles({ name: 'broken.json', mimeType: 'application/json', buffer: Buffer.from('{') });
+  await expect(dialog.getByRole('alert')).toHaveText('That file is not valid JSON.');
+  expect(ws.sentOf('saveAutomation')).toHaveLength(0);
+
+  await input.setInputFiles({
+    name: 'household.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(bundle)),
+  });
+  await expect(dialog.getByRole('combobox', { name: 'Local device for Test dial', exact: true }).locator('option:checked')).toHaveText('Test dial');
+  await expect(dialog.getByRole('combobox', { name: 'Local device for Test light', exact: true }).locator('option:checked')).toHaveText('Test light');
+  await expect(dialog.locator('.nh-import-item')).toContainText('Ready');
+  await expect(dialog.locator('.nh-import-preview')).toContainText(
+    'When Test dial action is Button 1 press release, then set Test light state to On.'
+  );
+  const importButton = dialog.getByRole('button', { name: 'Import 1 automation', exact: true });
+  await expect(importButton).toBeEnabled();
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  const overflow = await page.evaluate(() => {
+    const scrollers = [
+      document.documentElement,
+      ...Array.from(document.querySelectorAll<HTMLElement>('.nh-app-main, .hp-content, .nh-dialog-body')),
+    ];
+    return scrollers.map((el) => el.scrollWidth - el.clientWidth).filter((delta) => delta > 1);
+  });
+  expect(overflow).toEqual([]);
+  await expect(importButton).toBeVisible();
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  await importButton.click();
+  const saved = await ws.waitForSent('saveAutomation', (payload) => payload.id === '0x0000000000000001');
+  expect(saved.payload).toMatchObject({
+    id: '0x0000000000000001',
+    friendlyname: 'Test dial',
+    enabled: false,
+    triggers: [
+      {
+        name: 'action',
+        type: 'deviceTrigger',
+        conditions: [{ type: 'expose', name: 'action', value: 'button_1_press_release', equality: '=' }],
+        actions: [{ id: '0x0000000000000002', type: 'trigger', exposes: [{ name: 'state', data: 'ON' }] }],
+      },
+    ],
+  });
+  await ws.waitForReceived('automations', (list) => Array.isArray(list) && list.some((item) => item.id === '0x0000000000000001'));
+  await expect(dialog).toHaveCount(0);
+
+  // Re-importing onto an occupied host is blocked until the user explicitly allows replacement.
+  const secondBundle = {
+    ...bundle,
+    automations: [{ ...bundle.automations[0], description: 'Imported again', friendlyname: 'Old dial rule 2' }],
+  };
+  await page.getByRole('button', { name: 'Import', exact: true }).click();
+  dialog = importDialog();
+  await dialog.getByLabel('Automation export file').setInputFiles({
+    name: 'household.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(secondBundle)),
+  });
+  await expect(dialog).toContainText('This device already has an automation.');
+  const replaceButton = dialog.getByRole('button', { name: 'Import 1 automation', exact: true });
+  await expect(replaceButton).toBeDisabled();
+  await dialog.getByRole('checkbox', { name: 'Replace the existing automation on Test dial' }).check();
+  await expect(replaceButton).toBeEnabled();
+  await replaceButton.click();
+  const replaced = await ws.waitForSent('saveAutomation', (payload) => payload.description === 'Imported again');
+  expect(replaced.payload).toMatchObject({ id: '0x0000000000000001', friendlyname: 'Test dial', enabled: false });
+  await expect(dialog).toHaveCount(0);
+});
+
 test('cleanup maps malformed history summary responses to a bounded error', async ({ page }) => {
   let body = 'null';
   await page.route('**/api/automations/history/summary', (route) =>

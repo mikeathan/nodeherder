@@ -4,6 +4,7 @@
  * so the editor can attach messages to the exact field.
  */
 import { Device, Expose } from '@/types/device';
+import { ExposeAccessModes } from '@/types/device.type';
 import {
   Automation,
   AutomationAction,
@@ -52,6 +53,8 @@ export type ValidationOptions = {
   occupiedIds?: readonly string[];
   /** Sanitized integration catalog once loaded; absent skips only reference-specific checks. */
   integrationCatalog?: AutomationSignalCatalog | null;
+  /** Verify action, step and preset exposes exist and are writable on mapped targets. */
+  checkActionProperties?: boolean;
 };
 
 const HH_MM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -541,23 +544,46 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
       if (isTriggerAction(x)) {
         if (!x.exposes.length) err(`${ap}.exposes`, 'Add a value to set.');
         x.exposes.forEach((row, n) => {
-          if (!row.name) err(`${ap}.exposes.${n}.name`, 'Choose a property.');
-          else if (target?.exposes[row.name]?.type === 'button') {
+          if (!row.name) {
+            err(`${ap}.exposes.${n}.name`, 'Choose a property.');
+            return;
+          }
+          const expose = target?.exposes[row.name];
+          if (options.checkActionProperties && target) {
+            if (!expose) err(`${ap}.exposes.${n}.name`, 'This property is not available on the selected device.');
+            else if (expose.access_mode === ExposeAccessModes.Read) {
+              err(`${ap}.exposes.${n}.name`, 'This property is read-only on the selected device.');
+            }
+          }
+          if (expose?.type === 'button') {
             if (row.data !== null) err(`${ap}.exposes.${n}.data`, 'Button actions must have no value.');
           } else if (blank(row.data)) err(`${ap}.exposes.${n}.data`, 'Enter a value.');
-          if (x.id === a.id && row.name && row.name === t.name) warn(ap, 'This sets the property that starts the trigger. The hub prevents loops, but check it is intended.');
+          if (x.id === a.id && row.name === t.name) warn(ap, 'This sets the property that starts the trigger. The hub prevents loops, but check it is intended.');
         });
         if (x.delay && (!Number.isFinite(x.delay.value) || x.delay.value < 0)) err(`${ap}.delay.value`, 'Enter a wait of 0 or more; 0 means no wait.');
       } else if (isStepAction(x)) {
         if (!x.property) err(`${ap}.property`, 'Choose a number property.');
+        else if (options.checkActionProperties && target && !target.exposes[x.property]) {
+          err(`${ap}.property`, 'This property is not available on the selected device.');
+        }
         // the hub reads the amount as a JSON number (operations.go), never a string
         if (typeof x.data !== 'number' || !Number.isFinite(x.data)) err(`${ap}.data`, 'Enter an amount.');
         if (!x.steps.length) err(`${ap}.steps`, 'Add at least one step.');
         x.steps.forEach((step, n) => {
           if (!step.id || !step.property) err(`${ap}.steps.${n}`, 'Choose the device and value for this step.');
+          else if (options.checkActionProperties) {
+            const stepTarget = lookup(step.id);
+            if (!stepTarget) err(`${ap}.steps.${n}.id`, 'This device no longer exists.');
+            else if (!stepTarget.exposes[step.property]) {
+              err(`${ap}.steps.${n}.property`, 'This property is not available on the selected device.');
+            }
+          }
         });
       } else if (isPresetCyclingAction(x)) {
         if (!x.property) err(`${ap}.property`, 'Choose a property with presets.');
+        else if (options.checkActionProperties && target && !target.exposes[x.property]) {
+          err(`${ap}.property`, 'This property is not available on the selected device.');
+        }
       }
     });
   });
