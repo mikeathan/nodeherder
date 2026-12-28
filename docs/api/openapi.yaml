@@ -380,6 +380,59 @@ paths:
           description: Delivery failed (`send_failed`)
         '503':
           description: Notifications unavailable (`notify_unavailable`)
+  /api/system/energy-tariff:
+    post:
+      tags: [System]
+      summary: Save the hub-wide electricity tariff (spec 153)
+      description: >-
+        Protected and rate-limited (10/min). Bounded JSON body; unknown fields are
+        rejected. Validates and normalizes the tariff before persisting it, then
+        broadcasts the updated appConfig to connected sessions. Returns the saved
+        normalized tariff. Manual and UK price-cap preset sources are accepted.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/EnergyTariff'
+      responses:
+        '200':
+          description: Saved normalized tariff
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/EnergyTariff'
+        '400':
+          description: Invalid tariff payload (`invalid_energy_tariff`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Tariff could not be saved (`energy_tariff_save_failed`)
+        '503':
+          description: Tariff storage unavailable (`energy_tariff_unavailable`)
+    delete:
+      tags: [System]
+      summary: Clear the hub-wide electricity tariff (spec 153)
+      description: >-
+        Protected and rate-limited (10/min). Removes the saved tariff and broadcasts
+        the updated appConfig so Power-lens cost estimates disappear everywhere.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      responses:
+        '204':
+          description: Tariff cleared
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '429':
+          $ref: '#/components/responses/TooManyRequests'
+        '500':
+          description: Tariff could not be cleared (`energy_tariff_save_failed`)
+        '503':
+          description: Tariff storage unavailable (`energy_tariff_unavailable`)
   /api/system/storage:
     get:
       tags: [System]
@@ -3144,6 +3197,88 @@ components:
           type: number
         longitude:
           type: number
+    EnergyTariffBand:
+      type: object
+      additionalProperties: false
+      required: [days, start, end, rate]
+      properties:
+        days:
+          type: array
+          minItems: 1
+          maxItems: 7
+          uniqueItems: true
+          items:
+            type: integer
+            minimum: 1
+            maximum: 7
+          description: ISO weekdays (1 = Monday .. 7 = Sunday) in the hub timezone.
+        start:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          description: Hub-local start wall time, inclusive.
+        end:
+          type: string
+          pattern: '^([01][0-9]|2[0-3]):[0-5][0-9]$'
+          description: >-
+            Hub-local end wall time, exclusive. Equal to start is invalid; earlier
+            than start wraps into the next local day.
+        rate:
+          type: number
+          minimum: 0
+          description: Major currency units per kWh during this band.
+    EnergyTariffSource:
+      type: object
+      additionalProperties: false
+      required: [kind, label]
+      properties:
+        kind:
+          type: string
+          enum: [manual, uk-price-cap]
+        label:
+          type: string
+          maxLength: 120
+          description: Display provenance shown beside cost estimates.
+        region:
+          type: string
+          maxLength: 64
+          description: Preset region identifier; required for uk-price-cap.
+        paymentMethod:
+          type: string
+          maxLength: 64
+          description: Preset payment method identifier; required for uk-price-cap.
+        effectiveFrom:
+          type: string
+          format: date
+          description: First effective day for a preset; required for uk-price-cap.
+        effectiveTo:
+          type: string
+          format: date
+          description: Last effective day for a preset; required for uk-price-cap.
+    EnergyTariff:
+      type: object
+      additionalProperties: false
+      required: [currency, unitRate, standingChargePerDay, source]
+      properties:
+        currency:
+          type: string
+          pattern: '^[A-Za-z]{3}$'
+          description: ISO-4217 code, normalized to uppercase.
+        unitRate:
+          type: number
+          minimum: 0
+          description: Standard major-currency rate per kWh outside any band.
+        standingChargePerDay:
+          type: number
+          minimum: 0
+          description: Standing charge in major currency units per day.
+        bands:
+          type: array
+          maxItems: 16
+          description: Optional time-of-use overrides; must not overlap on any weekday.
+          items:
+            $ref: '#/components/schemas/EnergyTariffBand'
+        source:
+          $ref: '#/components/schemas/EnergyTariffSource'
     NotifyConfig:
       type: object
       required: [enabled, serverUrl, topic, healthAlerts]

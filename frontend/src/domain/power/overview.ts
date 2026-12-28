@@ -84,7 +84,7 @@ const MISSING_CONSUMPTION: CounterConsumption = { observedKwh: null, partial: tr
  * @param factor Unit multiplier to kWh.
  * @returns Time-sorted points whose value is kWh or `null`.
  */
-function normalizedCounterPoints(series: CounterSeries, factor: number): HistoryPoint[] {
+function normalizedCounterPoints(series: CounterSeries, factor: number): CounterPoint[] {
   return series.data
     .map((point) => {
       const raw = point.last !== undefined ? point.last : point.value;
@@ -94,6 +94,24 @@ function normalizedCounterPoints(series: CounterSeries, factor: number): History
       };
     })
     .sort((left, right) => left.timestamp - right.timestamp);
+}
+
+/** One cumulative-counter point sorted by time; `value` is kWh or null for a gap. */
+export type CounterPoint = { timestamp: number; value: number | null };
+
+/**
+ * Normalizes a cumulative-counter series to sorted kWh points.
+ *
+ * Aggregated rollups use the bucket's last reading (`last`); missing or non-numeric
+ * readings stay null. Returns null when the series unit is not a supported energy unit.
+ *
+ * @param series Validated history series for a cumulative energy counter.
+ * @returns Sorted kWh points, or null when the unit is unsupported.
+ */
+export function counterPointsKwh(series: CounterSeries): CounterPoint[] | null {
+  const factor = powerUnitFactor('energy', series.unit);
+  if (factor === null) return null;
+  return normalizedCounterPoints(series, factor);
 }
 
 /**

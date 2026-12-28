@@ -73,6 +73,7 @@ export function createAppconfig(): AppConfig {
       timezone: '',
       location: null,
       notify: { ...DEFAULT_NOTIFY_CONFIG },
+      energyTariff: null,
     },
     bridge: {
       permitJoin: false,

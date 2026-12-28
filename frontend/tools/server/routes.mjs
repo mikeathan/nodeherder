@@ -57,6 +57,7 @@ let meshMapTimer = null;
 export function registerRoutes(app) {
   // Notification fixture state (spec 105): stateful config + counters so the settings
   // section can save, test-send and read status against the mock hub.
+  let energyTariff = hubStatePayload?.config?.hub?.energyTariff ?? null;
   let notifyConfig = defaultNotifyConfig();
   let notifySent = 0;
   let notifySuppressed = 0;
@@ -70,11 +71,13 @@ export function registerRoutes(app) {
   app.post('/api/__test/reset', (_req, res) => {
     resetObservationDecisions();
     resetSystemHealth();
+    energyTariff = null;
     notifyConfig = defaultNotifyConfig();
     notifySent = 0;
     notifySuppressed = 0;
     notifyLastSentAt = null;
     if (hubStatePayload?.config?.hub) {
+      hubStatePayload.config.hub.energyTariff = energyTariff;
       hubStatePayload.config.hub.notify = notifyConfig;
       broadcastMessage('appConfig', hubStatePayload.config);
     }
@@ -354,6 +357,43 @@ export function registerRoutes(app) {
       broadcastMessage('appConfig', hubStatePayload.config);
     }
     res.json(notifyConfig);
+  });
+  // Energy tariff stubs (spec 153): save/clear with the same appConfig convergence
+  // broadcast as the real hub, so Power-lens cost estimates converge in the mock UI.
+  app.post('/api/system/energy-tariff', (req, res) => {
+    const body = req.body;
+    const valid =
+      body &&
+      typeof body === 'object' &&
+      /^[A-Za-z]{3}$/.test(String(body.currency ?? '').trim()) &&
+      Number.isFinite(body.unitRate) && body.unitRate >= 0 &&
+      Number.isFinite(body.standingChargePerDay) && body.standingChargePerDay >= 0 &&
+      body.source &&
+      (body.source.kind === 'manual' || body.source.kind === 'uk-price-cap') &&
+      typeof body.source.label === 'string' && body.source.label.trim() !== '' &&
+      (body.bands === undefined ||
+        (Array.isArray(body.bands) && body.bands.every((band) => Array.isArray(band.days) && band.days.length > 0 && typeof band.start === 'string' && typeof band.end === 'string' && Number.isFinite(band.rate) && band.rate >= 0)));
+    if (!valid) return res.status(400).json({ error: 'invalid_energy_tariff' });
+    energyTariff = {
+      currency: body.currency.trim().toUpperCase(),
+      unitRate: body.unitRate,
+      standingChargePerDay: body.standingChargePerDay,
+      ...(body.bands?.length ? { bands: body.bands } : {}),
+      source: { ...body.source, label: body.source.label.trim() },
+    };
+    if (hubStatePayload?.config?.hub) {
+      hubStatePayload.config.hub.energyTariff = energyTariff;
+      broadcastMessage('appConfig', hubStatePayload.config);
+    }
+    res.json(energyTariff);
+  });
+  app.delete('/api/system/energy-tariff', (_req, res) => {
+    energyTariff = null;
+    if (hubStatePayload?.config?.hub) {
+      hubStatePayload.config.hub.energyTariff = null;
+      broadcastMessage('appConfig', hubStatePayload.config);
+    }
+    res.status(204).end();
   });
   app.post('/api/system/notify/test', (_req, res) => {
     if (!notifyConfig.enabled) return res.status(409).json({ error: 'disabled' });

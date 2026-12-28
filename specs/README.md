@@ -158,6 +158,7 @@ Generated from 148 spec directories on 2026-12-26.
 | 150 | [Power lens summary clarity for sources and recorded periods](150-power-lens-summary-clarity/spec.md) | Implemented (local checks; maintainer review pending) |
 | 151 | [Integrations list/card views and reusable inventory entries](151-integrations-view-switcher/spec.md) | Implemented (local checks; maintainer review pending) |
 | 152 | [Positions history clarity, mobile layout and heatmap truth](152-positions-history-clarity/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
+| 153 | [Energy tariff settings and Power-lens cost estimates](153-energy-tariff-and-power-cost/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 
 ## Notes
 

@@ -6,7 +6,9 @@
    * No device commands are issued; history reads reuse the shared per-device contract.
    */
   import { computed, ref, watch } from 'vue';
+  import { store } from '@/store';
   import { RouteName } from '@/types/router';
+  import type { EnergyTariffType } from '@/types/settings.type';
   import { useHubTimezone } from '@/composables/useHubTimezone';
   import { usePowerOverview } from '@/composables/usePowerOverview';
   import { useHistoryQuery } from '@/composables/useHistoryQuery';
@@ -20,6 +22,12 @@
     type PowerPeriodPreference,
   } from '@/domain/power/preferences';
   import { powerQuantityLabel, sensorStateLabel, type PowerSensor, type SensorReading } from '@/domain/power/sensors';
+  import {
+    formatEnergyCost,
+    summarizeTariffCost,
+    tariffRatesSummary,
+    tariffSourceLabel,
+  } from '@/domain/power/tariff';
   import { formatQuantity } from '@/utils/units';
   import { safeStorage } from '@/utils/storage';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -61,6 +69,8 @@
 
   const overview = usePowerOverview(range);
   const isConnected = computed(() => overview.connected.value);
+  const tariff = computed<EnergyTariffType | null>(() => store.getters['hub/energyTariff']);
+  const energySettingsRoute = { name: RouteName.Settings, query: { section: 'energy' } };
 
   function setPreset(value: unknown) {
     if (typeof value !== 'string' || !HISTORY_PRESETS.some((option) => option.value === value)) return;
@@ -118,10 +128,31 @@
     reading: SensorReading;
     included: boolean;
     periodKwh: number | null;
+    periodCost: number | null;
+    costPartial: boolean;
+    costMixed: boolean;
     partial: boolean;
     loading: boolean;
     error: string;
   };
+  const cost = computed(() => {
+    const currentTariff = tariff.value;
+    const selectedRange = range.value;
+    if (!currentTariff || !selectedRange) return null;
+    return summarizeTariffCost(overview.energyInputs.value, currentTariff, selectedRange, timezone.value);
+  });
+  const costPending = computed(() => cost.value !== null && overview.energy.value.pendingCount > 0);
+  const costCurrency = computed(() => tariff.value?.currency ?? 'GBP');
+  const costValue = computed(() =>
+    costPending.value ? '—' : formatEnergyCost(cost.value?.totalCost, costCurrency.value)
+  );
+  const energyCostValue = computed(() =>
+    costPending.value ? '—' : formatEnergyCost(cost.value?.energyCost, costCurrency.value)
+  );
+  const standingCostValue = computed(() =>
+    cost.value ? formatEnergyCost(cost.value.standingCharge, costCurrency.value) : '—'
+  );
+
   const rows = computed<SensorRow[]>(() =>
     overview.sensors.value.map((sensor) => {
       const reading = overview.readings.value.get(sensor.key) ?? {
@@ -132,6 +163,9 @@
       };
       const included = !overview.excludedKeys.value.has(sensor.key);
       let periodKwh: number | null = null;
+      let periodCost: number | null = null;
+      let costPartial = false;
+      let costMixed = false;
       let partial = false;
       let loading = false;
       let error = '';
@@ -150,8 +184,12 @@
         } else {
           loading = true;
         }
+        const priced = cost.value?.results.get(sensor.key);
+        periodCost = priced?.cost ?? null;
+        costPartial = priced?.partial ?? false;
+        costMixed = priced?.mixed ?? false;
       }
-      return { sensor, reading, included, periodKwh, partial, loading, error };
+      return { sensor, reading, included, periodKwh, periodCost, costPartial, costMixed, partial, loading, error };
     })
   );
   const includedCount = computed(() => overview.includedSensors.value.length);
@@ -212,7 +250,11 @@
     if (row.error) return row.error;
     if (row.loading) return 'Loading period history…';
     if (row.periodKwh === null) return 'No complete counter delta for this period';
-    return `${formatQuantity(row.periodKwh, 'energy')}${row.partial ? ' · partial coverage' : ''}`;
+    const parts = [formatQuantity(row.periodKwh, 'energy')];
+    if (row.periodCost !== null && tariff.value) parts.push(formatEnergyCost(row.periodCost, tariff.value.currency));
+    if (row.partial || row.costPartial) parts.push('partial coverage');
+    if (row.costMixed) parts.push('mixed-price estimate');
+    return parts.join(' · ');
   }
 </script>
 
@@ -282,6 +324,32 @@
               <span class="nh-power-total-label">Observed consumption</span>
               <strong class="nh-power-total-value">{{ energyValue }}</strong>
               <p class="nh-power-total-note" role="status">{{ energyStatus }}</p>
+            </div>
+            <div class="nh-power-cost" :data-tariff-state="tariff ? 'configured' : 'unset'">
+              <template v-if="!tariff">
+                <p class="nh-power-cost-note">Add a tariff to estimate the cost of this period.</p>
+                <UiButton size="sm" icon="settingsEnergy" :to="energySettingsRoute">Set up tariff</UiButton>
+              </template>
+              <template v-else>
+                <div class="nh-power-cost-head">
+                  <span class="nh-power-total-label">Estimated cost</span>
+                  <UiChip tone="muted">Estimate</UiChip>
+                </div>
+                <strong class="nh-power-cost-value">{{ costValue }}</strong>
+                <p class="nh-power-cost-note">
+                  Energy {{ energyCostValue }} + standing charge {{ standingCostValue }} ·
+                  {{ tariffSourceLabel(tariff.source) }}
+                </p>
+                <p class="nh-power-cost-note">Tariff: {{ tariffRatesSummary(tariff) }}</p>
+                <p v-if="costPending" role="status">Loading history to estimate cost…</p>
+                <p v-else-if="includedCounterCount && cost?.partial" class="nh-power-cost-note">
+                  Partial coverage — cost includes observed consumption only; missing periods are not counted as zero.
+                </p>
+                <p v-if="cost?.mixed" class="nh-power-cost-note">
+                  Some readings span a price change; those parts use a time-weighted estimate.
+                </p>
+                <UiButton size="sm" variant="ghost" icon="settingsEnergy" :to="energySettingsRoute">Edit tariff</UiButton>
+              </template>
             </div>
             <div v-if="includedCounterCount" class="nh-power-included-sources">
               <span class="nh-power-sources-label">Included counters</span>
@@ -532,6 +600,34 @@
     font-weight: 700;
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
+  }
+  .nh-power-cost {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.35rem;
+    margin-top: 0.85rem;
+    padding-top: 0.85rem;
+    border-top: var(--nh-border-w) solid var(--nh-border);
+    min-width: 0;
+  }
+  .nh-power-cost-head {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.4rem;
+  }
+  .nh-power-cost-value {
+    font-size: clamp(1.35rem, 3vw, 1.8rem);
+    line-height: 1.15;
+    font-weight: 700;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .nh-power-cost-note {
+    margin: 0;
+    font-size: 0.78rem;
+    line-height: 1.4;
   }
   .nh-power-total-note,
   .nh-power-note {

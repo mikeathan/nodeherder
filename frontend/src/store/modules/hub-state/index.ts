@@ -9,6 +9,7 @@ import type {
   DashboardGroup,
   DashboardGroups,
   DeviceConfig,
+  EnergyTariffType,
   HistorySettingsType,
   HubLocationType,
   HubSettingsType,
@@ -21,6 +22,7 @@ import type { KeyValuePair } from '@/types/types.type';
 import type { SpatialFrame } from '@/types/spatial';
 import { createAppconfig, DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
 import { DEFAULT_NOTIFY_CONFIG, parseNotifyConfig } from '@/contracts/notify';
+import { parseEnergyTariff } from '@/domain/power/tariff';
 import { parseSystemHealth } from '@/contracts/system-health';
 import { parseSpatialFrame } from '@/domain/spatial/frames';
 import type { SystemHealth } from '@/types/system-health';
@@ -38,6 +40,10 @@ export const appConfigMutations: MutationTree<Pick<HubStateModuleState, 'appConf
   /** Applies one saved notification projection without waiting for a broadcast. */
   setNotifyConfig(state, config: NotifyConfigType) {
     state.appConfig.hub.notify = config;
+  },
+  /** Applies one saved tariff projection without waiting for the appConfig broadcast. */
+  setEnergyTariff(state, tariff: EnergyTariffType | null) {
+    state.appConfig.hub.energyTariff = tariff;
   },
   setDeviceDefaults(state, defaults: DeviceConfig) {
     state.appConfig.hub.devices.defaults = defaults;
@@ -141,6 +147,8 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
     /** Outbound notification settings (spec 105/134); normalized or disabled defaults when absent. */
     notifyConfig: (state): NotifyConfigType =>
       parseNotifyConfig(state.appConfig.hub?.notify) ?? { ...DEFAULT_NOTIFY_CONFIG },
+    /** Saved hub electricity tariff, or null when none is configured or stored value is invalid. */
+    energyTariff: (state): EnergyTariffType | null => parseEnergyTariff(state.appConfig.hub?.energyTariff) ?? null,
     /** Zigbee2MQTT topic prefix shown in settings. */
     mqttBaseTopic: (state): string => state.appConfig.mqtt?.baseTopic ?? DEFAULT_MQTT_BASE_TOPIC,
     bridge: (state) => (): BridgeSettingsType => state.appConfig.bridge,

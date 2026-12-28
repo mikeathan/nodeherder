@@ -141,6 +141,10 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 		router.POST("/api/system/notify/config", api.NewNotifyConfigHandler(configuration.notify, ratelimiter.NewWindowRateLimiter(10, time.Minute)))
 		router.POST("/api/system/notify/test", api.NewNotifyTestHandler(configuration.notify, ratelimiter.NewWindowRateLimiter(3, time.Minute)))
 	}
+	// Hub-wide electricity tariff for Power-lens cost estimates (spec 153).
+	energyTariffLimiter := ratelimiter.NewWindowRateLimiter(10, time.Minute)
+	router.POST("/api/system/energy-tariff", api.NewEnergyTariffSaveHandler(configuration.energyTariff, energyTariffLimiter))
+	router.DELETE("/api/system/energy-tariff", api.NewEnergyTariffDeleteHandler(configuration.energyTariff, energyTariffLimiter))
 	// Public probes are fixed booleans for container healthchecks. Detail stays on the
 	// authenticated snapshot above (spec 083).
 	router.PublicGET("/healthz", api.NewLivenessHandler())
@@ -561,20 +565,25 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	// via a shutdown hook ordered before the store close, so an in-flight run
 	// can never snapshot a closing store (spec 103 review).
 	options = append(options, WithBackup(backupService), WithBackupScheduler(backupScheduler))
+	broadcastAppConfig := func(label string) {
+		config, err := store.AppConfig().LoadAppConfig()
+		if err != nil {
+			utils.LogWarnf("broadcast %s: %v", label, err)
+			return
+		}
+		if err := eventHub.Broadcast(ws.AppConfig, config); err != nil {
+			utils.LogWarnf("broadcast %s: %v", label, err)
+		}
+	}
 	options = append(options, WithNotify(&api.NotifyMaintenance{
-		Config:        store.AppConfig(),
-		Dispatcher:    notifyDispatcher,
-		OnConfigSaved: deviceAlertWatcher.Reset,
-		BroadcastConvergence: func() {
-			config, err := store.AppConfig().LoadAppConfig()
-			if err != nil {
-				utils.LogWarnf("broadcast notification settings: %v", err)
-				return
-			}
-			if err := eventHub.Broadcast(ws.AppConfig, config); err != nil {
-				utils.LogWarnf("broadcast notification settings: %v", err)
-			}
-		},
+		Config:               store.AppConfig(),
+		Dispatcher:           notifyDispatcher,
+		OnConfigSaved:        deviceAlertWatcher.Reset,
+		BroadcastConvergence: func() { broadcastAppConfig("notification settings") },
+	}))
+	options = append(options, WithEnergyTariff(&api.EnergyTariffMaintenance{
+		Config:               store.AppConfig(),
+		BroadcastConvergence: func() { broadcastAppConfig("energy tariff") },
 	}))
 
 	server, err := registerApi(port, eventHub, hub, store, mcpServer, ctx, options...)
@@ -680,6 +689,7 @@ type optionsConfig struct {
 	backup            *backup.Service
 	backupScheduler   *backup.Scheduler
 	notify            *api.NotifyMaintenance
+	energyTariff      *api.EnergyTariffMaintenance
 	meshMap           *meshmap.Service
 	version           string
 }
@@ -714,6 +724,12 @@ func WithBackupScheduler(scheduler *backup.Scheduler) Option {
 // dispatcher) shared by the status/config/test routes (spec 105).
 func WithNotify(maintenance *api.NotifyMaintenance) Option {
 	return func(c *optionsConfig) { c.notify = maintenance }
+}
+
+// WithEnergyTariff injects the hub-wide energy tariff maintenance bundle shared by the
+// save and clear routes (spec 153).
+func WithEnergyTariff(maintenance *api.EnergyTariffMaintenance) Option {
+	return func(c *optionsConfig) { c.energyTariff = maintenance }
 }
 
 // WithMeshMap injects the Zigbee mesh map service shared by the API routes

@@ -17,6 +17,7 @@ test('sections use stable literal ids in category order', () => {
     'system',
     'storage',
     'logger',
+    'energy',
     'notifications',
     'mcp',
     'assistant',
@@ -50,6 +51,7 @@ test('sections are grouped by purpose with Groups under Devices', () => {
     'system',
     'storage',
     'logger',
+    'energy',
   ]);
   expect(groups[3].sections.map((section) => section.id)).toEqual(['notifications', 'mcp', 'assistant']);
   expect(groups.flatMap((group) => group.sections)).toHaveLength(SETTINGS_SECTIONS.length);

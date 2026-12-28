@@ -870,6 +870,7 @@ export function initState() {
   if (appConfig.hub.devices.defaults.liveIntervalByCategory === undefined) {
     appConfig.hub.devices.defaults.liveIntervalByCategory = structuredClone(reportingDefaults.liveIntervalByCategory);
   }
+  if (appConfig.hub.energyTariff === undefined) appConfig.hub.energyTariff = null;
   metricsMap = loadMetrics();
 }
 

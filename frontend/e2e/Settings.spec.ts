@@ -43,6 +43,7 @@ test('settings categories and section tabs keep the open section in the URL', as
     'System health',
     'Storage & retention',
     'Logs & diagnostics',
+    'Energy tariff',
   ]);
   await hubTabs.getByRole('link', { name: /Logs & diagnostics/ }).click();
   await expect(page).toHaveURL(/section=logger$/);
@@ -78,6 +79,7 @@ test('each section is reachable by URL and exposes exactly one section heading',
     ['system', 'System health', 'Hub'],
     ['storage', 'Storage & retention', 'Hub'],
     ['logger', 'Logs & diagnostics', 'Hub'],
+    ['energy', 'Energy tariff', 'Hub'],
     ['cleanup', 'Data & cleanup', 'This browser'],
     ['mcp', 'MCP server', 'Services'],
     ['assistant', 'Assistant', 'Services'],
@@ -285,7 +287,7 @@ test('categories and section tabs are keyboard operable and scroll horizontally 
 });
 
 test('no settings section nests a card inside another card', async ({ page }) => {
-  for (const id of ['appearance', 'cleanup', 'device-defaults', 'groups', 'esphome', 'zigbee-network', 'storage', 'logger', 'mcp', 'assistant', 'notifications']) {
+  for (const id of ['appearance', 'cleanup', 'device-defaults', 'groups', 'esphome', 'zigbee-network', 'storage', 'logger', 'energy', 'mcp', 'assistant', 'notifications']) {
     await signIn(page, `/settings?section=${id}`);
     await waitForContentReady(page);
     const nested = await page.evaluate(() => document.querySelectorAll('.nh-card .nh-card').length);
@@ -323,4 +325,99 @@ test('saved notification changes converge from another tab without overwriting a
   await expect(page.getByRole('switch', { name: 'Device goes offline' })).not.toBeChecked();
   await expect(page.getByRole('button', { name: 'Save notifications' })).toBeEnabled();
   await other.close();
+});
+
+
+test('energy tariff UK preset saves, reloads and clears with confirmation', { tag: '@responsive' }, async ({ page }) => {
+  await signIn(page, '/settings?section=energy');
+  await expect(page.getByRole('heading', { level: 2, name: 'Energy tariff' })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 3, name: 'Electricity prices' })).toBeVisible();
+  expect(await page.locator('.nh-card .nh-card').count()).toBe(0);
+
+  await page.getByLabel('Price source').selectOption({ label: 'UK price cap estimate' });
+  await page.getByLabel('Cap period').selectOption({ label: '1 Jan – 31 Mar 2027' });
+  await page.getByLabel('Region').selectOption({ label: 'Yorkshire' });
+  await page.getByLabel('Payment method').selectOption({ label: 'Direct Debit' });
+  await expect(page.getByLabel('Standard unit rate')).toHaveValue('32.11');
+  await expect(page.getByLabel('Standing charge')).toHaveValue('61.59');
+  await page.getByRole('button', { name: 'Save tariff' }).click();
+  await expect(page.getByText(/Tariff saved/)).toBeVisible();
+  await expect(page.getByText(/Saved:.*UK price cap estimate · Yorkshire, Direct Debit · 1 Jan – 31 Mar 2027/)).toBeVisible();
+
+  await page.reload();
+  await waitForContentReady(page);
+  await expect(page.getByLabel('Price source').locator('option:checked')).toHaveText('UK price cap estimate');
+  await expect(page.getByLabel('Cap period').locator('option:checked')).toHaveText('1 Jan – 31 Mar 2027');
+  await expect(page.getByLabel('Region').locator('option:checked')).toHaveText('Yorkshire');
+  await expect(page.getByLabel('Payment method').locator('option:checked')).toHaveText('Direct Debit');
+  await expect(page.getByLabel('Standard unit rate')).toHaveValue('32.11');
+  await expect(page.getByLabel('Standing charge')).toHaveValue('61.59');
+
+  await page.getByRole('button', { name: 'Remove tariff' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Remove energy tariff?' });
+  await expect(dialog).toBeVisible();
+  await dialog.getByRole('button', { name: 'Remove tariff', exact: true }).click();
+  await expect(page.getByText(/Tariff removed/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Remove tariff' })).toHaveCount(0);
+  await expect(page.getByLabel('Standard unit rate')).toHaveValue('');
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+});
+
+test('energy tariff manual time-of-use bands validate and save', { tag: '@responsive' }, async ({ page }) => {
+  await signIn(page, '/settings?section=energy');
+  await page.getByLabel('Standard unit rate').fill('30');
+  await page.getByLabel('Standing charge').fill('50');
+  await page.getByRole('button', { name: 'Add off-peak band' }).click();
+  await expect(page.getByLabel('Band 1 rate')).toBeVisible();
+  await page.getByLabel('Band 1 rate').fill('10');
+  // Overlapping second band blocks save with a clear validation message.
+  await page.getByRole('button', { name: 'Add off-peak band' }).click();
+  await page.getByLabel('Band 2 start').fill('04:00');
+  await page.getByLabel('Band 2 end').fill('05:00');
+  await page.getByLabel('Band 2 rate').fill('12');
+  await expect(page.getByText('Off-peak bands must not overlap.')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Save tariff' })).toBeDisabled();
+  await page.getByRole('button', { name: 'Remove off-peak band 2' }).click();
+  await page.getByLabel('Band 1 start').fill('00:30');
+  await page.getByLabel('Band 1 end').fill('04:30');
+  await page.getByRole('button', { name: 'Save tariff' }).click();
+  await expect(page.getByText(/Tariff saved/)).toBeVisible();
+
+  await page.reload();
+  await waitForContentReady(page);
+  await expect(page.getByLabel('Standard unit rate')).toHaveValue('30');
+  await expect(page.getByLabel('Standing charge')).toHaveValue('50');
+  await expect(page.getByLabel('Band 1 start')).toHaveValue('00:30');
+  await expect(page.getByLabel('Band 1 end')).toHaveValue('04:30');
+  await expect(page.getByLabel('Band 1 rate')).toHaveValue('10');
+  await expect(page.getByText(/Saved:.*Manual/)).toBeVisible();
+  expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
+});
+
+test('saved energy tariff converges in another tab without overwriting an active edit', { tag: '@responsive' }, async ({ page, context }) => {
+  await signIn(page, '/settings?section=energy');
+  await expect(page.getByLabel('Standard unit rate')).toBeVisible();
+  await page.getByLabel('Standard unit rate').fill('30');
+  await page.getByLabel('Standing charge').fill('50');
+
+  const other = await context.newPage();
+  await other.goto('/settings?section=energy');
+  await other.getByLabel('Standard unit rate').fill('42');
+  await other.getByLabel('Standing charge').fill('55');
+  await other.getByRole('button', { name: 'Save tariff' }).click();
+  await expect(other.getByText(/Tariff saved/)).toBeVisible();
+
+  // This tab has an active edit, so the broadcast must not replace its draft.
+  await expect(page.getByLabel('Standard unit rate')).toHaveValue('30');
+  await expect(page.getByLabel('Standing charge')).toHaveValue('50');
+  await expect(page.getByRole('button', { name: 'Save tariff' })).toBeEnabled();
+  await other.close();
+});
+
+test('energy tariff controls are disabled while the hub socket is unavailable', { tag: '@responsive' }, async ({ page }) => {
+  await page.routeWebSocket(APP_WS_URL, (socket) => socket.close({ code: 1012 }));
+  await signIn(page, '/settings?section=energy');
+  await expect(page.getByText('Connect to the hub to change the energy tariff.')).toBeVisible();
+  await expect(page.getByLabel('Standard unit rate')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Save tariff' })).toBeDisabled();
 });

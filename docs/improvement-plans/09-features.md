@@ -29,6 +29,7 @@ Value = user benefit for a self-hosted household; effort per the index scale.
 | 11 | FEAT-11 | Panel kiosk: wake lock, exit lock, offline shell (implemented: spec 110) | Med | M | FEUI-06 |
 | 12 | FEAT-12 | Generic power consumption overview (Home → Power lens; implemented: [spec 149](../../specs/149-power-consumption-overview/spec.md), local checks) | High | M | FEAT-08, FEUI-10 |
 | 13 | FEAT-13 | Multiple automations per device / standalone trigger sources | High | L | specs 071/107 identity ADR |
+| 14 | FEAT-14 | Energy tariff settings and Power-lens cost estimates (implemented: [spec 153](../../specs/153-energy-tariff-and-power-cost/spec.md), local checks) | High | M | FEAT-12 |
 
 Already planned elsewhere (not duplicated): automation run history and duplicate —
 [spec 071](../../specs/071-automation-run-history/spec.md) (implemented locally: WS
@@ -109,6 +110,15 @@ charts; on-demand sensor history; sensor-level include/exclude and selected-peri
 preferences stored as browser-local references/settings only; command-palette Pages entry;
 reuse of existing per-device history contract/queue with bounded batches and cancellation.
 Cost/tariff and a server aggregate endpoint remain out of scope/deferred debt.
+
+**FEAT-14 Energy tariff and Power-lens cost estimates.** Implemented locally by
+[spec 153](../../specs/153-energy-tariff-and-power-cost/spec.md) (local checks; maintainer
+review pending). Adds a hub-level electricity tariff under Settings → Hub → Energy tariff
+(manual flat/time-of-use rates or editable dated Ofgem price-cap estimates by region/payment
+method) and estimated period/per-sensor cost on Home → Power with explicit partial and
+mixed-price disclosure. Supplier API fetching (e.g. Octopus), historical tariff versions,
+export payments and gas/backend cost aggregation remain deferred; the source model leaves room
+for provider adapters.
 
 **FEAT-13 Multiple automations per device / standalone trigger sources.** The current
 automation identity model keys one recipe by the host device ID, which limits a device

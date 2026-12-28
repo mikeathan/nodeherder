@@ -21,3 +21,17 @@ test('validates and tolerates legacy notification config containers', () => {
   (config.hub as unknown as { notify: unknown }).notify = { ...((config.hub as unknown as { notify: object }).notify), deviceOfflineAlerts: 'yes' };
   expect(isHubStateSnapshot({ devices: [], config })).toBe(false);
 });
+
+test('rejects a malformed saved energy tariff while accepting absence', () => {
+  const config = createAppconfig();
+  expect(isHubStateSnapshot({ devices: [], config })).toBe(true);
+  config.hub.energyTariff = {
+    currency: 'GBP',
+    unitRate: 0.3,
+    standingChargePerDay: 0.5,
+    source: { kind: 'manual', label: 'Manual' },
+  };
+  expect(isHubStateSnapshot({ devices: [], config })).toBe(true);
+  (config.hub as unknown as { energyTariff: unknown }).energyTariff = { currency: 'GBP', unitRate: -1 };
+  expect(isHubStateSnapshot({ devices: [], config })).toBe(false);
+});

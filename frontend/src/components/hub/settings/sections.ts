@@ -34,6 +34,7 @@ export type SettingsSectionId =
   | 'esphome'
   | 'zigbee-network'
   | 'system'
+  | 'energy'
   | 'storage'
   | 'logger'
   | 'mcp'
@@ -119,6 +120,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: SETTINGS_GROUPS.hub,
     icon: 'settingsLogger',
     content: defineAsyncComponent(() => import('@/components/hub/settings/LoggerSettings.vue')),
+  },
+  {
+    id: 'energy',
+    title: 'Energy tariff',
+    group: SETTINGS_GROUPS.hub,
+    icon: 'settingsEnergy',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/EnergyTariffSection.vue')),
   },
   {
     id: 'notifications',

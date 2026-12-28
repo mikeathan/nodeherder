@@ -29,6 +29,38 @@ export type NotifyConfigType = {
   deviceBatteryAlerts: boolean;
 };
 
+/** One recurring time-of-use override; days are ISO weekdays 1 (Mon) .. 7 (Sun). */
+export type EnergyTariffBandType = {
+  days: number[];
+  /** Hub-local start wall time HH:MM, inclusive. */
+  start: string;
+  /** Hub-local end wall time HH:MM, exclusive; at or before start wraps to the next day. */
+  end: string;
+  /** Major currency units per kWh during this band. */
+  rate: number;
+};
+
+/** Where a saved tariff came from; labels are shown beside cost estimates (spec 153). */
+export type EnergyTariffSourceType = {
+  kind: 'manual' | 'uk-price-cap';
+  label: string;
+  region?: string;
+  paymentMethod?: string;
+  effectiveFrom?: string;
+  effectiveTo?: string;
+};
+
+/** Hub-wide electricity tariff used by Power-lens cost estimates (spec 153). */
+export type EnergyTariffType = {
+  currency: string;
+  /** Major currency units per kWh outside any band. */
+  unitRate: number;
+  /** Major currency units per day. */
+  standingChargePerDay: number;
+  bands?: EnergyTariffBandType[];
+  source: EnergyTariffSourceType;
+};
+
 export type HubConfigType = {
   devices: DeviceSettings;
   history: HistorySettingsType;
@@ -42,6 +74,8 @@ export type HubConfigType = {
   location?: HubLocationType | null;
   /** Outbound notification settings; absent means hub defaults (disabled). */
   notify?: NotifyConfigType | null;
+  /** Optional hub-wide electricity tariff; absent/null means no cost estimates. */
+  energyTariff?: EnergyTariffType | null;
 };
 
 /** Persisted MQTT topology; the base topic takes effect after a hub restart. */

@@ -138,3 +138,29 @@ describe('notifyConfig defaults', () => {
     });
   });
 });
+
+describe('energyTariff getter', () => {
+  test('returns null for absent or malformed saved tariffs and parses valid ones', () => {
+    store.commit('hub/clear');
+    expect(store.getters['hub/energyTariff']).toBeNull();
+    const config = createAppconfig();
+    (config.hub as unknown as { energyTariff: unknown }).energyTariff = { currency: 'GBP', unitRate: -1 };
+    store.commit('hub/setAppConfig', config);
+    expect(store.getters['hub/energyTariff']).toBeNull();
+
+    store.commit('hub/setEnergyTariff', {
+      currency: 'GBP',
+      unitRate: 0.3269,
+      standingChargePerDay: 0.5477,
+      source: { kind: 'manual', label: 'Manual' },
+    });
+    expect(store.getters['hub/energyTariff']).toEqual({
+      currency: 'GBP',
+      unitRate: 0.3269,
+      standingChargePerDay: 0.5477,
+      source: { kind: 'manual', label: 'Manual' },
+    });
+    store.commit('hub/setEnergyTariff', null);
+    expect(store.getters['hub/energyTariff']).toBeNull();
+  });
+});
