@@ -63,7 +63,9 @@ lightweight path. Nothing here records approval, ratification or an exception.
    [plan 09](09-features.md#follow-up-review-2026-12-26) adds FEAT-12 (Power
    consumption overview, implemented locally by [spec 149](../../specs/149-power-consumption-overview/spec.md)
    in the Home `Power` lens) and FEAT-13 (multiple automations per device / standalone
-   trigger sources). FEUI-10 bulk device actions remains open.
+   trigger sources). FEAT-14 (energy tariff settings and Power-lens cost estimates) is
+   implemented locally by [spec 153](../../specs/153-energy-tariff-and-power-cost/spec.md).
+   FEUI-10 bulk device actions remains open.
 
 Cross-plan dependencies are listed in each workstream's *Depends* column.
 

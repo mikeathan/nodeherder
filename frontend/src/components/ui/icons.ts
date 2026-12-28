@@ -114,6 +114,7 @@ export const ICONS = {
   settingsGroups: mdiAccountGroupOutline,
   settingsEsphome: mdiChip,
   settingsZigbeeNetwork: mdiLanConnect,
+  settingsEnergy: mdiLightningBolt,
   // identity
   user: mdiAccountCircleOutline,
   google: mdiGoogle,

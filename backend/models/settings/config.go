@@ -339,6 +339,7 @@ type HubConfig struct {
 	Assistant       *AssistantConfig                          `json:"assistant"`
 	Backup          *BackupConfig                             `json:"backup,omitempty"`
 	Notify          *NotifyConfig                             `json:"notify,omitempty"`
+	EnergyTariff    *EnergyTariffConfig                       `json:"energyTariff,omitempty"`
 	Observation     *observationsmodel.RangeCalibrationConfig `json:"observation,omitempty"`
 	Location        *HubLocationConfig                        `json:"location,omitempty"`
 	DashboardGroups map[string]*DashboardGroup                `json:"dashboardGroups"`

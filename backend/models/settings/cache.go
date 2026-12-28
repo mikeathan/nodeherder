@@ -302,6 +302,17 @@ func NewAppConfigCache(store Repository, task []Task) (*AppConfigCache, error) {
 		utils.LogWarnf("saved notify config is invalid (%v); disabling notifications", err)
 		config.Hub.Notify = DefaultNotifyConfig()
 	}
+	// Energy tariffs are optional. A manually broken record clears with a warning so a
+	// bad settings edit never blocks startup or exposes invalid rates to the Power lens.
+	if config.Hub.EnergyTariff != nil {
+		normalized, err := normalizeEnergyTariff(config.Hub.EnergyTariff)
+		if err != nil {
+			utils.LogWarnf("saved energy tariff is invalid (%v); clearing it", err)
+			config.Hub.EnergyTariff = nil
+		} else {
+			config.Hub.EnergyTariff = normalized
+		}
+	}
 	// Observation calibration backfills shared defaults for legacy records. A manually
 	// broken record falls back to defaults with a warning rather than failing startup.
 	if config.Hub.Observation == nil {
@@ -452,6 +463,7 @@ func cloneHubConfig(hub *HubConfig) *HubConfig {
 	copy.Assistant = clonePointer(hub.Assistant)
 	copy.Backup = clonePointer(hub.Backup)
 	copy.Notify = clonePointer(hub.Notify)
+	copy.EnergyTariff = hub.EnergyTariff.Clone()
 	if hub.Observation != nil {
 		observation := hub.Observation.Clone()
 		copy.Observation = &observation
@@ -710,6 +722,41 @@ func (s *AppConfigCache) LoadNotifyConfig() *NotifyConfig {
 		return DefaultNotifyConfig()
 	}
 	return clonePointer(s.appConfig.Hub.Notify)
+}
+
+// SaveEnergyTariff persists a validated electricity tariff, or clears it when tariff
+// is nil. Validation runs on an owned copy before locking; the cache lock covers the
+// store write and the previous value is restored if that write fails, so readers never
+// observe an unsaved tariff.
+func (s *AppConfigCache) SaveEnergyTariff(tariff *EnergyTariffConfig) error {
+	var candidate *EnergyTariffConfig
+	if tariff != nil {
+		normalized, err := normalizeEnergyTariff(tariff)
+		if err != nil {
+			return err
+		}
+		candidate = normalized
+	}
+	s.mutex.Lock()
+	defer s.mutex.Unlock()
+	previous := s.appConfig.Hub.EnergyTariff
+	s.appConfig.Hub.EnergyTariff = candidate
+	if err := s.store.SaveAppConfig(s.appConfig); err != nil {
+		s.appConfig.Hub.EnergyTariff = previous
+		return err
+	}
+	return nil
+}
+
+// LoadEnergyTariff returns an owned copy of the saved electricity tariff, or nil when
+// no tariff is configured. Callers may retain the returned copy.
+func (s *AppConfigCache) LoadEnergyTariff() *EnergyTariffConfig {
+	s.mutex.RLock()
+	defer s.mutex.RUnlock()
+	if s.appConfig == nil || s.appConfig.Hub == nil {
+		return nil
+	}
+	return s.appConfig.Hub.EnergyTariff.Clone()
 }
 
 // HistoryRetention returns the configured metrics retention, falling back to the default.

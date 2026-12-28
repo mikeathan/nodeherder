@@ -1,3 +1,4 @@
+import { validOptionalEnergyTariff } from '@/contracts/energy-tariff';
 import { parseNotifyConfig } from '@/contracts/notify';
 import type { HubStateSnapshot } from '@/types/hub.type';
 
@@ -13,6 +14,7 @@ export function isHubStateSnapshot(value: unknown): value is HubStateSnapshot {
   if (!record(hub.devices) || !record(hub.devices.defaults) || !record(hub.devices.overrides)) return false;
   if (![hub.history, hub.logger, hub.assistant, hub.mcp, hub.dashboardGroups].every(record)) return false;
   if (hub.notify !== undefined && hub.notify !== null && !parseNotifyConfig(hub.notify)) return false;
+  if (!validOptionalEnergyTariff(hub.energyTariff)) return false;
   return value.devices.every((device: unknown) => record(device) && typeof device.id === 'string' &&
     device.id.length > 0 && record(device.exposes) && Object.values(device.exposes).every(record));
 }

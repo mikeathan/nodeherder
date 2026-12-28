@@ -77,6 +77,7 @@ declare module 'vue' {
     Dialog: typeof import('primevue/dialog')['default']
     DialogHost: typeof import('./src/components/dialogs/DialogHost.vue')['default']
     EmptyState: typeof import('./src/components/assistant/states/EmptyState.vue')['default']
+    EnergyTariffSection: typeof import('./src/components/hub/settings/EnergyTariffSection.vue')['default']
     EntityAdjustment: typeof import('./src/components/entity/EntityAdjustment.vue')['default']
     EntityMeter: typeof import('./src/components/entity/EntityMeter.vue')['default']
     EntityPowerButton: typeof import('./src/components/entity/EntityPowerButton.vue')['default']

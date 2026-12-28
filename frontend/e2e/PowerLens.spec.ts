@@ -136,7 +136,18 @@ type HoldRequests = {
   wait: Promise<void>;
 };
 
-async function installPowerFixture(page: Page, options: { failFirst?: string; hold?: HoldRequests } = {}) {
+type TariffFixture = {
+  currency: string;
+  unitRate: number;
+  standingChargePerDay: number;
+  bands?: Array<{ days: number[]; start: string; end: string; rate: number }>;
+  source: { kind: 'manual' | 'uk-price-cap'; label: string };
+};
+
+async function installPowerFixture(
+  page: Page,
+  options: { failFirst?: string; hold?: HoldRequests; tariff?: TariffFixture | null } = {}
+) {
   const requests: HistoryRequest[] = [];
   let failures = options.failFirst ? 1 : 0;
   let heldRequests = 0;
@@ -144,6 +155,9 @@ async function installPowerFixture(page: Page, options: { failFirst?: string; ho
     const response = await route.fetch();
     const body = await response.json();
     const lastSeen = new Date().toISOString();
+    if (options.tariff !== undefined) {
+      body.config.hub.energyTariff = options.tariff;
+    }
     body.devices = DEVICE_DEFS.map((device) => ({
       ...device,
       description: '',
@@ -394,4 +408,66 @@ test('offline snapshot retains live rows without requesting history', async ({ p
   await expect(page.locator('.nh-power-gauge')).toHaveCount(5);
   await expect(page.locator('.nh-power-sensor-row')).toHaveCount(14);
   expect(requests).toHaveLength(0);
+});
+
+
+test('power lens shows no cost without a tariff and links to tariff settings', async ({ page }) => {
+  await installPowerFixture(page);
+  await signIn(page, '/power');
+  await expect(page.locator('.nh-power-total-value')).toHaveText('6.5 kWh');
+  const costBlock = page.locator('.nh-power-cost');
+  await expect(costBlock).toHaveAttribute('data-tariff-state', 'unset');
+  await expect(costBlock).toContainText('Add a tariff to estimate the cost of this period.');
+  await expect(costBlock.getByRole('link', { name: 'Set up tariff' })).toHaveAttribute('href', '/settings?section=energy');
+  await expect(page.locator('.nh-power-cost-value')).toHaveCount(0);
+  await expect(costBlock).not.toContainText('£');
+});
+
+test('flat tariff shows estimated cost, standing charge and per-sensor costs', { tag: '@responsive' }, async ({ page }) => {
+  await installPowerFixture(page, {
+    tariff: {
+      currency: 'GBP',
+      unitRate: 0.3,
+      standingChargePerDay: 0.5,
+      source: { kind: 'manual', label: 'Manual' },
+    },
+  });
+  await signIn(page, '/power');
+  const energyCard = page.locator('.nh-card', { has: page.getByRole('heading', { name: 'Energy consumption' }) });
+  const costBlock = energyCard.locator('.nh-power-cost');
+  await expect(costBlock).toHaveAttribute('data-tariff-state', 'configured');
+  await expect(costBlock.locator('.nh-power-cost-value')).toHaveText('£2.45');
+  await expect(costBlock).toContainText('Energy £1.95 + standing charge £0.50');
+  await expect(costBlock).toContainText('Manual');
+  await expect(costBlock).toContainText('Tariff: 30.00p/kWh · standing charge 50.00p/day');
+  await expect(costBlock.getByRole('link', { name: 'Edit tariff' })).toHaveAttribute('href', '/settings?section=energy');
+  await expect(page.locator('[data-device-id="meter-a"][data-expose="energy"]')).toContainText('5 kWh · £1.50');
+  await expect(page.locator('[data-device-id="meter-b"][data-expose="energy"]')).toContainText('0.5 kWh · £0.15');
+  await expect(page.locator('[data-device-id="meter-c"][data-expose="energy"]')).toContainText('1 kWh · £0.30');
+  await expect(page.locator('[data-device-id="meter-b"][data-expose="energy_today"]')).not.toContainText('£');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+});
+
+test('time-of-use tariff cost and partial coverage are disclosed truthfully', { tag: '@responsive' }, async ({ page }) => {
+  await installPowerFixture(page, {
+    tariff: {
+      currency: 'GBP',
+      unitRate: 0.3,
+      standingChargePerDay: 0.5,
+      bands: [{ days: [1, 2, 3, 4, 5, 6, 7], start: '00:30', end: '04:30', rate: 0.1 }],
+      source: { kind: 'manual', label: 'Manual' },
+    },
+  });
+  await signIn(page, '/power');
+  const period = page.getByRole('combobox', { name: 'Period' });
+  await period.selectOption({ label: 'Custom' });
+  await page.getByLabel('From', { exact: true }).fill('2026-12-21T00:00');
+  await page.getByLabel('To', { exact: true }).fill('2026-12-22T00:00');
+  const costBlock = page.locator('.nh-power-cost');
+  await expect(costBlock.locator('.nh-power-cost-value')).not.toHaveText('—');
+  await expect(costBlock).toContainText('Some readings span a price change; those parts use a time-weighted estimate.');
+  // The off-peak band appears in the tariff summary and row details mark mixed pricing.
+  await expect(costBlock).toContainText('Off-peak 10.00p/kWh Every day 00:30–04:30');
+  await expect(page.locator('[data-device-id="meter-a"][data-expose="energy"]')).toContainText('mixed-price estimate');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });

@@ -233,3 +233,27 @@ test('mock history load and clear replies satisfy the numeric snapshot contract'
   const row = getAutomations().find((item) => item.id === automationId);
   assert.equal(row.run.generation, cleared.payload.generation);
 });
+
+test('energy tariff save/clear persists, broadcasts appConfig and survives reset', async () => {
+  await post('/api/__test/reset');
+  frames = [];
+  const candidate = {
+    currency: 'gbp',
+    unitRate: 0.3269,
+    standingChargePerDay: 0.5477,
+    source: { kind: 'manual', label: 'Manual' },
+  };
+  const saved = await post('/api/system/energy-tariff', candidate);
+  assert.equal(saved.currency, 'GBP');
+  assert.equal(saved.unitRate, 0.3269);
+  const broadcast = await waitFor('appConfig', (payload) => payload.hub?.energyTariff?.unitRate === 0.3269);
+  assert.equal(broadcast.payload.hub.energyTariff.currency, 'GBP');
+  assert.equal((await post('/api/__test/reset')).reset, true);
+  frames = [];
+  await post('/api/system/energy-tariff', candidate);
+  const cleared = await fetch(`${base}/api/system/energy-tariff`, { method: 'DELETE' });
+  assert.equal(cleared.status, 204);
+  const afterClear = await waitFor('appConfig', (payload) => payload.hub?.energyTariff === null);
+  assert.equal(afterClear.payload.hub.energyTariff, null);
+  await post('/api/__test/reset');
+});
