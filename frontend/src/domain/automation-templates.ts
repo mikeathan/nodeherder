@@ -8,6 +8,7 @@ import { PublishModes } from '@/types/automation.type';
 import type { Device, Expose } from '@/types/device';
 import { ExposeCategories, ExposeTypes } from '@/types/device.type';
 import type { SelectOption } from '@/types/select.type';
+import { formatWithUnit } from '@/utils/units';
 import {
   binaryOffValue,
   binaryOnValue,
@@ -342,8 +343,11 @@ function temperatureAlert(slots: TemplateSlots, values: TemplateValues): Automat
   if (!temperature) return null;
   const threshold = values.threshold;
   if (typeof threshold !== 'number' || !Number.isFinite(threshold)) return null;
-  const unit = temperature.unit?.trim();
-  const message = `Temperature is below ${threshold}${unit ? ` ${unit}` : ''}.`;
+  const quantity = formatWithUnit(threshold, temperature.unit?.trim() ?? '', {
+    digits: Number.isInteger(threshold) ? 0 : 1,
+    spaced: true,
+  });
+  const message = `Temperature is below ${quantity}.`;
   return recipe(sensor, 'Send a notification when temperature drops below a threshold.', [
     {
       name: temperature.name,

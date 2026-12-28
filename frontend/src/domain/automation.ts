@@ -563,8 +563,12 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
         if (x.delay && (!Number.isFinite(x.delay.value) || x.delay.value < 0)) err(`${ap}.delay.value`, 'Enter a wait of 0 or more; 0 means no wait.');
       } else if (isStepAction(x)) {
         if (!x.property) err(`${ap}.property`, 'Choose a number property.');
-        else if (options.checkActionProperties && target && !target.exposes[x.property]) {
-          err(`${ap}.property`, 'This property is not available on the selected device.');
+        else if (options.checkActionProperties && target) {
+          const expose = target.exposes[x.property];
+          if (!expose) err(`${ap}.property`, 'This property is not available on the selected device.');
+          else if (expose.access_mode === ExposeAccessModes.Read) {
+            err(`${ap}.property`, 'This property is read-only on the selected device.');
+          }
         }
         // the hub reads the amount as a JSON number (operations.go), never a string
         if (typeof x.data !== 'number' || !Number.isFinite(x.data)) err(`${ap}.data`, 'Enter an amount.');
@@ -581,8 +585,12 @@ export function validateAutomation(a: Automation, lookup: DeviceLookup, options:
         });
       } else if (isPresetCyclingAction(x)) {
         if (!x.property) err(`${ap}.property`, 'Choose a property with presets.');
-        else if (options.checkActionProperties && target && !target.exposes[x.property]) {
-          err(`${ap}.property`, 'This property is not available on the selected device.');
+        else if (options.checkActionProperties && target) {
+          const expose = target.exposes[x.property];
+          if (!expose) err(`${ap}.property`, 'This property is not available on the selected device.');
+          else if (expose.access_mode === ExposeAccessModes.Read) {
+            err(`${ap}.property`, 'This property is read-only on the selected device.');
+          }
         }
       }
     });

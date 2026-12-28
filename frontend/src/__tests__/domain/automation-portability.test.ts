@@ -180,5 +180,29 @@ describe('import validation', () => {
     expect(validateImportedAutomation(prepared, lookup, { occupiedIds: ['button'] }).errors.map((issue) => issue.message)).toContain(
       'This device already has an automation.'
     );
+
+    const readOnlyStep = automation({
+      id: 'button',
+      friendlyname: 'Hall button',
+      triggers: [
+        {
+          name: 'action',
+          type: 'deviceTrigger',
+          conditions: [{ type: 'expose', name: 'action', value: 'press', equality: '=' }],
+          actions: [
+            {
+              id: 'sensor',
+              type: 'step',
+              property: 'temperature',
+              data: 1,
+              steps: [{ id: 'sensor', property: 'temperature', operator: '+' }],
+            } as never,
+            { id: 'sensor', type: 'preset', property: 'temperature' } as never,
+          ],
+        },
+      ],
+    });
+    const readOnlyErrors = validateImportedAutomation(readOnlyStep, lookup).errors;
+    expect(readOnlyErrors.filter((issue) => issue.message === 'This property is read-only on the selected device.')).toHaveLength(2);
   });
 });
