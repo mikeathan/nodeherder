@@ -209,25 +209,25 @@ func (s *Service) Request(deviceID string) error {
 	}
 
 	s.mu.Lock()
-	current := s.pending[deviceID] == entry
-	if s.closed || !current {
-		if current {
+	if s.closed {
+		if s.pending[deviceID] == entry {
 			delete(s.pending, deviceID)
 		}
-		closed := s.closed
 		s.mu.Unlock()
-		if closed {
-			return ErrServiceClosed
-		}
-		// A synchronous response finished (or closed) this check during Send.
-		return nil
+		return ErrServiceClosed
 	}
-	entry.timer = s.clock.AfterFunc(s.timeout, func() { s.handleTimeout(deviceID, transaction) })
+	current := s.pending[deviceID] == entry
+	if current {
+		entry.timer = s.clock.AfterFunc(s.timeout, func() { s.handleTimeout(deviceID, transaction) })
+	}
+	// The request was accepted when Send succeeded, even if a synchronous
+	// response already completed the pending entry, so rate limiting still
+	// applies to the next request for this device.
 	s.lastAttempt[deviceID] = now
 	s.pruneAttemptsLocked(now)
 	s.mu.Unlock()
 
-	if s.onChecking != nil {
+	if current && s.onChecking != nil {
 		s.onChecking(deviceID, device.GetFirmware().Checking())
 	}
 	return nil

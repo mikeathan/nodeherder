@@ -105,7 +105,7 @@
       </p>
       <div v-if="firmware?.state === 'updating'" class="nh-fw-progress">
         <progress
-          :value="firmware.progress ?? 0"
+          :value="firmware.progress"
           max="100"
           :aria-label="`Update progress for ${device.friendly_name || device.id}`" />
         <span>{{ progressText }}</span>

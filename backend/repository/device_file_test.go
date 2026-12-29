@@ -350,3 +350,56 @@ func TestFileDeviceRepoCompactFlushesAndPreservesDevices(t *testing.T) {
 		t.Fatalf("device after compact = %v", err)
 	}
 }
+
+func TestFileDeviceRepoFirmwareSnapshotRoundTrip(t *testing.T) {
+	filename := filepath.Join(t.TempDir(), "devices.db")
+	repo := openFileRepo(t, filename)
+
+	device := newFileRepoDevice(t, "0xfw", "Firmware Light", 21.5)
+	device.ApplyBridgeFirmware(true, "Acme", "Bulb")
+	available := true
+	device.SetFirmwareCheck(devices.FirmwareCheck{
+		Status: devices.FirmwareCheckStatusIdle, CheckedAt: "2026-12-29T10:05:00Z", UpdateAvailable: &available,
+		Source: "https://example.test/fw.ota", ReleaseNotes: "Fixes something",
+	})
+	if _, changed := device.MergeFirmwareReport(map[string]any{
+		"state": "available", "installed_version": "1.0.0", "latest_version": "1.1.0",
+	}, time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)); !changed {
+		t.Fatal("expected firmware report change")
+	}
+	if _, err := repo.Store("0xfw", device); err != nil {
+		t.Fatalf("store: %v", err)
+	}
+	if err := repo.Close(); err != nil {
+		t.Fatalf("close: %v", err)
+	}
+
+	reopened := openFileRepo(t, filename)
+	defer func() { _ = reopened.Close() }()
+	loaded, err := reopened.FindDevice("0xfw")
+	if err != nil {
+		t.Fatalf("find restored device: %v", err)
+	}
+	summary := loaded.GetFirmware()
+	if summary == nil || summary.Version != devices.FirmwareSchemaVersion || !summary.OTASupported ||
+		summary.Manufacturer != "Acme" || summary.Model != "Bulb" || summary.State != devices.FirmwareStateAvailable ||
+		summary.InstalledVersion != "1.0.0" || summary.LatestVersion != "1.1.0" ||
+		summary.ReportReceivedAt != "2026-12-29T10:00:00Z" || summary.Check == nil ||
+		summary.Check.UpdateAvailable == nil || !*summary.Check.UpdateAvailable ||
+		summary.Check.Source != "https://example.test/fw.ota" || summary.Check.ReleaseNotes != "Fixes something" {
+		t.Fatalf("restored firmware summary = %+v", summary)
+	}
+
+	// A legacy snapshot saved before this feature remains readable as unknown.
+	legacy := newFileRepoDevice(t, "0xold", "Legacy Light", 19.0)
+	if _, err := reopened.Store("0xold", legacy); err != nil {
+		t.Fatalf("store legacy: %v", err)
+	}
+	old, err := reopened.FindDevice("0xold")
+	if err != nil {
+		t.Fatalf("find legacy: %v", err)
+	}
+	if old.GetFirmware() != nil {
+		t.Fatalf("legacy device fabricated firmware: %+v", old.GetFirmware())
+	}
+}

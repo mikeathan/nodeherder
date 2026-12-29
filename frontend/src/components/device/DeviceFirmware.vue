@@ -69,7 +69,7 @@
           </div>
         </dl>
         <div v-if="firmware.state === 'updating'" class="nh-fw-progress">
-          <progress :value="firmware.progress ?? 0" max="100" aria-label="Firmware update progress" />
+          <progress :value="firmware.progress" max="100" aria-label="Firmware update progress" />
           <span>{{ progressText }}</span>
         </div>
         <p v-if="firmware.state === 'scheduled'" class="nh-fw-muted">

@@ -485,6 +485,9 @@ func TestSynchronousResponseDuringSend(t *testing.T) {
 	if got := rig.checkingCopy(); len(got) != 0 {
 		t.Fatalf("checking broadcast after completion: %+v", got)
 	}
+	if err := rig.svc.Request("0x1"); !errors.Is(err, firmware.ErrRateLimited) {
+		t.Fatalf("immediate request after synchronous completion = %v, want ErrRateLimited", err)
+	}
 	rig.clock.Advance(firmware.DefaultRequestTimeout + time.Second)
 	if got := rig.completedCopy(); len(got) != 1 {
 		t.Fatalf("timer scheduled after synchronous completion: %+v", got)
