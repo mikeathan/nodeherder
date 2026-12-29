@@ -87,6 +87,17 @@ func (d *DeviceLifetimeService) Seed(payload map[string]interface{}) {
 		return
 	}
 
+	// Seed the firmware summary from the first state report when present; the
+	// device announcement carries it like any other device field (spec 156).
+	// A report carrying only the firmware object is not device liveness: merge
+	// it but do not mark the device online or refresh last-seen.
+	if rawUpdate, ok := payload["update"]; ok {
+		d.device.MergeFirmwareReport(rawUpdate, d.clock.Now())
+		if !payloadHasExposeField(d.device, payload) {
+			return
+		}
+	}
+
 	d.startAvailabilityMonitoring(d.events.AvailabilityTimeout, func(p *devices.UpdatePackage) {
 		d.events.OnDeviceAvailabilityChanged(p)
 	})
@@ -174,13 +185,35 @@ func (d *DeviceLifetimeService) Update(payload map[string]interface{}) {
 		return
 	}
 
+	// The Zigbee2MQTT "update" object is a firmware side channel, not an expose
+	// report. A payload carrying only that object must not refresh last-seen or
+	// restore availability; combined payloads keep the normal device path.
+	var firmware *devices.FirmwareSummary
+	var firmwareChanged bool
+	rawUpdate, hasUpdate := payload["update"]
+	if hasUpdate {
+		firmware, firmwareChanged = d.device.MergeFirmwareReport(rawUpdate, d.clock.Now())
+	}
+	if hasUpdate && !payloadHasExposeField(d.device, payload) {
+		if firmwareChanged {
+			live := devices.NewUpdatePackage(d.device.Id)
+			live.LastSeen = ""
+			live.Firmware = firmware
+			d.publisher.Publish(live)
+		}
+		return
+	}
+
 	live, delta, sampled := d.collectUpdate(payload)
+	if firmwareChanged {
+		live.Firmware = firmware
+	}
 	lastSeen := devices.LastSeenFrom(payload)
 	d.device.SetLastSeen(lastSeen)
 	// A changed expose always enters live.Data; a writable echo can enter it
 	// without a delta. Only availability restoration needs the normal path when
-	// there is no live output.
-	if !live.HasData() && d.device.IsAvailable() {
+	// there is no live output. Firmware-only changes still publish.
+	if !live.HasData() && live.Firmware == nil && d.device.IsAvailable() {
 		return
 	}
 	d.restoreAvailability(live)
@@ -321,6 +354,18 @@ func (d *DeviceLifetimeService) collectUpdate(payload map[string]interface{}) (*
 		}
 	}
 	return live, delta, sampled
+}
+
+// payloadHasExposeField reports whether a report carries at least one key that
+// belongs to the device's expose schema. Reports with only an "update" object
+// are firmware side-channel updates, not device liveness or measurement evidence.
+func payloadHasExposeField(device *devices.Device, payload map[string]interface{}) bool {
+	for name := range payload {
+		if _, ok := device.GetExpose(name); ok {
+			return true
+		}
+	}
+	return false
 }
 
 // shouldPublishExpose keeps pending command evidence separate from sensor noise.

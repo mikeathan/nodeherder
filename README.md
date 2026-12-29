@@ -27,6 +27,7 @@ to compatible clients.
 - View device state, availability, exposes, and controls in grouped dashboards.
 - Review live electricity and recorded power/energy consumption from Home → Power, with unit-aware gauges and charts for power, energy, current, voltage, frequency, power factor and apparent/reactive power. Set an electricity tariff in Settings → Hub → Energy tariff (manual flat or time-of-use rates, or editable dated UK price-cap estimates) to see estimated period and per-sensor costs.
 - Inspect Zigbee2MQTT’s Zigbee mesh topology, weak links and unmatched nodes from the All devices mesh-map layout.
+- Review Zigbee firmware/OTA status and check one device for updates from Settings → Devices → Firmware.
 - Search devices, automations, integrations, pages and settings from one palette (header on wide screens, navigation drawer on narrow screens; `Ctrl+K`/`Cmd+K` outside panel mode).
 - Create device-triggered, sun-based, integration-signal and scheduled automations with conditions, actions and notifications. Start from built-in templates, or export and import recipes with device mapping between hubs.
 - [Explore sensor history](docs/history.md) with zoom, daily sample statistics and CSV export; configure retention and quiet noisy readings with category defaults.

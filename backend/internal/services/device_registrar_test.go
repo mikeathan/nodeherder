@@ -445,3 +445,50 @@ func assertDataType(bridgeExpose devices.BridgeExpose, expose *devices.Entity, t
 		}
 	}
 }
+
+func TestRegisterBridgeAppliesFirmwareMetadata(t *testing.T) {
+	repo := repository.NewMemoryDeviceRepo()
+	store := utils_test.CreateStoreFromDeviceRepo(repo)
+	eventHub := &mocks.MockEventHub{}
+	registrar := services.NewHubRegisterService(store, eventHub, 30000)
+
+	bridgeInfo := &devices.BridgeInfo{
+		FriendlyName: "Firmware Bulb",
+		IeeeAddress:  "0xfwm1",
+		Type:         "Router",
+		PowerSource:  "Mains",
+		Manufacturer: "Acme",
+		ModelID:      "FW-1",
+	}
+	bridgeInfo.Definition.SupportsOta = true
+	bridgeInfo.Definition.Model = "Firmware Bulb Model"
+	bridgeInfo.Definition.Exposes = []devices.BridgeExpose{
+		{Type: "binary", Access: devices.StateBridgeAccessMode, Name: "state", Property: "state"},
+	}
+	registrar.RegisterBridge([]*devices.BridgeInfo{bridgeInfo})
+
+	device, err := store.FindDeviceById("0xfwm1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary := device.GetFirmware()
+	if summary == nil || !summary.OTASupported || summary.Manufacturer != "Acme" ||
+		summary.Model != "Firmware Bulb Model" || summary.State != devices.FirmwareStateUnknown ||
+		summary.Version != devices.FirmwareSchemaVersion {
+		t.Fatalf("registered firmware metadata = %+v", summary)
+	}
+
+	// A refreshed bridge definition updates the stored metadata without losing reports.
+	device.MergeFirmwareReport(map[string]any{"state": "available"}, time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC))
+	bridgeInfo.Manufacturer = "Acme 2"
+	bridgeInfo.Definition.SupportsOta = false
+	registrar.RegisterBridge([]*devices.BridgeInfo{bridgeInfo})
+	device, err = store.FindDeviceById("0xfwm1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	summary = device.GetFirmware()
+	if summary == nil || summary.OTASupported || summary.Manufacturer != "Acme 2" || summary.State != devices.FirmwareStateAvailable {
+		t.Fatalf("refreshed firmware metadata = %+v", summary)
+	}
+}

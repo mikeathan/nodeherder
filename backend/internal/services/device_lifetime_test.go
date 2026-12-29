@@ -2271,3 +2271,170 @@ func TestAcceptedStateCallbackObservesFilteredBatteryTransition(t *testing.T) {
 		t.Fatalf("accepted battery state = %v, want 19", battery.Data.Value())
 	}
 }
+
+func TestDeviceLifetimeFirmwareSideChannelIsolation(t *testing.T) {
+	device := devices.NewDevice("0xFW1")
+	device.SetFriendlyName("Firmware sensor")
+	device.ConnectionType = "mqtt"
+	state := devices.NewEntity("state")
+	state.Type = bridge.BinaryDataType
+	state.Data.SetValue("ON")
+	device.Exposes["state"] = state
+	initialSeen := "2026-12-29T09:00:00Z"
+	device.SetLastSeen(initialSeen)
+	device.SetAvailability(devices.OnlineAvailability)
+
+	var updates []*devices.UpdatePackage
+	automationTriggers := 0
+	metricsCalls := 0
+	availabilityCalls := 0
+	events := &devices.DeviceRequestEvents{
+		AvailabilityTimeout: time.Hour,
+		OnDeviceUpdated: func(_ *devices.Device, p *devices.UpdatePackage) {
+			updates = append(updates, p)
+		},
+		OnDeviceAutomationTriggered: func(_ *devices.Device, payload map[string]interface{}) {
+			automationTriggers++
+			if _, exists := payload["update"]; exists {
+				t.Error("firmware object reached automation delta")
+			}
+		},
+		OnDeviceMeasurementsUpdated: func(*devices.Device, map[string]interface{}) { metricsCalls++ },
+		OnDeviceAvailabilityChanged: func(*devices.UpdatePackage) { availabilityCalls++ },
+	}
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	now := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	clock := mocks.NewMockClock(func() time.Time { return now })
+	service := services.NewDeviceLifetimeService(device, events, cache,
+		mocks.NewMockAutomationDeviceQuerierWithValues(map[string]bool{device.Id: true}), clock)
+	stopLifetimeAfterTest(t, service, device.Id)
+
+	service.Update(map[string]interface{}{
+		"update": map[string]any{"state": "available", "installed_version": "1.0.0", "latest_version": "1.1.0"},
+	})
+	if len(updates) != 1 {
+		t.Fatalf("firmware-only updates = %d, want 1", len(updates))
+	}
+	if updates[0].Firmware == nil || updates[0].Firmware.State != devices.FirmwareStateAvailable ||
+		updates[0].Firmware.InstalledVersion != "1.0.0" || len(updates[0].Data) != 0 || updates[0].LastSeen != "" {
+		t.Fatalf("firmware-only update package = %+v", updates[0])
+	}
+	if device.GetLastSeen() != initialSeen || device.GetAvailability() != devices.OnlineAvailability {
+		t.Fatalf("firmware-only report changed liveness: lastSeen=%q availability=%v", device.GetLastSeen(), device.GetAvailability())
+	}
+	if automationTriggers != 0 || metricsCalls != 0 || availabilityCalls != 0 {
+		t.Fatalf("firmware-only side effects: automation=%d metrics=%d availability=%d", automationTriggers, metricsCalls, availabilityCalls)
+	}
+
+	// Identical and malformed reports are no-ops.
+	service.Update(map[string]interface{}{
+		"update": map[string]any{"state": "available", "installed_version": "1.0.0", "latest_version": "1.1.0"},
+	})
+	service.Update(map[string]interface{}{"update": "malformed"})
+	if len(updates) != 1 {
+		t.Fatalf("duplicate/malformed firmware reports emitted %d updates", len(updates))
+	}
+
+	// A firmware report for an offline device still updates display state but
+	// never restores availability or refreshes last-seen.
+	device.SetAvailability(devices.OfflineAvailability)
+	service.Update(map[string]interface{}{
+		"update": map[string]any{"state": "updating", "progress": 25.0, "remaining": 120.0},
+	})
+	if len(updates) != 2 || updates[1].Firmware == nil || updates[1].Firmware.State != devices.FirmwareStateUpdating ||
+		updates[1].Firmware.Progress == nil || *updates[1].Firmware.Progress != 25 {
+		t.Fatalf("offline firmware update = %+v", updates)
+	}
+	if device.GetAvailability() != devices.OfflineAvailability || device.GetLastSeen() != initialSeen || availabilityCalls != 0 {
+		t.Fatalf("offline firmware report changed liveness: availability=%v lastSeen=%q calls=%d",
+			device.GetAvailability(), device.GetLastSeen(), availabilityCalls)
+	}
+
+	// Combined expose+firmware payloads keep normal device semantics.
+	device.SetAvailability(devices.OnlineAvailability)
+	service.Update(map[string]interface{}{
+		"state":  "OFF",
+		"update": map[string]any{"state": "idle"},
+	})
+	if len(updates) != 3 {
+		t.Fatalf("combined updates = %d, want 3", len(updates))
+	}
+	if updates[2].Data["state"] != "OFF" || updates[2].Firmware == nil || updates[2].Firmware.State != devices.FirmwareStateIdle {
+		t.Fatalf("combined update package = %+v", updates[2])
+	}
+	if automationTriggers != 1 {
+		t.Fatalf("combined automation triggers = %d, want 1", automationTriggers)
+	}
+	if got := device.GetLastSeen(); got == initialSeen {
+		t.Fatal("combined expose report did not refresh last-seen")
+	}
+	if device.GetFirmware() == nil || device.GetFirmware().State != devices.FirmwareStateIdle || device.GetFirmware().Progress != nil {
+		t.Fatalf("combined firmware state = %+v", device.GetFirmware())
+	}
+}
+
+func TestDeviceLifetimeFirmwareSeedParsesInitialUpdate(t *testing.T) {
+	device := devices.NewDevice("0xFW2")
+	device.ConnectionType = "mqtt"
+	state := devices.NewEntity("state")
+	state.Type = bridge.BinaryDataType
+	state.Data.SetValue("ON")
+	device.Exposes["state"] = state
+
+	var announced *devices.Device
+	events := &devices.DeviceRequestEvents{
+		AvailabilityTimeout: time.Hour,
+		OnNewDevice:         func(d *devices.Device) { announced = d },
+	}
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	service := services.NewDeviceLifetimeService(device, events, cache,
+		mocks.NewMockAutomationDeviceQuerier(), utils.NewRealClock())
+	stopLifetimeAfterTest(t, service, device.Id)
+
+	service.Seed(map[string]interface{}{
+		"state":  "ON",
+		"update": map[string]any{"state": "available", "installed_version": "2.0", "latest_version": "2.1"},
+	})
+	if announced != device {
+		t.Fatal("seed did not announce the device")
+	}
+	summary := device.GetFirmware()
+	if summary == nil || summary.State != devices.FirmwareStateAvailable ||
+		summary.InstalledVersion != "2.0" || summary.LatestVersion != "2.1" {
+		t.Fatalf("seeded firmware summary = %+v", summary)
+	}
+}
+
+func TestDeviceLifetimeFirmwareOnlySeedDoesNotMarkOnline(t *testing.T) {
+	device := devices.NewDevice("0xFW3")
+	device.ConnectionType = "mqtt"
+	state := devices.NewEntity("state")
+	state.Type = bridge.BinaryDataType
+	state.Data.SetValue("ON")
+	device.Exposes["state"] = state
+	device.SetAvailability(devices.UnknownAvailability)
+	initialSeen := "2026-12-29T09:00:00Z"
+	device.SetLastSeen(initialSeen)
+
+	announced, updates := 0, 0
+	events := &devices.DeviceRequestEvents{
+		AvailabilityTimeout: time.Hour,
+		OnNewDevice:         func(*devices.Device) { announced++ },
+		OnDeviceUpdated:     func(*devices.Device, *devices.UpdatePackage) { updates++ },
+	}
+	cache := settings.NewDeviceConfigCache(&mocks.NopSettingsrepo{}, settings.NewAppConfig(), &sync.RWMutex{})
+	service := services.NewDeviceLifetimeService(device, events, cache,
+		mocks.NewMockAutomationDeviceQuerier(), utils.NewRealClock())
+	stopLifetimeAfterTest(t, service, device.Id)
+
+	service.Seed(map[string]interface{}{"update": map[string]any{"state": "available"}})
+	if announced != 0 || updates != 0 {
+		t.Fatalf("firmware-only seed emitted new=%d updates=%d", announced, updates)
+	}
+	if device.GetAvailability() != devices.UnknownAvailability || device.GetLastSeen() != initialSeen {
+		t.Fatalf("firmware-only seed changed liveness: availability=%v lastSeen=%q", device.GetAvailability(), device.GetLastSeen())
+	}
+	if summary := device.GetFirmware(); summary == nil || summary.State != devices.FirmwareStateAvailable {
+		t.Fatalf("firmware-only seed did not merge summary: %+v", summary)
+	}
+}

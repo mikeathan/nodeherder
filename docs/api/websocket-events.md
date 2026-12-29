@@ -75,7 +75,7 @@ produce a reply.
 | `deviceList` | Device snapshot list | Bridge/device list changed |
 | `device` | Device object | One device reloaded |
 | `deviceAdded` | Device object | A device joined/registered |
-| `deviceUpdated` | Device object | Accepted state, availability or a confirmed command changed |
+| `deviceUpdated` | Device update `{ id, last_seen, availability?, data, firmware? }` | Accepted state, availability or a confirmed command changed. Additive optional `firmware` carries the bounded Zigbee2MQTT OTA summary/check result (spec 156); malformed firmware is ignored client-side |
 | `spatialTargets` | Complete spatial target snapshot | Additive to `deviceUpdated` |
 | `observations` | Complete bounded observation snapshot | Additive; independent of device state |
 | `metrics` | `{ deviceId, exposes: [...] }` | Reply to `loadMetrics`; each expose may include `data` points and `from`/`to` |

@@ -33,6 +33,7 @@ export type SettingsSectionId =
   | 'groups'
   | 'esphome'
   | 'zigbee-network'
+  | 'firmware'
   | 'system'
   | 'energy'
   | 'storage'
@@ -92,6 +93,13 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
     group: SETTINGS_GROUPS.devices,
     icon: 'settingsZigbeeNetwork',
     content: defineAsyncComponent(() => import('@/components/hub/settings/ZigbeeNetworkSection.vue')),
+  },
+  {
+    id: 'firmware',
+    title: 'Firmware',
+    group: SETTINGS_GROUPS.devices,
+    icon: 'settingsFirmware',
+    content: defineAsyncComponent(() => import('@/components/hub/settings/FirmwareSection.vue')),
   },
   {
     id: 'general',

@@ -27,6 +27,38 @@ export type Device = {
    * Absent means "capability not declared", never "definitely cannot".
    */
   capabilities?: string[];
+  /** Last-known Zigbee firmware/OTA state (spec 156); absent means unknown. */
+  firmware?: FirmwareSummary;
+};
+
+export type FirmwareState = 'idle' | 'available' | 'scheduled' | 'updating' | 'unknown';
+export type FirmwareCheckStatus = 'idle' | 'checking' | 'failed';
+export type FirmwareCheckError = 'timeout' | 'device_error' | 'invalid_response';
+
+/** Last completed check outcome or transient checking marker (spec 156). */
+export type FirmwareCheck = {
+  status: FirmwareCheckStatus;
+  checkedAt?: string;
+  updateAvailable?: boolean;
+  downgrade?: boolean;
+  source?: string;
+  releaseNotes?: string;
+  error?: FirmwareCheckError;
+};
+
+/** Persisted display-only firmware summary; absent optional fields mean unknown. */
+export type FirmwareSummary = {
+  version: number;
+  otaSupported: boolean;
+  manufacturer?: string;
+  model?: string;
+  state: FirmwareState;
+  installedVersion?: string;
+  latestVersion?: string;
+  progress?: number;
+  remainingSeconds?: number;
+  reportReceivedAt?: string;
+  check?: FirmwareCheck;
 };
 
 export type ExposeType = keyof ExposeTypes;
@@ -49,6 +81,8 @@ export type DeviceUpdate = {
   last_seen: string;
   availability: ?DeviceAvailabilityTypes;
   data: KeyValuePair<any>;
+  /** Optional firmware summary change (spec 156); absent means unchanged. */
+  firmware?: FirmwareSummary;
 };
 
 

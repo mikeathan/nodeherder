@@ -14,7 +14,7 @@ import {
   mdiLinkVariant, mdiLightbulbOnOutline, mdiLightbulbOutline, mdiLightningBolt, mdiLockOutline, mdiLogout, mdiMagnify, mdiMagnifyMinusOutline, mdiMagnifyPlusOutline, mdiMenu, mdiMinus,
   mdiMotionSensor, mdiPaletteOutline, mdiPause, mdiPencilOutline, mdiPlay, mdiPlus, mdiPowerPlugOutline, mdiRadar, mdiRefresh,
   mdiPin, mdiPinOutline, mdiPower, mdiPuzzleOutline, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiSignal, mdiSmokeDetectorVariant, mdiSync, mdiTabletDashboard,
-  mdiTextBoxOutline, mdiThermometer, mdiTimerOutline, mdiToggleSwitchVariant, mdiTrashCanOutline, mdiTune, mdiViewAgendaOutline, mdiViewDashboardOutline, mdiViewGridOutline, mdiVolumeHigh, mdiWater,
+  mdiTextBoxOutline, mdiThermometer, mdiTimerOutline, mdiToggleSwitchVariant, mdiTrashCanOutline, mdiTune, mdiUpdate, mdiViewAgendaOutline, mdiViewDashboardOutline, mdiViewGridOutline, mdiVolumeHigh, mdiWater,
   mdiWaterPercent, mdiWeatherNight, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSunny, mdiWeatherSunsetDown,
   mdiWeatherSunsetUp, mdiWeatherWindy, mdiWeatherWindyVariant, mdiWhiteBalanceSunny, mdiWifi, mdiZigbee,
 } from '@mdi/js';
@@ -114,6 +114,7 @@ export const ICONS = {
   settingsGroups: mdiAccountGroupOutline,
   settingsEsphome: mdiChip,
   settingsZigbeeNetwork: mdiLanConnect,
+  settingsFirmware: mdiUpdate,
   settingsEnergy: mdiLightningBolt,
   // identity
   user: mdiAccountCircleOutline,

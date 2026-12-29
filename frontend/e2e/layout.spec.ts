@@ -7,7 +7,7 @@ const PATHS = ['/overview', '/groupdashboard', '/groupdashboard?lens=power', '/d
 
 // Spec 059 AC-16 / spec 117: every registered settings section fits without a horizontal scroll.
 const SETTINGS_SECTIONS = [
-  'appearance', 'cleanup', 'general', 'device-defaults', 'groups', 'esphome', 'zigbee-network',
+  'appearance', 'cleanup', 'general', 'device-defaults', 'groups', 'esphome', 'zigbee-network', 'firmware',
   'system', 'storage', 'logger', 'energy', 'mcp', 'assistant', 'notifications',
 ];
 

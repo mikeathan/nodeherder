@@ -1,6 +1,7 @@
 /* eslint-disable no-console */
 import {
   hubStatePayload,
+  resetFirmwareFixtures,
   clearAllAutomationHistory,
   getAutomationHistoryTotals,
   automationMap,
@@ -53,6 +54,7 @@ let meshMapState = {
   updatedAt: new Date().toISOString(),
 };
 let meshMapTimer = null;
+const firmwareCheckTimers = new Map();
 
 export function registerRoutes(app) {
   // Notification fixture state (spec 105): stateful config + counters so the settings
@@ -84,6 +86,9 @@ export function registerRoutes(app) {
     if (meshMapTimer) clearTimeout(meshMapTimer);
     meshMapTimer = null;
     meshMapState = { status: 'ready', map: meshMapFixture(), updatedAt: new Date().toISOString() };
+    for (const timer of firmwareCheckTimers.values()) clearTimeout(timer);
+    firmwareCheckTimers.clear();
+    resetFirmwareFixtures();
     res.json({ reset: true, version: ++fixtureVersion });
   });
   // Spec 137: on-demand Zigbee mesh map fixture. State changes broadcast exactly
@@ -108,6 +113,58 @@ export function registerRoutes(app) {
       broadcastMessage('zigbeeNetworkMap', meshMapState);
     }, 120);
     res.status(202).set('Cache-Control', 'private, no-store').json(meshMapState);
+  });
+  // Spec 156: mock per-device firmware check. Accepts eligible online devices,
+  // broadcasts the transient checking marker, then completes after a short delay.
+  app.post('/api/zigbee/firmware/check', (req, res) => {
+    const noStore = (status, body) =>
+      res.status(status).set('Cache-Control', 'private, no-store').json(body);
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    if (!deviceId || deviceId.length > 256) return noStore(400, { error: 'invalid_request' });
+    const device = hubStatePayload?.devices?.find((candidate) => candidate.id === deviceId);
+    if (!device || device.connection_type !== 'mqtt' || device.provider) {
+      return noStore(404, { error: device ? 'not_zigbee_device' : 'device_not_found' });
+    }
+    const firmware = device.firmware;
+    if (!firmware || !firmware.otaSupported) return noStore(409, { error: 'not_supported' });
+    if (device.availability !== 'online') return noStore(409, { error: 'device_offline' });
+    if (firmware.state === 'updating') return noStore(409, { error: 'device_updating' });
+    if (firmwareCheckTimers.has(deviceId) || firmware.check?.status === 'checking') {
+      return noStore(409, { error: 'check_in_progress' });
+    }
+    device.firmware = { ...firmware, check: { status: 'checking' } };
+    fixtureVersion++;
+    broadcastMessage('deviceUpdated', {
+      id: deviceId,
+      last_seen: '',
+      data: {},
+      firmware: device.firmware,
+    });
+    const timer = setTimeout(() => {
+      firmwareCheckTimers.delete(deviceId);
+      const current = hubStatePayload?.devices?.find((candidate) => candidate.id === deviceId);
+      if (!current?.firmware) return;
+      const available = current.firmware.state === 'available';
+      const check = available
+        ? {
+          status: 'idle',
+          checkedAt: new Date().toISOString(),
+          updateAvailable: true,
+          downgrade: false,
+          source: `https://example.test/firmware/${deviceId}.ota`,
+          releaseNotes: `Mock release notes for ${current.friendly_name}.`,
+        }
+        : { status: 'idle', checkedAt: new Date().toISOString(), updateAvailable: false };
+      current.firmware = { ...current.firmware, check };
+      broadcastMessage('deviceUpdated', {
+        id: deviceId,
+        last_seen: '',
+        data: {},
+        firmware: current.firmware,
+      });
+    }, 200);
+    firmwareCheckTimers.set(deviceId, timer);
+    return noStore(202, { deviceId, status: 'checking' });
   });
   // Spec 082: put the header/page into the degraded state, then clear it without a reload.
   app.post('/api/__test/system-health', (req, res) => {
@@ -166,6 +223,7 @@ export function registerRoutes(app) {
     const payload = { id, data: req.body?.data ?? {} };
     if (typeof req.body?.availability === 'string') payload.availability = req.body.availability;
     if (typeof req.body?.last_seen === 'string') payload.last_seen = req.body.last_seen;
+    if (req.body?.firmware && typeof req.body.firmware === 'object') payload.firmware = req.body.firmware;
     fixtureVersion++;
     broadcastMessage('deviceUpdated', payload);
     res.status(204).end();
