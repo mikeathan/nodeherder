@@ -163,6 +163,7 @@ Generated from 148 spec directories on 2026-12-26.
 | 156 | [Zigbee firmware/OTA overview and manual update checks](156-zigbee-firmware-ota-overview/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 157 | [Zigbee firmware update install and abort](157-zigbee-firmware-install-abort/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 158 | [Authoritative permit-join countdown and placement](158-permit-join-state-and-placement/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
+| 159 | [Replace public ntfy.sh notifications with free providers (Telegram and similar)](159-replace-ntfy-notifications/spec.md) | Draft — handover/planning only (not implemented) |
 
 ## Notes
 
