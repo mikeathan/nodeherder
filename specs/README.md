@@ -161,6 +161,7 @@ Generated from 148 spec directories on 2026-12-26.
 | 153 | [Energy tariff settings and Power-lens cost estimates](153-energy-tariff-and-power-cost/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 154 | [Automation template gallery and portable import/export](154-automation-templates-portability/spec.md) | Implemented (local checks; maintainer review pending) |
 | 156 | [Zigbee firmware/OTA overview and manual update checks](156-zigbee-firmware-ota-overview/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
+| 159 | [Replace public ntfy.sh notifications with free providers (Telegram and similar)](159-replace-ntfy-notifications/spec.md) | Draft — handover/planning only (not implemented) |
 
 ## Notes
 
