@@ -441,17 +441,22 @@ func TestEmptyAuthorityAcceptsOnlyBridgeTopics(t *testing.T) {
 	if !ok {
 		t.Fatal("client does not expose KnowsTopic")
 	}
-	for _, topic := range []string{"bridge/devices", "bridge/state", "bridge/response/permit_join", "bridge/response/networkmap", "bridge/response/device/ota_update/check"} {
+	for _, topic := range []string{
+		"bridge/devices", "bridge/state", "bridge/info", "bridge/response/permit_join",
+		"bridge/response/networkmap", "bridge/response/device/ota_update/check",
+		"bridge/response/device/ota_update/update", "bridge/response/device/ota_update/update/abort",
+	} {
 		if !known.KnowsTopic(topic) {
 			t.Fatalf("bridge topic %q was not accepted", topic)
 		}
 	}
 	// Spec 156 allows only the OTA check response, never update/schedule/abort topics.
 	for _, topic := range []string{
-		"bridge/response/device/ota_update/update",
 		"bridge/response/device/ota_update/schedule",
-		"bridge/response/device/ota_update/update/abort",
+		"bridge/response/device/ota_update/unschedule",
+		"bridge/response/device/ota_update/update/downgrade",
 		"bridge/response/device/ota_update/check/downgrade",
+		"bridge/response/device/ota_update/schedule/downgrade",
 	} {
 		if known.KnowsTopic(topic) {
 			t.Fatalf("unsupported OTA topic %q was accepted", topic)

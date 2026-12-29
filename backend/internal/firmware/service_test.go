@@ -29,17 +29,33 @@ type completeEvent struct {
 	check    devices.FirmwareCheck
 }
 
+type updateSentRequest struct {
+	deviceID    string
+	abort       bool
+	transaction string
+}
+
+type updateStatusEvent struct {
+	deviceID string
+	summary  *devices.FirmwareSummary
+}
+
 type testRig struct {
-	svc       *firmware.Service
-	clock     *mocks.MockClock
-	devices   map[string]*devices.Device
-	sendErr   error
-	sendHook  func(deviceID, transaction string) error
-	mu        sync.Mutex
-	sent      []sentRequest
-	checking  []checkingEvent
-	completed []completeEvent
-	nextTx    atomic.Int64
+	svc            *firmware.Service
+	clock          *mocks.MockClock
+	devices        map[string]*devices.Device
+	sendErr        error
+	sendHook       func(deviceID, transaction string) error
+	sendUpdateErr  error
+	sendUpdateHook func(deviceID string, abort bool, transaction string) error
+	listErr        error
+	mu             sync.Mutex
+	sent           []sentRequest
+	updateSent     []updateSentRequest
+	checking       []checkingEvent
+	completed      []completeEvent
+	updateStatus   []updateStatusEvent
+	nextTx         atomic.Int64
 }
 
 func newRig(t *testing.T, byID map[string]*devices.Device) *testRig {
@@ -82,6 +98,37 @@ func newRig(t *testing.T, byID map[string]*devices.Device) *testRig {
 			rig.completed = append(rig.completed, completeEvent{deviceID: deviceID, check: check})
 			rig.mu.Unlock()
 		},
+		List: func() ([]*devices.Device, error) {
+			if rig.listErr != nil {
+				return nil, rig.listErr
+			}
+			rig.mu.Lock()
+			defer rig.mu.Unlock()
+			all := make([]*devices.Device, 0, len(rig.devices))
+			for _, device := range rig.devices {
+				all = append(all, device)
+			}
+			return all, nil
+		},
+		SendUpdate: func(deviceID string, abort bool, transaction string) error {
+			if rig.sendUpdateHook != nil {
+				if err := rig.sendUpdateHook(deviceID, abort, transaction); err != nil {
+					return err
+				}
+			}
+			if rig.sendUpdateErr != nil {
+				return rig.sendUpdateErr
+			}
+			rig.mu.Lock()
+			rig.updateSent = append(rig.updateSent, updateSentRequest{deviceID: deviceID, abort: abort, transaction: transaction})
+			rig.mu.Unlock()
+			return nil
+		},
+		OnUpdateStatus: func(deviceID string, summary *devices.FirmwareSummary) {
+			rig.mu.Lock()
+			rig.updateStatus = append(rig.updateStatus, updateStatusEvent{deviceID: deviceID, summary: summary.Clone()})
+			rig.mu.Unlock()
+		},
 		NewTransaction: func() string {
 			return "tx-" + strconv.FormatInt(rig.nextTx.Add(1), 10)
 		},
@@ -106,6 +153,18 @@ func (r *testRig) checkingCopy() []checkingEvent {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return append([]checkingEvent(nil), r.checking...)
+}
+
+func (r *testRig) updateSentCopy() []updateSentRequest {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]updateSentRequest(nil), r.updateSent...)
+}
+
+func (r *testRig) updateStatusCopy() []updateStatusEvent {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]updateStatusEvent(nil), r.updateStatus...)
 }
 
 func zigbeeDevice(id string, ota bool, state string, availability devices.AvailabilityType) *devices.Device {
@@ -524,4 +583,401 @@ func TestDefaultClockIsUsedWhenUnset(t *testing.T) {
 	if err := svc.Request("missing"); !errors.Is(err, firmware.ErrDeviceNotFound) {
 		t.Fatalf("Request with real clock = %v", err)
 	}
+}
+
+func addBattery(device *devices.Device, value float64) {
+	entity := devices.NewEntity("battery")
+	entity.Type = "numeric"
+	entity.Data.SetValue(value)
+	device.Exposes["battery"] = entity
+}
+
+func TestRequestUpdatePublishesOverlayAndResolvesResponses(t *testing.T) {
+	device := zigbeeDevice("0x1", true, "available", devices.OnlineAvailability)
+	rig := newRig(t, map[string]*devices.Device{"0x1": device})
+
+	if err := rig.svc.RequestUpdate("0x1"); err != nil {
+		t.Fatalf("RequestUpdate: %v", err)
+	}
+	sent := rig.updateSentCopy()
+	if len(sent) != 1 || sent[0].deviceID != "0x1" || sent[0].abort || sent[0].transaction != "tx-1" {
+		t.Fatalf("update sent = %+v", sent)
+	}
+	statuses := rig.updateStatusCopy()
+	if len(statuses) != 1 || statuses[0].summary == nil || statuses[0].summary.UpdateRequest == nil ||
+		statuses[0].summary.UpdateRequest.State != devices.FirmwareUpdateRequestStateRequesting ||
+		statuses[0].summary.UpdateRequest.Action != devices.FirmwareUpdateActionUpdate {
+		t.Fatalf("requesting overlay = %+v", statuses)
+	}
+	if device.GetFirmware().UpdateRequest != nil {
+		t.Fatalf("transient overlay stored on device: %+v", device.GetFirmware().UpdateRequest)
+	}
+	if err := rig.svc.Request("0x1"); !errors.Is(err, firmware.ErrDeviceUpdating) {
+		t.Fatalf("check during pending update = %v, want ErrDeviceUpdating", err)
+	}
+	if err := rig.svc.RequestUpdate("0x1"); !errors.Is(err, firmware.ErrUpdateBusy) {
+		t.Fatalf("duplicate update = %v, want ErrUpdateBusy", err)
+	}
+
+	if err := rig.svc.HandleUpdateResponse([]byte(`{"status":"ok","transaction":"tx-1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	statuses = rig.updateStatusCopy()
+	if len(statuses) != 2 || statuses[1].summary.UpdateRequest != nil {
+		t.Fatalf("cleared overlay = %+v", statuses)
+	}
+	rig.clock.Advance(firmware.DefaultUpdateTimeout + time.Second)
+	if got := rig.updateStatusCopy(); len(got) != 2 {
+		t.Fatalf("timeout after response produced extra overlay: %+v", got)
+	}
+
+	// Error response records a sanitized failed update overlay.
+	if err := rig.svc.RequestUpdate("0x1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.HandleUpdateResponse([]byte(`{"status":"error","transaction":"tx-2"}`)); err != nil {
+		t.Fatal(err)
+	}
+	statuses = rig.updateStatusCopy()
+	if len(statuses) != 4 {
+		t.Fatalf("failed overlay statuses = %+v", statuses)
+	}
+	failed := statuses[3].summary.UpdateRequest
+	if failed == nil || failed.State != devices.FirmwareUpdateRequestStateFailed ||
+		failed.Action != devices.FirmwareUpdateActionUpdate || failed.Error != devices.FirmwareCheckErrorDeviceError {
+		t.Fatalf("failed overlay = %+v", failed)
+	}
+
+	// Mismatched/duplicate transactions are ignored and malformed has no effect.
+	if err := rig.svc.RequestUpdate("0x1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.HandleUpdateResponse([]byte(`{"status":"ok","transaction":"tx-2"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.HandleUpdateResponse([]byte(`{"status":"error","transaction":"tx-other"}`)); err != nil {
+		t.Fatal(err)
+	}
+	statuses = rig.updateStatusCopy()
+	if len(statuses) != 5 {
+		t.Fatalf("mismatched response changed overlay: %+v", statuses)
+	}
+	if err := rig.svc.HandleUpdateResponse([]byte(`not-json`)); err == nil {
+		t.Fatal("malformed update response error = nil")
+	}
+	// Correlated but malformed status maps to invalid_response; tx-3 still pending.
+	if err := rig.svc.HandleUpdateResponse([]byte(`{"status":"weird","transaction":"tx-3"}`)); err != nil {
+		t.Fatal(err)
+	}
+	statuses = rig.updateStatusCopy()
+	failed = statuses[len(statuses)-1].summary.UpdateRequest
+	if failed == nil || failed.Error != devices.FirmwareCheckErrorInvalidResponse {
+		t.Fatalf("invalid response overlay = %+v", failed)
+	}
+}
+
+func TestRequestUpdateEligibilityAndBatterySafeguards(t *testing.T) {
+	notZigbee := zigbeeDevice("0xprovider", true, "available", devices.OnlineAvailability)
+	notZigbee.Provider = "esphome"
+	noFirmware := devices.NewDevice("0xnofw")
+	noFirmware.ConnectionType = "mqtt"
+	noFirmware.SetAvailability(devices.OnlineAvailability)
+	batteryLow := zigbeeDevice("0xbatt-low", true, "available", devices.OnlineAvailability)
+	batteryLow.SetPowerSource("Battery")
+	addBattery(batteryLow, 50)
+	batteryUnknown := zigbeeDevice("0xbatt-unknown", true, "available", devices.OnlineAvailability)
+	batteryUnknown.SetPowerSource("Battery")
+	batteryOK := zigbeeDevice("0xbatt-ok", true, "available", devices.OnlineAvailability)
+	batteryOK.SetPowerSource("Battery")
+	addBattery(batteryOK, 80)
+	otherUpdating := zigbeeDevice("0xother-updating", true, "updating", devices.OnlineAvailability)
+	devicesByID := map[string]*devices.Device{
+		"0x1":              zigbeeDevice("0x1", true, "available", devices.OnlineAvailability),
+		"0xidle":           zigbeeDevice("0xidle", true, "idle", devices.OnlineAvailability),
+		"0xupdating":       zigbeeDevice("0xupdating", true, "updating", devices.OnlineAvailability),
+		"0xoffline":        zigbeeDevice("0xoffline", true, "available", devices.OfflineAvailability),
+		"0xno-ota":         zigbeeDevice("0xno-ota", false, "available", devices.OnlineAvailability),
+		"0xprovider":       notZigbee,
+		"0xnofw":           noFirmware,
+		"0xbatt-low":       batteryLow,
+		"0xbatt-unknown":   batteryUnknown,
+		"0xbatt-ok":        batteryOK,
+		"0xother-updating": otherUpdating,
+	}
+	for _, tc := range []struct {
+		id   string
+		want error
+	}{
+		{"", firmware.ErrInvalidDeviceID},
+		{"missing", firmware.ErrDeviceNotFound},
+		{"0xprovider", firmware.ErrNotZigbeeDevice},
+		{"0xnofw", firmware.ErrNotSupported},
+		{"0xno-ota", firmware.ErrNotSupported},
+		{"0xidle", firmware.ErrUpdateNotAvailable},
+		{"0xupdating", firmware.ErrDeviceUpdating},
+		{"0xoffline", firmware.ErrDeviceOffline},
+		{"0xbatt-low", firmware.ErrBatteryLow},
+		{"0xbatt-unknown", firmware.ErrBatteryLow},
+	} {
+		rig := newRig(t, devicesByID)
+		if err := rig.svc.RequestUpdate(tc.id); !errors.Is(err, tc.want) {
+			t.Fatalf("RequestUpdate(%q) = %v, want %v", tc.id, err, tc.want)
+		}
+		if got := rig.updateSentCopy(); len(got) != 0 {
+			t.Fatalf("rejected update %q published: %+v", tc.id, got)
+		}
+	}
+
+	t.Run("battery at threshold allowed", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{"0xbatt-ok": batteryOK})
+		if err := rig.svc.RequestUpdate("0xbatt-ok"); err != nil {
+			t.Fatalf("battery update = %v", err)
+		}
+	})
+
+	t.Run("another device updating blocks hub-wide", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{
+			"0x1":     zigbeeDevice("0x1", true, "available", devices.OnlineAvailability),
+			"0xother": zigbeeDevice("0xother", true, "updating", devices.OnlineAvailability),
+		})
+		if err := rig.svc.RequestUpdate("0x1"); !errors.Is(err, firmware.ErrUpdateBusy) {
+			t.Fatalf("hub-wide busy = %v, want ErrUpdateBusy", err)
+		}
+	})
+
+	t.Run("check in progress blocks update", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{
+			"0x1": zigbeeDevice("0x1", true, "available", devices.OnlineAvailability),
+		})
+		if err := rig.svc.Request("0x1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.svc.RequestUpdate("0x1"); !errors.Is(err, firmware.ErrCheckInProgress) {
+			t.Fatalf("update during check = %v, want ErrCheckInProgress", err)
+		}
+	})
+
+	t.Run("pending update on another device blocks", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{
+			"0x1": zigbeeDevice("0x1", true, "available", devices.OnlineAvailability),
+			"0x2": zigbeeDevice("0x2", true, "available", devices.OnlineAvailability),
+		})
+		if err := rig.svc.RequestUpdate("0x1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.svc.RequestUpdate("0x2"); !errors.Is(err, firmware.ErrUpdateBusy) {
+			t.Fatalf("pending update busy = %v, want ErrUpdateBusy", err)
+		}
+	})
+
+	t.Run("send failure rolls back and retries", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{
+			"0x1": zigbeeDevice("0x1", true, "available", devices.OnlineAvailability),
+		})
+		rig.sendUpdateErr = errors.New("broker down")
+		if err := rig.svc.RequestUpdate("0x1"); !errors.Is(err, firmware.ErrMQTTUnavailable) {
+			t.Fatalf("send failure = %v", err)
+		}
+		if got := rig.updateStatusCopy(); len(got) != 0 {
+			t.Fatalf("failed send broadcast overlay: %+v", got)
+		}
+		rig.sendUpdateErr = nil
+		if err := rig.svc.RequestUpdate("0x1"); err != nil {
+			t.Fatalf("retry after send failure: %v", err)
+		}
+	})
+
+	t.Run("list error blocks update", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{
+			"0x1": zigbeeDevice("0x1", true, "available", devices.OnlineAvailability),
+		})
+		rig.listErr = errors.New("store unavailable")
+		if err := rig.svc.RequestUpdate("0x1"); err == nil {
+			t.Fatal("list error accepted update")
+		}
+		if got := rig.updateSentCopy(); len(got) != 0 {
+			t.Fatalf("list error published update: %+v", got)
+		}
+	})
+}
+
+func TestUpdateTimeoutAndDeviceStateRecovery(t *testing.T) {
+	t.Run("still available fails", func(t *testing.T) {
+		device := zigbeeDevice("0x1", true, "available", devices.OnlineAvailability)
+		rig := newRig(t, map[string]*devices.Device{"0x1": device})
+		if err := rig.svc.RequestUpdate("0x1"); err != nil {
+			t.Fatal(err)
+		}
+		rig.clock.Advance(firmware.DefaultUpdateTimeout - time.Second)
+		before := len(rig.updateStatusCopy())
+		rig.clock.Advance(time.Second)
+		statuses := rig.updateStatusCopy()
+		if len(statuses) != before+1 {
+			t.Fatalf("timeout statuses = %+v", statuses)
+		}
+		failed := statuses[len(statuses)-1].summary.UpdateRequest
+		if failed == nil || failed.State != devices.FirmwareUpdateRequestStateFailed ||
+			failed.Action != devices.FirmwareUpdateActionUpdate || failed.Error != devices.FirmwareCheckErrorTimeout {
+			t.Fatalf("timeout overlay = %+v", failed)
+		}
+		// Pending cleared so a retry is immediately accepted.
+		if err := rig.svc.RequestUpdate("0x1"); err != nil {
+			t.Fatalf("retry after timeout = %v", err)
+		}
+	})
+
+	for _, state := range []string{"updating", "scheduled", "idle"} {
+		t.Run("report state "+state+" clears silently", func(t *testing.T) {
+			device := zigbeeDevice("0x1", true, "available", devices.OnlineAvailability)
+			rig := newRig(t, map[string]*devices.Device{"0x1": device})
+			if err := rig.svc.RequestUpdate("0x1"); err != nil {
+				t.Fatal(err)
+			}
+			device.MergeFirmwareReport(map[string]any{"state": state}, time.Date(2026, 12, 29, 10, 1, 0, 0, time.UTC))
+			rig.clock.Advance(firmware.DefaultUpdateTimeout + time.Second)
+			statuses := rig.updateStatusCopy()
+			last := statuses[len(statuses)-1].summary.UpdateRequest
+			if last != nil {
+				t.Fatalf("started state %s produced failure overlay %+v", state, last)
+			}
+		})
+	}
+}
+
+func TestRequestAbortLifecycleAndValidation(t *testing.T) {
+	updating := zigbeeDevice("0x1", true, "updating", devices.OnlineAvailability)
+	rig := newRig(t, map[string]*devices.Device{
+		"0x1":      updating,
+		"0xavail":  zigbeeDevice("0xavail", true, "available", devices.OnlineAvailability),
+		"0xoff":    zigbeeDevice("0xoff", true, "updating", devices.OfflineAvailability),
+		"0xno-ota": zigbeeDevice("0xno-ota", false, "updating", devices.OnlineAvailability),
+	})
+	for _, tc := range []struct {
+		id   string
+		want error
+	}{
+		{"", firmware.ErrInvalidDeviceID},
+		{"missing", firmware.ErrDeviceNotFound},
+		{"0xavail", firmware.ErrAbortNotAllowed},
+		{"0xoff", firmware.ErrDeviceOffline},
+		{"0xno-ota", firmware.ErrNotSupported},
+	} {
+		if err := rig.svc.RequestAbort(tc.id); !errors.Is(err, tc.want) {
+			t.Fatalf("RequestAbort(%q) = %v, want %v", tc.id, err, tc.want)
+		}
+	}
+	if got := rig.updateSentCopy(); len(got) != 0 {
+		t.Fatalf("invalid abort published: %+v", got)
+	}
+
+	if err := rig.svc.RequestAbort("0x1"); err != nil {
+		t.Fatalf("RequestAbort: %v", err)
+	}
+	sent := rig.updateSentCopy()
+	if len(sent) != 1 || !sent[0].abort || sent[0].transaction != "tx-1" {
+		t.Fatalf("abort sent = %+v", sent)
+	}
+	statuses := rig.updateStatusCopy()
+	if len(statuses) != 1 || statuses[0].summary.UpdateRequest == nil ||
+		statuses[0].summary.UpdateRequest.State != devices.FirmwareUpdateRequestStateAborting ||
+		statuses[0].summary.UpdateRequest.Action != devices.FirmwareUpdateActionAbort {
+		t.Fatalf("aborting overlay = %+v", statuses)
+	}
+	if err := rig.svc.RequestAbort("0x1"); !errors.Is(err, firmware.ErrAbortInProgress) {
+		t.Fatalf("duplicate abort = %v, want ErrAbortInProgress", err)
+	}
+	if err := rig.svc.HandleAbortResponse([]byte(`{"status":"ok","transaction":"tx-1"}`)); err != nil {
+		t.Fatal(err)
+	}
+	statuses = rig.updateStatusCopy()
+	if len(statuses) != 2 || statuses[1].summary.UpdateRequest != nil {
+		t.Fatalf("abort cleared overlay = %+v", statuses)
+	}
+
+	// Error response and timeout produce failed abort overlays and allow retry.
+	if err := rig.svc.RequestAbort("0x1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := rig.svc.HandleAbortResponse([]byte(`{"status":"error","transaction":"tx-2"}`)); err != nil {
+		t.Fatal(err)
+	}
+	statuses = rig.updateStatusCopy()
+	failed := statuses[len(statuses)-1].summary.UpdateRequest
+	if failed == nil || failed.State != devices.FirmwareUpdateRequestStateFailed ||
+		failed.Action != devices.FirmwareUpdateActionAbort || failed.Error != devices.FirmwareCheckErrorDeviceError {
+		t.Fatalf("abort error overlay = %+v", failed)
+	}
+	if err := rig.svc.RequestAbort("0x1"); err != nil {
+		t.Fatal(err)
+	}
+	rig.clock.Advance(firmware.DefaultAbortTimeout + time.Second)
+	statuses = rig.updateStatusCopy()
+	failed = statuses[len(statuses)-1].summary.UpdateRequest
+	if failed == nil || failed.Action != devices.FirmwareUpdateActionAbort || failed.Error != devices.FirmwareCheckErrorTimeout {
+		t.Fatalf("abort timeout overlay = %+v", failed)
+	}
+
+	t.Run("abort supersedes pending install timer", func(t *testing.T) {
+		available := zigbeeDevice("0x1", true, "available", devices.OnlineAvailability)
+		rig := newRig(t, map[string]*devices.Device{"0x1": available})
+		if err := rig.svc.RequestUpdate("0x1"); err != nil {
+			t.Fatal(err)
+		}
+		available.MergeFirmwareReport(map[string]any{"state": "updating"}, time.Date(2026, 12, 29, 10, 1, 0, 0, time.UTC))
+		if err := rig.svc.RequestAbort("0x1"); err != nil {
+			t.Fatalf("abort during pending update start: %v", err)
+		}
+		if err := rig.svc.HandleAbortResponse([]byte(`{"status":"ok","transaction":"tx-2"}`)); err != nil {
+			t.Fatal(err)
+		}
+		rig.clock.Advance(firmware.DefaultUpdateTimeout + firmware.DefaultAbortTimeout + time.Second)
+		for _, event := range rig.updateStatusCopy() {
+			if event.summary.UpdateRequest != nil &&
+				event.summary.UpdateRequest.State == devices.FirmwareUpdateRequestStateFailed {
+				t.Fatalf("stale update failure after abort: %+v", event.summary.UpdateRequest)
+			}
+		}
+	})
+}
+
+func TestCloseStopsUpdateAndAbortTimers(t *testing.T) {
+	t.Run("pending update", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{
+			"0x1": zigbeeDevice("0x1", true, "available", devices.OnlineAvailability),
+		})
+		if err := rig.svc.RequestUpdate("0x1"); err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.svc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		before := len(rig.updateStatusCopy())
+		rig.clock.Advance(firmware.DefaultUpdateTimeout + time.Second)
+		if got := len(rig.updateStatusCopy()); got != before {
+			t.Fatalf("closed service emitted %d update status events", got-before)
+		}
+		if err := rig.svc.RequestUpdate("0x1"); !errors.Is(err, firmware.ErrServiceClosed) {
+			t.Fatalf("RequestUpdate after Close = %v", err)
+		}
+	})
+
+	t.Run("pending abort", func(t *testing.T) {
+		rig := newRig(t, map[string]*devices.Device{
+			"0x2": zigbeeDevice("0x2", true, "updating", devices.OnlineAvailability),
+		})
+		if err := rig.svc.RequestAbort("0x2"); err != nil {
+			t.Fatal(err)
+		}
+		if err := rig.svc.Close(); err != nil {
+			t.Fatal(err)
+		}
+		before := len(rig.updateStatusCopy())
+		rig.clock.Advance(firmware.DefaultAbortTimeout + time.Second)
+		if got := len(rig.updateStatusCopy()); got != before {
+			t.Fatalf("closed service emitted %d abort status events", got-before)
+		}
+		if err := rig.svc.RequestAbort("0x2"); !errors.Is(err, firmware.ErrServiceClosed) {
+			t.Fatalf("RequestAbort after Close = %v", err)
+		}
+	})
 }

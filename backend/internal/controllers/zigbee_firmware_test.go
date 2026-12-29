@@ -74,3 +74,61 @@ func TestBridgeFirmwareCheckResponseHandlerSanitizesMalformedErrors(t *testing.T
 		t.Fatalf("malformed response error = %v", err)
 	}
 }
+
+func TestBridgeFirmwareUpdateAndAbortResponseHandlersRouteExactTopics(t *testing.T) {
+	device := firmwareCheckDevice()
+	device.MergeFirmwareReport(map[string]any{"state": "available"}, time.Now())
+	statuses := make(chan devices.FirmwareSummary, 4)
+	service := firmware.NewService(firmware.Options{
+		Lookup: func(id string) (*devices.Device, error) {
+			if id == device.Id {
+				return device, nil
+			}
+			return nil, nil
+		},
+		Send:       func(string, string) error { return nil },
+		SendUpdate: func(string, bool, string) error { return nil },
+		NewTransaction: func() string {
+			return "tx-op"
+		},
+		OnUpdateStatus: func(_ string, summary *devices.FirmwareSummary) {
+			statuses <- *summary.Clone()
+		},
+	})
+	t.Cleanup(func() { _ = service.Close() })
+	if err := service.RequestUpdate(device.Id); err != nil {
+		t.Fatalf("RequestUpdate: %v", err)
+	}
+	updateHandler := newBridgeFirmwareUpdateResponseHandler(service)
+	if err := updateHandler.ProcessPayload("bridge/response/device/ota_update/check", "mqtt", []byte(`{"status":"ok","transaction":"tx-op"}`)); err != nil {
+		t.Fatalf("wrong update topic: %v", err)
+	}
+	if err := updateHandler.ProcessPayload("bridge/response/device/ota_update/update", "mqtt", []byte(`{"status":"ok","transaction":"tx-op"}`)); err != nil {
+		t.Fatalf("update response: %v", err)
+	}
+	if got := <-statuses; got.UpdateRequest == nil || got.UpdateRequest.State != devices.FirmwareUpdateRequestStateRequesting {
+		t.Fatalf("requesting overlay = %+v", got.UpdateRequest)
+	}
+	if got := <-statuses; got.UpdateRequest != nil {
+		t.Fatalf("cleared overlay = %+v", got.UpdateRequest)
+	}
+
+	device.MergeFirmwareReport(map[string]any{"state": "updating"}, time.Now())
+	if err := service.RequestAbort(device.Id); err != nil {
+		t.Fatalf("RequestAbort: %v", err)
+	}
+	abortHandler := newBridgeFirmwareAbortResponseHandler(service)
+	if err := abortHandler.ProcessPayload("bridge/response/device/ota_update/update", "mqtt", []byte(`{"status":"ok","transaction":"tx-op"}`)); err != nil {
+		t.Fatalf("wrong abort topic: %v", err)
+	}
+	if err := abortHandler.ProcessPayload("bridge/response/device/ota_update/update/abort", "mqtt", []byte(`{"status":"error","transaction":"tx-op"}`)); err != nil {
+		t.Fatalf("abort response: %v", err)
+	}
+	if got := <-statuses; got.UpdateRequest == nil || got.UpdateRequest.State != devices.FirmwareUpdateRequestStateAborting {
+		t.Fatalf("aborting overlay = %+v", got.UpdateRequest)
+	}
+	if got := <-statuses; got.UpdateRequest == nil || got.UpdateRequest.State != devices.FirmwareUpdateRequestStateFailed ||
+		got.UpdateRequest.Action != devices.FirmwareUpdateActionAbort {
+		t.Fatalf("failed abort overlay = %+v", got.UpdateRequest)
+	}
+}

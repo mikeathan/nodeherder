@@ -67,7 +67,7 @@ func CORS(next http.Handler) http.Handler {
 			w.Header().Set("Access-Control-Allow-Credentials", "true")
 			headers := "Content-Type, Authorization, Cache-Control, Connection"
 			conditionalRequests := integrationPath(r.URL.Path) || r.URL.Path == "/api/home/layout" || r.URL.Path == "/api/groups"
-			if conditionalRequests || esphomePath(r.URL.Path) || r.URL.Path == "/api/zigbee/network-map/refresh" || r.URL.Path == "/api/zigbee/firmware/check" {
+			if conditionalRequests || esphomePath(r.URL.Path) || r.URL.Path == "/api/zigbee/network-map/refresh" || (r.URL.Path == "/api/zigbee/firmware/check" || r.URL.Path == "/api/zigbee/firmware/update" || r.URL.Path == "/api/zigbee/firmware/update/abort") {
 				headers += ", X-NodeHerder-Request"
 			}
 			if conditionalRequests {

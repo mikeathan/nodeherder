@@ -1350,3 +1350,33 @@ func TestInvalidSavedHubSettingsFallBack(t *testing.T) {
 		t.Fatalf("snapshot MQTT = %+v", snapshot.MQTT)
 	}
 }
+
+func TestSaveBridgePermitJoinStatePersistsExpiry(t *testing.T) {
+	repo := &bridgeSnapshotRepo{bridge: settings.DefaultBridgeConfig()}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	endsAt := "2026-12-29T16:55:00Z"
+	if err := cache.SaveBridgePermitJoinState(true, endsAt); err != nil {
+		t.Fatal(err)
+	}
+	current, err := cache.LoadBridgeConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !current.PermitJoin || current.PermitJoinEndsAt != endsAt {
+		t.Fatalf("saved bridge config = %+v", current)
+	}
+	// The legacy boolean-only save clears any stale expiry.
+	if err := cache.SaveBridgePermitJoin(false); err != nil {
+		t.Fatal(err)
+	}
+	current, err = cache.LoadBridgeConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if current.PermitJoin || current.PermitJoinEndsAt != "" {
+		t.Fatalf("cleared bridge config = %+v", current)
+	}
+}

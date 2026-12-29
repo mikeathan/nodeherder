@@ -427,6 +427,9 @@ func ValidateMQTTBaseTopic(baseTopic string) error {
 type BridgeConfig struct {
 	TimeExpireAt *utils.TimeInterval `json:"maxTimeAllowed"`
 	PermitJoin   bool                `json:"permitJoin"`
+	// PermitJoinEndsAt is the absolute UTC RFC3339 end instant of an active
+	// Zigbee2MQTT permit-join window, empty when inactive (spec 158).
+	PermitJoinEndsAt string `json:"permitJoinEndsAt,omitempty"`
 }
 
 func NewBridgeConfig() *BridgeConfig {

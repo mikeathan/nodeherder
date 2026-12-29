@@ -40,6 +40,21 @@ const (
 	// FirmwareCheckErrorInvalidResponse reports a malformed correlated response.
 	FirmwareCheckErrorInvalidResponse = "invalid_response"
 
+	// FirmwareUpdateRequestStateRequesting marks an accepted install request
+	// awaiting device-report/response confirmation; transient only.
+	FirmwareUpdateRequestStateRequesting = "requesting"
+	// FirmwareUpdateRequestStateAborting marks an accepted abort request;
+	// transient only.
+	FirmwareUpdateRequestStateAborting = "aborting"
+	// FirmwareUpdateRequestStateFailed marks a transient failed install/abort
+	// request outcome; the persisted firmware state remains report-driven.
+	FirmwareUpdateRequestStateFailed = "failed"
+
+	// FirmwareUpdateActionUpdate identifies an install-request overlay.
+	FirmwareUpdateActionUpdate = "update"
+	// FirmwareUpdateActionAbort identifies an abort-request overlay.
+	FirmwareUpdateActionAbort = "abort"
+
 	// MaxFirmwareVersionRunes bounds one version string.
 	MaxFirmwareVersionRunes = 64
 	// MaxFirmwareSourceRunes bounds the check response source URL/path.
@@ -67,6 +82,17 @@ type FirmwareSummary struct {
 	RemainingSeconds *int           `json:"remainingSeconds,omitempty"`
 	ReportReceivedAt string         `json:"reportReceivedAt,omitempty"`
 	Check            *FirmwareCheck `json:"check,omitempty"`
+	// UpdateRequest is a transient operation overlay for install/abort
+	// requests (spec 157). It is broadcast on deviceUpdated and never persisted.
+	UpdateRequest *FirmwareUpdateRequest `json:"updateRequest,omitempty"`
+}
+
+// FirmwareUpdateRequest is the transient install/abort request status overlay
+// attached only to broadcast summaries, never to the stored device record.
+type FirmwareUpdateRequest struct {
+	State  string `json:"state"`
+	Action string `json:"action,omitempty"`
+	Error  string `json:"error,omitempty"`
 }
 
 // FirmwareCheck is the last completed check outcome or the transient checking
@@ -103,7 +129,28 @@ func (f *FirmwareSummary) Clone() *FirmwareSummary {
 		}
 		copySummary.Check = &check
 	}
+	if f.UpdateRequest != nil {
+		request := *f.UpdateRequest
+		copySummary.UpdateRequest = &request
+	}
 	return &copySummary
+}
+
+// WithUpdateRequest returns a cloned summary (creating an empty unknown one
+// when the receiver is nil) carrying the transient update overlay, or clearing
+// it when request is nil.
+func (f *FirmwareSummary) WithUpdateRequest(request *FirmwareUpdateRequest) *FirmwareSummary {
+	summary := f.Clone()
+	if summary == nil {
+		summary = &FirmwareSummary{Version: FirmwareSchemaVersion, State: FirmwareStateUnknown}
+	}
+	if request == nil {
+		summary.UpdateRequest = nil
+		return summary
+	}
+	copied := *request
+	summary.UpdateRequest = &copied
+	return summary
 }
 
 // Checking returns a display copy whose check status is checking. It never
@@ -287,6 +334,12 @@ func applyFirmwareReport(summary *FirmwareSummary, report firmwareReport) bool {
 		changed = true
 	}
 	if report.hasInstalled && summary.InstalledVersion != report.installed {
+		// A changed firmware image invalidates the previous check result; clear
+		// it so an old "update available" note cannot sit beside an updated version.
+		if summary.InstalledVersion != "" && summary.Check != nil {
+			summary.Check = nil
+			changed = true
+		}
 		summary.InstalledVersion = report.installed
 		changed = true
 	}

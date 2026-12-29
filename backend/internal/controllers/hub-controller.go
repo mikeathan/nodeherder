@@ -649,13 +649,16 @@ func (h *HubController) registerEventHubEvents() {
 		if err != nil {
 			return errors.New("permit join failed. Invalid payload type")
 		}
-		if req.TimeExpireAt.Value > 254 {
+		if req.TimeExpireAt == nil || req.TimeExpireAt.Value > 254 || req.TimeExpireAt.Value < 0 {
 			return errors.New("permit join failed. Invalid timeout. (Max 254 seconds)")
 		}
 
 		f := func(value bool) error {
-
-			err := appconfig.SaveBridgePermitJoin(value)
+			endsAt := ""
+			if value && req.TimeExpireAt != nil {
+				endsAt = time.Now().UTC().Add(req.TimeExpireAt.Duration()).Format(time.RFC3339)
+			}
+			err := appconfig.SaveBridgePermitJoinState(value, endsAt)
 			if err != nil {
 				return err
 			}
@@ -1306,11 +1309,20 @@ func (m *HubController) responseHandler(id string) handler {
 			case "bridge/response/permit_join":
 				var h = newBridgePermitJoinResponseHandler(m.eventHub)
 				m.responseHandlers[id] = h
+			case "bridge/info":
+				var h = newBridgeInfoHandler(m.store.AppConfig(), m.eventHub)
+				m.responseHandlers[id] = h
 			case "bridge/response/networkmap":
 				var h = newBridgeNetworkMapResponseHandler(m.meshMap)
 				m.responseHandlers[id] = h
 			case "bridge/response/device/ota_update/check":
 				var h = newBridgeFirmwareCheckResponseHandler(m.firmware)
+				m.responseHandlers[id] = h
+			case "bridge/response/device/ota_update/update":
+				var h = newBridgeFirmwareUpdateResponseHandler(m.firmware)
+				m.responseHandlers[id] = h
+			case "bridge/response/device/ota_update/update/abort":
+				var h = newBridgeFirmwareAbortResponseHandler(m.firmware)
 				m.responseHandlers[id] = h
 			case "bridge/devices":
 				var h = newBridgeConfigurationHandler(m.registrar, m.automationEngine, m.eventHub)

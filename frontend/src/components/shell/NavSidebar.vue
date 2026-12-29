@@ -3,9 +3,7 @@
   import { useRoute } from 'vue-router';
   import { RouteName } from '@/types/router';
   import { useSession } from '@/composables/useSession';
-  import { usePermitJoin } from '@/composables/usePermitJoin';
   import { useGlobalSearchPanel } from '@/composables/useGlobalSearchPanel';
-  import { confirm } from '@/composables/useConfirm';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import AppLogo from '@/components/ui/AppLogo.vue';
   import { availableNavItems, isNavActive, NAV_ITEMS } from './navigation';
@@ -18,21 +16,7 @@
   const navItems = () => availableNavItems(NAV_ITEMS);
   const { signOut } = useSession();
   const { show: showSearch } = useGlobalSearchPanel();
-  const permit = usePermitJoin();
   const version = __APP_VERSION__;
-
-  async function togglePermitJoin() {
-    if (permit.active.value) {
-      permit.stop();
-      return;
-    }
-    const ok = await confirm({
-      title: 'Allow new Zigbee devices?',
-      message: 'New devices can join the network for 2 minutes. Put the device in pairing mode after you start.',
-      confirmLabel: 'Permit join',
-    });
-    if (ok) permit.start();
-  }
 </script>
 
 <template>
@@ -58,11 +42,6 @@
       </li>
     </ul>
     <div class="nh-nav-foot">
-      <button type="button" class="nh-nav-item" :class="{ 'is-on': permit.active.value }" :aria-pressed="permit.active.value" @click="togglePermitJoin">
-        <UiIcon name="join" />
-        <span v-if="permit.active.value">Joining · {{ permit.label.value }}</span>
-        <span v-else>Permit join</span>
-      </button>
       <button type="button" class="nh-nav-item" @click="signOut">
         <UiIcon name="signOut" /><span>Sign out</span>
       </button>

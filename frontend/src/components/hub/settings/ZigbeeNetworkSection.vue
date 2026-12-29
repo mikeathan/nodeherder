@@ -1,5 +1,6 @@
 <script setup lang="ts">
-  /* Zigbee network section (spec 144): hosts the on-demand mesh map diagnostic. */
+  /* Zigbee network section (spec 144/158): permit join control and mesh map diagnostic. */
+  import PermitJoinCard from '@/components/zigbee/PermitJoinCard.vue';
   import ZigbeeMeshMap from '@/components/zigbee/ZigbeeMeshMap.vue';
 </script>
 
@@ -11,6 +12,7 @@
         On-demand topology from Zigbee2MQTT. Maps are kept in memory until the hub restarts.
       </p>
     </header>
+    <PermitJoinCard />
     <ZigbeeMeshMap />
   </section>
 </template>

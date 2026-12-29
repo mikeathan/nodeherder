@@ -34,6 +34,14 @@ func (p *RequestContext) Dequeue(key string) (hub.Request, error) {
 	return p.repo.Dequeue(key)
 }
 
+// SyncPermitJoin aligns the permit-join request handler with the authoritative
+// Zigbee2MQTT state so a closed/expired window no longer rejects a new request.
+func (p *RequestContext) SyncPermitJoin(active bool) {
+	if handler, ok := p.handlers[hub.BridgePermitJoin].(*PermitJoinRequestHandler); ok {
+		handler.activeStateTimer.Sync(active)
+	}
+}
+
 func (p *RequestContext) Process(key string) error {
 	req, err := p.Dequeue(key)
 	if err != nil {

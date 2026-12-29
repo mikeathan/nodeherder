@@ -27,3 +27,43 @@ func (h *bridgeFirmwareCheckResponseHandler) ProcessPayload(id string, _ string,
 	}
 	return h.service.HandleResponse(payload)
 }
+
+// bridgeFirmwareOperationResponseHandler routes the update/abort response
+// topics to their matching coordinator methods without logging raw payloads.
+type bridgeFirmwareOperationResponseHandler struct {
+	topic   string
+	service *firmware.Service
+	handle  func([]byte) error
+}
+
+func newBridgeFirmwareUpdateResponseHandler(service *firmware.Service) *bridgeFirmwareOperationResponseHandler {
+	var handle func([]byte) error
+	if service != nil {
+		handle = service.HandleUpdateResponse
+	}
+	return &bridgeFirmwareOperationResponseHandler{
+		topic:   "bridge/response/device/ota_update/update",
+		service: service,
+		handle:  handle,
+	}
+}
+
+func newBridgeFirmwareAbortResponseHandler(service *firmware.Service) *bridgeFirmwareOperationResponseHandler {
+	var handle func([]byte) error
+	if service != nil {
+		handle = service.HandleAbortResponse
+	}
+	return &bridgeFirmwareOperationResponseHandler{
+		topic:   "bridge/response/device/ota_update/update/abort",
+		service: service,
+		handle:  handle,
+	}
+}
+
+// ProcessPayload forwards only its exact response topic when a coordinator is wired.
+func (h *bridgeFirmwareOperationResponseHandler) ProcessPayload(id string, _ string, payload []byte) error {
+	if id != h.topic || h.handle == nil {
+		return nil
+	}
+	return h.handle(payload)
+}

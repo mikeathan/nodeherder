@@ -75,12 +75,12 @@ produce a reply.
 | `deviceList` | Device snapshot list | Bridge/device list changed |
 | `device` | Device object | One device reloaded |
 | `deviceAdded` | Device object | A device joined/registered |
-| `deviceUpdated` | Device update `{ id, last_seen, availability?, data, firmware? }` | Accepted state, availability or a confirmed command changed. Additive optional `firmware` carries the bounded Zigbee2MQTT OTA summary/check result (spec 156); malformed firmware is ignored client-side |
+| `deviceUpdated` | Device update `{ id, last_seen, availability?, data, firmware? }` | Accepted state, availability or a confirmed command changed. Additive optional `firmware` carries the bounded Zigbee2MQTT OTA summary/check result (spec 156) and transient `updateRequest` install/abort overlay (spec 157); malformed firmware is ignored client-side |
 | `spatialTargets` | Complete spatial target snapshot | Additive to `deviceUpdated` |
 | `observations` | Complete bounded observation snapshot | Additive; independent of device state |
 | `metrics` | `{ deviceId, exposes: [...] }` | Reply to `loadMetrics`; each expose may include `data` points and `from`/`to` |
 | `appConfig` | App config (`hub`, `bridge`, `mqtt`) | Load or hub-settings save |
-| `bridgeConfig` | Bridge settings | Permit-join/state change |
+| `bridgeConfig` | Bridge settings (`permitJoin`, `maxTimeAllowed`, optional absolute `permitJoinEndsAt` UTC RFC3339 from bridge/info; spec 158) | Permit-join/state change |
 | `dashboardGroups` | Group map | Load, import or save result |
 | `mcpStatus` | MCP status (normally `{ enabled }`) | Load/start/stop/restart |
 | `systemHealth` | Health snapshot | Load and operator-visible state changes |

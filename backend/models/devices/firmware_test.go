@@ -248,3 +248,44 @@ func TestDeviceFirmwareJSONRoundTripAndConcurrency(t *testing.T) {
 	close(start)
 	wg.Wait()
 }
+
+func TestFirmwareUpdateRequestOverlayAndInstalledVersionClearsCheck(t *testing.T) {
+	device := devices.NewDevice("0xupdate")
+	available := true
+	device.SetFirmwareCheck(devices.FirmwareCheck{
+		Status: devices.FirmwareCheckStatusIdle, CheckedAt: "2026-12-29T10:00:00Z",
+		UpdateAvailable: &available, Source: "https://example.test/fw.ota", ReleaseNotes: "notes",
+	})
+	at := time.Date(2026, 12, 29, 10, 0, 0, 0, time.UTC)
+	device.MergeFirmwareReport(map[string]any{"state": "available", "installed_version": "1.0", "latest_version": "1.1"}, at)
+
+	overlay := device.GetFirmware().WithUpdateRequest(&devices.FirmwareUpdateRequest{
+		State: devices.FirmwareUpdateRequestStateRequesting, Action: devices.FirmwareUpdateActionUpdate,
+	})
+	if overlay == nil || overlay.UpdateRequest == nil || overlay.UpdateRequest.State != devices.FirmwareUpdateRequestStateRequesting ||
+		overlay.Check == nil || overlay.Check.Source != "https://example.test/fw.ota" {
+		t.Fatalf("overlay summary = %+v", overlay)
+	}
+	if device.GetFirmware().UpdateRequest != nil {
+		t.Fatal("WithUpdateRequest mutated the device summary")
+	}
+	if cleared := overlay.WithUpdateRequest(nil); cleared == nil || cleared.UpdateRequest != nil || cleared.State != devices.FirmwareStateAvailable {
+		t.Fatalf("cleared overlay = %+v", cleared)
+	}
+
+	// Re-reporting the same installed version keeps the last check result.
+	if _, changed := device.MergeFirmwareReport(map[string]any{"installed_version": "1.0"}, at.Add(time.Minute)); changed {
+		t.Fatal("identical installed version reported a change")
+	}
+	if device.GetFirmware().Check == nil {
+		t.Fatal("unchanged installed version cleared check result")
+	}
+
+	// A changed installed version invalidates the previous check result.
+	summary, changed := device.MergeFirmwareReport(map[string]any{
+		"state": "idle", "installed_version": "1.1", "latest_version": "1.1",
+	}, at.Add(2*time.Minute))
+	if !changed || summary.Check != nil || summary.InstalledVersion != "1.1" || summary.State != devices.FirmwareStateIdle {
+		t.Fatalf("post-update summary = %+v changed=%v", summary, changed)
+	}
+}

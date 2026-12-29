@@ -10,33 +10,87 @@ import (
 	"strings"
 )
 
-// firmwareCheckRequester is the firmware handler boundary implemented by
+// firmwareCheckRequester is the check handler boundary implemented by
 // *firmware.Service. Tests substitute a fake through the unexported constructor.
 type firmwareCheckRequester interface {
 	Request(deviceID string) error
 }
 
-type firmwareCheckHandlers struct {
-	service firmwareCheckRequester
+// firmwareUpdateRequester is the install handler boundary.
+type firmwareUpdateRequester interface {
+	RequestUpdate(deviceID string) error
+}
+
+// firmwareAbortRequester is the abort handler boundary.
+type firmwareAbortRequester interface {
+	RequestAbort(deviceID string) error
+}
+
+type firmwareActionHandlers struct {
+	request func(deviceID string) error
+	status  string
 	allowed map[string]bool
 }
 
+func newFirmwareActionHandler(request func(string) error, status string) http.Handler {
+	return &firmwareActionHandlers{request: request, status: status, allowed: allowedOriginsMap()}
+}
+
 // NewZigbeeFirmwareCheckHandler serves the protected per-device Zigbee2MQTT
-// OTA check mutation (spec 156). It validates the session and mutation CSRF
-// guards even when invoked outside the router's protected middleware.
+// OTA check mutation (spec 156).
 func NewZigbeeFirmwareCheckHandler(service *firmware.Service) http.Handler {
-	var boundary firmwareCheckRequester
+	var request func(string) error
 	if service != nil {
-		boundary = service
+		request = service.Request
 	}
-	return newZigbeeFirmwareCheckHandler(boundary)
+	return newFirmwareActionHandler(request, "checking")
 }
 
 func newZigbeeFirmwareCheckHandler(service firmwareCheckRequester) http.Handler {
-	return &firmwareCheckHandlers{service: service, allowed: allowedOriginsMap()}
+	var request func(string) error
+	if service != nil {
+		request = service.Request
+	}
+	return newFirmwareActionHandler(request, "checking")
 }
 
-func (h *firmwareCheckHandlers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+// NewZigbeeFirmwareUpdateHandler serves the protected per-device OTA install
+// mutation (spec 157).
+func NewZigbeeFirmwareUpdateHandler(service *firmware.Service) http.Handler {
+	var request func(string) error
+	if service != nil {
+		request = service.RequestUpdate
+	}
+	return newFirmwareActionHandler(request, "requesting")
+}
+
+func newZigbeeFirmwareUpdateHandler(service firmwareUpdateRequester) http.Handler {
+	var request func(string) error
+	if service != nil {
+		request = service.RequestUpdate
+	}
+	return newFirmwareActionHandler(request, "requesting")
+}
+
+// NewZigbeeFirmwareAbortHandler serves the protected per-device OTA abort
+// mutation (spec 157).
+func NewZigbeeFirmwareAbortHandler(service *firmware.Service) http.Handler {
+	var request func(string) error
+	if service != nil {
+		request = service.RequestAbort
+	}
+	return newFirmwareActionHandler(request, "aborting")
+}
+
+func newZigbeeFirmwareAbortHandler(service firmwareAbortRequester) http.Handler {
+	var request func(string) error
+	if service != nil {
+		request = service.RequestAbort
+	}
+	return newFirmwareActionHandler(request, "aborting")
+}
+
+func (h *firmwareActionHandlers) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "private, no-store")
 	if _, ok := auth.GetUserFromContext(r); !ok {
 		writeFirmwareError(w, http.StatusUnauthorized, "unauthorized")
@@ -54,7 +108,7 @@ func (h *firmwareCheckHandlers) ServeHTTP(w http.ResponseWriter, r *http.Request
 			return
 		}
 	}
-	if h.service == nil {
+	if h.request == nil {
 		writeFirmwareError(w, http.StatusServiceUnavailable, "service_unavailable")
 		return
 	}
@@ -63,13 +117,13 @@ func (h *firmwareCheckHandlers) ServeHTTP(w http.ResponseWriter, r *http.Request
 		writeFirmwareError(w, http.StatusBadRequest, "invalid_request")
 		return
 	}
-	if err := h.service.Request(deviceID); err != nil {
+	if err := h.request(deviceID); err != nil {
 		writeFirmwareServiceError(w, err)
 		return
 	}
 	writeFirmwareJSON(w, http.StatusAccepted, map[string]string{
 		"deviceId": deviceID,
-		"status":   "checking",
+		"status":   h.status,
 	})
 }
 
@@ -114,6 +168,16 @@ func writeFirmwareServiceError(w http.ResponseWriter, err error) {
 		writeFirmwareError(w, http.StatusConflict, "device_updating")
 	case errors.Is(err, firmware.ErrCheckInProgress):
 		writeFirmwareError(w, http.StatusConflict, "check_in_progress")
+	case errors.Is(err, firmware.ErrUpdateNotAvailable):
+		writeFirmwareError(w, http.StatusConflict, "update_not_available")
+	case errors.Is(err, firmware.ErrUpdateBusy):
+		writeFirmwareError(w, http.StatusConflict, "update_busy")
+	case errors.Is(err, firmware.ErrBatteryLow):
+		writeFirmwareError(w, http.StatusConflict, "battery_low")
+	case errors.Is(err, firmware.ErrAbortNotAllowed):
+		writeFirmwareError(w, http.StatusConflict, "abort_not_allowed")
+	case errors.Is(err, firmware.ErrAbortInProgress):
+		writeFirmwareError(w, http.StatusConflict, "abort_in_progress")
 	case errors.Is(err, firmware.ErrRateLimited):
 		writeFirmwareError(w, http.StatusTooManyRequests, "rate_limited")
 	case errors.Is(err, firmware.ErrBusy):

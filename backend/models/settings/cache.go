@@ -534,12 +534,23 @@ func cloneMQTTConfig(config *MQTTConfig) *MQTTConfig {
 	return &copy
 }
 
+// SaveBridgePermitJoin persists only the permit-join boolean and clears any
+// absolute end instant. Prefer SaveBridgePermitJoinState when the expiry is known.
 func (s *AppConfigCache) SaveBridgePermitJoin(enabled bool) error {
+	return s.SaveBridgePermitJoinState(enabled, "")
+}
+
+// SaveBridgePermitJoinState persists the permit-join flag and its optional
+// absolute end instant (UTC RFC3339, empty when inactive). The cache owns the
+// cloned bridge config so readers cannot observe a partially updated value
+// (spec 158).
+func (s *AppConfigCache) SaveBridgePermitJoinState(enabled bool, endsAt string) error {
 	s.mutex.Lock()
 	defer s.mutex.Unlock()
 
 	config := cloneBridgeConfig(s.appConfig.Bridge)
 	config.PermitJoin = enabled
+	config.PermitJoinEndsAt = endsAt
 	s.appConfig.Bridge = config
 
 	return s.store.SaveBridgeConfig(s.appConfig.Bridge)

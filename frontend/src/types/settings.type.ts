@@ -118,6 +118,8 @@ export type AssistantSettingsType = {
 export type BridgeSettingsType = {
   permitJoin: boolean;
   maxTimeAllowed: TimeInterval;
+  /** Absolute UTC RFC3339 end instant of the active permit-join window (spec 158). */
+  permitJoinEndsAt?: string;
 };
 
 export type DeviceSettings = {

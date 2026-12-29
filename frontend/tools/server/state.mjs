@@ -1057,24 +1057,49 @@ export function clearAllAutomationHistory() {
 
 // Bridge permit join mock impl
 let permitJoinTimer = null;
+
+/** Restores the fixture permit-join state and cancels any active window timer. */
+export function resetPermitJoin() {
+  if (permitJoinTimer) clearTimeout(permitJoinTimer);
+  permitJoinTimer = null;
+  if (!appConfig?.bridge) return;
+  appConfig.bridge = {
+    permitJoin: false,
+    maxTimeAllowed: { value: 120, unit: 'seconds' },
+  };
+}
+
 export function runPermitJoin(ws, bridgeConfig) {
   if (appConfig.bridge.permitJoin === bridgeConfig.permitJoin) return;
   if (bridgeConfig.permitJoin) {
-    appConfig.bridge = bridgeConfig;
-    const timeout = appConfig.bridge.maxTimeAllowed.value * 1000;
-    sendMessage(ws, 'appConfig', appConfig);
-    console.log('permitjoin is true for', appConfig.bridge.maxTimeAllowed.value, 'seconds', timeout);
+    const duration = bridgeConfig.maxTimeAllowed?.value || 120;
+    const endsAt = new Date(Date.now() + duration * 1000).toISOString();
+    appConfig.bridge = { ...bridgeConfig, permitJoin: true, permitJoinEndsAt: endsAt };
+    if (permitJoinTimer) clearTimeout(permitJoinTimer);
+    sendMessage(ws, 'bridgeConfig', appConfig.bridge);
+    console.log('permitjoin is true for', duration, 'seconds');
     permitJoinTimer = setTimeout(() => {
       console.log('permitjoin is false, stopping timer');
-      appConfig.bridge.permitJoin = false;
+      appConfig.bridge = {
+        ...appConfig.bridge,
+        permitJoin: false,
+        maxTimeAllowed: { value: 0, unit: 'seconds' },
+      };
+      delete appConfig.bridge.permitJoinEndsAt;
       sendMessage(ws, 'bridgeConfig', appConfig.bridge);
-    }, timeout);
+      permitJoinTimer = null;
+    }, duration * 1000);
   } else {
     setTimeout(() => {
-      clearTimeout(permitJoinTimer);
+      if (permitJoinTimer) clearTimeout(permitJoinTimer);
+      permitJoinTimer = null;
       console.log('permitjoin is false, manually stopped');
-      appConfig.bridge.permitJoin = false;
-      appConfig.bridge.maxTimeAllowed.value = 0;
+      appConfig.bridge = {
+        ...appConfig.bridge,
+        permitJoin: false,
+        maxTimeAllowed: { value: 0, unit: 'seconds' },
+      };
+      delete appConfig.bridge.permitJoinEndsAt;
       sendMessage(ws, 'bridgeConfig', appConfig.bridge);
     }, E2E ? 0 : 2000);
   }

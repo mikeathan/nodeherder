@@ -56,6 +56,7 @@ type Status struct {
 
 var bridgeTopics = []string{
 	"bridge/state",
+	"bridge/info",
 	"bridge/devices",
 	"bridge/response/device/rename",
 	"bridge/response/device/remove",
@@ -63,6 +64,8 @@ var bridgeTopics = []string{
 	"bridge/response/permit_join",
 	"bridge/response/networkmap",
 	"bridge/response/device/ota_update/check",
+	"bridge/response/device/ota_update/update",
+	"bridge/response/device/ota_update/update/abort",
 	"bridge/logging",
 }
 
