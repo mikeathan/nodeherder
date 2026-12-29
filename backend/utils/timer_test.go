@@ -109,3 +109,27 @@ func TestConcurrentStartStop(t *testing.T) {
 	}
 	wg.Wait()
 }
+
+func TestActiveStateTimerSync(t *testing.T) {
+	timer := utils.NewActiveStateTimer()
+	calls := 0
+	callback := func(bool) error { calls++; return nil }
+	timer.Sync(true)
+	if err := timer.Start(callback, time.Minute); err == nil {
+		t.Fatal("Start accepted while externally synced active")
+	}
+	if calls != 0 {
+		t.Fatalf("Sync(true) invoked callback %d times", calls)
+	}
+	timer.Sync(false)
+	if err := timer.Start(callback, time.Minute); err != nil {
+		t.Fatalf("Start after Sync(false): %v", err)
+	}
+	if calls != 1 {
+		t.Fatalf("Start callback calls = %d, want 1", calls)
+	}
+	timer.Sync(false)
+	if err := timer.Start(callback, time.Minute); err != nil {
+		t.Fatalf("Start after clearing active timer: %v", err)
+	}
+}

@@ -1,6 +1,8 @@
 import {
   FIRMWARE_FILTERS,
   filterFirmwareDevices,
+  firmwareAbortAvailability,
+  firmwareBatteryPercent,
   firmwareCategory,
   firmwareCategoryLabel,
   firmwareCheckAvailability,
@@ -8,7 +10,10 @@ import {
   firmwareProgressLabel,
   firmwareRemainingLabel,
   firmwareStateLabel,
+  firmwareUpdateAvailability,
+  firmwareUpdateRequestText,
   firmwareVersionsLabel,
+  isBatteryPoweredFirmwareDevice,
   isZigbeeFirmwareDevice,
   safeFirmwareSourceUrl,
   summarizeFirmware,
@@ -151,4 +156,63 @@ test('only http(s) sources become links', () => {
   expect(safeFirmwareSourceUrl('https://example.test/has space')).toBeNull();
   expect(safeFirmwareSourceUrl('')).toBeNull();
   expect(safeFirmwareSourceUrl(undefined)).toBeNull();
+});
+
+test('battery helpers mirror hub thresholds and update availability reasons', () => {
+  const mains = device('0x1', 'Light', { firmware: firmware({ state: 'available' }) });
+  expect(firmwareBatteryPercent(mains)).toBeUndefined();
+  expect(isBatteryPoweredFirmwareDevice(mains)).toBe(false);
+  expect(firmwareUpdateAvailability(mains, true)).toEqual({ allowed: true });
+  expect(firmwareUpdateAvailability(mains, false).allowed).toBe(false);
+  expect(firmwareUpdateAvailability({ ...mains, availability: 'offline' }, true).allowed).toBe(false);
+  expect(firmwareUpdateAvailability({ ...mains, availability: 'unknown' }, true).allowed).toBe(false);
+  expect(firmwareUpdateAvailability({ ...mains, firmware: firmware({ state: 'idle' }) }, true).allowed).toBe(false);
+  expect(firmwareUpdateAvailability({ ...mains, firmware: firmware({ state: 'updating' }) }, true).allowed).toBe(false);
+  expect(
+    firmwareUpdateAvailability({ ...mains, firmware: firmware({ state: 'available', check: { status: 'checking' } }) }, true)
+      .allowed
+  ).toBe(false);
+  expect(
+    firmwareUpdateAvailability(
+      { ...mains, firmware: firmware({ state: 'available', updateRequest: { state: 'requesting' } }) },
+      true
+    ).allowed
+  ).toBe(false);
+
+  const batteryDevice = (level: number | undefined) => {
+    const value = device('0xb', 'Sensor', {
+      power_source: 'battery',
+      firmware: firmware({ state: 'available' }),
+    });
+    if (level !== undefined) {
+      value.exposes = { battery: { name: 'battery', data: level } as never };
+    }
+    return value;
+  };
+  expect(isBatteryPoweredFirmwareDevice(batteryDevice(90))).toBe(true);
+  expect(firmwareBatteryPercent(batteryDevice(90))).toBe(90);
+  expect(firmwareUpdateAvailability(batteryDevice(70), true)).toEqual({ allowed: true });
+  expect(firmwareUpdateAvailability(batteryDevice(69), true).allowed).toBe(false);
+  expect(firmwareUpdateAvailability(batteryDevice(69), true).reason).toContain('69%');
+  expect(firmwareUpdateAvailability(batteryDevice(undefined), true).allowed).toBe(false);
+  expect(firmwareUpdateAvailability(batteryDevice(undefined), true).reason).toContain('unknown');
+});
+
+test('abort availability and update request text are truthful', () => {
+  const updating = device('0x1', 'Light', { firmware: firmware({ state: 'updating' }) });
+  expect(firmwareAbortAvailability(updating, true)).toEqual({ allowed: true });
+  expect(firmwareAbortAvailability(updating, false).allowed).toBe(false);
+  expect(firmwareAbortAvailability({ ...updating, availability: 'offline' }, true).allowed).toBe(false);
+  expect(firmwareAbortAvailability({ ...updating, firmware: firmware({ state: 'available' }) }, true).allowed).toBe(false);
+  expect(
+    firmwareAbortAvailability(
+      { ...updating, firmware: firmware({ state: 'updating', updateRequest: { state: 'aborting' } }) },
+      true
+    ).allowed
+  ).toBe(false);
+  expect(firmwareUpdateRequestText(undefined)).toBeNull();
+  expect(firmwareUpdateRequestText({ state: 'requesting' })).toContain('Requesting');
+  expect(firmwareUpdateRequestText({ state: 'aborting' })).toContain('Aborting');
+  expect(firmwareUpdateRequestText({ state: 'failed', action: 'update', error: 'timeout' })).toContain('Update request failed');
+  expect(firmwareUpdateRequestText({ state: 'failed', action: 'abort', error: 'device_error' })).toContain('Abort request failed');
 });

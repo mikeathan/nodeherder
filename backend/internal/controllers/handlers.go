@@ -10,8 +10,10 @@ import (
 	"node-herder/internal/ws"
 	"node-herder/models/devices"
 	"node-herder/models/logging"
+	"node-herder/models/settings"
 	"node-herder/utils"
 	"strings"
+	"time"
 )
 
 type handler interface {
@@ -97,6 +99,74 @@ func (b *bridgeConfigurationHandler) ProcessPayload(id string, connType string, 
 	}
 	b.bridgeHash.root = h
 
+	return nil
+}
+
+// bridgeInfoHandler consumes Zigbee2MQTT bridge/info as the authoritative
+// permit-join state and expiry (permit_join / permit_join_end epoch seconds).
+// It updates persisted bridge settings, synchronizes the local active-window
+// owner and emits bridgeConfig only on change (spec 158).
+type bridgeInfoHandler struct {
+	topic     string
+	appconfig *settings.AppConfigCache
+	ws        ws.EventHub
+}
+
+func newBridgeInfoHandler(appconfig *settings.AppConfigCache, eventHub ws.EventHub) *bridgeInfoHandler {
+	return &bridgeInfoHandler{topic: "bridge/info", appconfig: appconfig, ws: eventHub}
+}
+
+const maxBridgeInfoPayloadBytes = 2 << 20
+
+func (b *bridgeInfoHandler) ProcessPayload(id string, _ string, payload []byte) error {
+	if id != b.topic {
+		return nil
+	}
+	if len(payload) == 0 || len(payload) > maxBridgeInfoPayloadBytes {
+		return errors.New("bridge/info: payload missing or too large")
+	}
+	var info struct {
+		PermitJoin    *bool    `json:"permit_join"`
+		PermitJoinEnd *float64 `json:"permit_join_end"`
+	}
+	if err := json.Unmarshal(payload, &info); err != nil {
+		return fmt.Errorf("bridge/info: decode: %w", err)
+	}
+	if info.PermitJoin == nil {
+		return nil
+	}
+
+	active := *info.PermitJoin
+	endsAt := ""
+	if active && info.PermitJoinEnd != nil {
+		// Zigbee2MQTT documents integer epoch seconds, but accept numeric JSON
+		// values (for example 1733666394.0) without rejecting the whole info.
+		end := time.Unix(int64(*info.PermitJoinEnd), 0).UTC()
+		if !end.After(time.Now().UTC()) {
+			active = false
+		} else {
+			endsAt = end.Format(time.RFC3339)
+		}
+	}
+	if b.ws != nil && b.ws.Context() != nil {
+		b.ws.Context().SyncPermitJoin(active)
+	}
+	if b.appconfig == nil {
+		return nil
+	}
+	current, err := b.appconfig.LoadBridgeConfig()
+	if err != nil {
+		return fmt.Errorf("bridge/info: load bridge config: %w", err)
+	}
+	if current != nil && current.PermitJoin == active && current.PermitJoinEndsAt == endsAt {
+		return nil
+	}
+	if err := b.appconfig.SaveBridgePermitJoinState(active, endsAt); err != nil {
+		return fmt.Errorf("bridge/info: save bridge config: %w", err)
+	}
+	if b.ws != nil {
+		b.ws.EmitBridgeConfig()
+	}
 	return nil
 }
 

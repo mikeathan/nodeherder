@@ -66,6 +66,25 @@ func (p *ActiveStateTimer) Start(callback func(bool) error, duration time.Durati
 	return nil
 }
 
+// Sync aligns the active flag with an authoritative external state (for
+// example Zigbee2MQTT bridge/info). Inactive stops any local timer without
+// invoking its callback; active only marks the timer active so a duplicate
+// Start is rejected while the external window is open.
+func (p *ActiveStateTimer) Sync(active bool) {
+	p.mutex.Lock()
+	defer p.mutex.Unlock()
+
+	if !active {
+		if p.timer != nil {
+			p.timer.Stop()
+			p.timer = nil
+		}
+		p.active = false
+		return
+	}
+	p.active = true
+}
+
 func (p *ActiveStateTimer) Stop(invokeCallback bool) error {
 	p.mutex.Lock()
 	defer p.mutex.Unlock()

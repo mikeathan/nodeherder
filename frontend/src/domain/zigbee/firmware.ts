@@ -5,7 +5,7 @@
  */
 import { ConnectionTypes } from '@/types/device.type';
 import { formatQuantity } from '@/utils/units';
-import type { Device, FirmwareSummary } from '@/types/device';
+import type { Device, FirmwareSummary, FirmwareUpdateRequest } from '@/types/device';
 
 /** Primary list classification; each visible device has exactly one category. */
 export type FirmwareCategory =
@@ -205,7 +205,123 @@ export function firmwareCheckAvailability(
   if (firmware.check?.status === 'checking') {
     return { allowed: false, reason: 'A firmware check is already running for this device.' };
   }
+  if (firmware.updateRequest?.state === 'requesting' || firmware.updateRequest?.state === 'aborting') {
+    return { allowed: false, reason: 'A firmware update request is in progress for this device.' };
+  }
   return { allowed: true };
+}
+
+/** Minimum battery percentage required before installing on a battery-powered device. */
+export const FIRMWARE_MIN_BATTERY_PERCENT = 70;
+
+/** Reads the device battery percentage from the same exposes as the hub (0–100), if valid. */
+export function firmwareBatteryPercent(device: Device): number | undefined {
+  for (const name of ['battery', 'battpercentage']) {
+    const value = device.exposes?.[name]?.data;
+    if (typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= 100) return value;
+  }
+  return undefined;
+}
+
+/** True when the hub reports this device as battery powered. */
+export function isBatteryPoweredFirmwareDevice(device: Device): boolean {
+  return (device.power_source ?? '').toLowerCase().includes('battery');
+}
+
+/**
+ * Whether Install update can be offered, with a user-facing reason when not.
+ * Battery-powered devices require a known level of at least 70%; unknown battery
+ * blocks because an unprepared battery can fail mid-update.
+ */
+export function firmwareUpdateAvailability(
+  device: Device,
+  connected: boolean
+): { allowed: boolean; reason?: string } {
+  if (!connected) return { allowed: false, reason: 'Connect to the hub to install firmware updates.' };
+  if (!isZigbeeFirmwareDevice(device)) {
+    return { allowed: false, reason: 'Firmware updates apply only to Zigbee2MQTT devices.' };
+  }
+  const firmware = device.firmware;
+  if (!firmware || !firmware.otaSupported) {
+    return { allowed: false, reason: 'Zigbee2MQTT has not reported OTA support for this device.' };
+  }
+  if (device.availability === 'offline') {
+    return { allowed: false, reason: 'The device is offline. Wake it and try again when it is online.' };
+  }
+  if (device.availability !== 'online') {
+    return { allowed: false, reason: 'Waiting for this device to report before installing an update.' };
+  }
+  if (firmware.state === 'updating') {
+    return { allowed: false, reason: 'An update is already in progress for this device.' };
+  }
+  if (firmware.state !== 'available') {
+    return { allowed: false, reason: 'No firmware update is currently available for this device.' };
+  }
+  if (firmware.check?.status === 'checking') {
+    return { allowed: false, reason: 'Wait for the firmware check to finish before installing.' };
+  }
+  if (firmware.updateRequest?.state === 'requesting' || firmware.updateRequest?.state === 'aborting') {
+    return { allowed: false, reason: 'A firmware update request is already in progress for this device.' };
+  }
+  if (isBatteryPoweredFirmwareDevice(device)) {
+    const percent = firmwareBatteryPercent(device);
+    if (percent === undefined) {
+      return {
+        allowed: false,
+        reason: 'Battery-powered device: battery level is unknown. Wake it and ensure at least 70% charge before updating.',
+      };
+    }
+    if (percent < FIRMWARE_MIN_BATTERY_PERCENT) {
+      return {
+        allowed: false,
+        reason: `Battery level is ${Math.round(percent)}%. Charge or replace the battery to at least 70% before updating.`,
+      };
+    }
+  }
+  return { allowed: true };
+}
+
+/** Whether Abort update can be offered for an actively updating device. */
+export function firmwareAbortAvailability(
+  device: Device,
+  connected: boolean
+): { allowed: boolean; reason?: string } {
+  if (!connected) return { allowed: false, reason: 'Connect to the hub to abort the firmware update.' };
+  if (!isZigbeeFirmwareDevice(device)) {
+    return { allowed: false, reason: 'Firmware updates apply only to Zigbee2MQTT devices.' };
+  }
+  const firmware = device.firmware;
+  if (!firmware || !firmware.otaSupported) {
+    return { allowed: false, reason: 'Zigbee2MQTT has not reported OTA support for this device.' };
+  }
+  if (firmware.state !== 'updating') {
+    return { allowed: false, reason: 'No firmware update is currently in progress for this device.' };
+  }
+  if (device.availability === 'offline') {
+    return { allowed: false, reason: 'The device is offline. Aborting requires a responsive device.' };
+  }
+  if (device.availability !== 'online') {
+    return { allowed: false, reason: 'Waiting for this device to report before aborting the update.' };
+  }
+  if (firmware.updateRequest?.state === 'aborting') {
+    return { allowed: false, reason: 'An abort request is already in progress for this device.' };
+  }
+  return { allowed: true };
+}
+
+/** Text for the transient install/abort request overlay, or null when absent. */
+export function firmwareUpdateRequestText(request: FirmwareUpdateRequest | undefined): string | null {
+  if (!request) return null;
+  switch (request.state) {
+    case 'requesting':
+      return 'Requesting firmware update…';
+    case 'aborting':
+      return 'Aborting firmware update…';
+    case 'failed': {
+      const detail = firmwareCheckErrorText(request.error);
+      return request.action === 'abort' ? `Abort request failed: ${detail}` : `Update request failed: ${detail}`;
+    }
+  }
 }
 
 /** Formats update progress as a percentage, or null when not updating. */

@@ -53,7 +53,7 @@ test('mobile hamburger keeps all destinations without a bottom bar or reserved s
       await expect(nav.getByRole('link', { name: label, exact: true })).toBeVisible();
     }
     await expect(nav.getByRole('link', { name: 'Device list', exact: true })).toHaveCount(0);
-    await expect(nav.getByRole('button', { name: 'Permit join', exact: true })).toBeVisible();
+    await expect(nav.getByRole('button', { name: /permit join/i })).toHaveCount(0);
     await expect(nav.getByRole('button', { name: 'Sign out', exact: true })).toBeVisible();
     await menu.press('Escape');
     await expect(nav).not.toBeVisible();

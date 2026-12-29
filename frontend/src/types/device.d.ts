@@ -46,6 +46,16 @@ export type FirmwareCheck = {
   error?: FirmwareCheckError;
 };
 
+export type FirmwareUpdateRequestState = 'requesting' | 'aborting' | 'failed';
+export type FirmwareUpdateAction = 'update' | 'abort';
+
+/** Transient install/abort request overlay broadcast with device updates (spec 157). */
+export type FirmwareUpdateRequest = {
+  state: FirmwareUpdateRequestState;
+  action?: FirmwareUpdateAction;
+  error?: FirmwareCheckError;
+};
+
 /** Persisted display-only firmware summary; absent optional fields mean unknown. */
 export type FirmwareSummary = {
   version: number;
@@ -59,6 +69,8 @@ export type FirmwareSummary = {
   remainingSeconds?: number;
   reportReceivedAt?: string;
   check?: FirmwareCheck;
+  /** Transient broadcast-only overlay; never persisted. */
+  updateRequest?: FirmwareUpdateRequest;
 };
 
 export type ExposeType = keyof ExposeTypes;

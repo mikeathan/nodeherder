@@ -25,6 +25,14 @@ const (
 	DefaultMinInterval = 10 * time.Second
 	// DefaultMaxConcurrent bounds in-flight checks across the hub.
 	DefaultMaxConcurrent = 4
+	// DefaultUpdateTimeout bounds how long an accepted install request waits
+	// for a device report/response to confirm it started.
+	DefaultUpdateTimeout = 120 * time.Second
+	// DefaultAbortTimeout bounds how long an abort request waits for Z2M.
+	DefaultAbortTimeout = 60 * time.Second
+	// MinBatteryPercent is the battery threshold required before installing
+	// firmware on a battery-powered device.
+	MinBatteryPercent = 70
 	// maxCheckResponseBytes bounds one Zigbee2MQTT check response payload.
 	maxCheckResponseBytes = 64 * 1024
 	// maxAttemptTracking bounds the per-device rate-limit map.
@@ -54,6 +62,16 @@ var (
 	ErrMQTTUnavailable = errors.New("mqtt unavailable")
 	// ErrServiceClosed reports use of a service after shutdown.
 	ErrServiceClosed = errors.New("firmware service closed")
+	// ErrUpdateNotAvailable reports a device without a reported available update.
+	ErrUpdateNotAvailable = errors.New("no firmware update is available")
+	// ErrUpdateBusy reports another firmware update already pending or active.
+	ErrUpdateBusy = errors.New("another firmware update is in progress")
+	// ErrBatteryLow reports a battery-powered device below the update threshold.
+	ErrBatteryLow = errors.New("battery level must be at least 70% for a firmware update")
+	// ErrAbortNotAllowed reports an abort when no update is in progress.
+	ErrAbortNotAllowed = errors.New("no firmware update is in progress")
+	// ErrAbortInProgress reports an existing pending abort for the device.
+	ErrAbortInProgress = errors.New("firmware update abort already in progress")
 )
 
 // Options configures the check coordinator with transport-independent ports.
@@ -82,6 +100,21 @@ type Options struct {
 	OnComplete func(deviceID string, check devices.FirmwareCheck)
 	// NewTransaction optionally supplies transaction ids for tests.
 	NewTransaction func() string
+	// UpdateTimeout bounds an accepted install request's start confirmation.
+	// Non-positive uses DefaultUpdateTimeout.
+	UpdateTimeout time.Duration
+	// AbortTimeout bounds an abort request response. Non-positive uses
+	// DefaultAbortTimeout.
+	AbortTimeout time.Duration
+	// List returns all devices for hub-wide active-update detection. Optional
+	// (nil scans only service-owned pending state).
+	List func() ([]*devices.Device, error)
+	// SendUpdate publishes one install (abort=false) or abort (abort=true)
+	// request. Returning an error rolls back the reservation.
+	SendUpdate func(deviceID string, abort bool, transaction string) error
+	// OnUpdateStatus receives transient install/abort overlay summaries for
+	// broadcast; it must never be persisted.
+	OnUpdateStatus func(deviceID string, summary *devices.FirmwareSummary)
 }
 
 type pendingCheck struct {
@@ -91,23 +124,38 @@ type pendingCheck struct {
 	timer        utils.Timer
 }
 
+type pendingUpdateOp struct {
+	deviceID     string
+	friendlyName string
+	transaction  string
+	abort        bool
+	timer        utils.Timer
+}
+
 // Service validates and tracks per-device manual OTA checks. All methods are
 // safe for concurrent use.
 type Service struct {
-	mu            sync.Mutex
-	clock         utils.Clock
-	timeout       time.Duration
-	minInterval   time.Duration
-	maxConcurrent int
-	lookup        func(string) (*devices.Device, error)
-	send          func(string, string) error
-	onChecking    func(string, *devices.FirmwareSummary)
-	onComplete    func(string, devices.FirmwareCheck)
-	newID         func() string
+	mu             sync.Mutex
+	clock          utils.Clock
+	timeout        time.Duration
+	minInterval    time.Duration
+	maxConcurrent  int
+	lookup         func(string) (*devices.Device, error)
+	send           func(string, string) error
+	onChecking     func(string, *devices.FirmwareSummary)
+	onComplete     func(string, devices.FirmwareCheck)
+	newID          func() string
+	updateTimeout  time.Duration
+	abortTimeout   time.Duration
+	list           func() ([]*devices.Device, error)
+	sendUpdate     func(string, bool, string) error
+	onUpdateStatus func(string, *devices.FirmwareSummary)
 
-	pending     map[string]*pendingCheck
-	lastAttempt map[string]time.Time
-	closed      bool
+	pending       map[string]*pendingCheck
+	lastAttempt   map[string]time.Time
+	pendingUpdate *pendingUpdateOp
+	pendingAborts map[string]*pendingUpdateOp
+	closed        bool
 }
 
 // NewService builds a check coordinator with production defaults for unset
@@ -133,18 +181,32 @@ func NewService(options Options) *Service {
 	if newID == nil {
 		newID = func() string { return uuid.New().String() }
 	}
+	updateTimeout := options.UpdateTimeout
+	if updateTimeout <= 0 {
+		updateTimeout = DefaultUpdateTimeout
+	}
+	abortTimeout := options.AbortTimeout
+	if abortTimeout <= 0 {
+		abortTimeout = DefaultAbortTimeout
+	}
 	return &Service{
-		clock:         clock,
-		timeout:       timeout,
-		minInterval:   minInterval,
-		maxConcurrent: maxConcurrent,
-		lookup:        options.Lookup,
-		send:          options.Send,
-		onChecking:    options.OnChecking,
-		onComplete:    options.OnComplete,
-		newID:         newID,
-		pending:       map[string]*pendingCheck{},
-		lastAttempt:   map[string]time.Time{},
+		clock:          clock,
+		timeout:        timeout,
+		minInterval:    minInterval,
+		maxConcurrent:  maxConcurrent,
+		lookup:         options.Lookup,
+		send:           options.Send,
+		onChecking:     options.OnChecking,
+		onComplete:     options.OnComplete,
+		newID:          newID,
+		updateTimeout:  updateTimeout,
+		abortTimeout:   abortTimeout,
+		list:           options.List,
+		sendUpdate:     options.SendUpdate,
+		onUpdateStatus: options.OnUpdateStatus,
+		pending:        map[string]*pendingCheck{},
+		lastAttempt:    map[string]time.Time{},
+		pendingAborts:  map[string]*pendingUpdateOp{},
 	}
 }
 
@@ -183,6 +245,11 @@ func (s *Service) Request(deviceID string) error {
 	if _, exists := s.pending[deviceID]; exists {
 		s.mu.Unlock()
 		return ErrCheckInProgress
+	}
+	if (s.pendingUpdate != nil && s.pendingUpdate.deviceID == deviceID) ||
+		s.pendingAborts[deviceID] != nil {
+		s.mu.Unlock()
+		return ErrDeviceUpdating
 	}
 	if len(s.pending) >= s.maxConcurrent {
 		s.mu.Unlock()
@@ -231,6 +298,421 @@ func (s *Service) Request(deviceID string) error {
 		s.onChecking(deviceID, device.GetFirmware().Checking())
 	}
 	return nil
+}
+
+// RequestUpdate validates and publishes one per-device OTA install request.
+// Only an online OTA-capable Zigbee2MQTT device with a reported available
+// update, no check in progress, sufficient battery (when battery powered), and
+// no other active/pending update may start. Rejected requests publish nothing.
+func (s *Service) RequestUpdate(deviceID string) error {
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return ErrInvalidDeviceID
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return ErrServiceClosed
+	}
+	device, err := s.lookupDevice(deviceID)
+	if err != nil {
+		return err
+	}
+	if err := validateUpdateEligibility(device); err != nil {
+		return err
+	}
+	if s.sendUpdate == nil {
+		return ErrMQTTUnavailable
+	}
+	if s.list != nil {
+		all, err := s.list()
+		if err != nil {
+			return fmt.Errorf("firmware update device list: %w", err)
+		}
+		for _, other := range all {
+			if other == nil || other.Id == deviceID {
+				continue
+			}
+			if fw := other.GetFirmware(); fw != nil && fw.State == devices.FirmwareStateUpdating {
+				return ErrUpdateBusy
+			}
+		}
+	}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrServiceClosed
+	}
+	if s.pendingUpdate != nil {
+		s.mu.Unlock()
+		return ErrUpdateBusy
+	}
+	if s.pendingAborts[deviceID] != nil {
+		s.mu.Unlock()
+		return ErrUpdateBusy
+	}
+	if s.pending[deviceID] != nil {
+		s.mu.Unlock()
+		return ErrCheckInProgress
+	}
+	transaction := s.newID()
+	entry := &pendingUpdateOp{
+		deviceID:     deviceID,
+		friendlyName: device.GetFriendlyName(),
+		transaction:  transaction,
+	}
+	s.pendingUpdate = entry
+	s.mu.Unlock()
+
+	// Never call Send under the lock: a synchronous response must be able to
+	// resolve the pending operation re-entrantly.
+	if err := s.sendUpdate(deviceID, false, transaction); err != nil {
+		s.mu.Lock()
+		if s.pendingUpdate == entry {
+			s.pendingUpdate = nil
+		}
+		s.mu.Unlock()
+		return fmt.Errorf("%w: %v", ErrMQTTUnavailable, err)
+	}
+
+	s.mu.Lock()
+	if s.closed {
+		if s.pendingUpdate == entry {
+			s.pendingUpdate = nil
+		}
+		s.mu.Unlock()
+		return ErrServiceClosed
+	}
+	current := s.pendingUpdate == entry
+	if current {
+		entry.timer = s.clock.AfterFunc(s.updateTimeout, func() {
+			s.handleUpdateTimeout(deviceID, transaction)
+		})
+	}
+	s.mu.Unlock()
+
+	if current {
+		s.broadcastUpdateOverlay(deviceID, &devices.FirmwareUpdateRequest{
+			State:  devices.FirmwareUpdateRequestStateRequesting,
+			Action: devices.FirmwareUpdateActionUpdate,
+		})
+	}
+	return nil
+}
+
+// RequestAbort validates and publishes one OTA update abort request for an
+// updating Zigbee2MQTT device. It requires the device to be online and clears
+// any still-pending install confirmation for that device.
+func (s *Service) RequestAbort(deviceID string) error {
+	deviceID = strings.TrimSpace(deviceID)
+	if deviceID == "" {
+		return ErrInvalidDeviceID
+	}
+	s.mu.Lock()
+	closed := s.closed
+	s.mu.Unlock()
+	if closed {
+		return ErrServiceClosed
+	}
+	device, err := s.lookupDevice(deviceID)
+	if err != nil {
+		return err
+	}
+	if err := validateAbortEligibility(device); err != nil {
+		return err
+	}
+	if s.sendUpdate == nil {
+		return ErrMQTTUnavailable
+	}
+
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return ErrServiceClosed
+	}
+	if s.pendingAborts[deviceID] != nil {
+		s.mu.Unlock()
+		return ErrAbortInProgress
+	}
+	transaction := s.newID()
+	entry := &pendingUpdateOp{
+		deviceID:     deviceID,
+		friendlyName: device.GetFriendlyName(),
+		transaction:  transaction,
+		abort:        true,
+	}
+	s.pendingAborts[deviceID] = entry
+	// A device report has already left available; the install-start timer is
+	// superseded by this abort and must not later emit an update failure.
+	if s.pendingUpdate != nil && s.pendingUpdate.deviceID == deviceID {
+		if s.pendingUpdate.timer != nil {
+			s.pendingUpdate.timer.Stop()
+		}
+		s.pendingUpdate = nil
+	}
+	s.mu.Unlock()
+
+	if err := s.sendUpdate(deviceID, true, transaction); err != nil {
+		s.mu.Lock()
+		if s.pendingAborts[deviceID] == entry {
+			delete(s.pendingAborts, deviceID)
+		}
+		s.mu.Unlock()
+		return fmt.Errorf("%w: %v", ErrMQTTUnavailable, err)
+	}
+
+	s.mu.Lock()
+	if s.closed {
+		if s.pendingAborts[deviceID] == entry {
+			delete(s.pendingAborts, deviceID)
+		}
+		s.mu.Unlock()
+		return ErrServiceClosed
+	}
+	current := s.pendingAborts[deviceID] == entry
+	if current {
+		entry.timer = s.clock.AfterFunc(s.abortTimeout, func() {
+			s.handleAbortTimeout(deviceID, transaction)
+		})
+	}
+	s.mu.Unlock()
+
+	if current {
+		s.broadcastUpdateOverlay(deviceID, &devices.FirmwareUpdateRequest{
+			State:  devices.FirmwareUpdateRequestStateAborting,
+			Action: devices.FirmwareUpdateActionAbort,
+		})
+	}
+	return nil
+}
+
+func validateUpdateEligibility(device *devices.Device) error {
+	if device.ConnectionType != "mqtt" || device.Provider != "" {
+		return ErrNotZigbeeDevice
+	}
+	summary := device.GetFirmware()
+	if summary == nil || !summary.OTASupported {
+		return ErrNotSupported
+	}
+	if summary.State == devices.FirmwareStateUpdating {
+		return ErrDeviceUpdating
+	}
+	if device.GetAvailability() != devices.OnlineAvailability {
+		return ErrDeviceOffline
+	}
+	if summary.Check != nil && summary.Check.Status == devices.FirmwareCheckStatusChecking {
+		return ErrCheckInProgress
+	}
+	if summary.State != devices.FirmwareStateAvailable {
+		return ErrUpdateNotAvailable
+	}
+	if isBatteryPowered(device) {
+		percent, ok := device.BatteryPercent()
+		if !ok || percent < MinBatteryPercent {
+			return ErrBatteryLow
+		}
+	}
+	return nil
+}
+
+func validateAbortEligibility(device *devices.Device) error {
+	if device.ConnectionType != "mqtt" || device.Provider != "" {
+		return ErrNotZigbeeDevice
+	}
+	summary := device.GetFirmware()
+	if summary == nil || !summary.OTASupported {
+		return ErrNotSupported
+	}
+	if summary.State != devices.FirmwareStateUpdating {
+		return ErrAbortNotAllowed
+	}
+	if device.GetAvailability() != devices.OnlineAvailability {
+		return ErrDeviceOffline
+	}
+	return nil
+}
+
+func isBatteryPowered(device *devices.Device) bool {
+	return strings.Contains(strings.ToLower(device.GetPowerSource()), "battery")
+}
+
+// HandleUpdateResponse validates and correlates one OTA update response. A
+// matching success clears the transient request overlay; a matching error or
+// malformed envelope records a failed update overlay. Unknown/mismatched
+// transactions are ignored.
+func (s *Service) HandleUpdateResponse(payload []byte) error {
+	response, ok := parseOperationResponse(payload)
+	if !ok {
+		return errors.New("firmware update response: invalid or uncorrelatable payload")
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	entry := s.pendingUpdate
+	if entry == nil || entry.transaction != response.transaction {
+		s.mu.Unlock()
+		return nil
+	}
+	s.pendingUpdate = nil
+	if entry.timer != nil {
+		entry.timer.Stop()
+		entry.timer = nil
+	}
+	s.mu.Unlock()
+
+	if response.failureCategory != "" {
+		s.broadcastUpdateOverlay(entry.deviceID, &devices.FirmwareUpdateRequest{
+			State:  devices.FirmwareUpdateRequestStateFailed,
+			Action: devices.FirmwareUpdateActionUpdate,
+			Error:  response.failureCategory,
+		})
+		return nil
+	}
+	s.broadcastUpdateOverlay(entry.deviceID, nil)
+	return nil
+}
+
+// HandleAbortResponse validates and correlates one OTA abort response. A
+// matching success clears the aborting overlay; a matching error or malformed
+// envelope records a failed abort overlay. Unknown transactions are ignored.
+func (s *Service) HandleAbortResponse(payload []byte) error {
+	response, ok := parseOperationResponse(payload)
+	if !ok {
+		return errors.New("firmware abort response: invalid or uncorrelatable payload")
+	}
+	s.mu.Lock()
+	if s.closed {
+		s.mu.Unlock()
+		return nil
+	}
+	var entry *pendingUpdateOp
+	for _, candidate := range s.pendingAborts {
+		if candidate.transaction == response.transaction {
+			entry = candidate
+			break
+		}
+	}
+	if entry == nil {
+		s.mu.Unlock()
+		return nil
+	}
+	delete(s.pendingAborts, entry.deviceID)
+	if entry.timer != nil {
+		entry.timer.Stop()
+		entry.timer = nil
+	}
+	s.mu.Unlock()
+
+	if response.failureCategory != "" {
+		s.broadcastUpdateOverlay(entry.deviceID, &devices.FirmwareUpdateRequest{
+			State:  devices.FirmwareUpdateRequestStateFailed,
+			Action: devices.FirmwareUpdateActionAbort,
+			Error:  response.failureCategory,
+		})
+		return nil
+	}
+	s.broadcastUpdateOverlay(entry.deviceID, nil)
+	return nil
+}
+
+func (s *Service) handleUpdateTimeout(deviceID string, transaction string) {
+	s.mu.Lock()
+	entry := s.pendingUpdate
+	if s.closed || entry == nil || entry.deviceID != deviceID || entry.transaction != transaction {
+		s.mu.Unlock()
+		return
+	}
+	s.pendingUpdate = nil
+	entry.timer = nil
+	s.mu.Unlock()
+
+	device, err := s.lookupDevice(deviceID)
+	if err != nil {
+		return
+	}
+	summary := device.GetFirmware()
+	if summary != nil && (summary.State == devices.FirmwareStateUpdating ||
+		summary.State == devices.FirmwareStateScheduled || summary.State == devices.FirmwareStateIdle) {
+		// A device report already moved past available; the request succeeded
+		// (or completed) without needing a failure overlay.
+		s.broadcastUpdateOverlay(deviceID, nil)
+		return
+	}
+	s.broadcastUpdateOverlay(deviceID, &devices.FirmwareUpdateRequest{
+		State:  devices.FirmwareUpdateRequestStateFailed,
+		Action: devices.FirmwareUpdateActionUpdate,
+		Error:  devices.FirmwareCheckErrorTimeout,
+	})
+}
+
+func (s *Service) handleAbortTimeout(deviceID string, transaction string) {
+	s.mu.Lock()
+	entry := s.pendingAborts[deviceID]
+	if s.closed || entry == nil || entry.transaction != transaction {
+		s.mu.Unlock()
+		return
+	}
+	delete(s.pendingAborts, deviceID)
+	entry.timer = nil
+	s.mu.Unlock()
+
+	if _, err := s.lookupDevice(deviceID); err != nil {
+		return
+	}
+	s.broadcastUpdateOverlay(deviceID, &devices.FirmwareUpdateRequest{
+		State:  devices.FirmwareUpdateRequestStateFailed,
+		Action: devices.FirmwareUpdateActionAbort,
+		Error:  devices.FirmwareCheckErrorTimeout,
+	})
+}
+
+// broadcastUpdateOverlay sends a transient firmware summary carrying the
+// operation overlay (or clearing it when request is nil). It never mutates or
+// persists the stored device summary.
+func (s *Service) broadcastUpdateOverlay(deviceID string, request *devices.FirmwareUpdateRequest) {
+	if s.onUpdateStatus == nil {
+		return
+	}
+	device, err := s.lookupDevice(deviceID)
+	if err != nil {
+		return
+	}
+	s.onUpdateStatus(deviceID, device.GetFirmware().WithUpdateRequest(request))
+}
+
+type operationResponse struct {
+	transaction     string
+	failureCategory string
+}
+
+func parseOperationResponse(payload []byte) (operationResponse, bool) {
+	if len(payload) == 0 || len(payload) > maxCheckResponseBytes {
+		return operationResponse{}, false
+	}
+	var envelope struct {
+		Status      string `json:"status"`
+		Transaction string `json:"transaction"`
+	}
+	if err := json.Unmarshal(payload, &envelope); err != nil {
+		return operationResponse{}, false
+	}
+	transaction := strings.TrimSpace(envelope.Transaction)
+	if transaction == "" || utf8.RuneCountInString(transaction) > 128 || hasControl(transaction) {
+		return operationResponse{}, false
+	}
+	response := operationResponse{transaction: transaction}
+	switch envelope.Status {
+	case "ok":
+	case "error":
+		response.failureCategory = devices.FirmwareCheckErrorDeviceError
+	default:
+		response.failureCategory = devices.FirmwareCheckErrorInvalidResponse
+	}
+	return response, true
 }
 
 func (s *Service) lookupDevice(deviceID string) (*devices.Device, error) {
@@ -358,7 +840,17 @@ func (s *Service) Close() error {
 			entry.timer.Stop()
 		}
 	}
+	if s.pendingUpdate != nil && s.pendingUpdate.timer != nil {
+		s.pendingUpdate.timer.Stop()
+	}
+	s.pendingUpdate = nil
+	for _, entry := range s.pendingAborts {
+		if entry.timer != nil {
+			entry.timer.Stop()
+		}
+	}
 	s.pending = map[string]*pendingCheck{}
+	s.pendingAborts = map[string]*pendingUpdateOp{}
 	s.lastAttempt = map[string]time.Time{}
 	return nil
 }

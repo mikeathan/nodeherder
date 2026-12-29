@@ -181,6 +181,7 @@ test('mesh map zooms, pans and centres while keeping node selection usable', asy
   const viewport = map.locator('.nh-mesh-viewport');
   const zoom = map.locator('.nh-mesh-zoom');
   await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
+  await map.scrollIntoViewIfNeeded();
   await expect(zoom).toHaveText('100%');
   await expect(viewport).toHaveAttribute('transform', 'translate(0 0) scale(1)');
 
@@ -238,6 +239,7 @@ test('mesh map wheel zoom anchors on the pointer without scrolling and enforces 
   const zoomOut = map.getByRole('button', { name: 'Zoom out', exact: true });
   const centre = map.getByRole('button', { name: 'Centre map', exact: true });
   await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
+  await map.scrollIntoViewIfNeeded();
   const box = await svg.boundingBox();
   expect(box).not.toBeNull();
   if (!box) throw new Error('mesh map SVG is not visible');
@@ -333,6 +335,7 @@ test('mesh map ignores stale pointer drag after release outside the map', async 
   const svg = map.locator('.nh-mesh-svg');
   const viewport = map.locator('.nh-mesh-viewport');
   await expect(map.getByText('4 nodes', { exact: true })).toBeVisible();
+  await map.scrollIntoViewIfNeeded();
   await map.getByRole('button', { name: 'Zoom in', exact: true }).click();
   const zoomed = 'translate(-125 -87.5) scale(1.25)';
   await expect(viewport).toHaveAttribute('transform', zoomed);

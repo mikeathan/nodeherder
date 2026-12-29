@@ -9,11 +9,16 @@ import type {
   FirmwareCheckStatus,
   FirmwareState,
   FirmwareSummary,
+  FirmwareUpdateAction,
+  FirmwareUpdateRequest,
+  FirmwareUpdateRequestState,
 } from '@/types/device';
 
 const FIRMWARE_STATES: readonly FirmwareState[] = ['idle', 'available', 'scheduled', 'updating', 'unknown'];
 const CHECK_STATUSES: readonly FirmwareCheckStatus[] = ['idle', 'checking', 'failed'];
 const CHECK_ERRORS: readonly FirmwareCheckError[] = ['timeout', 'device_error', 'invalid_response'];
+const UPDATE_REQUEST_STATES: readonly FirmwareUpdateRequestState[] = ['requesting', 'aborting', 'failed'];
+const UPDATE_REQUEST_ACTIONS: readonly FirmwareUpdateAction[] = ['update', 'abort'];
 const MAX_VERSION = 64;
 const MAX_SOURCE = 2048;
 const MAX_NOTES = 4000;
@@ -120,5 +125,23 @@ export function parseFirmwareSummary(value: unknown): FirmwareSummary | undefine
   }
   const check = parseCheck(source.check);
   if (check) summary.check = check;
+  const updateRequest = parseUpdateRequest(source.updateRequest);
+  if (updateRequest) summary.updateRequest = updateRequest;
   return summary;
+}
+
+function parseUpdateRequest(value: unknown): FirmwareUpdateRequest | undefined {
+  const source = record(value);
+  if (!source) return undefined;
+  if (typeof source.state !== 'string' || !(UPDATE_REQUEST_STATES as readonly string[]).includes(source.state)) {
+    return undefined;
+  }
+  const request: FirmwareUpdateRequest = { state: source.state as FirmwareUpdateRequestState };
+  if (typeof source.action === 'string' && (UPDATE_REQUEST_ACTIONS as readonly string[]).includes(source.action)) {
+    request.action = source.action as FirmwareUpdateAction;
+  }
+  if (typeof source.error === 'string' && (CHECK_ERRORS as readonly string[]).includes(source.error)) {
+    request.error = source.error as FirmwareCheckError;
+  }
+  return request;
 }

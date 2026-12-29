@@ -141,3 +141,21 @@ test('bounds strings and rejects control characters while preserving notes newli
   });
   expect(bounded?.check).toEqual({ status: 'idle', updateAvailable: true });
 });
+
+test('parses valid transient update-request overlays and drops invalid ones', () => {
+  expect(
+    parseFirmwareSummary({ ...fixture(), updateRequest: { state: 'requesting', action: 'update' } })?.updateRequest
+  ).toEqual({ state: 'requesting', action: 'update' });
+  expect(
+    parseFirmwareSummary({
+      ...fixture(),
+      updateRequest: { state: 'failed', action: 'abort', error: 'timeout' },
+    })?.updateRequest
+  ).toEqual({ state: 'failed', action: 'abort', error: 'timeout' });
+  expect(
+    parseFirmwareSummary({ ...fixture(), updateRequest: { state: 'weird', action: 'update' } })?.updateRequest
+  ).toBeUndefined();
+  expect(
+    parseFirmwareSummary({ ...fixture(), updateRequest: { state: 'failed', action: 'bogus', error: 'nope' } })?.updateRequest
+  ).toEqual({ state: 'failed' });
+});

@@ -62,7 +62,7 @@ Origin: https://your-nodeherder-host
 X-NodeHerder-Request: 1
 ```
 
-Only the Home, ESPHome, Integrations, Zigbee mesh-map and Zigbee firmware-check mutation
+Only the Home, ESPHome, Integrations, Zigbee mesh-map and Zigbee firmware action
 handlers enforce the header; other cookie-authenticated mutations rely on the session
 cookie's `SameSite=Lax` behaviour. Requests with a bearer token are
 not browser-cookie requests and skip the check. The OpenAPI operations that enforce it
@@ -100,7 +100,8 @@ Check the handler if an error media type is not listed. Common statuses:
 Known limits: metrics queries 4/s per hub; history purge, position-history purge, automation
 history clear, storage compaction and compact-all 1/10 s; Zigbee mesh-map refresh 1/5 s;
 Zigbee firmware check 1/10 s per device with at most 4 in flight hub-wide and a 60 s response
-timeout; manual triggers 1/s per automation;
+timeout; firmware install/abort are one update hub-wide with 120 s start confirmation and 60 s
+abort timeouts, and battery-powered devices require a reported battery level of at least 70%; manual triggers 1/s per automation;
 device context 1/s per client; service-token and PIN failures 5/min per client. Limits are
 process-local.
 

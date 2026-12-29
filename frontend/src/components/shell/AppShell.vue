@@ -105,6 +105,12 @@
     outline: none;
     min-width: 0;
   }
+  /* Keep active permit-join/connection notices reachable while the page scrolls. */
+  .nh-app-main :deep(.nh-banners) {
+    position: sticky;
+    top: var(--nh-header-h);
+    z-index: 15;
+  }
   .nh-skip {
     position: fixed;
     left: 0.5rem;

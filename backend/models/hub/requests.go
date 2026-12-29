@@ -14,6 +14,9 @@ type Context interface {
 	Enqueue(value Request)
 	Dequeue(key string) (Request, error)
 	Process(key string) error
+	// SyncPermitJoin aligns active permit-join ownership with authoritative
+	// Zigbee2MQTT state (spec 158) without publishing a new request.
+	SyncPermitJoin(active bool)
 }
 
 type Request interface {

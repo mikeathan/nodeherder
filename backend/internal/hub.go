@@ -135,8 +135,10 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	meshMapHandler := api.NewZigbeeNetworkMapHandler(configuration.meshMap, ratelimiter.NewDeviceRateLimiter())
 	router.GET("/api/zigbee/network-map", meshMapHandler)
 	router.POST("/api/zigbee/network-map/refresh", meshMapHandler)
-	// Per-device Zigbee2MQTT OTA check (spec 156).
+	// Per-device Zigbee2MQTT OTA check (spec 156) and install/abort (spec 157).
 	router.POST("/api/zigbee/firmware/check", api.NewZigbeeFirmwareCheckHandler(configuration.firmware))
+	router.POST("/api/zigbee/firmware/update", api.NewZigbeeFirmwareUpdateHandler(configuration.firmware))
+	router.POST("/api/zigbee/firmware/update/abort", api.NewZigbeeFirmwareAbortHandler(configuration.firmware))
 	// Hub location place search (spec 104) and outbound notifications
 	// (spec 105): protected like every other system route.
 	router.POST("/api/system/hub/location/search", api.NewLocationSearchHandler(ratelimiter.NewWindowRateLimiter(10, time.Minute), hublocation.NewService(nil)))
@@ -302,6 +304,35 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 			}
 			if err := store.StoreDevice(device.GetFriendlyName(), device); err != nil {
 				utils.LogErrorf("Failed to store firmware check result for %s: %v", deviceID, err)
+			}
+		},
+		List: func() ([]*devicemodel.Device, error) {
+			return store.AllDevices()
+		},
+		SendUpdate: func(deviceID string, abort bool, transaction string) error {
+			if !mqtt.Status().Connected {
+				return fmt.Errorf("mqtt is not connected")
+			}
+			topic := "bridge/request/device/ota_update/update"
+			if abort {
+				topic = "bridge/request/device/ota_update/update/abort"
+			}
+			payload, err := json.Marshal(struct {
+				ID          string `json:"id"`
+				Transaction string `json:"transaction"`
+			}{ID: deviceID, Transaction: transaction})
+			if err != nil {
+				return err
+			}
+			mqtt.Publish(topic, payload)
+			return nil
+		},
+		OnUpdateStatus: func(deviceID string, summary *devicemodel.FirmwareSummary) {
+			update := devicemodel.NewUpdatePackage(deviceID)
+			update.LastSeen = ""
+			update.Firmware = summary
+			if err := eventHub.Broadcast(ws.DeviceUpdated, update); err != nil {
+				utils.LogWarnf("Failed to broadcast firmware update status: %v", err)
 			}
 		},
 	})

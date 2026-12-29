@@ -2,6 +2,7 @@
 import {
   hubStatePayload,
   resetFirmwareFixtures,
+  resetPermitJoin,
   clearAllAutomationHistory,
   getAutomationHistoryTotals,
   automationMap,
@@ -55,6 +56,23 @@ let meshMapState = {
 };
 let meshMapTimer = null;
 const firmwareCheckTimers = new Map();
+const firmwareUpdateTimers = new Map();
+
+function clearFirmwareTimers() {
+  for (const timer of firmwareCheckTimers.values()) clearTimeout(timer);
+  firmwareCheckTimers.clear();
+  for (const timers of firmwareUpdateTimers.values()) {
+    for (const timer of timers) clearTimeout(timer);
+  }
+  firmwareUpdateTimers.clear();
+}
+
+function trackFirmwareUpdateTimer(deviceId, timer) {
+  const timers = firmwareUpdateTimers.get(deviceId) ?? new Set();
+  timers.add(timer);
+  firmwareUpdateTimers.set(deviceId, timers);
+  return timer;
+}
 
 export function registerRoutes(app) {
   // Notification fixture state (spec 105): stateful config + counters so the settings
@@ -78,6 +96,7 @@ export function registerRoutes(app) {
     notifySent = 0;
     notifySuppressed = 0;
     notifyLastSentAt = null;
+    resetPermitJoin();
     if (hubStatePayload?.config?.hub) {
       hubStatePayload.config.hub.energyTariff = energyTariff;
       hubStatePayload.config.hub.notify = notifyConfig;
@@ -86,8 +105,7 @@ export function registerRoutes(app) {
     if (meshMapTimer) clearTimeout(meshMapTimer);
     meshMapTimer = null;
     meshMapState = { status: 'ready', map: meshMapFixture(), updatedAt: new Date().toISOString() };
-    for (const timer of firmwareCheckTimers.values()) clearTimeout(timer);
-    firmwareCheckTimers.clear();
+    clearFirmwareTimers();
     resetFirmwareFixtures();
     res.json({ reset: true, version: ++fixtureVersion });
   });
@@ -165,6 +183,130 @@ export function registerRoutes(app) {
     }, 200);
     firmwareCheckTimers.set(deviceId, timer);
     return noStore(202, { deviceId, status: 'checking' });
+  });
+  // Spec 157: mock install/abort flow. Mains/battery-eligible devices move through
+  // requesting -> updating/progress -> idle (new installed version), or abort back
+  // to available. Fixtures are partial coverage; real eligibility is server-side.
+  const firmwareNoStore = (res, status, body) =>
+    res.status(status).set('Cache-Control', 'private, no-store').json(body);
+  const broadcastFirmware = (deviceId, firmware) => {
+    fixtureVersion++;
+    broadcastMessage('deviceUpdated', { id: deviceId, last_seen: '', data: {}, firmware });
+  };
+  app.post('/api/zigbee/firmware/update', (req, res) => {
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    if (!deviceId || deviceId.length > 256) return firmwareNoStore(res, 400, { error: 'invalid_request' });
+    const device = hubStatePayload?.devices?.find((candidate) => candidate.id === deviceId);
+    if (!device || device.connection_type !== 'mqtt' || device.provider) {
+      return firmwareNoStore(res, 404, { error: device ? 'not_zigbee_device' : 'device_not_found' });
+    }
+    const firmware = device.firmware;
+    if (!firmware || !firmware.otaSupported) return firmwareNoStore(res, 409, { error: 'not_supported' });
+    if (device.availability !== 'online') return firmwareNoStore(res, 409, { error: 'device_offline' });
+    if (firmware.state === 'updating') return firmwareNoStore(res, 409, { error: 'device_updating' });
+    if (firmware.state !== 'available') return firmwareNoStore(res, 409, { error: 'update_not_available' });
+    if (String(device.power_source ?? '').toLowerCase().includes('battery')) {
+      const battery = device.exposes?.battery?.data;
+      if (typeof battery !== 'number' || battery < 70) {
+        return firmwareNoStore(res, 409, { error: 'battery_low' });
+      }
+    }
+    if (firmwareUpdateTimers.has(deviceId)) return firmwareNoStore(res, 409, { error: 'update_busy' });
+
+    device.firmware = {
+      ...firmware,
+      updateRequest: { state: 'requesting', action: 'update' },
+    };
+    broadcastFirmware(deviceId, device.firmware);
+    const startTimer = trackFirmwareUpdateTimer(deviceId, setTimeout(() => {
+      const current = hubStatePayload?.devices?.find((candidate) => candidate.id === deviceId);
+      if (!current?.firmware) return;
+      const latest = current.firmware.latestVersion ?? current.firmware.installedVersion ?? 'unknown';
+      current.firmware = {
+        ...current.firmware,
+        state: 'updating',
+        progress: 0,
+        remainingSeconds: 2,
+        reportReceivedAt: new Date().toISOString(),
+        check: undefined,
+        updateRequest: undefined,
+      };
+      broadcastFirmware(deviceId, current.firmware);
+      let progress = 0;
+      const progressTimer = setInterval(() => {
+        const live = hubStatePayload?.devices?.find((candidate) => candidate.id === deviceId);
+        if (!live?.firmware || live.firmware.state !== 'updating') {
+          clearInterval(progressTimer);
+          return;
+        }
+        progress += 50;
+        if (progress >= 100) {
+          clearInterval(progressTimer);
+          firmwareUpdateTimers.delete(deviceId);
+          live.firmware = {
+            ...live.firmware,
+            state: 'idle',
+            installedVersion: latest,
+            latestVersion: latest,
+            progress: undefined,
+            remainingSeconds: undefined,
+            check: undefined,
+            updateRequest: undefined,
+            reportReceivedAt: new Date().toISOString(),
+          };
+        } else {
+          live.firmware = {
+            ...live.firmware,
+            progress,
+            remainingSeconds: Math.max(1, Math.round((2 * (100 - progress)) / 100)),
+            reportReceivedAt: new Date().toISOString(),
+          };
+        }
+        broadcastFirmware(deviceId, live.firmware);
+      }, 1500);
+      trackFirmwareUpdateTimer(deviceId, progressTimer);
+    }, 150));
+    void startTimer;
+    return firmwareNoStore(res, 202, { deviceId, status: 'requesting' });
+  });
+  app.post('/api/zigbee/firmware/update/abort', (req, res) => {
+    const deviceId = typeof req.body?.deviceId === 'string' ? req.body.deviceId.trim() : '';
+    if (!deviceId || deviceId.length > 256) return firmwareNoStore(res, 400, { error: 'invalid_request' });
+    const device = hubStatePayload?.devices?.find((candidate) => candidate.id === deviceId);
+    if (!device || device.connection_type !== 'mqtt' || device.provider) {
+      return firmwareNoStore(res, 404, { error: device ? 'not_zigbee_device' : 'device_not_found' });
+    }
+    const firmware = device.firmware;
+    if (!firmware || !firmware.otaSupported) return firmwareNoStore(res, 409, { error: 'not_supported' });
+    if (device.availability !== 'online') return firmwareNoStore(res, 409, { error: 'device_offline' });
+    if (firmware.state !== 'updating') return firmwareNoStore(res, 409, { error: 'abort_not_allowed' });
+    if (firmware.updateRequest?.state === 'aborting') {
+      return firmwareNoStore(res, 409, { error: 'abort_in_progress' });
+    }
+    device.firmware = {
+      ...firmware,
+      updateRequest: { state: 'aborting', action: 'abort' },
+    };
+    broadcastFirmware(deviceId, device.firmware);
+    trackFirmwareUpdateTimer(deviceId, setTimeout(() => {
+      const timers = firmwareUpdateTimers.get(deviceId);
+      if (timers) {
+        for (const timer of timers) clearTimeout(timer);
+        firmwareUpdateTimers.delete(deviceId);
+      }
+      const current = hubStatePayload?.devices?.find((candidate) => candidate.id === deviceId);
+      if (!current?.firmware) return;
+      current.firmware = {
+        ...current.firmware,
+        state: 'available',
+        progress: undefined,
+        remainingSeconds: undefined,
+        updateRequest: undefined,
+        reportReceivedAt: new Date().toISOString(),
+      };
+      broadcastFirmware(deviceId, current.firmware);
+    }, 150));
+    return firmwareNoStore(res, 202, { deviceId, status: 'aborting' });
   });
   // Spec 082: put the header/page into the degraded state, then clear it without a reload.
   app.post('/api/__test/system-health', (req, res) => {

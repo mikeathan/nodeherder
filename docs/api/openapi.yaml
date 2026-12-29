@@ -311,6 +311,88 @@ paths:
           description: Per-device rate limit or hub-wide in-flight limit (`rate_limited` / `too_many_requests`)
         '503':
           description: MQTT or firmware service unavailable (`mqtt_unavailable` / `service_unavailable`)
+  /api/zigbee/firmware/update:
+    post:
+      tags: [Devices and metrics]
+      summary: Start one Zigbee2MQTT OTA firmware install (spec 157)
+      description: >-
+        Publishes one `bridge/request/device/ota_update/update` request for an
+        eligible online, OTA-capable Zigbee2MQTT device with a reported
+        available update. Only one update may be pending/updating hub-wide;
+        battery-powered devices require a reported battery level of at least 70%.
+        Accepted requests broadcast a transient `firmware.updateRequest`
+        overlay on `deviceUpdated`; device reports remain authoritative for
+        updating/progress. A missing start confirmation times out after 120
+        seconds. Cookie mutations require CSRF Origin + X-NodeHerder-Request.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirmwareCheckRequest'
+      responses:
+        '202':
+          description: Install request accepted; progress arrives via `deviceUpdated`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirmwareUpdateAccepted'
+        '400':
+          description: Invalid request body or device id (`invalid_request`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: CSRF/origin rejected (`csrf_rejected`)
+        '404':
+          description: Unknown or non-Zigbee2MQTT device (`device_not_found` / `not_zigbee_device`)
+        '409':
+          description: >-
+            Eligibility/coordination rejection (`not_supported` / `device_offline` /
+            `device_updating` / `update_not_available` / `update_busy` /
+            `battery_low` / `check_in_progress`)
+        '503':
+          description: MQTT or firmware service unavailable (`mqtt_unavailable` / `service_unavailable`)
+  /api/zigbee/firmware/update/abort:
+    post:
+      tags: [Devices and metrics]
+      summary: Abort one active Zigbee2MQTT OTA firmware install (spec 157)
+      description: >-
+        Publishes one `bridge/request/device/ota_update/update/abort` request for
+        an online Zigbee2MQTT device currently reporting `updating`. Success/failure
+        arrives through the transient `firmware.updateRequest` overlay; a missing
+        abort response times out after 60 seconds. Cookie mutations require CSRF
+        Origin + X-NodeHerder-Request.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirmwareCheckRequest'
+      responses:
+        '202':
+          description: Abort request accepted; state arrives via `deviceUpdated`
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirmwareAbortAccepted'
+        '400':
+          description: Invalid request body or device id (`invalid_request`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: CSRF/origin rejected (`csrf_rejected`)
+        '404':
+          description: Unknown or non-Zigbee2MQTT device (`device_not_found` / `not_zigbee_device`)
+        '409':
+          description: >-
+            Abort rejection (`not_supported` / `device_offline` /
+            `abort_not_allowed` / `abort_in_progress`)
+        '503':
+          description: MQTT or firmware service unavailable (`mqtt_unavailable` / `service_unavailable`)
   /api/system/hub/location/search:
     post:
       tags: [System]
@@ -3413,6 +3495,39 @@ components:
         status:
           type: string
           enum: [checking]
+    FirmwareUpdateAccepted:
+      type: object
+      required: [deviceId, status]
+      properties:
+        deviceId:
+          type: string
+        status:
+          type: string
+          enum: [requesting]
+    FirmwareAbortAccepted:
+      type: object
+      required: [deviceId, status]
+      properties:
+        deviceId:
+          type: string
+        status:
+          type: string
+          enum: [aborting]
+    FirmwareUpdateRequest:
+      type: object
+      description: >-
+        Transient install/abort request overlay broadcast on `deviceUpdated`
+        and never persisted.
+      required: [state]
+      properties:
+        state:
+          type: string
+          enum: [requesting, aborting, failed]
+        action:
+          type: string
+          enum: [update, abort]
+        error:
+          $ref: '#/components/schemas/FirmwareCheckErrorCategory'
     FirmwareCheckErrorCategory:
       type: string
       enum: [timeout, device_error, invalid_response]
@@ -3485,6 +3600,8 @@ components:
           format: date-time
         check:
           $ref: '#/components/schemas/FirmwareCheck'
+        updateRequest:
+          $ref: '#/components/schemas/FirmwareUpdateRequest'
     ZigbeeMeshMapState:
       type: object
       required: [status]

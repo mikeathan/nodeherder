@@ -183,3 +183,59 @@ test('firmware section is accessible and fits a narrow phone', { tag: '@responsi
   const results = await new AxeBuilder({ page }).include('.nh-settings-body').analyze();
   expect(results.violations.filter((violation) => ['serious', 'critical'].includes(violation.impact ?? ''))).toEqual([]);
 });
+
+test('install and abort firmware updates require confirmation and follow reported progress', { tag: '@responsive' }, async ({ page }) => {
+  await signIn(page, FIRMWARE_PATH);
+  await waitForContentReady(page);
+  const presence = page.locator(`.nh-fw-row[data-device-id="${PRESENCE_ID}"]`);
+  const install = presence.getByRole('button', { name: /Install update for Test Presence Sensor/ });
+  await expect(install).toBeVisible();
+
+  // Cancelling the confirmation sends nothing and keeps the row unchanged.
+  await install.click();
+  const installDialog = page.getByRole('dialog', { name: 'Install firmware update?' });
+  await expect(installDialog).toBeVisible();
+  await expect(installDialog).toContainText('2.3.093');
+  await expect(installDialog).toContainText('2.3.095');
+  await expect(installDialog).toContainText('10–100 minutes');
+  await installDialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await expect(installDialog).toHaveCount(0);
+  await expect(install).toBeEnabled();
+
+  // Confirming moves through updating/progress and exposes Abort update.
+  await install.click();
+  await page.getByRole('dialog', { name: 'Install firmware update?' }).getByRole('button', { name: 'Install update', exact: true }).click();
+  await expect(presence).toContainText('Updating');
+  const abort = presence.getByRole('button', { name: /Abort update for Test Presence Sensor/ });
+  await expect(abort).toBeVisible();
+  await expect(presence.locator('progress')).toBeVisible();
+
+  await abort.click();
+  const abortDialog = page.getByRole('dialog', { name: 'Abort firmware update?' });
+  await expect(abortDialog).toBeVisible();
+  await abortDialog.getByRole('button', { name: 'Abort update', exact: true }).click();
+  await expect(presence).toContainText('Update available');
+  await expect(install).toBeVisible();
+  await expect(abort).toHaveCount(0);
+});
+
+test('battery-powered install confirmation states the power requirement', async ({ page }) => {
+  await signIn(page, FIRMWARE_PATH);
+  await waitForContentReady(page);
+  await pushFirmware(page, TEMPERATURE_ID, {
+    version: 1,
+    otaSupported: true,
+    state: 'available',
+    installedVersion: '1.0.0',
+    latestVersion: '1.1.0',
+    reportReceivedAt: new Date().toISOString(),
+  });
+  const temperature = page.locator(`.nh-fw-row[data-device-id="${TEMPERATURE_ID}"]`);
+  const install = temperature.getByRole('button', { name: /Install update for Test Temperature Sensor/ });
+  await expect(install).toBeEnabled();
+  await install.click();
+  const dialog = page.getByRole('dialog', { name: 'Install firmware update?' });
+  await expect(dialog).toContainText('Battery-powered device');
+  await expect(dialog).toContainText('70%');
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click();
+});

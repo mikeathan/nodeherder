@@ -2,9 +2,12 @@ package controllers
 
 import (
 	"errors"
+	"fmt"
 	"node-herder/internal/meshmap"
 	"node-herder/internal/services"
 	"node-herder/internal/ws"
+	"node-herder/mocks"
+	"node-herder/models/settings"
 	"reflect"
 	"strings"
 	"testing"
@@ -204,3 +207,105 @@ func TestBridgeLoggingNullAndBroadcastError(t *testing.T) {
 }
 
 var _ ws.EventHub = (*failureEventHub)(nil)
+
+type bridgeInfoSpyEventHub struct {
+	*mocks.MockEventHub
+	emitted int
+}
+
+func (s *bridgeInfoSpyEventHub) EmitBridgeConfig() { s.emitted++ }
+
+type bridgeInfoSettingsRepo struct {
+	mocks.NopSettingsrepo
+	bridge *settings.BridgeConfig
+}
+
+func (r *bridgeInfoSettingsRepo) Load() (*settings.AppConfig, error) {
+	cfg := settings.NewAppConfig()
+	cfg.Bridge = r.bridge
+	return cfg, nil
+}
+
+func (r *bridgeInfoSettingsRepo) LoadBridgeConfig() (*settings.BridgeConfig, error) {
+	return r.bridge, nil
+}
+
+func (r *bridgeInfoSettingsRepo) SaveBridgeConfig(config *settings.BridgeConfig) error {
+	r.bridge = config
+	return nil
+}
+
+func TestBridgeInfoHandlerDrivesAuthoritativePermitJoinState(t *testing.T) {
+	repo := &bridgeInfoSettingsRepo{bridge: settings.DefaultBridgeConfig()}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	eventHub := &bridgeInfoSpyEventHub{MockEventHub: mocks.NewMockEventHub()}
+	handler := newBridgeInfoHandler(cache, eventHub)
+
+	// An unrelated topic is ignored.
+	if err := handler.ProcessPayload("bridge/state", "mqtt", []byte(`{"state":"online"}`)); err != nil {
+		t.Fatal(err)
+	}
+	if eventHub.emitted != 0 {
+		t.Fatalf("unrelated topic emitted bridge config")
+	}
+
+	future := time.Now().UTC().Add(90 * time.Second).Unix()
+	payload := []byte(fmt.Sprintf(`{"permit_join":true,"permit_join_end":%.1f,"config_schema":{}}`, float64(future)))
+	if err := handler.ProcessPayload("bridge/info", "mqtt", payload); err != nil {
+		t.Fatal(err)
+	}
+	current, err := cache.LoadBridgeConfig()
+	if err != nil {
+		t.Fatal(err)
+	}
+	wantEnds := time.Unix(future, 0).UTC().Format(time.RFC3339)
+	if !current.PermitJoin || current.PermitJoinEndsAt != wantEnds || eventHub.emitted != 1 {
+		t.Fatalf("active bridge info -> config=%+v emitted=%d", current, eventHub.emitted)
+	}
+
+	// A repeated identical bridge/info does not emit another broadcast.
+	if err := handler.ProcessPayload("bridge/info", "mqtt", payload); err != nil {
+		t.Fatal(err)
+	}
+	if eventHub.emitted != 1 {
+		t.Fatalf("duplicate bridge info emitted %d times", eventHub.emitted)
+	}
+
+	// Closed window clears state and broadcast.
+	if err := handler.ProcessPayload("bridge/info", "mqtt", []byte(`{"permit_join":false}`)); err != nil {
+		t.Fatal(err)
+	}
+	current, _ = cache.LoadBridgeConfig()
+	if current.PermitJoin || current.PermitJoinEndsAt != "" || eventHub.emitted != 2 {
+		t.Fatalf("closed bridge info -> config=%+v emitted=%d", current, eventHub.emitted)
+	}
+
+	// A stale active message whose end already passed is treated as closed.
+	past := time.Now().UTC().Add(-5 * time.Second).Unix()
+	if err := handler.ProcessPayload("bridge/info", "mqtt", []byte(fmt.Sprintf(`{"permit_join":true,"permit_join_end":%d}`, past))); err != nil {
+		t.Fatal(err)
+	}
+	current, _ = cache.LoadBridgeConfig()
+	if current.PermitJoin || current.PermitJoinEndsAt != "" || eventHub.emitted != 2 {
+		t.Fatalf("expired bridge info -> config=%+v emitted=%d", current, eventHub.emitted)
+	}
+
+	// Malformed and over-limit payloads are rejected without changing state.
+	for _, bad := range [][]byte{
+		nil,
+		[]byte(`{"permit_join":"yes"}`),
+		[]byte(`not-json`),
+		[]byte(`{"permit_join":true,"pad":"` + strings.Repeat("x", maxBridgeInfoPayloadBytes) + `"}`),
+	} {
+		if err := handler.ProcessPayload("bridge/info", "mqtt", bad); err == nil {
+			t.Fatalf("malformed bridge/info accepted: %.60q", bad)
+		}
+	}
+	current, _ = cache.LoadBridgeConfig()
+	if current.PermitJoin || eventHub.emitted != 2 {
+		t.Fatalf("malformed bridge info changed state: %+v emitted=%d", current, eventHub.emitted)
+	}
+}

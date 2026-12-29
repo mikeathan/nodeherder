@@ -1,7 +1,8 @@
 <script setup lang="ts">
   /*
-   * One Zigbee device in the Firmware settings overview (spec 156). Device
-   * state comes from Zigbee2MQTT reports; the action requests one bounded check.
+   * One Zigbee device in the Firmware settings overview (specs 156/157). Device
+   * state comes from Zigbee2MQTT reports; actions request one bounded check,
+   * install or abort and confirmations explain scope, risks and battery rules.
    */
   import { computed, ref } from 'vue';
   import { RouteName } from '@/types/router';
@@ -9,21 +10,33 @@
   import UiIcon from '@/components/ui/UiIcon.vue';
   import RelativeTime from '@/components/ui/RelativeTime.vue';
   import FirmwareCheckResult from '@/components/zigbee/FirmwareCheckResult.vue';
-  import { FirmwareCheckError, checkDeviceFirmware } from '@/services/zigbee-firmware.service';
+  import { confirm } from '@/composables/useConfirm';
   import {
+    FirmwareCheckError,
+    abortDeviceFirmwareUpdate,
+    checkDeviceFirmware,
+    requestDeviceFirmwareUpdate,
+  } from '@/services/zigbee-firmware.service';
+  import {
+    firmwareAbortAvailability,
     firmwareCategory,
     firmwareCategoryLabel,
     firmwareCheckAvailability,
     firmwareProgressLabel,
     firmwareRemainingLabel,
     firmwareStateLabel,
+    firmwareUpdateAvailability,
+    firmwareUpdateRequestText,
     firmwareVersionsLabel,
+    isBatteryPoweredFirmwareDevice,
   } from '@/domain/zigbee/firmware';
   import type { Device } from '@/types/device';
 
   const props = defineProps<{ device: Device; connected: boolean }>();
 
-  const pending = ref(false);
+  const checkingPending = ref(false);
+  const updatePending = ref(false);
+  const abortPending = ref(false);
   const error = ref('');
   const firmware = computed(() => props.device.firmware);
   const category = computed(() => firmwareCategory(props.device));
@@ -33,12 +46,32 @@
   const progress = computed(() => firmwareProgressLabel(firmware.value));
   const remaining = computed(() => firmwareRemainingLabel(firmware.value?.remainingSeconds));
   const progressText = computed(() => [progress.value, remaining.value].filter(Boolean).join(' · ') || 'Update in progress');
-  const checking = computed(() => pending.value || firmware.value?.check?.status === 'checking');
+  const updateRequest = computed(() => firmware.value?.updateRequest);
+  const updateRequestText = computed(() => firmwareUpdateRequestText(updateRequest.value));
+  const checking = computed(() => checkingPending.value || firmware.value?.check?.status === 'checking');
   const availability = computed(() => {
-    if (pending.value) return { allowed: false, reason: 'Starting firmware check…' };
+    if (checkingPending.value) return { allowed: false, reason: 'Starting firmware check…' };
     return firmwareCheckAvailability(props.device, props.connected);
   });
+  const updateAvailability = computed(() => {
+    if (updatePending.value) return { allowed: false, reason: 'Starting firmware update…' };
+    if (abortPending.value) return { allowed: false, reason: 'Sending abort request…' };
+    return firmwareUpdateAvailability(props.device, props.connected);
+  });
+  const abortAvailability = computed(() => {
+    if (abortPending.value) return { allowed: false, reason: 'Sending abort request…' };
+    return firmwareAbortAvailability(props.device, props.connected);
+  });
+  const showInstall = computed(() => firmware.value?.state === 'available');
+  const showAbort = computed(() => firmware.value?.state === 'updating');
   const reason = computed(() => availability.value.reason ?? '');
+  const installReason = computed(() => updateAvailability.value.reason ?? '');
+  const abortReason = computed(() => abortAvailability.value.reason ?? '');
+  const primaryReason = computed(() => {
+    if (showInstall.value && !updatePending.value && !updateAvailability.value.allowed) return installReason.value;
+    if (showAbort.value && !abortPending.value && !abortAvailability.value.allowed) return abortReason.value;
+    return '';
+  });
   const badgeIcon = computed(() => {
     if (category.value === 'offline') return 'offline' as const;
     if (category.value === 'unsupported' || category.value === 'unknown') return 'unknown' as const;
@@ -46,11 +79,12 @@
     if (category.value === 'updating' || category.value === 'checking') return 'refresh' as const;
     return 'check' as const;
   });
+  const identity = computed(() => props.device.friendly_name || props.device.id);
 
   /** Requests one per-device OTA check and surfaces bounded failures inline. */
   async function runCheck() {
-    if (!availability.value.allowed || pending.value) return;
-    pending.value = true;
+    if (!availability.value.allowed || checkingPending.value) return;
+    checkingPending.value = true;
     error.value = '';
     try {
       await checkDeviceFirmware(props.device.id);
@@ -60,7 +94,65 @@
           ? caught.message
           : 'Could not start the firmware check. Try again.';
     } finally {
-      pending.value = false;
+      checkingPending.value = false;
+    }
+  }
+
+  /** Confirms and requests installation of the available firmware update. */
+  async function runUpdate() {
+    if (!updateAvailability.value.allowed || updatePending.value) return;
+    const installed = firmware.value?.installedVersion || 'Unknown';
+    const target = firmware.value?.latestVersion || 'latest firmware';
+    let message =
+      `Install firmware ${target} on ${identity.value}? Installed version: ${installed}. ` +
+      'This can take 10–100 minutes, adds Zigbee traffic, and the device will reboot and may ' +
+      'briefly switch on or off. Do not power it off during the update. Only one firmware update ' +
+      'can run at a time.';
+    if (isBatteryPoweredFirmwareDevice(props.device)) {
+      message += ' Battery-powered device: keep it awake and above 70% battery while the update runs.';
+    }
+    const ok = await confirm({
+      title: 'Install firmware update?',
+      message,
+      confirmLabel: 'Install update',
+    });
+    if (!ok) return;
+    updatePending.value = true;
+    error.value = '';
+    try {
+      await requestDeviceFirmwareUpdate(props.device.id);
+    } catch (caught) {
+      error.value =
+        caught instanceof FirmwareCheckError
+          ? caught.message
+          : 'Could not start the firmware update. Try again.';
+    } finally {
+      updatePending.value = false;
+    }
+  }
+
+  /** Confirms and requests an abort of the in-progress firmware update. */
+  async function runAbort() {
+    if (!abortAvailability.value.allowed || abortPending.value) return;
+    const ok = await confirm({
+      title: 'Abort firmware update?',
+      message:
+        `Stop the firmware update for ${identity.value}? The device may remain on its current ` +
+        'firmware; you can try the update again later.',
+      confirmLabel: 'Abort update',
+    });
+    if (!ok) return;
+    abortPending.value = true;
+    error.value = '';
+    try {
+      await abortDeviceFirmwareUpdate(props.device.id);
+    } catch (caught) {
+      error.value =
+        caught instanceof FirmwareCheckError
+          ? caught.message
+          : 'Could not abort the firmware update. Try again.';
+    } finally {
+      abortPending.value = false;
     }
   }
 </script>
@@ -113,23 +205,58 @@
       <p v-if="firmware?.state === 'scheduled'" class="nh-fw-muted">
         Update scheduled for the next time the device requests one.
       </p>
+      <p
+        v-if="updateRequestText"
+        class="nh-fw-request"
+        :class="{ 'is-failed': updateRequest?.state === 'failed' }"
+        role="status">
+        <UiIcon :name="updateRequest?.state === 'failed' ? 'warn' : 'refresh'" />
+        <span>{{ updateRequestText }}</span>
+      </p>
       <FirmwareCheckResult :firmware="firmware" />
     </div>
     <div class="nh-fw-actions">
-      <UiButton
-        size="sm"
-        icon="refresh"
-        :loading="checking"
-        :disabled="!availability.allowed || pending"
-        :aria-label="`Check for updates for ${device.friendly_name || device.id}`"
-        :title="reason || undefined"
-        @click="runCheck">
-        {{ checking ? 'Checking…' : 'Check for updates' }}
-      </UiButton>
+      <div class="nh-fw-buttons">
+        <UiButton
+          v-if="showInstall"
+          size="sm"
+          variant="primary"
+          icon="download"
+          :loading="updatePending || updateRequest?.state === 'requesting'"
+          :disabled="!updateAvailability.allowed || updatePending"
+          :aria-label="`Install update for ${identity}`"
+          :title="installReason || undefined"
+          @click="runUpdate">
+          {{ updatePending || updateRequest?.state === 'requesting' ? 'Requesting…' : 'Install update' }}
+        </UiButton>
+        <UiButton
+          v-if="showAbort"
+          size="sm"
+          variant="danger"
+          icon="close"
+          :loading="abortPending || updateRequest?.state === 'aborting'"
+          :disabled="!abortAvailability.allowed || abortPending"
+          :aria-label="`Abort update for ${identity}`"
+          :title="abortReason || undefined"
+          @click="runAbort">
+          {{ abortPending || updateRequest?.state === 'aborting' ? 'Aborting…' : 'Abort update' }}
+        </UiButton>
+        <UiButton
+          size="sm"
+          icon="refresh"
+          :loading="checking"
+          :disabled="!availability.allowed || checkingPending"
+          :aria-label="`Check for updates for ${identity}`"
+          :title="reason || undefined"
+          @click="runCheck">
+          {{ checking ? 'Checking…' : 'Check for updates' }}
+        </UiButton>
+      </div>
       <p v-if="error" class="nh-fw-error" role="alert">
         <UiIcon name="error" />
         <span>{{ error }}</span>
       </p>
+      <p v-else-if="primaryReason" class="nh-fw-reason">{{ primaryReason }}</p>
       <p v-else-if="!checking && !availability.allowed && reason" class="nh-fw-reason">{{ reason }}</p>
     </div>
   </li>
@@ -231,6 +358,22 @@
     max-width: 16rem;
     flex: 0 0 auto;
   }
+  .nh-fw-buttons {
+    display: grid;
+    gap: 0.35rem;
+    justify-items: end;
+  }
+  .nh-fw-request {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.3rem;
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--nh-accent-strong);
+  }
+  .nh-fw-request.is-failed {
+    color: var(--nh-danger-strong);
+  }
   .nh-fw-actions p {
     margin: 0;
     text-align: right;
@@ -252,6 +395,9 @@
     .nh-fw-actions {
       justify-items: start;
       max-width: none;
+    }
+    .nh-fw-buttons {
+      justify-items: start;
     }
     .nh-fw-actions p {
       text-align: left;

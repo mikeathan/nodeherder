@@ -16,6 +16,7 @@
     firmwareProgressLabel,
     firmwareRemainingLabel,
     firmwareStateLabel,
+    firmwareUpdateRequestText,
     firmwareVersionsLabel,
   } from '@/domain/zigbee/firmware';
   import type { Device } from '@/types/device';
@@ -29,6 +30,8 @@
   const progress = computed(() => firmwareProgressLabel(firmware.value));
   const remaining = computed(() => firmwareRemainingLabel(firmware.value?.remainingSeconds));
   const progressText = computed(() => [progress.value, remaining.value].filter(Boolean).join(' · '));
+  const updateRequest = computed(() => firmware.value?.updateRequest);
+  const updateRequestText = computed(() => firmwareUpdateRequestText(updateRequest.value));
 </script>
 
 <template>
@@ -74,6 +77,14 @@
         </div>
         <p v-if="firmware.state === 'scheduled'" class="nh-fw-muted">
           Update scheduled for the next time the device requests one.
+        </p>
+        <p
+          v-if="updateRequestText"
+          class="nh-fw-request"
+          :class="{ 'is-failed': updateRequest?.state === 'failed' }"
+          role="status">
+          <UiIcon :name="updateRequest?.state === 'failed' ? 'warn' : 'refresh'" />
+          <span>{{ updateRequestText }}</span>
         </p>
         <FirmwareCheckResult :firmware="firmware" />
       </template>
@@ -164,5 +175,16 @@
   }
   .nh-fw-link a {
     color: var(--nh-accent-strong);
+  }
+  .nh-fw-request {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.3rem;
+    margin: 0;
+    font-size: 0.86rem;
+    color: var(--nh-accent-strong);
+  }
+  .nh-fw-request.is-failed {
+    color: var(--nh-danger-strong);
   }
 </style>

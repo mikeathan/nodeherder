@@ -171,6 +171,7 @@ declare module 'vue' {
     PanelExitDialog: typeof import('./src/components/panel/PanelExitDialog.vue')['default']
     PanelKioskDialog: typeof import('./src/components/panel/PanelKioskDialog.vue')['default']
     PanelMode: typeof import('./src/components/panel/PanelMode.vue')['default']
+    PermitJoinCard: typeof import('./src/components/zigbee/PermitJoinCard.vue')['default']
     PositionsCoverageBar: typeof import('./src/components/device/spatial/PositionsCoverageBar.vue')['default']
     PositionsSessionRail: typeof import('./src/components/device/spatial/PositionsSessionRail.vue')['default']
     PositionsTransport: typeof import('./src/components/device/spatial/PositionsTransport.vue')['default']
