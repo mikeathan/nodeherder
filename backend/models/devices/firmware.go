@@ -338,7 +338,6 @@ func applyFirmwareReport(summary *FirmwareSummary, report firmwareReport) bool {
 		// it so an old "update available" note cannot sit beside an updated version.
 		if summary.InstalledVersion != "" && summary.Check != nil {
 			summary.Check = nil
-			changed = true
 		}
 		summary.InstalledVersion = report.installed
 		changed = true
