@@ -253,7 +253,7 @@ func TestBridgeInfoHandlerDrivesAuthoritativePermitJoinState(t *testing.T) {
 	}
 
 	future := time.Now().UTC().Add(90 * time.Second).Unix()
-	payload := []byte(fmt.Sprintf(`{"permit_join":true,"permit_join_end":%d,"config_schema":{}}`, future))
+	payload := []byte(fmt.Sprintf(`{"permit_join":true,"permit_join_end":%.1f,"config_schema":{}}`, float64(future)))
 	if err := handler.ProcessPayload("bridge/info", "mqtt", payload); err != nil {
 		t.Fatal(err)
 	}

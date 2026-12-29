@@ -126,8 +126,8 @@ func (b *bridgeInfoHandler) ProcessPayload(id string, _ string, payload []byte) 
 		return errors.New("bridge/info: payload missing or too large")
 	}
 	var info struct {
-		PermitJoin    *bool  `json:"permit_join"`
-		PermitJoinEnd *int64 `json:"permit_join_end"`
+		PermitJoin    *bool    `json:"permit_join"`
+		PermitJoinEnd *float64 `json:"permit_join_end"`
 	}
 	if err := json.Unmarshal(payload, &info); err != nil {
 		return fmt.Errorf("bridge/info: decode: %w", err)
@@ -139,7 +139,9 @@ func (b *bridgeInfoHandler) ProcessPayload(id string, _ string, payload []byte) 
 	active := *info.PermitJoin
 	endsAt := ""
 	if active && info.PermitJoinEnd != nil {
-		end := time.Unix(*info.PermitJoinEnd, 0).UTC()
+		// Zigbee2MQTT documents integer epoch seconds, but accept numeric JSON
+		// values (for example 1733666394.0) without rejecting the whole info.
+		end := time.Unix(int64(*info.PermitJoinEnd), 0).UTC()
 		if !end.After(time.Now().UTC()) {
 			active = false
 		} else {

@@ -96,6 +96,7 @@ export function registerRoutes(app) {
     notifySent = 0;
     notifySuppressed = 0;
     notifyLastSentAt = null;
+    resetPermitJoin();
     if (hubStatePayload?.config?.hub) {
       hubStatePayload.config.hub.energyTariff = energyTariff;
       hubStatePayload.config.hub.notify = notifyConfig;
@@ -106,7 +107,6 @@ export function registerRoutes(app) {
     meshMapState = { status: 'ready', map: meshMapFixture(), updatedAt: new Date().toISOString() };
     clearFirmwareTimers();
     resetFirmwareFixtures();
-    resetPermitJoin();
     res.json({ reset: true, version: ++fixtureVersion });
   });
   // Spec 137: on-demand Zigbee mesh map fixture. State changes broadcast exactly
@@ -263,7 +263,7 @@ export function registerRoutes(app) {
           };
         }
         broadcastFirmware(deviceId, live.firmware);
-      }, 750);
+      }, 1500);
       trackFirmwareUpdateTimer(deviceId, progressTimer);
     }, 150));
     void startTimer;
