@@ -2662,3 +2662,15 @@ func TestEngineRetargetSkipsIntegrationTriggerPrimaryName(t *testing.T) {
 		t.Fatal("retargeted source recipe still stored")
 	}
 }
+
+func TestAutomationEngineInitializedReportsCompletedReload(t *testing.T) {
+	engine := automations.NewEngine(nil, &reloadRegistrar{}, &mocks.MockMqttClient{})
+	engine.WithStorage(mocks.NewMockAutomationStorage[automations.Automation](nil))
+	if engine.Initialized() {
+		t.Fatal("engine reported initialized before the first reload")
+	}
+	engine.Initialize()
+	if !engine.Initialized() {
+		t.Fatal("engine did not report initialized after reload")
+	}
+}

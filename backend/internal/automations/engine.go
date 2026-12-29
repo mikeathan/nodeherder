@@ -27,6 +27,7 @@ type Engine interface { // TODO: might need to move it to Models????
 	Delete(id string) error
 	DeleteTrigger(id string, triggerId int) error
 	Initialize()
+	Initialized() bool
 	Load(id string) (Automation, error)
 	IsAutomationEnabled(id string) bool
 	GetAllTriggers() []Automation
@@ -92,6 +93,9 @@ type AutomationEngine struct {
 	updateMu   sync.Mutex
 	// A reload requested while updateMu is owned is deferred, never dropped.
 	reloadPending atomic.Bool
+	// initialized records that at least one storage reload completed (successfully
+	// or with a storage error), so harnesses can wait for bridge-triggered setup.
+	initialized atomic.Bool
 }
 
 // NewEngine builds the automation engine over the DATA_DIR recipe store
@@ -358,7 +362,15 @@ func (a *AutomationEngine) Initialize() {
 	a.runPendingReload()
 }
 
+// Initialized reports whether a storage reload has completed at least once.
+// Reloads triggered by bridge registration run on the asynchronous bridge lane;
+// callers such as the hub harness can wait for that setup before acting.
+func (a *AutomationEngine) Initialized() bool {
+	return a.initialized.Load()
+}
+
 func (a *AutomationEngine) reload() error {
+	defer a.initialized.Store(true)
 	utils.LogInfof("Initialize automations")
 	automations, err := a.storage.Initialize()
 	if err != nil {

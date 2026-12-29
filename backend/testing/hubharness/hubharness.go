@@ -244,7 +244,22 @@ func newFromBridge(tb testing.TB, bridgeList []byte, deviceCount int, transport 
 
 	paho.Deliver("zigbee2mqtt/bridge/devices", bridgeList)
 	h.AwaitKnownTopics(tb, bridgeList, deviceCount)
+	h.AwaitAutomationsInitialized(tb)
 	return h
+}
+
+// AwaitAutomationsInitialized waits for the bridge lane's asynchronous
+// automation engine reload to complete. Device reports run on separate lanes,
+// so without this wait a fast Seed could finish before automations are published.
+func (h *Harness) AwaitAutomationsInitialized(tb testing.TB) {
+	tb.Helper()
+	deadline := time.Now().Add(Timeout)
+	for !h.Hub.AutomationsInitialized() {
+		if time.Now().After(deadline) {
+			tb.Fatal("timed out waiting for the automation engine to initialize")
+		}
+		time.Sleep(2 * time.Millisecond)
+	}
 }
 
 // AwaitKnownTopics waits until bridge/devices has registered every device name in the

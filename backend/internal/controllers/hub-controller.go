@@ -893,6 +893,13 @@ func (h *HubController) ReloadAutomations() {
 	h.automationEngine.Initialize()
 }
 
+// AutomationsInitialized reports whether the automation engine has completed a
+// storage reload. Harnesses use it to wait for bridge-triggered initialization
+// running on the separate bridge lane before invoking manual automation actions.
+func (h *HubController) AutomationsInitialized() bool {
+	return h != nil && h.automationEngine != nil && h.automationEngine.Initialized()
+}
+
 // ClearAutomationHistory removes one automation's run records.
 // Harnesses use it to isolate browser cases; the UI uses the WS clear request.
 func (h *HubController) ClearAutomationHistory(id string) {
