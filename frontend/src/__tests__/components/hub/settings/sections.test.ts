@@ -13,6 +13,7 @@ test('sections use stable literal ids in category order', () => {
     'groups',
     'esphome',
     'zigbee-network',
+    'firmware',
     'general',
     'system',
     'storage',
@@ -45,6 +46,7 @@ test('sections are grouped by purpose with Groups under Devices', () => {
     'groups',
     'esphome',
     'zigbee-network',
+    'firmware',
   ]);
   expect(groups[2].sections.map((section) => section.id)).toEqual([
     'general',

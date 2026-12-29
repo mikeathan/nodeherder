@@ -160,6 +160,7 @@ Generated from 148 spec directories on 2026-12-26.
 | 152 | [Positions history clarity, mobile layout and heatmap truth](152-positions-history-clarity/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 153 | [Energy tariff settings and Power-lens cost estimates](153-energy-tariff-and-power-cost/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 154 | [Automation template gallery and portable import/export](154-automation-templates-portability/spec.md) | Implemented (local checks; maintainer review pending) |
+| 156 | [Zigbee firmware/OTA overview and manual update checks](156-zigbee-firmware-ota-overview/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 
 ## Notes
 

@@ -172,6 +172,9 @@ type Device struct {
 	Exposes        map[string]*Entity     `json:"exposes"`
 	LastSeen       string                 `json:"last_seen"`
 	Availability   AvailabilityType       `json:"availability"`
+	// Firmware is optional last-known Zigbee OTA state and check metadata
+	// (spec 156). It is display-only and never authorizes commands.
+	Firmware *FirmwareSummary `json:"firmware,omitempty"`
 	// Capabilities lists abstract features this device provides, e.g. "wireless.observe". It is
 	// declared by the provider at registration and never inferred from a provider name, so
 	// consumers stay provider-agnostic. Omitted when empty.
@@ -202,6 +205,8 @@ type UpdatePackage struct {
 	LastSeen     string           `json:"last_seen"`
 	Availability AvailabilityType `json:"availability,omitempty"`
 	Data         PackageData      `json:"data"`
+	// Firmware carries an accepted firmware change (spec 156); nil means none.
+	Firmware *FirmwareSummary `json:"firmware,omitempty"`
 }
 
 func NewUpdatePackage(id string) *UpdatePackage {

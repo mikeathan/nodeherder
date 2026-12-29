@@ -117,7 +117,7 @@
           </ul>
         </nav>
 
-        <div class="nh-settings-body" :class="{ 'is-wide': current.id === 'zigbee-network' }">
+        <div class="nh-settings-body" :class="{ 'is-wide': current.id === 'zigbee-network' || current.id === 'firmware' }">
           <component :is="current.content" :key="current.id" />
         </div>
       </div>

@@ -270,6 +270,47 @@ paths:
           $ref: '#/components/responses/TooManyRequests'
         '503':
           description: MQTT or map service unavailable (`mqtt_unavailable` / `service_unavailable`)
+  /api/zigbee/firmware/check:
+    post:
+      tags: [Devices and metrics]
+      summary: Request one Zigbee2MQTT OTA update check for a device (spec 156)
+      description: >-
+        Sends one `bridge/request/device/ota_update/check` request for an eligible
+        Zigbee2MQTT device (online, OTA-capable, not updating, no check in flight).
+        Accepted, completed and failed checks are broadcast as `deviceUpdated`
+        carrying the optional `firmware` summary. At most one check per device and
+        four hub-wide may be in flight; the same device may not be checked more
+        than once per 10 seconds; a missing response times out after 60 seconds.
+        Cookie mutations require the CSRF Origin + X-NodeHerder-Request header.
+      parameters:
+        - $ref: '#/components/parameters/CsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/FirmwareCheckRequest'
+      responses:
+        '202':
+          description: Check accepted; state arrives as `deviceUpdated` (`checking`, then result or failure)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/FirmwareCheckAccepted'
+        '400':
+          description: Invalid request body or device id (`invalid_request`)
+        '401':
+          $ref: '#/components/responses/Unauthorized'
+        '403':
+          description: CSRF/origin rejected (`csrf_rejected`)
+        '404':
+          description: Unknown or non-Zigbee2MQTT device (`device_not_found` / `not_zigbee_device`)
+        '409':
+          description: OTA not supported, device offline, update already running, or check already running (`not_supported` / `device_offline` / `device_updating` / `check_in_progress`)
+        '429':
+          description: Per-device rate limit or hub-wide in-flight limit (`rate_limited` / `too_many_requests`)
+        '503':
+          description: MQTT or firmware service unavailable (`mqtt_unavailable` / `service_unavailable`)
   /api/system/hub/location/search:
     post:
       tags: [System]
@@ -718,6 +759,9 @@ paths:
                     type: array
                     items:
                       type: object
+                      properties:
+                        firmware:
+                          $ref: '#/components/schemas/DeviceFirmwareSummary'
         '500':
           $ref: '#/components/responses/ServerError'
   /api/home/layout:
@@ -3350,6 +3394,97 @@ components:
           type: object
         notifications:
           $ref: '#/components/schemas/NotifyStatus'
+    FirmwareCheckRequest:
+      type: object
+      required: [deviceId]
+      additionalProperties: false
+      properties:
+        deviceId:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Stored Zigbee2MQTT device id (IEEE address).
+    FirmwareCheckAccepted:
+      type: object
+      required: [deviceId, status]
+      properties:
+        deviceId:
+          type: string
+        status:
+          type: string
+          enum: [checking]
+    FirmwareCheckErrorCategory:
+      type: string
+      enum: [timeout, device_error, invalid_response]
+    FirmwareCheck:
+      type: object
+      description: >-
+        Last completed check outcome or a transient checking marker. Failed
+        checks carry only the error category; successful checks may include
+        the source and bounded plain-text release notes.
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [idle, checking, failed]
+        checkedAt:
+          type: string
+          format: date-time
+        updateAvailable:
+          type: boolean
+        downgrade:
+          type: boolean
+        source:
+          type: string
+          maxLength: 2048
+        releaseNotes:
+          type: string
+          maxLength: 4000
+        error:
+          $ref: '#/components/schemas/FirmwareCheckErrorCategory'
+    DeviceFirmwareSummary:
+      type: object
+      description: >-
+        Optional persisted last-known firmware/OTA summary on a Zigbee device
+        (spec 156). Missing optional fields mean unknown; transient `checking`
+        status is broadcast only and never persisted.
+      required: [version, otaSupported, state]
+      properties:
+        version:
+          type: integer
+          enum: [1]
+        otaSupported:
+          type: boolean
+        manufacturer:
+          type: string
+          maxLength: 120
+        model:
+          type: string
+          maxLength: 120
+        state:
+          type: string
+          enum: [idle, available, scheduled, updating, unknown]
+        installedVersion:
+          type: string
+          maxLength: 64
+        latestVersion:
+          type: string
+          maxLength: 64
+        progress:
+          type: number
+          minimum: 0
+          maximum: 100
+          description: Present only while state is updating.
+        remainingSeconds:
+          type: integer
+          minimum: 0
+          maximum: 604800
+          description: Present only while state is updating.
+        reportReceivedAt:
+          type: string
+          format: date-time
+        check:
+          $ref: '#/components/schemas/FirmwareCheck'
     ZigbeeMeshMapState:
       type: object
       required: [status]

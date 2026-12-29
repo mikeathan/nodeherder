@@ -12,6 +12,7 @@
   import { useDeviceTabs } from '@/composables/device/useDeviceTabs';
   import { isESPHomeDevice } from '@/domain/devices';
   import { DeviceTabIds, deviceCategorySections, deviceTabLabel } from '@/domain/devices/page';
+  import { isZigbeeFirmwareDevice } from '@/domain/zigbee/firmware';
   import { freshnessMode, freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
   import { useNow } from '@/composables/useClock';
   import FreshnessLabel from '@/components/entity/FreshnessLabel.vue';
@@ -29,6 +30,7 @@
   import DeviceStatusChip from '@/components/entity/DeviceStatusChip.vue';
   import DeviceActions from './DeviceActions.vue';
   import DeviceAbout from './DeviceAbout.vue';
+  import DeviceFirmware from './DeviceFirmware.vue';
   import ESPHomeManageDialog from './esphome/ESPHomeManageDialog.vue';
   import ProviderEntitySection from './provider/ProviderEntitySection.vue';
 
@@ -49,6 +51,7 @@
   );
   const showESPHomeSettings = ref(false);
   const canMapSpatial = computed(() => supportsSpatialMapping(device.value));
+  const showFirmware = computed(() => isZigbeeFirmwareDevice(device.value));
 
   const back = computed(() => {
     const previous = router.options.history.state.back;
@@ -149,7 +152,10 @@
         <UiButton v-if="device.connection_type === ConnectionTypes.ESPHome" icon="settings" @click="showESPHomeSettings = true">Manage ESPHome connection</UiButton>
         <DeviceSettings :id="device.id" />
       </div>
-      <DeviceAbout v-else :device="device" />
+      <div v-else class="nh-dev-about">
+        <DeviceAbout :device="device" />
+        <DeviceFirmware v-if="showFirmware" :device="device" />
+      </div>
     </div>
     <ESPHomeManageDialog :open="showESPHomeSettings" @close="showESPHomeSettings = false" />
   </div>
@@ -226,6 +232,10 @@
   }
   .nh-dev-side .nh-card + .nh-card {
     margin-top: 0;
+  }
+  .nh-dev-about {
+    display: grid;
+    gap: var(--nh-space);
   }
   .nh-alert {
     margin: 0 0 var(--nh-space);

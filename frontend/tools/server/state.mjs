@@ -871,7 +871,87 @@ export function initState() {
     appConfig.hub.devices.defaults.liveIntervalByCategory = structuredClone(reportingDefaults.liveIntervalByCategory);
   }
   if (appConfig.hub.energyTariff === undefined) appConfig.hub.energyTariff = null;
+  resetFirmwareFixtures();
   metricsMap = loadMetrics();
+}
+
+// Spec 156: deterministic Zigbee firmware fixtures for the mock server and browser specs.
+const firmwareFixtureTimestamp = '2026-12-29T10:00:00Z';
+const firmwareFixtures = {
+  // Online, up to date with a completed "no update" check.
+  '0x0000000000000005': {
+    version: 1,
+    otaSupported: true,
+    manufacturer: 'Acme',
+    model: 'Temperature Sensor',
+    state: 'idle',
+    installedVersion: '1.0.0',
+    latestVersion: '1.0.0',
+    reportReceivedAt: firmwareFixtureTimestamp,
+    check: { status: 'idle', checkedAt: '2026-12-29T10:05:00Z', updateAvailable: false },
+  },
+  // Online with an available update and completed check metadata.
+  '0x0000000000000013': {
+    version: 1,
+    otaSupported: true,
+    manufacturer: 'Acme',
+    model: 'Presence Sensor',
+    state: 'available',
+    installedVersion: '2.3.093',
+    latestVersion: '2.3.095',
+    reportReceivedAt: firmwareFixtureTimestamp,
+    check: {
+      status: 'idle',
+      checkedAt: '2026-12-29T10:06:00Z',
+      updateAvailable: true,
+      downgrade: false,
+      source: 'https://example.test/firmware/presence-2.3.095.ota',
+      releaseNotes: 'Fixes battery reporting.\nImproves presence sensitivity.',
+    },
+  },
+  // Online and updating with progress.
+  '0x0000000000000011': {
+    version: 1,
+    otaSupported: true,
+    manufacturer: 'Acme',
+    model: 'Smart Socket',
+    state: 'updating',
+    installedVersion: '3.1.0',
+    latestVersion: '3.2.0',
+    progress: 42,
+    remainingSeconds: 90,
+    reportReceivedAt: firmwareFixtureTimestamp,
+  },
+  // Offline device with a last-known available update (must render as offline/stale).
+  '0x0000000000000009': {
+    version: 1,
+    otaSupported: true,
+    manufacturer: 'IKEA',
+    model: 'LED1545G12',
+    state: 'available',
+    installedVersion: '1.2.0',
+    latestVersion: '1.3.0',
+    reportReceivedAt: firmwareFixtureTimestamp,
+  },
+  // Offline device without OTA support metadata.
+  '0x0000000000000007': {
+    version: 1,
+    otaSupported: false,
+    manufacturer: 'Acme',
+    model: 'Door Sensor',
+    state: 'unknown',
+    installedVersion: '0.9',
+    reportReceivedAt: firmwareFixtureTimestamp,
+  },
+};
+
+/** Restore the deterministic firmware fixtures on every loaded Zigbee device. */
+export function resetFirmwareFixtures() {
+  for (const device of hubStatePayload?.devices ?? []) {
+    const fixture = firmwareFixtures[device.id];
+    if (fixture) device.firmware = structuredClone(fixture);
+    else delete device.firmware;
+  }
 }
 
 export function getAutomations() {

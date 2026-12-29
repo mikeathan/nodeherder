@@ -185,6 +185,11 @@ func (s *HubRegisterService) RegisterBridge(bridgeInfoList []*devices.BridgeInfo
 		d.SetDescription(bridgeInfo.Definition.Description)
 		d.SetFriendlyName(bridgeInfo.FriendlyName)
 		d.SetPowerSource(strings.ToLower(bridgeInfo.PowerSource))
+		model := bridgeInfo.Definition.Model
+		if model == "" {
+			model = bridgeInfo.ModelID
+		}
+		d.ApplyBridgeFirmware(bridgeInfo.Definition.SupportsOta, bridgeInfo.Manufacturer, model)
 
 		utils.LogDebugf("RegisterBridge: registering device ieee=%s friendlyName=%s exposeCount=%d", bridgeInfo.IeeeAddress, bridgeInfo.FriendlyName, len(d.ExposeNames()))
 

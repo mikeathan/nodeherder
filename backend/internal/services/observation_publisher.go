@@ -101,7 +101,13 @@ func (p *ObservationPublisher) publishLocked(update *devices.UpdatePackage) {
 }
 
 func (p *ObservationPublisher) emitLocked(update *devices.UpdatePackage) {
-	if p.device.IsAvailable() && (update.HasData() || update.Availability != "") && p.emit != nil {
+	if p.emit == nil {
+		return
+	}
+	// Firmware summaries are Z2M state side-channel data (spec 156): they can
+	// arrive while the device is offline and must not be suppressed by live
+	// availability or numeric debouncing filters.
+	if update.Firmware != nil || (p.device.IsAvailable() && (update.HasData() || update.Availability != "")) {
 		p.emit(update)
 	}
 }

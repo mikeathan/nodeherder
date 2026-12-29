@@ -11,6 +11,7 @@ import (
 	"node-herder/internal/controllers"
 	"node-herder/internal/deviceproviders"
 	"node-herder/internal/deviceproviders/esphome"
+	"node-herder/internal/firmware"
 	"node-herder/internal/fs"
 	"node-herder/internal/hublocation"
 	"node-herder/internal/integrations"
@@ -28,6 +29,7 @@ import (
 	"node-herder/internal/storage/compaction"
 	"node-herder/internal/systemhealth"
 	"node-herder/internal/ws"
+	devicemodel "node-herder/models/devices"
 	observationsmodel "node-herder/models/observations"
 	appstore "node-herder/store"
 	"node-herder/utils"
@@ -133,6 +135,8 @@ func newRouter(port int, ws ws.EventHub, hub *controllers.HubController, store a
 	meshMapHandler := api.NewZigbeeNetworkMapHandler(configuration.meshMap, ratelimiter.NewDeviceRateLimiter())
 	router.GET("/api/zigbee/network-map", meshMapHandler)
 	router.POST("/api/zigbee/network-map/refresh", meshMapHandler)
+	// Per-device Zigbee2MQTT OTA check (spec 156).
+	router.POST("/api/zigbee/firmware/check", api.NewZigbeeFirmwareCheckHandler(configuration.firmware))
 	// Hub location place search (spec 104) and outbound notifications
 	// (spec 105): protected like every other system route.
 	router.POST("/api/system/hub/location/search", api.NewLocationSearchHandler(ratelimiter.NewWindowRateLimiter(10, time.Minute), hublocation.NewService(nil)))
@@ -251,6 +255,57 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 		},
 	})
 
+	firmwareService := firmware.NewService(firmware.Options{
+		Clock: utils.NewRealClock(),
+		Lookup: func(id string) (*devicemodel.Device, error) {
+			return store.FindDeviceById(id)
+		},
+		Send: func(deviceID string, transaction string) error {
+			if !mqtt.Status().Connected {
+				return fmt.Errorf("mqtt is not connected")
+			}
+			payload, err := json.Marshal(struct {
+				ID          string `json:"id"`
+				Transaction string `json:"transaction"`
+			}{ID: deviceID, Transaction: transaction})
+			if err != nil {
+				return err
+			}
+			mqtt.Publish("bridge/request/device/ota_update/check", payload)
+			return nil
+		},
+		OnChecking: func(deviceID string, summary *devicemodel.FirmwareSummary) {
+			update := devicemodel.NewUpdatePackage(deviceID)
+			// A checking marker is not a device liveness report: leave last_seen
+			// empty so clients do not treat it as a fresh device report.
+			update.LastSeen = ""
+			update.Firmware = summary
+			if err := eventHub.Broadcast(ws.DeviceUpdated, update); err != nil {
+				utils.LogWarnf("Failed to broadcast firmware checking state: %v", err)
+			}
+		},
+		OnComplete: func(deviceID string, check devicemodel.FirmwareCheck) {
+			device, err := store.FindDeviceById(deviceID)
+			if err != nil || device == nil {
+				utils.LogDebugf("firmware check completed for missing device %s", deviceID)
+				return
+			}
+			summary, changed := device.SetFirmwareCheck(check)
+			if !changed {
+				return
+			}
+			update := devicemodel.NewUpdatePackage(deviceID)
+			update.LastSeen = ""
+			update.Firmware = summary
+			if err := eventHub.Broadcast(ws.DeviceUpdated, update); err != nil {
+				utils.LogWarnf("Failed to broadcast firmware check result: %v", err)
+			}
+			if err := store.StoreDevice(device.GetFriendlyName(), device); err != nil {
+				utils.LogErrorf("Failed to store firmware check result for %s: %v", deviceID, err)
+			}
+		},
+	})
+
 	public := publicDevices{source: store}
 	querier := metrics.NewQueryService(public)
 	var mcpOptions []mcpserver.Option
@@ -279,6 +334,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	controllerOpts := []controllers.HubControllerOption{
 		controllers.WithContext(ctx),
 		controllers.WithMeshMap(meshMapService),
+		controllers.WithFirmware(firmwareService),
 		controllers.WithAutomationHandlers(automationHandlers),
 		controllers.WithAutomationNotifier(func(nctx context.Context, n automations.Notification) error {
 			return notifyDispatcher.Send(nctx, notify.Message{Title: n.Title, Body: n.Body, Priority: n.Priority})
@@ -486,7 +542,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	eventHub.OnLoadSystemHealth(func() (interface{}, error) {
 		return healthCollector.Snapshot(time.Now()), nil
 	})
-	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage), WithMeshMap(meshMapService))
+	options = append(options, WithSystemHealth(healthCollector), WithStorageUsage(storageUsage), WithMeshMap(meshMapService), WithFirmware(firmwareService))
 
 	// Online compaction covers every key-value database plus the lifecycle-gated
 	// encrypted integration and device-provider databases (spec 118).
@@ -658,6 +714,7 @@ func Register(port int, store appstore.AppStore, ctx context.Context, options ..
 	}
 	if err == nil {
 		server.AddShutdownHook(func(context.Context) error { return meshMapService.Close() })
+		server.AddShutdownHook(func(context.Context) error { return firmwareService.Close() })
 		server.AddShutdownHook(func(hookCtx context.Context) error {
 			deviceAlertWatcher.Shutdown()
 			if !deviceAlertWatcher.WaitContext(hookCtx) {
@@ -691,6 +748,7 @@ type optionsConfig struct {
 	notify            *api.NotifyMaintenance
 	energyTariff      *api.EnergyTariffMaintenance
 	meshMap           *meshmap.Service
+	firmware          *firmware.Service
 	version           string
 }
 
@@ -736,6 +794,12 @@ func WithEnergyTariff(maintenance *api.EnergyTariffMaintenance) Option {
 // and the MQTT response handler.
 func WithMeshMap(service *meshmap.Service) Option {
 	return func(c *optionsConfig) { c.meshMap = service }
+}
+
+// WithFirmware injects the Zigbee2MQTT OTA check service shared by the check
+// route and the MQTT response handler (spec 156).
+func WithFirmware(service *firmware.Service) Option {
+	return func(c *optionsConfig) { c.firmware = service }
 }
 
 // WithVersion sets the backend version reported by system health.

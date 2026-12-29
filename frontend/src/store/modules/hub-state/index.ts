@@ -23,9 +23,21 @@ import type { SpatialFrame } from '@/types/spatial';
 import { createAppconfig, DEFAULT_MQTT_BASE_TOPIC } from '@/contracts/settings';
 import { DEFAULT_NOTIFY_CONFIG, parseNotifyConfig } from '@/contracts/notify';
 import { parseEnergyTariff } from '@/domain/power/tariff';
+import { parseFirmwareSummary } from '@/contracts/firmware';
 import { parseSystemHealth } from '@/contracts/system-health';
 import { parseSpatialFrame } from '@/domain/spatial/frames';
 import type { SystemHealth } from '@/types/system-health';
+
+/** Parses external firmware data at ingress; invalid summaries are dropped, never trusted. */
+function withValidatedFirmware(device: Device): Device {
+  const raw = (device as Device & { firmware?: unknown }).firmware;
+  if (raw === undefined) return device;
+  const firmware = parseFirmwareSummary(raw);
+  if (firmware) return { ...device, firmware };
+  const cleaned = { ...device } as Device & { firmware?: unknown };
+  delete cleaned.firmware;
+  return cleaned;
+}
 
 // Shared by live Vuex commits and recovery replay; config changes have one implementation.
 export const appConfigMutations: MutationTree<Pick<HubStateModuleState, 'appConfig'>> = {
@@ -173,7 +185,7 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
   mutations: {
     // Device mutations
     addDevice(state, device: Device) {
-      state.deviceMap[device.id] = device;
+      state.deviceMap[device.id] = withValidatedFirmware(device);
     },
     setDevices(state, devices: Devices) {
       // clear the device map
@@ -182,7 +194,7 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       });
 
       devices.forEach((device: Device) => {
-        state.deviceMap[device.id] = device;
+        state.deviceMap[device.id] = withValidatedFirmware(device);
       });
 
       // A frame describes a device that must still exist; keep the map bounded to the list.
@@ -238,6 +250,16 @@ export const HubStateModule: Module<HubStateModuleState, RootState> = {
       if (deviceUpdate.availability && deviceUpdate.availability !== current.availability) {
         updated.availability = deviceUpdate.availability;
         changed = true;
+      }
+
+      // Firmware is optional and untrusted: a malformed value is ignored while
+      // the rest of the device update still applies (spec 156).
+      if ('firmware' in deviceUpdate && deviceUpdate.firmware !== undefined) {
+        const firmware = parseFirmwareSummary(deviceUpdate.firmware);
+        if (firmware && JSON.stringify(firmware) !== JSON.stringify(current.firmware)) {
+          updated.firmware = firmware;
+          changed = true;
+        }
       }
 
       if (changed) {

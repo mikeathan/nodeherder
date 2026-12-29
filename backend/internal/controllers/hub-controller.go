@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"maps"
 	"node-herder/internal/automations"
+	"node-herder/internal/firmware"
 	"node-herder/internal/lanes"
 	mcpserver "node-herder/internal/mcp/server"
 	"node-herder/internal/meshmap"
@@ -129,6 +130,7 @@ type HubController struct {
 	presenceEngine   atomic.Pointer[spatial.Engine]
 	spatialRecorder  atomic.Pointer[spatialhistory.Recorder]
 	meshMap          *meshmap.Service
+	firmware         *firmware.Service
 	deviceAlerts     DeviceAlertObserver
 	shutdownOnce     sync.Once
 	shutdownDone     chan struct{}
@@ -199,6 +201,13 @@ func WithAutomationHistoryStore(store *automations.RunHistoryStore) HubControlle
 func WithMeshMap(service *meshmap.Service) HubControllerOption {
 	return func(h *HubController) {
 		h.meshMap = service
+	}
+}
+
+// WithFirmware injects the Zigbee2MQTT OTA check coordinator (spec 156).
+func WithFirmware(service *firmware.Service) HubControllerOption {
+	return func(h *HubController) {
+		h.firmware = service
 	}
 }
 
@@ -1292,6 +1301,9 @@ func (m *HubController) responseHandler(id string) handler {
 				m.responseHandlers[id] = h
 			case "bridge/response/networkmap":
 				var h = newBridgeNetworkMapResponseHandler(m.meshMap)
+				m.responseHandlers[id] = h
+			case "bridge/response/device/ota_update/check":
+				var h = newBridgeFirmwareCheckResponseHandler(m.firmware)
 				m.responseHandlers[id] = h
 			case "bridge/devices":
 				var h = newBridgeConfigurationHandler(m.registrar, m.automationEngine, m.eventHub)

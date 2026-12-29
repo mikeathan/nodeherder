@@ -26,6 +26,7 @@ test('settings categories and section tabs keep the open section in the URL', as
     'Groups',
     'ESPHome devices',
     'Zigbee network',
+    'Firmware',
   ]);
   await expect(page).toHaveURL(/section=device-defaults$/);
   await expect(categories.getByRole('link', { name: 'Devices', exact: true })).toHaveAttribute('aria-current', 'true');
@@ -76,6 +77,7 @@ test('each section is reachable by URL and exposes exactly one section heading',
     ['groups', 'Groups', 'Devices'],
     ['esphome', 'ESPHome devices', 'Devices'],
     ['zigbee-network', 'Zigbee network', 'Devices'],
+    ['firmware', 'Firmware', 'Devices'],
     ['system', 'System health', 'Hub'],
     ['storage', 'Storage & retention', 'Hub'],
     ['logger', 'Logs & diagnostics', 'Hub'],
@@ -287,7 +289,7 @@ test('categories and section tabs are keyboard operable and scroll horizontally 
 });
 
 test('no settings section nests a card inside another card', async ({ page }) => {
-  for (const id of ['appearance', 'cleanup', 'device-defaults', 'groups', 'esphome', 'zigbee-network', 'storage', 'logger', 'energy', 'mcp', 'assistant', 'notifications']) {
+  for (const id of ['appearance', 'cleanup', 'device-defaults', 'groups', 'esphome', 'zigbee-network', 'firmware', 'storage', 'logger', 'energy', 'mcp', 'assistant', 'notifications']) {
     await signIn(page, `/settings?section=${id}`);
     await waitForContentReady(page);
     const nested = await page.evaluate(() => document.querySelectorAll('.nh-card .nh-card').length);
