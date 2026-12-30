@@ -60,7 +60,7 @@ test('binary and safety readings never become charts or tall value tiles', () =>
   const roles = block.cards.map((card) => quietCardRole(card, block, factsFor(card)));
   expect(roles).toEqual(['safety', 'safety', 'safety', 'wide']);
   expect(quietSafetyCount(block, factsFor)).toBe(3);
-  for (const role of roles.slice(0, 3)) expect(quietRoleFootprint(role, true)).toEqual({ columns: 4, rows: 2, chart: false });
+  for (const role of roles.slice(0, 3)) expect(quietRoleFootprint(role, true)).toEqual({ columns: 4, rows: 1, chart: false });
   expect(quietRoleFootprint('safety', false)).toEqual({ columns: 6, rows: 1, chart: false });
 });
 

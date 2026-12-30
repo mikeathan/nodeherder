@@ -120,6 +120,9 @@ Re-run after fixes: affected Jest suites 45 tests pass; `npm run build` pass; `n
 
 ## Continued work 3 — canonical group readings in Focus (2026-12-30)
 
+> Superseded by Follow-up 2 (2026-12-30): user rejected canonical-group expansion. Focus now shows
+> only the cards placed on Home for the group; `domain/home/focus.ts` and its test were deleted.
+
 - [x] Added `domain/home/focus.ts` `quietFocusBlock(block, layout, devices)`: appends every
   measurement expose of devices assigned to the block's canonical device group (`group_id || id`)
   after the curated Home placements, deduplicating by source key. Missing/unloaded groups and the
@@ -306,6 +309,34 @@ Verification evidence (follow-up):
 - Review fixes: standalone device cards now fill their single-track block in view; shared
   `quietBlockClasses` domain helper replaces duplicated view/edit class logic with unit coverage;
   removed dead `.q-other.is-focus` class binding.
+
+## Follow-up 2 — D2 status treatment + compact curated Focus (2026-12-30)
+
+- [x] T040 Apply D2 status treatment to Home Quiet cards (4% stale tint + footer note, neutral
+      starting, no amber outlines/pills), flatten safety trio to compact 1-row cards.
+- [x] T041 Apply the same neutral-card rules to Home edit tiles, All devices starting cue and
+      integration inventory stale cards.
+- [x] T042 Focus shows only curated Home cards (removed `domain/home/focus.ts` expansion) on a
+      bounded 4-column grid with featured 2×2 / tall 1×2 / wide 2×1 / compact-safety 1×1;
+      sparkline only on the featured card.
+- [x] T043 Update EntityTile/DevicesLens/Home browser coverage and run build/lint/type-check/e2e.
+
+Verification evidence (follow-up 2):
+- `npm run build` pass; `npm run lint` 0 errors (113 pre-existing warnings);
+  `npm run type-check:e2e` pass.
+- Affected Jest (domain/home, domain/devices/presentation, contracts/home, useHomeEditor,
+  useHomeGrid): 12 suites / 80 tests pass.
+- Desktop Playwright: `home.spec.ts` + `EntityTile.spec.ts` + `DevicesLens.spec.ts` 43/43 pass
+  (includes new Focus curated/compact-grid test and D2 surface assertions); mobile
+  `home.spec.ts` + `EntityTile.spec.ts` 8/8 pass; desktop `ConnectionsPage.spec.ts` 33/33 pass.
+- Review/fix notes: removed obsolete `focus.ts` + `focus.test.ts`; status pills removed from
+  QuietReadingCard except active-alarm chip; starting tone is neutral/muted; focus grid bounded to
+  `65rem` and mobile collapses to two columns.
+- PR review follow-up: aligned PanelButton/PanelDeviceSheet starting/unknown/disabled cues to the
+  muted neutral state; restored stale Integration card/row hover feedback; added stale tint and
+  panel status-class assertions. Re-ran: build/lint/type-check pass; affected Jest 12 suites / 80
+  tests; desktop Home/EntityTile/DevicesLens/PanelDeviceSheet/panel 66/66; mobile
+  Home/EntityTile/PanelDeviceSheet 12/12.
 
 ## CI follow-up (2026-12-30)
 

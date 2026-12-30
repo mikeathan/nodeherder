@@ -393,7 +393,7 @@ test('read-only sections share the edit block grid and neutral card surfaces', a
     await expect(page.locator('.nh-home-block')).toHaveCount(5);
     await settleHomeView(page);
     expect(await geometry()).toEqual(viewGeometry);
-    await neutralSurfaces('.nh-home .q-card:not(.is-tone-danger)');
+    await neutralSurfaces('.nh-home .q-card:not(.is-tone-danger):not(.is-tone-warn)');
   }
 
   await ui.home.editLayout(page);
@@ -401,8 +401,42 @@ test('read-only sections share the edit block grid and neutral card surfaces', a
   await settleHomeView(page);
   const editGeometry = await geometry();
   expect(editGeometry).toEqual(viewGeometry);
-  await neutralSurfaces('.nh-home-edit-surface .nh-tile:not(.is-alert)');
+  await neutralSurfaces('.nh-home-edit-surface .nh-tile:not(.is-alert):not(.is-not-reporting):not(.is-freshness-quiet):not(.is-freshness-stale)');
   await ui.home.done(page);
+});
+
+test('group focus shows only curated Home cards in a bounded compact grid', { tag: '@responsive' }, async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await signIn(page, ui.home.path);
+  await expect(ui.home.groupTitles(page)).toHaveCount(MOCK.groups.length);
+  const area = ui.home.area(page, 'Test Area 1');
+  const homeCards = area.locator('.q-card');
+  await expect(homeCards.first()).toBeVisible();
+  const homeCount = await homeCards.count();
+  const homeHeights = await area.locator('.q-card').evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => [
+      node.getAttribute('data-card-id'),
+      Math.round(node.getBoundingClientRect().height),
+    ]))
+  );
+  await page.getByRole('button', { name: 'Focus Test Area 1', exact: true }).click();
+  await expect(page).toHaveURL(/focus=/);
+  await expect(page.locator('.q-focus-title p')).toContainText(`${homeCount} reading`);
+  await expect(page.locator('.q-focus-title p')).toContainText('only cards placed on Home');
+  await expect(page.locator('.q-focus .q-card')).toHaveCount(homeCount);
+  const focusHeights = await page.locator('.q-focus .q-card').evaluateAll((nodes) =>
+    Object.fromEntries(nodes.map((node) => [
+      node.getAttribute('data-card-id'),
+      Math.round(node.getBoundingClientRect().height),
+    ]))
+  );
+  expect(focusHeights).toEqual(homeHeights);
+  const columns = await page.locator('.q-focus .q-grid').evaluate((element) =>
+    getComputedStyle(element).gridTemplateColumns.split(' ').length
+  );
+  expect(columns).toBe(4);
+  const gridWidth = await page.locator('.q-focus .q-grid').evaluate((element) => element.getBoundingClientRect().width);
+  expect(gridWidth).toBeLessThanOrEqual(65 * 16 + 1);
 });
 
 test('individual integration cards move naturally between areas and Home with shared panel visibility', { tag: '@responsive' }, async ({

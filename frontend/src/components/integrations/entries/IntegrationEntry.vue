@@ -132,7 +132,10 @@
     background: color-mix(in srgb, var(--nh-surface-2) 34%, transparent);
   }
   .inv-row.tone-stale {
-    box-shadow: inset 3px 0 0 var(--nh-warn);
+    background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
+  }
+  .inv-row.tone-stale:hover {
+    background: color-mix(in srgb, var(--nh-warn) 4%, color-mix(in srgb, var(--nh-surface-2) 34%, var(--nh-surface)));
   }
   .inv-row.tone-error {
     box-shadow: inset 3px 0 0 var(--nh-danger);
@@ -241,9 +244,6 @@
     }
     .inv-row:first-of-type {
       border-top: 1px solid var(--nh-border);
-    }
-    .inv-row.tone-stale {
-      border-color: color-mix(in srgb, var(--nh-warn) 30%, var(--nh-border));
     }
     .inv-row.tone-error {
       border-color: color-mix(in srgb, var(--nh-danger) 34%, var(--nh-border));

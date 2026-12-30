@@ -41,7 +41,7 @@ export const PRESENTATION_TONE: Readonly<Record<DevicePresentationStatus, 'ok' |
   offline: 'danger',
   disabled: 'muted',
   unknown: 'muted',
-  starting: 'info',
+  starting: 'muted',
   'not-reporting': 'warn',
 };
 

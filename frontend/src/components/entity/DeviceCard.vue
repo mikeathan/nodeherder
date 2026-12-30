@@ -156,8 +156,8 @@
     background: var(--nh-warn-soft);
   }
   .is-starting .nh-dcard-ic {
-    color: var(--nh-info-strong);
-    background: var(--nh-info-soft);
+    color: var(--nh-text-muted);
+    background: var(--nh-surface-2);
   }
   .is-offline .nh-dcard-ic {
     color: var(--nh-danger-strong);
@@ -169,9 +169,6 @@
   }
   .is-not-reporting :deep(.nh-chip.is-warn .nh-ic) {
     color: var(--nh-warn-strong);
-  }
-  .is-starting :deep(.nh-chip.is-info .nh-ic) {
-    color: var(--nh-info-strong);
   }
   .is-offline :deep(.nh-chip.is-danger .nh-ic) {
     color: var(--nh-danger-strong);

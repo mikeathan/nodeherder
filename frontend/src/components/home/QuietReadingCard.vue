@@ -34,7 +34,6 @@
     card: HomeCard & { kind: 'device' };
     role: QuietCardRole;
     footprint: QuietRoleFootprint;
-    focus?: boolean;
   }>();
 
   const { send, isPending, canControl } = useDeviceCommand();
@@ -53,7 +52,7 @@
   const numericOnline = computed(
     () => presentation.value === 'online' && entity.value?.type === 'numeric'
   );
-  const wantsSpark = computed(() => numericOnline.value && (props.role === 'featured' || props.focus === true));
+  const wantsSpark = computed(() => numericOnline.value && props.role === 'featured');
   const { points: sparkPoints, ready: sparkReady } = useQuietSparkline(() =>
     wantsSpark.value ? { deviceId: props.card.device_id, expose: props.card.expose } : null
   );
@@ -81,23 +80,12 @@
     if (presentation.value === 'not-reporting' || freshness.value === 'stale') return 'stale';
     return 'none';
   });
-  const statusChip = computed(() => {
-    switch (statusKind.value) {
-      case 'unavailable': return 'Unavailable';
-      case 'disabled': return 'Disabled';
-      case 'offline': return 'Offline';
-      case 'unknown': return 'No updates';
-      case 'starting': return 'Starting';
-      case 'stale': return 'Stale';
-      default: return '';
-    }
-  });
-  const statusDetail = computed(() => {
+  const statusNote = computed(() => {
     switch (statusKind.value) {
       case 'unavailable': return presentation.value === 'missing' ? '' : 'Reading unavailable';
       case 'unknown': return 'No updates yet';
-      case 'starting': return 'Waiting for first report';
-      case 'stale': return 'Last known reading';
+      case 'starting': return 'Starting · Waiting for first report';
+      case 'stale': return 'Stale · Last known reading';
       default: return '';
     }
   });
@@ -107,7 +95,7 @@
     }
     if (isAlert.value) return 'danger';
     if (isOpen.value) return 'warn';
-    if (statusKind.value === 'starting' || statusKind.value === 'stale') return 'warn';
+    if (statusKind.value === 'stale') return 'warn';
     if (isSafety.value && isBinary.value && !isActive.value) return 'ok';
     return 'neutral';
   });
@@ -140,7 +128,7 @@
 <template>
   <article
     class="q-card nh-tile nh-home-card"
-    :class="[`q-role-${role}`, `is-tone-${tone}`, { 'is-focus': focus }]"
+    :class="[`q-role-${role}`, `is-tone-${tone}`]"
     :style="{
       '--kind': `var(--nh-kind-${kind})`,
       gridColumn: `span ${footprint.columns}`,
@@ -159,7 +147,6 @@
         <span class="nh-tile-label" :title="label">{{ label }}</span>
       </span>
       <span v-if="isAlert" class="q-chip is-danger"><span class="dot"></span>Active</span>
-      <span v-else-if="statusChip" class="q-chip is-warn">{{ statusChip }}</span>
     </header>
 
     <div class="q-row">
@@ -197,8 +184,11 @@
     </div>
 
     <div class="q-foot">
-      <span v-if="statusDetail" class="q-note">{{ statusDetail }}</span>
-      <span v-else-if="isSafety && isBinary && !isActive" class="q-note">No alert</span>
+      <span v-if="statusNote" class="q-note" :class="{ 'is-stale': statusKind === 'stale' }">
+        <UiIcon v-if="statusKind === 'stale'" name="clock" class="q-note-icon" aria-hidden="true" />
+        <span class="q-note-text">{{ statusNote }}</span>
+      </span>
+      <span v-else-if="isSafety && isBinary && !isActive" class="q-note"><span class="q-note-text">No alert</span></span>
       <button
         v-if="isAlert"
         type="button"
@@ -233,7 +223,7 @@
   }
   [data-mode='dark'] .q-card { border-color: var(--nh-border); }
   .q-card.is-tone-warn {
-    border-color: color-mix(in srgb, var(--nh-warn) 34%, var(--nh-border));
+    background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
   }
   .q-card.is-tone-danger {
     border-color: color-mix(in srgb, var(--nh-danger) 52%, var(--nh-border));
@@ -243,11 +233,15 @@
   .q-card.q-role-featured {
     padding: 0.8rem 0.9rem 0.7rem;
   }
-  .q-card.q-role-tall,
-  .q-card.q-role-safety {
+  .q-card.q-role-tall {
     align-items: center;
     text-align: center;
     padding: 0.75rem 0.4rem 0.65rem;
+  }
+  .q-card.q-role-safety .q-value {
+    font-family: var(--nh-font-ui);
+    font-size: 1.08rem;
+    letter-spacing: -0.01em;
   }
   .q-card.q-role-wide { flex-direction: row; align-items: center; gap: 0.75rem; }
 
@@ -259,7 +253,6 @@
     color: var(--kind);
   }
   .q-chart svg { display: block; width: 100%; height: 100%; overflow: visible; }
-  .q-card.is-focus .q-chart { min-height: 2.75rem; margin-top: 0.45rem; }
 
   .q-head {
     display: flex;
@@ -296,7 +289,6 @@
     font-weight: 650;
     white-space: nowrap;
   }
-  .q-chip.is-warn { background: var(--nh-warn-soft); color: color-mix(in srgb, var(--nh-warn-strong) 65%, var(--nh-text)); }
   .q-chip.is-danger { background: var(--nh-danger-soft); color: var(--nh-danger-strong); }
   .q-chip .dot { width: 0.3rem; height: 0.3rem; border-radius: 50%; background: var(--nh-danger); }
 
@@ -319,10 +311,8 @@
     line-height: 1;
     cursor: pointer;
   }
-  .q-role-tall .q-row,
-  .q-role-safety .q-row { flex-direction: column; align-items: center; gap: 0.4rem; margin-top: auto; }
-  .q-role-tall .q-main,
-  .q-role-safety .q-main { align-items: center; text-align: center; }
+  .q-role-tall .q-row { flex-direction: column; align-items: center; gap: 0.4rem; margin-top: auto; }
+  .q-role-tall .q-main { align-items: center; text-align: center; }
   .q-role-wide .q-row { margin-top: 0; }
   .q-role-wide .q-head { flex: 1; }
   .q-icon-btn,
@@ -341,9 +331,7 @@
   .q-icon-btn { cursor: pointer; }
   .q-icon-btn.is-on { background: color-mix(in srgb, var(--kind) 10%, var(--nh-surface-2)); }
   .q-role-tall .q-icon-btn,
-  .q-role-tall .q-icon-plain,
-  .q-role-safety .q-icon-btn,
-  .q-role-safety .q-icon-plain { width: 2rem; height: 2rem; }
+  .q-role-tall .q-icon-plain { width: 2rem; height: 2rem; }
   .q-icon-btn :deep(.nh-ic),
   .q-icon-plain :deep(.nh-ic) { width: 1.05rem; height: 1.05rem; }
 
@@ -362,7 +350,6 @@
   }
   .q-role-featured .q-value { font-size: 2.15rem; letter-spacing: -0.04em; line-height: 1; margin-top: 0.45rem; }
   .q-role-tall .q-value { font-size: 1.3rem; }
-  .q-role-safety .q-value { font-size: 1.02rem; letter-spacing: -0.01em; }
   .q-card.is-tone-muted .q-value { color: var(--nh-text-muted); font-family: var(--nh-font-ui); font-size: 1.05rem; }
   .q-role-wide .q-value { font-size: 1.25rem; }
 
@@ -374,17 +361,20 @@
     margin-top: 0.15rem;
     flex: none;
   }
-  .q-role-tall .q-foot,
-  .q-role-safety .q-foot { justify-content: center; margin-top: 0.35rem; }
+  .q-role-tall .q-foot { justify-content: center; margin-top: 0.35rem; }
   .q-note {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.22rem;
     min-width: 0;
     overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
     font-size: 0.62rem;
     font-weight: 500;
     color: var(--nh-text-muted);
   }
+  .q-note.is-stale { color: color-mix(in srgb, var(--nh-warn-strong) 65%, var(--nh-text)); }
+  .q-note-icon { width: 0.68rem; height: 0.68rem; flex: none; }
+  .q-note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .q-more {
     margin-left: auto;
     display: inline-grid;
@@ -411,12 +401,10 @@
     white-space: nowrap;
     cursor: pointer;
   }
-  .q-role-tall .q-alert-action,
-  .q-role-safety .q-alert-action { margin-left: 0; }
+  .q-role-tall .q-alert-action { margin-left: 0; }
   .q-more:hover { color: var(--nh-accent-strong); }
   .q-more :deep(.nh-ic) { width: 0.8rem; height: 0.8rem; }
-  .q-role-tall .q-more,
-  .q-role-safety .q-more { margin-left: 0; }
+  .q-role-tall .q-more { margin-left: 0; }
   .q-role-wide .q-foot { margin-top: 0; margin-left: auto; }
 
   @media (pointer: coarse) {
@@ -430,10 +418,4 @@
     .q-more::after { content: ''; position: absolute; inset: -13px; }
     .q-alert-action::after { content: ''; position: absolute; inset: -11px -8px; }
   }
-
-  /* Focus mode: 2-row panel card on the focus grid; never oversized billboard type. */
-  .q-card.is-focus { padding: 0.8rem 0.9rem 0.7rem; }
-  .q-card.is-focus .q-value { font-size: 1.95rem; letter-spacing: -0.04em; }
-  .q-card.is-focus.q-role-featured .q-value { font-size: 2.6rem; }
-  .q-card.is-focus .q-note { font-size: 0.68rem; }
 </style>

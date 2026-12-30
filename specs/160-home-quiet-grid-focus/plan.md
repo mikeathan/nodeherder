@@ -41,7 +41,9 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   existing drag/drop transaction surface until the new components support it, then old
   `AreaCard`/`HomeBlockHeader`/`HomeTile`-specific wrappers are removed.
 - Group Focus route query `focus` on `/groupdashboard`; focus button in section heading; shared
-  reading card component used by Home and Focus so typography/card roles stay identical.
+  reading card component used by Home and Focus so typography/card roles stay identical. Focus
+  shows only the accepted Home cards for the group (no canonical group expansion) on a bounded
+  4-column grid (`featured 2×2`, `tall 1×2`, `wide 2×1`, `compact/status/safety 1×1`).
 - Freshness: reuse `freshnessPolicy`/`reportFreshness`; hide fresh timestamp text on tiles, show
   only stale/not-reporting/offline chips. Binary alarms escalate via `isAlert` equivalent.
 - Themes: scoped CSS only uses `--nh-*` tokens; no hex/`rgba()` in new component styles. Verify in
@@ -68,10 +70,14 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   and full-width non-device cards take an auto row at natural height instead of spanning four
   fixed rows.
 - Remove non-panel `max-inline-size` caps from `IntegrationTile`; keep the panel-mode cap.
-- Card colour rule: neutral `--nh-surface` for every card in both modes; `--nh-kind-*` only on
-  icon glyphs and chart strokes. Remove `QuietReadingCard` kind gradients and warn surface wash;
-  remove `EntityTile` “on” card wash. Keep semantic warn/danger chips/borders and a faint danger
-  wash for active alarms.
+- Card colour rule (D2): neutral `--nh-surface` for every card in both modes; `--nh-kind-*` only
+  on icon glyphs and chart strokes. Stale/open readings get a 4% amber wash plus footer note and
+  no amber outline or pill; starting/unavailable stay neutral; active alarms keep a red border,
+  chip and faint danger wash. Remove `QuietReadingCard` kind gradients and warn outline/pill;
+  remove `EntityTile` “on” card wash and freshness bars; align All devices starting tone to muted
+  and integration inventory stale cards to the soft wash. Safety trio uses compact 4×1 cards.
+- Focus shows only the group's curated Home cards on a bounded 4-column grid; `domain/home/focus`
+  expansion and its duplicate-sensor behavior are removed.
 
 ## Constitutional checks
 
