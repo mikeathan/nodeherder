@@ -137,7 +137,7 @@
       <span v-else-if="stale" class="q-chip is-warn">Stale</span>
     </header>
 
-    <div class="q-main">
+    <div class="q-main nh-tile-body" @click="openHistory">
       <button
         v-if="switchExpose"
         type="button"
@@ -273,7 +273,7 @@
     font-weight: 650;
     white-space: nowrap;
   }
-  .q-chip.is-warn { background: var(--nh-warn-soft); color: var(--nh-warn-strong); }
+  .q-chip.is-warn { background: var(--nh-warn-soft); color: color-mix(in srgb, var(--nh-warn-strong) 65%, var(--nh-text)); }
   .q-chip.is-danger { background: var(--nh-danger-soft); color: var(--nh-danger-strong); }
   .q-chip .dot { width: 0.3rem; height: 0.3rem; border-radius: 50%; background: var(--nh-danger); }
 

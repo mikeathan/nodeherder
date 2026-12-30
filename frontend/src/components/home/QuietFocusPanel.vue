@@ -187,7 +187,7 @@
   .q-badge.is-warn {
     border-color: color-mix(in srgb, var(--nh-warn) 32%, var(--nh-border));
     background: var(--nh-warn-soft);
-    color: var(--nh-warn-strong);
+    color: color-mix(in srgb, var(--nh-warn-strong) 65%, var(--nh-text));
   }
   .q-badge.is-danger {
     border-color: color-mix(in srgb, var(--nh-danger) 38%, var(--nh-border));
