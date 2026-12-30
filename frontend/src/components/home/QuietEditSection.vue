@@ -81,7 +81,7 @@
     class="nh-home-edit-surface q-edit-section is-editing"
     :data-area="isArea ? block.name : undefined"
     :aria-labelledby="headingId">
-    <header class="q-edit-head nh-area-head">
+    <header class="q-edit-head" :class="{ 'nh-area-head': isArea }">
       <UiButton
         size="sm"
         variant="ghost"

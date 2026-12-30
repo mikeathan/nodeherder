@@ -280,6 +280,23 @@ Remaining known items (not regressions introduced here):
   new Featured choice; saveCardMove rejects binary Featured regardless of destination.
 - Final checks: affected Jest 10 suites / 56 tests pass; `npm run build` pass; `npm run lint`
   0 errors (113 pre-existing warnings); backend settings tests/build/vet pass.
-- Residual: EntityTile/EntityViewDialog/DeviceMetrics/home Playwright specs still need selector
-  rewrites from old `.nh-tile-*` DOM to QuietReadingCard and fixture-backed run; physical tablet
-  soak remains unrun.
+- Residual: physical tablet soak remains unrun.
+
+## CI follow-up (2026-12-30)
+
+- Kept QuietReadingCard's `.nh-tile-body` history button and `.nh-tile-label` text span so
+  fixture-backed EntityViewDialog/DeviceMetrics flows target the real body/label rather than
+  adding old visual classes.
+- Split the Quiet tile's toggle icon from the history button, so the whole reading body opens
+  history without nesting buttons, and kept toggle/quiet surface interactions working for pending
+  confirmations.
+- Restored last-known reading values for starting/not-restored states; compact status chip and
+  detail copy now distinguish Starting, Stale, No updates, Offline, Disabled, Unavailable and
+  Device removed without relative timestamps on fresh online tiles.
+- Scoped edit-section `.nh-area-head` compatibility to named areas so standalone integration cards
+  no longer appear as extra area headings during reorder/rename/delete flows.
+- Updated EntityTile.spec.ts to assert Quiet Grid DOM/semantics (data-presentation, status chip,
+  quiet note, disabled/missing controls) and removed stale masonry/timestamp assertions.
+- Local fixture-backed checks: EntityTile desktop 10/10 and mobile 2/2; home.spec desktop 15/15
+  and mobile 5/5; EntityViewDialog battery/empty-history/opens-full-screen cases; devices spatial
+  mapping; Home layout JavaScript suite/build/lint remain green.

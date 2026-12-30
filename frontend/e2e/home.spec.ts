@@ -252,7 +252,7 @@ test('the wireless observation tile shares the tile styling and links from the w
   }
 });
 
-test('standalone cards align with the neighboring area tile rows', async ({ page }, info) => {
+test('standalone cards keep their section order without a separate heading', async ({ page }, info) => {
   // Density and width sweeps are intentional geometry coverage, not a soak loop.
   test.slow();
   await mixedHomeFixture(page);

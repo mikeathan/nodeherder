@@ -22,7 +22,6 @@
   } from '@/domain/exposes';
   import { exposeIcon } from '@/components/ui/icons';
   import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
-  import { PRESENTATION_LABEL } from '@/domain/devices/presentation';
   import { findDevice, presentationStatusOf } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
   import { useDeviceCommand } from '@/composables/useDeviceCommand';
@@ -61,27 +60,54 @@
   const isActive = computed(() => !!entity.value && presentation.value === 'online' && isBinaryOn(entity.value));
   const isAlert = computed(() => isSafety.value && isActive.value);
   const isOpen = computed(() => semanticName.value === 'contact' && isActive.value);
-  const displayValue = computed(() => {
-    if (presentation.value === 'missing' || missingExpose.value) return 'Unavailable';
-    if (presentation.value !== 'online' && presentation.value !== 'not-reporting') {
-      return PRESENTATION_LABEL[presentation.value];
-    }
-    return entity.value ? formatExposeValue(entity.value) : '—';
-  });
   const freshness = computed(() =>
     device.value ? reportFreshness(device.value.last_seen, now.value, freshnessPolicy(device.value)) : 'unknown'
   );
-  const degraded = computed(
-    () => presentation.value === 'missing' || missingExpose.value || (presentation.value !== 'online' && presentation.value !== 'not-reporting')
-  );
-  const stale = computed(
-    () => !degraded.value && (presentation.value === 'not-reporting' || (presentation.value === 'online' && freshness.value === 'stale'))
-  );
+  /** Restored/offline values are last-known; only missing/unavailable replacements hide the reading. */
+  const displayValue = computed(() => {
+    if (presentation.value === 'missing') return 'Device removed';
+    if (missingExpose.value) return 'Unavailable';
+    if (presentation.value === 'offline') return 'Offline';
+    if (presentation.value === 'disabled') return 'Disabled';
+    if (presentation.value === 'unknown') return '—';
+    return entity.value ? formatExposeValue(entity.value) : '—';
+  });
+  const statusKind = computed(() => {
+    if (presentation.value === 'missing' || missingExpose.value) return 'unavailable';
+    if (presentation.value === 'disabled') return 'disabled';
+    if (presentation.value === 'offline') return 'offline';
+    if (presentation.value === 'unknown') return 'unknown';
+    if (presentation.value === 'starting') return 'starting';
+    if (presentation.value === 'not-reporting' || freshness.value === 'stale') return 'stale';
+    return 'none';
+  });
+  const statusChip = computed(() => {
+    switch (statusKind.value) {
+      case 'unavailable': return 'Unavailable';
+      case 'disabled': return 'Disabled';
+      case 'offline': return 'Offline';
+      case 'unknown': return 'No updates';
+      case 'starting': return 'Starting';
+      case 'stale': return 'Stale';
+      default: return '';
+    }
+  });
+  const statusDetail = computed(() => {
+    switch (statusKind.value) {
+      case 'unavailable': return presentation.value === 'missing' ? '' : 'Reading unavailable';
+      case 'unknown': return 'No updates yet';
+      case 'starting': return 'Waiting for first report';
+      case 'stale': return 'Last known reading';
+      default: return '';
+    }
+  });
   const tone = computed(() => {
-    if (degraded.value) return 'muted';
+    if (statusKind.value === 'offline' || statusKind.value === 'unavailable' || statusKind.value === 'disabled' || statusKind.value === 'unknown') {
+      return 'muted';
+    }
     if (isAlert.value) return 'danger';
     if (isOpen.value) return 'warn';
-    if (stale.value) return 'warn';
+    if (statusKind.value === 'starting' || statusKind.value === 'stale') return 'warn';
     if (isSafety.value && isBinary.value && !isActive.value) return 'ok';
     return 'neutral';
   });
@@ -128,13 +154,12 @@
     :data-tone="tone"
     :aria-label="`${label}: ${displayValue}`">
     <header class="q-head">
-      <span class="q-label nh-tile-label">
+      <span class="q-label">
         <UiIcon v-if="entity" :path="exposeIcon(card.expose, isActive)" class="q-label-icon" />
-        {{ label }}
+        <span class="nh-tile-label" :title="label">{{ label }}</span>
       </span>
       <span v-if="isAlert" class="q-chip is-danger"><span class="dot"></span>Active</span>
-      <span v-else-if="degraded" class="q-chip is-warn">Unavailable</span>
-      <span v-else-if="stale" class="q-chip is-warn">Stale</span>
+      <span v-else-if="statusChip" class="q-chip is-warn">{{ statusChip }}</span>
     </header>
 
     <div class="q-row">
@@ -172,8 +197,7 @@
     </div>
 
     <div class="q-foot">
-      <span v-if="degraded" class="q-note">{{ presentation === 'missing' ? 'Device unavailable' : missingExpose ? 'Reading unavailable' : PRESENTATION_LABEL[presentation] }}</span>
-      <span v-else-if="stale" class="q-note">Last known reading</span>
+      <span v-if="statusDetail" class="q-note">{{ statusDetail }}</span>
       <span v-else-if="isSafety && isBinary && !isActive" class="q-note">No alert</span>
       <button
         v-if="isAlert"
@@ -264,6 +288,7 @@
     text-overflow: ellipsis;
   }
   .q-label-icon { width: 0.8rem; height: 0.8rem; color: color-mix(in srgb, var(--kind) 78%, var(--nh-text)); }
+  .q-label .nh-tile-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .q-chip {
     margin-left: auto;
     display: inline-flex;
