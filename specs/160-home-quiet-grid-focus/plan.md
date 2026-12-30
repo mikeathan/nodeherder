@@ -56,6 +56,23 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   do not leave unused CSS or alternate APIs. Update e2e selectors only where DOM intentionally
   changes.
 
+### 5. Read-only layout parity and neutral card surfaces (follow-up 2026-12-30)
+
+- Share one block masonry grid (`src/assets/styles/home-grid.css` + `useHomeGrid`) between
+  read-only QuietSections and the edit surface: same auto-fill column rule, same 2-track block
+  spans, same DOM-order placement, same measured `gridRowEnd` spans. Standalone block kinds are
+  preserved from the accepted layout and `quietBlockClasses` is the single source of shared
+  span classes so view/edit classes cannot drift. Standalone device cards fill their single-track
+  block in read-only mode just as they do in edit.
+- `<QuietSectionCards>` uses `grid-auto-rows: minmax(72px, auto)` (focus `minmax(96px, auto)`)
+  and full-width non-device cards take an auto row at natural height instead of spanning four
+  fixed rows.
+- Remove non-panel `max-inline-size` caps from `IntegrationTile`; keep the panel-mode cap.
+- Card colour rule: neutral `--nh-surface` for every card in both modes; `--nh-kind-*` only on
+  icon glyphs and chart strokes. Remove `QuietReadingCard` kind gradients and warn surface wash;
+  remove `EntityTile` “on” card wash. Keep semantic warn/danger chips/borders and a faint danger
+  wash for active alarms.
+
 ## Constitutional checks
 
 - FE-01: Vuex/store and composables keep ownership; new domain module is pure.

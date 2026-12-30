@@ -90,6 +90,22 @@ Independent verification: Playwright focus flow and domain tests.
   sources remain visible with their warning.
 - AC-13: `Panel mode` from focus keeps the focused group; returning to Home restores sections.
 
+### US-04 — Read-only layout parity and calm card colours (priority P1; follow-up 2026-12-30)
+
+Independent verification: Playwright Home geometry/order checks in view and edit modes, theme checks.
+
+- AC-14: Rooms view and Edit layout place the same blocks in the same order and columns at every
+  supported width; switching Edit layout/Done does not move or resize a block. Non-panel
+  integration tiles and standalone device cards fill their block width (no per-type
+  `max-inline-size` cap), and integration cards use their natural height without reserving empty
+  grid rows.
+- AC-15: Card surfaces are neutral `--nh-surface` in both view and edit modes. Sensor-kind hues
+  (`--nh-kind-*`) appear only as quiet icon glyphs and chart strokes; normal numeric/binary
+  readings never wash the whole card. Status colour is semantic and carried by text/chip/border;
+  only critical danger keeps a faint surface wash.
+- AC-16: The same reading has the same surface treatment in Rooms and Edit layout, in light and
+  dark modes across the standard themes.
+
 ## Assumptions and unresolved questions
 
 - **Resolved:** card size belongs to the placement (not the source) and is optional in the v1

@@ -1,0 +1,42 @@
+/*
+ * Shared Home block masonry grid. Read-only QuietSections and Edit layout both place blocks
+ * here in accepted DOM order; useHomeGrid writes each block's measured grid-row span.
+ */
+.nh-areas {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
+  grid-auto-rows: 2px;
+  gap: 0 var(--nh-gap);
+  align-items: start;
+}
+.nh-home-block {
+  min-width: 0;
+  align-self: start;
+  grid-row: auto / span 6;
+}
+.nh-home-block.is-overview {
+  grid-column: span 2;
+}
+.nh-home-block.is-area,
+.nh-home-block.is-integration {
+  grid-column: span 2;
+}
+.nh-home-block-content {
+  padding-bottom: var(--nh-gap);
+}
+.nh-areas .nh-home-block.is-ghost {
+  opacity: 0.55;
+  outline: 2px dashed var(--nh-accent);
+  outline-offset: -2px;
+  border-radius: var(--nh-radius-l);
+}
+@media (max-width: 640px) {
+  .nh-home-block.is-overview {
+    grid-column: 1 / -1;
+  }
+}
+@container (max-width: 340px) {
+  .nh-areas {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}

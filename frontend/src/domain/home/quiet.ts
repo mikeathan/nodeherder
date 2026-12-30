@@ -10,6 +10,29 @@ export type QuietCardRole =
   | 'presence_overview'
   | 'observation';
 
+/** Grid-span state classes shared by read-only sections and the edit surface. */
+export interface QuietBlockClasses {
+  'is-area': boolean;
+  'is-overview': boolean;
+  'is-integration': boolean;
+}
+
+/**
+ * Resolve the shared block-grid classes for one Home block. View and edit surfaces use the same
+ * result so a block keeps its column span when switching modes.
+ *
+ * @param block Home block whose kind and first placement determine the span class.
+ * @returns Reactive class map with the named area, overview and integration flags.
+ */
+export function quietBlockClasses(block: Pick<HomeBlock, 'kind' | 'cards'>): QuietBlockClasses {
+  const kind = block.cards[0]?.kind ?? '';
+  return {
+    'is-area': block.kind === 'group',
+    'is-overview': block.kind === 'card' && kind === 'presence_overview',
+    'is-integration': block.kind === 'card' && !['device', 'presence', 'presence_overview'].includes(kind),
+  };
+}
+
 /** Reading facts supplied by the caller from `domain/exposes`; absent facts fall back to auto compact. */
 export interface QuietReadingFacts {
   binary: boolean;

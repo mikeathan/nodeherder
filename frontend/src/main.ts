@@ -14,6 +14,7 @@ import 'primeflex/primeflex.css';
 import '@/assets/styles/tokens.css';
 import '@/assets/styles/themes.css';
 import '@/assets/styles/base.css';
+import '@/assets/styles/home-grid.css';
 
 import App from './App.vue';
 import router from './router';

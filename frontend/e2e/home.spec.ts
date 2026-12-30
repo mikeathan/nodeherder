@@ -302,6 +302,109 @@ test('standalone cards keep their section order without a separate heading', asy
 });
 
 
+test('read-only sections share the edit block grid and neutral card surfaces', async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 1680, height: 1000 });
+  await mixedHomeFixture(page);
+  const instances = (await (await page.request.get(`${AUTOMATION_HUB_API}/integrations/instances`)).json()).data;
+  const instance = instances[0];
+  const resource = instance.resources[0];
+  const current = (await (await page.request.get(`${AUTOMATION_HUB_API}/home/layout`)).json()).data;
+  const deviceCard = (id: string, deviceId: string, expose: string) => ({
+    id, kind: 'device', panel: true, device_id: deviceId, expose,
+  });
+  const light = '0x0000000000000002';
+  const blocks = [
+    { id: 'living', kind: 'group', name: 'Living room', cards: [deviceCard('state', light, 'state')] },
+    { id: 'garden', kind: 'group', name: 'Garden', cards: [deviceCard('garden-light', light, 'brightness')] },
+    { id: 'kitchen', kind: 'group', name: 'Kitchen', cards: [deviceCard('kitchen-light', light, 'state')] },
+    { id: 'bins-block', kind: 'card', name: '', cards: [{
+      id: 'bins-card', kind: 'waste_summary', panel: true, instance_id: instance.id, resource_id: resource.resource_id,
+    }] },
+    { id: 'standalone-light', kind: 'card', name: '', cards: [deviceCard('standalone-state', light, 'state')] },
+  ];
+  const saved = await page.request.put(`${AUTOMATION_HUB_API}/home/layout`, {
+    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
+    data: { ...current, blocks },
+  });
+  expect(saved.status()).toBe(200);
+  await page.reload();
+  await expect(page.locator('.nh-home-block')).toHaveCount(5);
+  await settleHomeView(page);
+
+  const geometry = () =>
+    page.locator('.nh-home-block').evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return { id: node.getAttribute('data-home-block'), x: Math.round(box.left), width: Math.round(box.width) };
+      })
+    );
+  const viewGeometry = await geometry();
+  expect(viewGeometry.map((block) => block.id)).toEqual([
+    'living', 'garden', 'kitchen', 'bins-block', 'standalone-light',
+  ]);
+  const widths = viewGeometry.filter((block) => block.id !== 'standalone-light').map((block) => block.width);
+  expect(Math.max(...widths) - Math.min(...widths)).toBeLessThanOrEqual(1);
+  const cardFits = (blockId: string, cardSelector: string) =>
+    page.evaluate(({ blockId, cardSelector }) => {
+      const content = document.querySelector<HTMLElement>(`[data-home-block="${blockId}"] .nh-home-block-content`)!;
+      const card = content.querySelector<HTMLElement>(cardSelector)!;
+      return {
+        widthDelta: Math.abs(card.getBoundingClientRect().width - content.getBoundingClientRect().width),
+        bottomGap: content.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom,
+      };
+    }, { blockId, cardSelector });
+  const binsFit = await cardFits('bins-block', '.nh-integration-tile');
+  expect(binsFit.widthDelta).toBeLessThan(1);
+  expect(binsFit.bottomGap).toBeLessThan(40);
+  const standaloneFit = await cardFits('standalone-light', '.q-card');
+  expect(standaloneFit.widthDelta).toBeLessThan(1);
+  const resolvedSurface = () =>
+    page.evaluate(() => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--nh-surface)';
+      document.body.append(probe);
+      const colour = getComputedStyle(probe).color;
+      probe.remove();
+      return colour;
+    });
+  const neutralSurfaces = async (selector: string) => {
+    const surface = await resolvedSurface();
+    const backgrounds = await page.locator(selector).evaluateAll((nodes) =>
+      nodes.map((node) => getComputedStyle(node).backgroundColor)
+    );
+    expect(backgrounds.length).toBeGreaterThan(0);
+    expect(new Set(backgrounds)).toEqual(new Set([surface]));
+  };
+  for (const { theme, mode } of [
+    { theme: 'fleece', mode: 'dark' },
+    { theme: 'fleece', mode: 'light' },
+    { theme: 'graphite', mode: 'dark' },
+    { theme: 'ember', mode: 'dark' },
+  ]) {
+    await page.evaluate(({ theme, mode }) => {
+      const key = 'nodeherder_theme';
+      const current = JSON.parse(localStorage.getItem(key) || '{}');
+      localStorage.setItem(key, JSON.stringify({
+        ...current, v: 1, theme, mode, accent: 'theme', density: 'comfortable', radius: 14, fontScale: 100, effects: true,
+      }));
+    }, { theme, mode });
+    await page.reload();
+    await expect(page.locator('.nh-home-block')).toHaveCount(5);
+    await settleHomeView(page);
+    expect(await geometry()).toEqual(viewGeometry);
+    await neutralSurfaces('.nh-home .q-card:not(.is-tone-danger)');
+  }
+
+  await ui.home.editLayout(page);
+  await expect(page.locator('.nh-home-edit-surface')).toHaveCount(5);
+  await settleHomeView(page);
+  const editGeometry = await geometry();
+  expect(editGeometry).toEqual(viewGeometry);
+  await neutralSurfaces('.nh-home-edit-surface .nh-tile:not(.is-alert)');
+  await ui.home.done(page);
+});
+
 test('individual integration cards move naturally between areas and Home with shared panel visibility', { tag: '@responsive' }, async ({
   page,
 }, info) => {
