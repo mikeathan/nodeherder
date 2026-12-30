@@ -147,16 +147,15 @@
       ghost-class="is-ghost"
       @change="changed">
       <template #item="{ element }">
-        <div class="q-edit-item" :style="{ gridColumn: `span ${columnsFor(element)}` }">
-          <HomeCardItem
-            :card="element"
-            :sources="sources"
-            :editing="editing"
-            :busy="busy"
-            :source-error="sourceError"
-            @remove="emit('removeCard', element.id)"
-            @move="emit('moveCard', element)" />
-        </div>
+        <HomeCardItem
+          :card="element"
+          :sources="sources"
+          :editing="editing"
+          :busy="busy"
+          :source-error="sourceError"
+          :style="{ gridColumn: `span ${columnsFor(element)}` }"
+          @remove="emit('removeCard', element.id)"
+          @move="emit('moveCard', element)" />
       </template>
       <template #footer>
         <button v-if="isArea" type="button" class="q-edit-add" :disabled="busy" @click="emit('addTiles')">
@@ -213,7 +212,7 @@
     min-width: 0;
     min-height: 0.5rem;
   }
-  .q-edit-item {
+  .q-edit-grid > :deep(.nh-home-card) {
     min-width: 0;
   }
   .q-edit-grid :deep(.nh-home-card.is-ghost) {
@@ -239,6 +238,6 @@
   }
   .q-edit-add :deep(.nh-ic) { width: 0.9rem; height: 0.9rem; }
   @media (max-width: 640px) {
-    .q-edit-item { grid-column: span 12 !important; }
+    .q-edit-grid > :deep(.nh-home-card) { grid-column: span 12 !important; }
   }
 </style>

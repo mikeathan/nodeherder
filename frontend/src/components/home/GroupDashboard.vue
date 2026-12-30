@@ -21,7 +21,6 @@
   import UiButton from '@/components/ui/UiButton.vue';
   import UiEmpty from '@/components/ui/UiEmpty.vue';
   import type { IconName } from '@/components/ui/icons';
-  import { homeCardTitle } from '@/domain/home/cards';
   import AreaNameDialog from './AreaNameDialog.vue';
   import AddTilesDialog from './AddTilesDialog.vue';
   import MoveCardDialog from './MoveCardDialog.vue';
@@ -94,7 +93,7 @@
         : {
             id: block.id,
             kind: 'group',
-            name: homeCardTitle(block.cards[0], sources.value) || 'Home',
+            name: '',
             cards: block.cards,
           }
     )

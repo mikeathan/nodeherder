@@ -6,6 +6,7 @@
   import { computed } from 'vue';
   import { useRoute } from 'vue-router';
   import { RouteName } from '@/types/router';
+  import { homeCardTitle } from '@/domain/home/cards';
   import type { HomeBlock } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
   import UiButton from '@/components/ui/UiButton.vue';
@@ -25,6 +26,7 @@
   defineEmits<{ close: []; switch: [blockId: string]; edit: [block: HomeBlock] }>();
 
   const route = useRoute();
+  const pageTitle = computed(() => props.block.name || homeCardTitle(props.block.cards[0], props.sources) || 'Home');
   const panelLink = computed(() => ({
     name: RouteName.Panel,
     query: { returnTo: route.fullPath, focus: props.block.id },
@@ -56,7 +58,7 @@
           :class="{ 'is-active': option.id === block.id }"
           :aria-current="option.id === block.id ? 'page' : undefined"
           @click="option.id !== block.id && $emit('switch', option.id)">
-          <UiIcon name="home" />{{ option.name }}
+          <UiIcon name="home" />{{ option.name || homeCardTitle(option.cards[0], sources) || 'Home' }}
         </button>
       </nav>
       <div class="q-focus-right">
@@ -70,7 +72,7 @@
       <span class="q-focus-mark" aria-hidden="true"><UiIcon name="home" /></span>
       <div class="q-focus-title">
         <div class="q-focus-title-row">
-          <h1>{{ focusedBlock.name }}</h1>
+          <h1>{{ pageTitle }}</h1>
           <span v-if="badge" class="q-badge" :class="`is-${badge.tone}`">
             <span class="q-badge-dot" aria-hidden="true"></span>{{ badge.label }}
           </span>

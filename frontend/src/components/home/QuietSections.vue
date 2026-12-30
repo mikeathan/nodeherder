@@ -5,6 +5,7 @@
    * existing Home editor surface until its drag/drop flow is migrated.
    */
   import { computed } from 'vue';
+  import { homeCardTitle } from '@/domain/home/cards';
   import type { HomeBlock } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
   import UiIcon from '@/components/ui/UiIcon.vue';
@@ -28,10 +29,12 @@
       class="q-section nh-area nh-home-block"
       :data-area="block.name"
       :data-home-block="block.id"
-      :aria-labelledby="`quiet-${block.id}`">
+      :aria-labelledby="block.name ? `quiet-${block.id}` : undefined"
+      :aria-label="block.name ? undefined : homeCardTitle(block.cards[0], sources)">
       <header class="q-section-head nh-area-head">
         <span class="q-section-mark" aria-hidden="true"><UiIcon name="home" /></span>
-        <h2 :id="`quiet-${block.id}`">{{ block.name }}</h2>
+        <h2 v-if="block.name" :id="`quiet-${block.id}`">{{ block.name }}</h2>
+        <span v-else class="q-standalone-title">{{ homeCardTitle(block.cards[0], sources) }}</span>
         <span class="q-count">{{ block.cards.length }} {{ block.cards.length === 1 ? 'reading' : 'readings' }}</span>
         <span class="q-section-right">
           <span v-if="badge" class="q-badge" :class="`is-${badge.tone}`">
@@ -90,6 +93,17 @@
     font-weight: 650;
     letter-spacing: -0.012em;
     line-height: 1.1;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .q-standalone-title {
+    min-width: 0;
+    color: var(--nh-text);
+    font-family: var(--nh-font-display);
+    font-size: 1rem;
+    font-weight: 650;
+    letter-spacing: -0.012em;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
