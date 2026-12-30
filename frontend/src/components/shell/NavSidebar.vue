@@ -8,7 +8,7 @@
   import AppLogo from '@/components/ui/AppLogo.vue';
   import { availableNavItems, isNavActive, NAV_ITEMS } from './navigation';
 
-  defineEmits<{ (e: 'navigate'): void }>();
+  defineEmits<{ (e: 'navigate'): void; (e: 'collapse'): void }>();
 
   const route = useRoute();
   // Wireless observation is no longer a nav item: it is an integration, reached from its catalog
@@ -21,9 +21,14 @@
 
 <template>
   <nav class="nh-nav" aria-label="Main">
-    <RouterLink :to="{ name: RouteName.GroupDashboard }" class="nh-brand" @click="$emit('navigate')">
-      <AppLogo :size="42" :version="version" />
-    </RouterLink>
+    <div class="nh-nav-head">
+      <RouterLink :to="{ name: RouteName.GroupDashboard }" class="nh-brand" @click="$emit('navigate')">
+        <AppLogo :size="42" :version="version" />
+      </RouterLink>
+      <button type="button" class="nh-nav-collapse" aria-label="Collapse navigation" @click="$emit('collapse')">
+        <UiIcon name="chevronLeft" />
+      </button>
+    </div>
     <!-- Keep the drawer open behind the dialog so closing search returns focus here. -->
     <button type="button" class="nh-nav-item nh-nav-search" @click="showSearch">
       <UiIcon name="search" /><span>Search</span>
@@ -61,13 +66,36 @@
     padding-bottom: max(0.75rem, var(--nh-safe-bottom));
     overflow-y: auto;
   }
+  .nh-nav-head {
+    display: flex;
+    align-items: center;
+    gap: 0.25rem;
+    padding: 0.2rem 0.15rem 0.9rem 0.5rem;
+  }
   .nh-brand {
     display: flex;
     align-items: center;
-    padding: 0.2rem 0.5rem 0.9rem;
+    flex: 1;
+    min-width: 0;
+    padding: 0;
     text-decoration: none;
     border-radius: var(--nh-radius-m);
   }
+  .nh-nav-collapse {
+    display: inline-grid;
+    place-items: center;
+    width: 2rem;
+    height: 2rem;
+    flex: none;
+    padding: 0;
+    border: 0;
+    border-radius: var(--nh-radius-s);
+    background: transparent;
+    color: var(--nh-text-muted);
+    cursor: pointer;
+  }
+  .nh-nav-collapse:hover { background: var(--nh-surface-2); color: var(--nh-text); }
+  .nh-nav-collapse :deep(.nh-ic) { width: 1rem; height: 1rem; }
   .nh-nav-list {
     list-style: none;
     margin: 0;
@@ -115,8 +143,12 @@
   .nh-nav-search {
     display: none;
   }
+  @media (pointer: coarse) {
+    .nh-nav-collapse { width: var(--nh-touch-h); height: var(--nh-touch-h); }
+  }
   @media (max-width: 960px) {
     .nh-nav-item { min-height: max(44px, var(--nh-ctl-h)); }
+    .nh-nav-collapse { display: none; }
     .nh-nav-search { display: flex; }
   }
 </style>

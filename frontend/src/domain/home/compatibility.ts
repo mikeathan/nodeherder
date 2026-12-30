@@ -65,6 +65,7 @@ export function importLegacyHome(layout: HomeLayout, groups: DashboardGroups): H
       const accepted = previousCards.get(homeSourceKey(card));
       card.id = accepted?.id ?? newHomeId();
       card.panel = accepted?.panel ?? true;
+      if (accepted?.size) card.size = accepted.size;
     }
     if (previous) {
       for (const card of previous.cards) {

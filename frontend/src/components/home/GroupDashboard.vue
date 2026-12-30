@@ -21,14 +21,16 @@
   import UiButton from '@/components/ui/UiButton.vue';
   import UiEmpty from '@/components/ui/UiEmpty.vue';
   import type { IconName } from '@/components/ui/icons';
-  import AreaCard from './AreaCard.vue';
+  import { homeCardTitle } from '@/domain/home/cards';
   import AreaNameDialog from './AreaNameDialog.vue';
   import AddTilesDialog from './AddTilesDialog.vue';
   import MoveCardDialog from './MoveCardDialog.vue';
-  import HomeStandaloneCard from './HomeStandaloneCard.vue';
   import HomeAttention from './HomeAttention.vue';
   import DevicesLens from './DevicesLens.vue';
   import PowerLens from './PowerLens.vue';
+  import QuietSections from './QuietSections.vue';
+  import QuietEditSection from './QuietEditSection.vue';
+  import QuietFocusPanel from './QuietFocusPanel.vue';
   import DeviceGroupsDialog from '@/components/groups/DeviceGroupsDialog.vue';
 
   type HomeLens = 'rooms' | 'devices' | 'attention' | 'power';
@@ -82,6 +84,44 @@
   const gridRoot = useHomeGrid(gridChanges);
   const tileCount = computed(() => blocks.value.reduce((total, block) => total + block.cards.length, 0));
   const areaCount = computed(() => blocks.value.filter((block) => block.kind === 'group').length);
+
+  /** Read-only sections in accepted block order; a standalone placement stays in place as its own
+   * single-card section named after the card, instead of being moved into an appended virtual group. */
+  const quietBlocks = computed<HomeBlock[]>(() =>
+    blocks.value.map((block) =>
+      block.kind === 'group'
+        ? block
+        : {
+            id: block.id,
+            kind: 'group',
+            name: homeCardTitle(block.cards[0], sources.value) || 'Home',
+            cards: block.cards,
+          }
+    )
+  );
+  const focusId = computed(() => (typeof route.query.focus === 'string' ? route.query.focus : ''));
+  /** Focus is a read-only panel for one group; entering edit mode returns to the all-rooms view. */
+  const focusBlock = computed<HomeBlock | null>(() =>
+    lens.value === 'rooms' && !editing.value ? quietBlocks.value.find((block) => block.id === focusId.value) ?? null : null
+  );
+
+  async function focusGroup(id: string) {
+    if (!quietBlocks.value.some((block) => block.id === id)) return;
+    await router.replace({ query: { ...route.query, focus: id } });
+  }
+  async function closeFocus() {
+    const query = { ...route.query };
+    delete query.focus;
+    await router.replace({ query });
+  }
+  async function editFocusedGroup(block: HomeBlock) {
+    const query = { ...route.query };
+    delete query.focus;
+    await router.replace({ query });
+    editing.value = true;
+    await nextTick();
+    document.getElementById(`area-${block.id}`)?.scrollIntoView({ block: 'start' });
+  }
   const feedback = computed(() => error.value ?? files.error.value);
   const subtitle = computed(() => {
     if (lens.value === 'devices') return `${devices.value.length} devices`;
@@ -107,6 +147,7 @@
     const query = { ...route.query };
     if (next === 'rooms') delete query.lens;
     else query.lens = next;
+    if (next !== 'rooms') delete query.focus;
     if (next !== 'devices') {
       delete query.layout;
       delete query.status;
@@ -159,6 +200,17 @@
 
 <template>
   <div class="nh-home" :class="{ 'is-editing': editing && lens === 'rooms' }">
+    <QuietFocusPanel
+      v-if="focusBlock"
+      :block="focusBlock"
+      :blocks="quietBlocks"
+      :sources="sources"
+      :source-error="sourceError"
+      @close="closeFocus"
+      @switch="focusGroup"
+      @edit="editFocusedGroup" />
+
+    <template v-if="!focusBlock">
     <UiPageHeader title="Home" :subtitle="subtitle">
       <template #actions>
         <UiButton v-if="!editing" icon="panel" :to="panelLink">Panel mode</UiButton>
@@ -221,7 +273,13 @@
         text="Create an area or add individual cards to Home.">
         <UiButton :disabled="!writable || busy" @click="editor.createArea">Create your first area</UiButton>
       </UiEmpty>
-      <div ref="gridRoot">
+      <QuietSections
+        v-if="!editing && blocks.length"
+        :blocks="quietBlocks"
+        :sources="sources"
+        :source-error="sourceError"
+        @focus="focusGroup" />
+      <div v-else ref="gridRoot">
         <draggable
           v-model="blocks"
           item-key="id"
@@ -239,9 +297,8 @@
               :class="{ 'is-area': element.kind === 'group', 'is-overview': element.kind === 'card' && element.cards[0]?.kind === 'presence_overview', 'is-integration': element.kind === 'card' && !['device', 'presence', 'presence_overview'].includes(element.cards[0]?.kind ?? '') }"
               :data-home-block="element.id">
               <div class="nh-home-block-content">
-                <AreaCard
-                  v-if="element.kind === 'group'"
-                  :group="element"
+                <QuietEditSection
+                  :block="element"
                   :sources="sources"
                   :source-error="sourceError"
                   :editing="editing"
@@ -250,25 +307,13 @@
                   :count="blocks.length"
                   @move="editor.moveBlock(index, $event)"
                   @rename="editor.renameArea(element)"
-                  @remove="editor.removeArea(element)"
+                  @remove-area="editor.removeArea(element)"
                   @add-tiles="editor.openAddCards(element.id)"
-                  @remove-tile="editor.removeCard"
+                  @remove-card="editor.removeCard"
                   @move-card="editor.openMoveCard"
                   @transfer-card="editor.transferCard($event, element.id)"
-                  @reorder-cards="editor.reorderCards(element.id, $event)" />
-                <HomeStandaloneCard
-                  v-else
-                  :block="element"
-                  :sources="sources"
-                  :source-error="sourceError"
-                  :editing="editing"
-                  :busy="busy"
-                  :index="index"
-                  :count="blocks.length"
-                  @remove="editor.removeCard"
-                  @delete-block="editor.removeStandaloneCard"
-                  @move-card="editor.openMoveCard"
-                  @move-block="editor.moveBlock(index, $event)" />
+                  @reorder-cards="editor.reorderCards(element.id, $event)"
+                  @delete-block="editor.removeStandaloneCard(element.cards[0], $event)" />
               </div>
             </div>
           </template>
@@ -297,6 +342,7 @@
       aria-labelledby="home-lens-attention"
       :issues="issues"
       :summary="summary" />
+    </template>
 
     <AreaNameDialog
       :open="areaDialogOpen"
@@ -404,9 +450,6 @@
   .nh-home-block-content {
     padding-bottom: var(--nh-gap);
   }
-  .nh-home:not(.is-editing) .nh-home-block.is-first-row:not(.is-area) .nh-home-block-content {
-    padding-top: calc(var(--nh-home-heading-height) + var(--nh-home-heading-gap));
-  }
   .nh-home :deep(.nh-home-edit-surface) {
     min-width: 0;
     border-radius: var(--nh-radius-l);
@@ -420,9 +463,6 @@
   .nh-home-block.is-area,
   .nh-home-block.is-integration {
     grid-column: span 2;
-  }
-  .nh-home-block:not(.is-area) :deep(.nh-tiles) {
-    grid-template-columns: 1fr;
   }
   .nh-home-hint {
     margin-bottom: calc(var(--nh-space) * 1.2);

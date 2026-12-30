@@ -31,10 +31,14 @@ export type HomeCardSource =
   | IntegrationSourceReference;
 export type HomeBlockKind = 'group' | 'card';
 
+/** Explicit presentation role for a device placement inside a group; omitted means auto. */
+export type HomeCardSize = 'featured' | 'tall' | 'compact' | 'wide';
+
 /** An accepted or proposed placement; source readings remain in their existing stores. */
 export interface HomeCardPlacement {
   id: string;
   panel: boolean;
+  size?: HomeCardSize;
 }
 export type HomeCard = HomeCardSource & HomeCardPlacement;
 export type HomeIntegrationCard = IntegrationSourceReference & HomeCardPlacement;

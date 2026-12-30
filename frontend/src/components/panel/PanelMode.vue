@@ -59,9 +59,23 @@
 
   const ROOM_KEY = 'nodeherder_panel_room';
   const home = useHomeLayout();
-  const { sources, sourceError } = home;
-  const selectedId = ref<string | null>(null);
-  const groups = computed(() => homePanelBlocks(home.layout.value));
+  const { sources, sourceError, loading: homeLoading } = home;
+  // A Group Focus launch carries the group id so Panel opens on that room; direct visits keep
+  // the last locally remembered room.
+  const focusRequest = typeof route.query.focus === 'string' ? route.query.focus : null;
+  const selectedId = ref<string | null>(focusRequest);
+  // Panel pages normally have at least one panel-visible card. A Focus launch can name a group
+  // whose cards are all panel-hidden; keep that group as a real (empty) page so tabs/labels/indices
+  // stay valid and Panel opens on it instead of another remembered room.
+  const groups = computed(() => {
+    const pages = homePanelBlocks(home.layout.value);
+    if (!focusRequest || pages.some((page) => page.id === focusRequest)) return pages;
+    const focused = home.layout.value.blocks.find((candidate) => candidate.id === focusRequest);
+    if (!focused) return pages;
+    return home.layout.value.blocks
+      .filter((block) => block.id === focusRequest || block.cards.some((card) => card.panel))
+      .map((block) => ({ ...block, cards: block.cards.filter((card) => card.panel) }));
+  });
   const { devices, isDeviceDisabled } = useHub();
   const automations = useAutomationsLoader();
   const { mode, toggleMode } = useThemeSettings();
@@ -242,10 +256,14 @@
 
   const roomTabs = ref<HTMLElement | null>(null);
   const current = computed(() => {
-    const index = selectedId.value ? groups.value.findIndex((block) => block.id === selectedId.value) : -1;
-    return index >= 0 ? index : normalizeRoomIndex(roomIndex.value, groups.value.length);
+    if (selectedId.value) {
+      const index = groups.value.findIndex((block) => block.id === selectedId.value);
+      if (index >= 0) return index;
+      if (focusRequest && selectedId.value === focusRequest && homeLoading.value) return -1;
+    }
+    return normalizeRoomIndex(roomIndex.value, groups.value.length);
   });
-  const block = computed(() => groups.value[current.value]);
+  const block = computed(() => (current.value >= 0 ? groups.value[current.value] : undefined));
   const room = computed(() => (block.value ? panelRoom(homeDeviceGroup(block.value), findDevice) : null));
   const panelItems = computed(() => (block.value && room.value ? homePanelItems(block.value, room.value) : []));
 
@@ -436,8 +454,11 @@
 
     <main id="nh-content" class="hp-content" tabindex="-1">
       <template v-if="page === 'rooms'">
+        <p v-if="focusRequest && selectedId === focusRequest && homeLoading && current === -1" class="nh-muted" role="status">
+          Loading focused group…
+        </p>
         <UiEmpty
-          v-if="!room"
+          v-else-if="!room"
           icon="home"
           title="No rooms yet"
           text="Panel mode shows your Home areas. Create one on the Home page.">

@@ -5,9 +5,10 @@
    * (confirm dialog, legacy dialogs, toasts, appearance). Routes with meta.layout = 'panel'
    * get the full screen (panel mode, FR-10) with the same hosts.
    */
-  import { computed, ref, watch } from 'vue';
+  import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue';
   import { useRoute } from 'vue-router';
   import { useHubConnection } from '@/composables/useHubConnection';
+  import { useNavCollapsed } from '@/composables/useNavCollapsed';
   import { useActivityFeed } from '@/composables/useActivityFeed';
   import { usePermitJoinTracking } from '@/composables/usePermitJoin';
   import Notifications from '@/components/hub/alerts/Notifications.vue';
@@ -22,6 +23,18 @@
   const route = useRoute();
   const isPanel = computed(() => route.meta.layout === 'panel');
   const navOpen = ref(false);
+  const { collapsed: navCollapsed, collapse: collapseNav, expand: expandNav } = useNavCollapsed();
+  const desktop = ref(false);
+  /** Collapsed rail only applies to the desktop grid; the mobile drawer keeps its own state. */
+  const navCollapsedDesktop = computed(() => navCollapsed.value && desktop.value);
+  let desktopQuery: MediaQueryList | null = null;
+  const onDesktopChange = () => (desktop.value = desktopQuery?.matches ?? false);
+  onMounted(() => {
+    desktopQuery = window.matchMedia('(min-width: 961px)');
+    onDesktopChange();
+    desktopQuery.addEventListener('change', onDesktopChange);
+  });
+  onBeforeUnmount(() => desktopQuery?.removeEventListener('change', onDesktopChange));
   const appearanceOpen = ref(false);
   const main = ref<HTMLElement | null>(null);
 
@@ -48,6 +61,18 @@
     }
   );
 
+  async function collapseNavigation() {
+    collapseNav();
+    await nextTick();
+    // The sidebar is now hidden: move focus to the header button that expands it again.
+    document.querySelector<HTMLElement>('.nh-menu-btn.is-desktop-visible')?.focus();
+  }
+
+  function toggleNavigation() {
+    if (navCollapsedDesktop.value) expandNav();
+    else navOpen.value = !navOpen.value;
+  }
+
   function skipToContent() {
     main.value?.focus();
   }
@@ -59,14 +84,14 @@
       <component :is="Component" @open-appearance="appearanceOpen = true" />
     </RouterView>
   </template>
-  <div v-else class="nh-app" :data-nav-open="navOpen" @keydown.esc="navOpen = false">
+  <div v-else class="nh-app" :class="{ 'is-nav-collapsed': navCollapsed }" :data-nav-open="navOpen" @keydown.esc="navOpen = false">
     <button type="button" class="nh-skip nh-btn" @click="skipToContent">Skip to content</button>
     <div id="nh-nav" class="nh-app-nav">
-      <NavSidebar @navigate="navOpen = false" />
+      <NavSidebar @navigate="navOpen = false" @collapse="collapseNavigation" />
     </div>
     <div class="nh-scrim" aria-hidden="true" @click="navOpen = false" />
     <div class="nh-app-main">
-      <AppHeader :nav-open="navOpen" @toggle-nav="navOpen = !navOpen" @open-appearance="appearanceOpen = true" />
+      <AppHeader :nav-open="navOpen" :nav-collapsed="navCollapsedDesktop" @toggle-nav="toggleNavigation" @open-appearance="appearanceOpen = true" />
       <StatusBanners />
       <main id="nh-content" ref="main" class="nh-content" tabindex="-1">
         <RouterView v-slot="{ Component, route: viewRoute }">
@@ -122,6 +147,15 @@
   }
   .nh-scrim {
     display: none;
+  }
+  @media (min-width: 961px) {
+    .nh-app.is-nav-collapsed {
+      grid-template-columns: 0 minmax(0, 1fr);
+    }
+    .nh-app.is-nav-collapsed .nh-app-nav {
+      visibility: hidden;
+      pointer-events: none;
+    }
   }
   @media (max-width: 960px) {
     .nh-app {

@@ -14,7 +14,7 @@
   import SystemHealthIndicator from './SystemHealthIndicator.vue';
   import NotificationBell from '@/components/hub/notifications/NotificationBell.vue';
 
-  defineProps<{ navOpen: boolean }>();
+  defineProps<{ navOpen: boolean; navCollapsed: boolean }>();
   defineEmits<{ (e: 'toggle-nav'): void; (e: 'open-appearance'): void }>();
 
   const route = useRoute();
@@ -26,7 +26,15 @@
 
 <template>
   <header class="nh-header">
-    <UiButton class="nh-menu-btn" variant="ghost" icon="menu" label="Open navigation" :aria-expanded="navOpen" aria-controls="nh-nav" @click="$emit('toggle-nav')" />
+    <UiButton
+      class="nh-menu-btn"
+      :class="{ 'is-desktop-visible': navCollapsed }"
+      variant="ghost"
+      icon="menu"
+      :label="navCollapsed ? 'Expand navigation' : 'Open navigation'"
+      :aria-expanded="!navCollapsed && navOpen"
+      aria-controls="nh-nav"
+      @click="$emit('toggle-nav')" />
     <RouterLink :to="{ name: RouteName.GroupDashboard }" class="nh-header-logo" aria-label="NodeHerder home">
       <AppLogo :size="32" :wordmark="false" />
     </RouterLink>
@@ -102,6 +110,9 @@
       min-width: var(--nh-touch-h);
       min-height: var(--nh-touch-h);
     }
+  }
+  @media (min-width: 961px) {
+    .nh-menu-btn.is-desktop-visible { display: inline-flex; }
   }
   @media (max-width: 960px) {
     /* Keep the two utility shortcuts and the page title; appearance lives in Settings. */

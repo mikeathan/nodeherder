@@ -38,3 +38,34 @@ test('legacy import preserves integration placements displaced by the device-onl
   expect(() => parseHomeExport({ format: 'unsupported', layout: accepted }, accepted)).toThrow();
   expect(() => parseHomeExport({ dashboardGroups: { Garden: null } }, accepted)).toThrow();
 });
+
+
+test('device card size survives export/import but is rejected outside group device placements', () => {
+  const source = current();
+  source.blocks[0].cards = [
+    { id: 'reading', kind: 'device', panel: true, size: 'featured', device_id: 'probe', expose: 'temperature' },
+  ];
+  const proposal = parseHomeExport(JSON.parse(serializeHomeExport(source)), current());
+  expect(proposal.blocks[0].cards[0]).toMatchObject({ id: 'reading', size: 'featured' });
+
+  const duplicate = JSON.parse(serializeHomeExport(source));
+  duplicate.layout.blocks[0].cards.push({
+    id: 'second', kind: 'device', panel: true, size: 'featured', device_id: 'probe', expose: 'humidity',
+  });
+  expect(() => parseHomeExport(duplicate, current())).toThrow('Duplicate featured Home card');
+});
+
+test('legacy area import preserves accepted card size for matching device placements', () => {
+  const accepted = current();
+  accepted.blocks[0] = {
+    id: 'living',
+    kind: 'group',
+    name: 'Living room',
+    cards: [{ id: 'temp', kind: 'device', panel: true, size: 'featured', device_id: 'probe', expose: 'temperature' }],
+  };
+  const proposal = parseHomeExport(
+    { dashboardGroups: { 'Living room': { name: 'Living room', deviceGroup: { probe: { deviceId: 'probe', exposes: ['temperature'] } } } } },
+    accepted
+  );
+  expect(proposal.blocks[0].cards[0]).toMatchObject({ id: 'temp', panel: true, size: 'featured' });
+});

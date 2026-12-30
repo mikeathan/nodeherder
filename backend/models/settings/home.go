@@ -33,12 +33,33 @@ type HomeBlock struct {
 	Cards   []HomeCard `json:"cards"`
 }
 
+// Card sizes are placement-level presentation roles, never source state. An empty Size means
+// auto and is resolved by the UI from the reading's kind/composition; stored values are explicit
+// operator choices. Size is valid only for device cards inside a group block.
+const (
+	HomeCardSizeFeatured = "featured"
+	HomeCardSizeTall     = "tall"
+	HomeCardSizeCompact  = "compact"
+	HomeCardSizeWide     = "wide"
+)
+
+func validHomeCardSize(value string) bool {
+	switch value {
+	case HomeCardSizeFeatured, HomeCardSizeTall, HomeCardSizeCompact, HomeCardSizeWide:
+		return true
+	default:
+		return false
+	}
+}
+
 // HomeCard identifies one placement, independently of its source's current value or list order.
-// Panel controls wall-display visibility only. Device and integration references are disjoint.
+// Panel controls wall-display visibility only. Size is an optional presentation role for device
+// placements in groups. Device and integration references are disjoint.
 type HomeCard struct {
 	ID         string `json:"id"`
 	Kind       string `json:"kind"`
 	Panel      bool   `json:"panel"`
+	Size       string `json:"size,omitempty"`
 	DeviceID   string `json:"device_id,omitempty"`
 	Expose     string `json:"expose,omitempty"`
 	InstanceID string `json:"instance_id,omitempty"`
@@ -104,11 +125,23 @@ func (layout HomeLayout) Validate() error {
 		default:
 			return invalidHome()
 		}
+		featured := 0
 		for _, card := range block.Cards {
 			if !homeIdentifier(card.ID) || cards[card.ID] || len(cards) >= 500 {
 				return invalidHome()
 			}
 			cards[card.ID] = true
+			if card.Size != "" {
+				if block.Kind != "group" || card.Kind != "device" || !validHomeCardSize(card.Size) {
+					return invalidHome()
+				}
+				if card.Size == HomeCardSizeFeatured {
+					featured++
+					if featured > 1 {
+						return invalidHome()
+					}
+				}
+			}
 			device := homeIdentifier(card.DeviceID) && homeIdentifier(card.Expose)
 			integration := homeIdentifier(card.InstanceID) && homeIdentifier(card.ResourceID)
 			switch card.Kind {
