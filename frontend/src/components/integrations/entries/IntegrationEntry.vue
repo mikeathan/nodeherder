@@ -134,6 +134,9 @@
   .inv-row.tone-stale {
     background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
   }
+  .inv-row.tone-stale:hover {
+    background: color-mix(in srgb, var(--nh-warn) 4%, color-mix(in srgb, var(--nh-surface-2) 34%, var(--nh-surface)));
+  }
   .inv-row.tone-error {
     box-shadow: inset 3px 0 0 var(--nh-danger);
   }

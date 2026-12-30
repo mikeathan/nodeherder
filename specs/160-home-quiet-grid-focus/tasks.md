@@ -332,6 +332,11 @@ Verification evidence (follow-up 2):
 - Review/fix notes: removed obsolete `focus.ts` + `focus.test.ts`; status pills removed from
   QuietReadingCard except active-alarm chip; starting tone is neutral/muted; focus grid bounded to
   `65rem` and mobile collapses to two columns.
+- PR review follow-up: aligned PanelButton/PanelDeviceSheet starting/unknown/disabled cues to the
+  muted neutral state; restored stale Integration card/row hover feedback; added stale tint and
+  panel status-class assertions. Re-ran: build/lint/type-check pass; affected Jest 12 suites / 80
+  tests; desktop Home/EntityTile/DevicesLens/PanelDeviceSheet/panel 66/66; mobile
+  Home/EntityTile/PanelDeviceSheet 12/12.
 
 ## CI follow-up (2026-12-30)
 

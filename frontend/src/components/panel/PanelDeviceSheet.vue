@@ -52,6 +52,9 @@
   const pending = computed(() => !!sw.value && isPending(props.deviceId ?? '', sw.value.name));
   const paused = computed(() => presentation.value === 'online' && !isConnected.value);
   const offline = computed(() => presentation.value !== 'online' || !isConnected.value);
+  const stateWarn = computed(() =>
+    !isConnected.value || ['offline', 'not-reporting', 'missing'].includes(presentation.value)
+  );
   const title = computed(() => device.value?.friendly_name ?? props.expose ?? 'Device');
   const entityLabel = computed(() => (entity.value ? exposeDisplayLabel(entity.value) : props.expose ?? ''));
   /** Last-known values stay readable; a device with no reading says so. */
@@ -183,7 +186,7 @@
         </header>
 
         <div class="nh-ps-body">
-          <p class="nh-ps-state" :class="{ 'is-warn': offline }">
+          <p class="nh-ps-state" :class="{ 'is-warn': stateWarn }">
             <span class="nh-ps-dot" aria-hidden="true" />
             {{ statusLabel }}<template v-if="lastSeen"> · last seen <RelativeTime :value="lastSeen" /></template>
           </p>

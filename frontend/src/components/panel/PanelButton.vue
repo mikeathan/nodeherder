@@ -51,6 +51,12 @@
     return paused.value ? `Paused · ${value}` : value;
   });
   const statusLabel = computed(() => panelStatusLabel(presentation.value, paused.value));
+  const statusTone = computed(() => {
+    if (paused.value) return 'warn';
+    if (presentation.value === 'online') return 'ok';
+    if (presentation.value === 'offline' || presentation.value === 'not-reporting' || presentation.value === 'missing') return 'warn';
+    return 'muted';
+  });
   const icon = computed(() => (sw.value && device.value ? deviceIcon(device.value) : exposeIcon(props.expose, on.value)));
 
   function toggle() {
@@ -82,7 +88,7 @@
       </span>
       <b>{{ label }}</b>
       <span class="pb-txt">{{ text }}</span>
-      <span class="pb-status" :class="{ 'is-warn': presentation !== 'online' || paused }">
+      <span class="pb-status" :class="`is-${statusTone}`">
         <span class="pb-dot" aria-hidden="true" />
         {{ statusLabel }}
       </span>
@@ -175,6 +181,9 @@
   }
   .pb-status.is-warn .pb-dot {
     background: var(--nh-warn);
+  }
+  .pb-status.is-muted .pb-dot {
+    background: var(--nh-text-muted);
   }
   .pb-ic {
     position: relative;

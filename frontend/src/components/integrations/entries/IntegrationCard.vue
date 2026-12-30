@@ -128,6 +128,9 @@
   .inv-card.tone-stale {
     background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
   }
+  .inv-card.tone-stale:hover {
+    background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface-2));
+  }
   .inv-card.tone-error {
     box-shadow: inset 3px 0 0 var(--nh-danger), var(--nh-shadow-1);
     border-color: color-mix(in srgb, var(--nh-danger) 34%, var(--nh-border));

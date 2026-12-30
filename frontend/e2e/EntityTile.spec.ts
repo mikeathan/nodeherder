@@ -114,6 +114,15 @@ test('restored device past the grace is not reporting, not live', async ({ page 
   await expect(tile).toHaveAttribute('data-tone', 'warn');
   const value = tile.locator('.nh-tile-value');
   await expect(value).toContainText(/72\s*%/);
+  const expectedTint = await tile.evaluate((element) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface))';
+    element.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  await expect(tile).toHaveCSS('background-color', expectedTint);
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   const note = tile.locator('.q-note');
   await expect(note).toHaveText('Stale · Last known reading');

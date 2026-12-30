@@ -75,10 +75,12 @@ test('unknown availability is not labelled removed', { tag: '@responsive' }, asy
   await page.getByRole('tab', { name: 'Test Area 1', exact: true }).click();
   const card = page.locator('.pb').filter({ hasText: MOCK.livingRoomLight.name }).first();
   await expect(card.locator('.pb-status')).toHaveText('Unknown');
+  await expect(card.locator('.pb-status')).toHaveClass(/is-muted/);
   await card.locator('.pb-open').click();
 
   const sheet = page.getByRole('dialog', { name: `${MOCK.livingRoomLight.name} details` });
   await expect(sheet.locator('.nh-ps-state')).toContainText('Unknown');
+  await expect(sheet.locator('.nh-ps-state')).not.toHaveClass(/is-warn/);
   await expect(sheet.locator('.nh-ps-state')).not.toContainText('Removed');
   await expect(sheet.locator('.nh-ps-hero strong')).toHaveText('No reading yet');
 });
