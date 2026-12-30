@@ -128,3 +128,31 @@ test.each([null, false, 0])('rejects non-string fields from another reference ki
     'Mixed Home references'
   );
 });
+
+
+test('card sizes are bounded to device placements in groups and at most one featured per group', () => {
+  const deviceCard = (id: string, size: string) => ({ id, kind: 'device', panel: true, size, device_id: 'lamp', expose: 'state' });
+  const groupWith = (cards: unknown[]) => ({
+    ...valid(),
+    blocks: [{ id: 'kitchen', kind: 'group', name: 'Test Area 2', cards }],
+  });
+  expect(parseHomeLayout(groupWith([deviceCard('one', 'featured'), deviceCard('two', 'tall')])).blocks[0].cards[0]).toMatchObject({
+    size: 'featured',
+  });
+
+  const cases: Record<string, unknown> = {
+    'unknown size': groupWith([deviceCard('one', 'giant')]),
+    'two featured': groupWith([deviceCard('one', 'featured'), deviceCard('two', 'featured')]),
+    'size on integration card': groupWith([
+      { id: 'one', kind: 'waste_summary', panel: true, size: 'compact', instance_id: 'i', resource_id: 'r' },
+    ]),
+    'size on standalone card': {
+      ...valid(),
+      blocks: [{ id: 'solo', kind: 'card', name: '', cards: [deviceCard('one', 'compact')] }],
+    },
+  };
+  for (const [name, raw] of Object.entries(cases)) {
+    expect(() => parseHomeLayout(raw)).toThrow();
+    expect(name).toBeTruthy();
+  }
+});

@@ -1,8 +1,10 @@
 import { computed, readonly, ref, type Ref } from 'vue';
-import type { HomeBlock, HomeCard } from '@/types/home';
+import type { HomeBlock, HomeCard, HomeCardSize } from '@/types/home';
 import type { DeviceGroupsLayout } from '@/types/groups';
 import type { HomeLayoutScope } from './useHomeLayout';
 import { confirm } from '../useConfirm';
+import { findDevice } from '@/composables/useHub';
+import { quietReadingFacts } from '@/domain/home/quietReading';
 import {
   addGroup,
   groupNameError,
@@ -15,6 +17,7 @@ import {
   addHomeGroupArea,
   findHomePlacement,
   homeAreaNameError,
+  homeCardSizeError,
   moveHomeBlock,
   moveHomeCard,
   nameHomeArea,
@@ -185,11 +188,25 @@ export function useHomeEditor(
     cardToMove.value = null;
   }
 
-  /** Move the selected card and update its panel visibility in one accepted transaction. */
-  async function saveCardMove(destination: string | null, panel: boolean) {
+  /** Move the selected card and update panel visibility and explicit size in one accepted transaction.
+   * `size` null clears auto; undefined preserves an existing size unless the destination is standalone. */
+  async function saveCardMove(destination: string | null, panel: boolean, size?: HomeCardSize | null) {
     const card = cardToMove.value;
     if (!card) return;
-    const proposal = moveHomeCard(home.layout.value, card.id, destination, panel);
+    const owner = findHomePlacement(home.layout.value.blocks, card.id)?.block;
+    const keepSize = size === undefined && destination !== null && card.kind === 'device';
+    const nextSize = keepSize ? undefined : destination === null || card.kind !== 'device' ? null : size ?? null;
+    const factsFor = (candidate: HomeCard) => {
+      if (candidate.kind !== 'device') return undefined;
+      const entity = findDevice(candidate.device_id)?.exposes[candidate.expose];
+      return entity ? quietReadingFacts(entity) : undefined;
+    };
+    const ownFacts = factsFor(card);
+    if (nextSize === 'featured' && ownFacts?.binary) return;
+    if (nextSize && owner?.id === destination && homeCardSizeError(home.layout.value, card.id, nextSize, ownFacts, factsFor)) {
+      return;
+    }
+    const proposal = moveHomeCard(home.layout.value, card.id, destination, panel, undefined, nextSize);
     if (await home.save(proposal)) closeMoveCard();
   }
 

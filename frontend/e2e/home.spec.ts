@@ -252,7 +252,7 @@ test('the wireless observation tile shares the tile styling and links from the w
   }
 });
 
-test('standalone cards align with the neighboring area tile rows', async ({ page }, info) => {
+test('standalone cards keep their section order without a separate heading', async ({ page }, info) => {
   // Density and width sweeps are intentional geometry coverage, not a soak loop.
   test.slow();
   await mixedHomeFixture(page);
@@ -282,84 +282,25 @@ test('standalone cards align with the neighboring area tile rows', async ({ page
   expect(saved.status()).toBe(200);
   await page.reload();
   await expect(page.locator('[data-card-id="bins-card"]')).toBeVisible();
-
-  for (const density of ['comfortable', 'compact', 'spacious']) {
-    await page.evaluate((value) => document.documentElement.setAttribute('data-density', value), density);
-    for (const width of [1280, 1440]) {
-      await page.setViewportSize({ width, height: 900 });
-      await settleHomeView(page);
-      // The masonry assigns row spans over successive frames, so a single sample can catch
-      // it mid-reflow; poll until the gaps match the tile gap.
-      await expect
-        .poll(
-          () => page.evaluate(() => {
-            const living = document.querySelectorAll<HTMLElement>('[data-area="Living room"] .nh-home-card');
-            const garden = document.querySelector<HTMLElement>('[data-area="Garden"] .nh-home-card')!;
-            const [first, second] = Array.from(living, card => card.getBoundingClientRect());
-            return Math.abs(garden.getBoundingClientRect().left - second.right - (second.left - first.right));
-          }),
-          { message: `area gap matches the tile gap (${density}, ${width}px)` }
-        )
-        .toBeLessThanOrEqual(1);
-      await expect
-        .poll(
-          () => page.evaluate(() => {
-            const living = document.querySelectorAll<HTMLElement>('[data-area="Living room"] .nh-home-card');
-            const summary = document.querySelector<HTMLElement>('[data-card-id="bins-card"]')!;
-            const [first, second] = Array.from(living, card => card.getBoundingClientRect());
-            const standalone = summary.getBoundingClientRect();
-            const preceding = Array.from(document.querySelectorAll<HTMLElement>('.nh-area .nh-home-card'))
-              .map((card) => card.getBoundingClientRect())
-              .filter((card) =>
-                card.bottom <= standalone.top
-                && Math.min(card.right, standalone.right) - Math.max(card.left, standalone.left) > 1
-              );
-            const verticalGap = standalone.top - Math.max(...preceding.map((card) => card.bottom));
-            return Math.abs(verticalGap - (second.left - first.right));
-          }),
-          { message: `standalone cards align with the tile rows (${density}, ${width}px)` }
-        )
-        .toBeLessThanOrEqual(2);
-    }
-  }
-  await page.setViewportSize({ width: 2000, height: 900 });
-  await settleHomeView(page);
-  await expect.poll(() => page.evaluate(() => {
-    const summary = document.querySelector<HTMLElement>('[data-card-id="bins-card"]')!.getBoundingClientRect();
-    const tile = document.querySelector<HTMLElement>('[data-area="Living room"] .nh-home-card')!.getBoundingClientRect();
-    return Math.abs(summary.top - tile.top);
-  })).toBeLessThanOrEqual(2);
+  const sections = page.locator('.nh-home .q-section');
+  await expect(sections).toHaveCount(4);
+  expect(await sections.evaluateAll((nodes) => nodes.map((node) => node.getAttribute('data-home-block')))).toEqual([
+    'living', 'garden', 'kitchen', 'bins-block',
+  ]);
+  const binsSection = page.locator('.q-section[data-home-block="bins-block"]');
+  await expect(binsSection.locator('h2')).toHaveCount(0);
+  await expect(binsSection.locator('[data-card-id="bins-card"]')).toBeVisible();
   await page.screenshot({ path: info.outputPath('aligned-home-cards.png'), fullPage: true });
+
   await page.evaluate(() => document.documentElement.setAttribute('data-density', 'compact'));
   await settleHomeView(page);
   await ui.home.editLayout(page);
   await expect(page.getByRole('button', { name: 'Rename Garden', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete Bin collections', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('aligned-home-cards-edit.png'), fullPage: true });
   await ui.home.done(page);
-  const layout = (await (await page.request.get(`${AUTOMATION_HUB_API}/home/layout`)).json()).data;
-  const reordered = [layout.blocks.at(-1), ...layout.blocks.slice(0, -1)];
-  const moved = await page.request.put(`${AUTOMATION_HUB_API}/home/layout`, {
-    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': layout.etag },
-    data: { ...layout, blocks: reordered },
-  });
-  expect(moved.status()).toBe(200);
-  await page.reload();
-  await expect(page.locator('[data-card-id="bins-card"]')).toBeVisible();
-  await expect(page.locator('[data-area="Living room"] .nh-home-card')).toHaveCount(3);
-  for (const density of ['comfortable', 'compact', 'spacious']) {
-    await page.evaluate((value) => document.documentElement.setAttribute('data-density', value), density);
-    for (const width of [1280, 1440, 1680]) {
-      await page.setViewportSize({ width, height: 900 });
-      await settleHomeView(page);
-      await expect.poll(() => page.evaluate(() => {
-        const summary = document.querySelector<HTMLElement>('[data-card-id="bins-card"]')!.getBoundingClientRect();
-        const tile = document.querySelector<HTMLElement>('[data-area="Living room"] .nh-home-card')!.getBoundingClientRect();
-        return Math.abs(summary.top - tile.top);
-      })).toBeLessThanOrEqual(2);
-    }
-  }
-  await page.screenshot({ path: info.outputPath('aligned-home-cards-first-row.png'), fullPage: true });
 });
+
 
 test('individual integration cards move naturally between areas and Home with shared panel visibility', { tag: '@responsive' }, async ({
   page,

@@ -159,3 +159,42 @@ func TestHomeObservationCardHasNoSourceReference(t *testing.T) {
 		}
 	}
 }
+
+func TestHomeCardSizeValidationAndETag(t *testing.T) {
+	base := settings.HomeFromGroups(map[string]*settings.DashboardGroup{"Kitchen": homeGroup("Kitchen")})
+	sized := base.Clone()
+	sized.Blocks[0].Cards[0].Size = settings.HomeCardSizeFeatured
+	sized.Blocks[0].Cards[1].Size = settings.HomeCardSizeTall
+	if err := sized.Validate(); err != nil {
+		t.Fatalf("valid device sizes rejected: %v", err)
+	}
+	if settings.HomeETag(sized) == settings.HomeETag(base) {
+		t.Fatal("presentation size must participate in the revision/content fence")
+	}
+	if sized.Blocks[0].Cards[0].SourceKey() != base.Blocks[0].Cards[0].SourceKey() {
+		t.Fatal("presentation size must not change source identity")
+	}
+
+	invalid := map[string]func(*settings.HomeLayout){
+		"unknown size": func(l *settings.HomeLayout) { l.Blocks[0].Cards[0].Size = "giant" },
+		"two featured": func(l *settings.HomeLayout) {
+			l.Blocks[0].Cards[0].Size = settings.HomeCardSizeFeatured
+			l.Blocks[0].Cards[1].Size = settings.HomeCardSizeFeatured
+		},
+		"size on integration card": func(l *settings.HomeLayout) {
+			l.Blocks[0].Cards = append(l.Blocks[0].Cards, settings.HomeCard{ID: "waste", Kind: "waste_service", Panel: true, Size: settings.HomeCardSizeCompact, InstanceID: "private-instance", ResourceID: "private-resource"})
+		},
+		"size on standalone card": func(l *settings.HomeLayout) {
+			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "standalone", Kind: "card", Cards: []settings.HomeCard{{ID: "only", Kind: "device", Panel: true, Size: settings.HomeCardSizeCompact, DeviceID: "device", Expose: "temperature"}}})
+		},
+	}
+	for name, mutate := range invalid {
+		t.Run(name, func(t *testing.T) {
+			proposal := base.Clone()
+			mutate(&proposal)
+			if proposal.Validate() == nil {
+				t.Fatal("invalid size layout accepted")
+			}
+		})
+	}
+}

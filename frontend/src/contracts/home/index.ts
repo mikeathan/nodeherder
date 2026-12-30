@@ -1,5 +1,5 @@
 import { parseIntegrationReference } from '@/integrations/registry';
-import type { HomeBlock, HomeCard, HomeLayout } from '@/types/home';
+import type { HomeBlock, HomeCard, HomeCardSize, HomeLayout } from '@/types/home';
 import type { DashboardGroup, DashboardGroups } from '@/types/settings.type';
 import { HOME_LAYOUT_LIMITS } from '@/domain/home/layout';
 
@@ -34,15 +34,35 @@ function rejectMixedReferences(raw: Record<string, unknown>, excluded: readonly 
   if (excluded.some((field) => raw[field] !== undefined && raw[field] !== '')) throw new Error('Mixed Home references');
 }
 
+const HOME_CARD_SIZES: readonly HomeCardSize[] = ['featured', 'tall', 'compact', 'wide'];
+
+/** Validate the optional device presentation size; empty/omitted means auto. */
+function readHomeCardSize(value: unknown): HomeCardSize | undefined {
+  if (value === undefined || value === '') return undefined;
+  if (typeof value !== 'string' || !HOME_CARD_SIZES.includes(value as HomeCardSize)) {
+    throw new Error('Invalid Home card size');
+  }
+  return value as HomeCardSize;
+}
+
 function readHomeCard(value: unknown): HomeCard {
   const raw = readRecord(value);
   const id = readReference(raw.id);
   if (typeof raw.panel !== 'boolean') throw new Error('Invalid panel visibility');
   const panel = raw.panel;
+  const size = readHomeCardSize(raw.size);
+  if (size !== undefined && raw.kind !== 'device') throw new Error('Invalid Home card size');
   switch (raw.kind) {
     case 'device':
       rejectMixedReferences(raw, ['instance_id', 'resource_id', 'service_id']);
-      return { id, panel, kind: 'device', device_id: readReference(raw.device_id), expose: readReference(raw.expose) };
+      return {
+        id,
+        panel,
+        kind: 'device',
+        ...(size ? { size } : {}),
+        device_id: readReference(raw.device_id),
+        expose: readReference(raw.expose),
+      };
     case 'presence':
       // Whole-device presence placements carry only a device reference; treating them as
       // integration references rejected a server-accepted card and broke every Home read.
@@ -88,9 +108,18 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
     membership.cardIds.add(card.id);
     cards.push(card);
   }
-  if (raw.kind === 'card' && cards.length === 1 && raw.name === '' && raw.group_id === undefined)
+  if (
+    raw.kind === 'card' &&
+    cards.length === 1 &&
+    raw.name === '' &&
+    raw.group_id === undefined &&
+    cards[0].size === undefined
+  )
     return { id, kind: 'card', name: '', cards };
   if (raw.kind !== 'group') throw new Error('Invalid Home block kind');
+  if (cards.filter((card) => card.size === 'featured').length > 1) {
+    throw new Error('Duplicate featured Home card');
+  }
   const name = readAreaName(raw.name);
   const key = name.toLowerCase();
   if (membership.areaNames.has(key)) throw new Error('Duplicate Home group name');

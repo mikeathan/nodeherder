@@ -216,3 +216,30 @@ test('standalone deletion requires confirmation and keeps source data untouched'
   expect(save.mock.calls[0][0].blocks.map((block) => block.id)).toEqual(['area', 'garden']);
   expect(accepted.value.blocks[0].cards[0]).toEqual(card);
 });
+
+test('placement dialog saves explicit size, preserves it on drag/move and clears it on standalone', async () => {
+  const { accepted, save, editor } = fixture();
+  save.mockResolvedValue(true);
+  const card = accepted.value.blocks[0].cards[0];
+  editor.openMoveCard(card);
+  await editor.saveCardMove('area', true, 'featured');
+  expect(save.mock.calls[0][0].blocks[0].cards[0].size).toBe('featured');
+  expect(editor.cardToMove.value).toBeNull();
+
+  accepted.value = save.mock.calls[0][0];
+  editor.openMoveCard(accepted.value.blocks[0].cards[0]);
+  await editor.saveCardMove('garden', true);
+  expect(save.mock.calls[1][0].blocks[1].cards[0].size).toBe('featured');
+
+  accepted.value = save.mock.calls[1][0];
+  editor.openMoveCard(accepted.value.blocks[1].cards[0]);
+  await editor.saveCardMove('garden', true, 'tall');
+  expect(save.mock.calls[2][0].blocks[1].cards[0].size).toBe('tall');
+
+  accepted.value = save.mock.calls[2][0];
+  editor.openMoveCard(accepted.value.blocks[1].cards[0]);
+  await editor.saveCardMove(null, true, 'tall');
+  const standalone = save.mock.calls[3][0].blocks.at(-1)!;
+  expect(standalone.kind).toBe('card');
+  expect(standalone.cards[0]).not.toHaveProperty('size');
+});

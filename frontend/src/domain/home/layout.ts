@@ -1,4 +1,5 @@
-import type { HomeBlock, HomeCard, HomeCardSource, HomeLayout } from '@/types/home';
+import type { HomeBlock, HomeCard, HomeCardSize, HomeCardSource, HomeLayout } from '@/types/home';
+import type { QuietReadingFacts } from './quiet';
 import { moveItem } from '../dashboard';
 import { generateConversationId } from '@/utils/unique';
 
@@ -59,13 +60,72 @@ export function findHomePlacement(
   return null;
 }
 
-/** Move one reference atomically between a group and Home; standalone visibility-only edits do not reorder. */
+/** Size choices for a device reading in a target group; `null` means auto. Options never offer a
+ * second Featured card because one group may have at most one. `allowTall`/`allowFeatured` let the
+ * dialog mirror role resolution (short numeric Tall; non-binary Featured). */
+export function homeCardSizeOptions(
+  card: HomeCard | null,
+  block: HomeBlock | null,
+  allowTall = true,
+  allowFeatured = true,
+  factsFor?: (card: HomeCard) => QuietReadingFacts | undefined
+): readonly { value: HomeCardSize | null; label: string }[] {
+  if (!card || card.kind !== 'device' || !block || block.kind !== 'group') return [];
+  // Only non-binary cards actually resolve to the Featured graph role; a stale binary `featured`
+  // from an older/imported layout must not block a numeric reading from being featured.
+  const featuredTaken = block.cards.some((item) => {
+    if (item.id === card.id || item.size !== 'featured') return false;
+    if (!factsFor) return true;
+    return factsFor(item)?.binary === false;
+  });
+  return [
+    { value: null, label: 'Auto' },
+    ...(!allowFeatured || featuredTaken ? [] : [{ value: 'featured' as const, label: 'Featured — large card' }]),
+    { value: 'compact', label: 'Compact tile' },
+    ...(allowTall ? [{ value: 'tall' as const, label: 'Tall tile' }] : []),
+    { value: 'wide', label: 'Wide strip' },
+  ];
+}
+
+/** Validate an explicit size choice for one placement. Null means auto and is always valid. */
+export function homeCardSizeError(
+  layout: HomeLayout,
+  id: string,
+  size: HomeCardSize | null,
+  facts?: QuietReadingFacts,
+  factsFor?: (card: HomeCard) => QuietReadingFacts | undefined
+): string | null {
+  if (!size) return null;
+  const placement = findHomePlacement(layout.blocks, id);
+  if (!placement) return 'This card is no longer on Home.';
+  if (placement.block.kind !== 'group' || placement.card.kind !== 'device') {
+    return 'Only device readings inside a group can change size.';
+  }
+  if (size === 'featured' && facts?.binary) return 'Binary readings cannot be featured.';
+  if (
+    size === 'featured' &&
+    placement.block.cards.some(
+      (card) =>
+        card.id !== id &&
+        card.size === 'featured' &&
+        (factsFor === undefined || factsFor(card)?.binary === false)
+    )
+  ) {
+    return 'Only one reading per group can be featured. Choose another featured reading first.';
+  }
+  return null;
+}
+
+/** Move one reference atomically between a group and Home; standalone visibility-only edits do not reorder.
+ * An explicit size updates the placement (null clears it); undefined preserves it for existing callers.
+ * Standalone and non-device placements never keep a device size. */
 export function moveHomeCard(
   layout: HomeLayout,
   id: string,
   destination: string | null,
   panel: boolean,
-  index?: number
+  index?: number,
+  size?: HomeCardSize | null
 ): HomeLayout {
   const next = cloneHome(layout);
   const placement = findHomePlacement(next.blocks, id);
@@ -75,14 +135,40 @@ export function moveHomeCard(
     destination === null ? null : next.blocks.find((block) => block.kind === 'group' && block.id === destination);
   if (destination !== null && !target) return next;
   card.panel = panel;
-  if (owner === target || (owner.kind === 'card' && destination === null)) return next;
+  if (size !== undefined) {
+    if (size) card.size = size;
+    else delete card.size;
+  }
+  // Becoming Featured clears stale/previous Featured roles in the destination group so binary or
+  // other explicit sizes can never leave two Featured cards behind (backend rejects that layout).
+  const sizeGroup = target;
+  if (size !== undefined && sizeGroup && card.kind === 'device' && card.size === 'featured') {
+    for (const other of sizeGroup.cards) {
+      if (other.id !== id && other.size === 'featured') delete other.size;
+    }
+  }
+  if (owner === target) {
+    if (card.kind !== 'device') delete card.size;
+    return next;
+  }
+  if (owner.kind === 'card' && destination === null) {
+    delete card.size;
+    return next;
+  }
   owner.cards = owner.cards.filter((item) => item.id !== id);
   next.blocks = next.blocks.filter((block) => block.kind === 'group' || block.cards.length);
   if (target) {
+    if (card.kind !== 'device') delete card.size;
+    // Dragging a featured reading into a group that already has one must not create an invalid
+    // layout; the moved card falls back to auto instead of failing the whole save.
+    else if (card.size === 'featured' && target.cards.some((item) => item.size === 'featured')) {
+      delete card.size;
+    }
     const requestedIndex = index ?? target.cards.length;
     const insertionIndex = Math.max(0, Math.min(requestedIndex, target.cards.length));
     target.cards.splice(insertionIndex, 0, card);
   } else {
+    delete card.size;
     next.blocks.push({ id: newHomeId(), kind: 'card', name: '', cards: [card] });
   }
   return next;
