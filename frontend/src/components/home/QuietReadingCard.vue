@@ -137,7 +137,7 @@
       <span v-else-if="stale" class="q-chip is-warn">Stale</span>
     </header>
 
-    <div class="q-main nh-tile-body" @click="openHistory">
+    <div class="q-row">
       <button
         v-if="switchExpose"
         type="button"
@@ -153,7 +153,9 @@
       <span v-else class="q-icon-plain" aria-hidden="true">
         <UiIcon v-if="entity" :path="exposeIcon(card.expose, isActive)" />
       </span>
-      <span class="q-value nh-tile-value"><span class="nh-tile-value-text">{{ displayValue }}</span></span>
+      <button type="button" class="q-main nh-tile-body" @click="openHistory">
+        <span class="q-value nh-tile-value"><span class="nh-tile-value-text">{{ displayValue }}</span></span>
+      </button>
     </div>
 
     <div v-if="sparkReady" class="q-chart" aria-hidden="true">
@@ -277,17 +279,30 @@
   .q-chip.is-danger { background: var(--nh-danger-soft); color: var(--nh-danger-strong); }
   .q-chip .dot { width: 0.3rem; height: 0.3rem; border-radius: 50%; background: var(--nh-danger); }
 
-  .q-main {
+  .q-row {
     display: flex;
     align-items: flex-end;
     gap: 0.35rem;
     min-width: 0;
-    line-height: 1;
     margin-top: auto;
   }
+  .q-main {
+    display: inline-flex;
+    align-items: flex-end;
+    min-width: 0;
+    padding: 0;
+    border: 0;
+    background: none;
+    color: inherit;
+    text-align: left;
+    line-height: 1;
+    cursor: pointer;
+  }
+  .q-role-tall .q-row,
+  .q-role-safety .q-row { flex-direction: column; align-items: center; gap: 0.4rem; margin-top: auto; }
   .q-role-tall .q-main,
-  .q-role-safety .q-main { flex-direction: column; align-items: center; gap: 0.4rem; margin-top: auto; }
-  .q-role-wide .q-main { margin-top: 0; }
+  .q-role-safety .q-main { align-items: center; text-align: center; }
+  .q-role-wide .q-row { margin-top: 0; }
   .q-role-wide .q-head { flex: 1; }
   .q-icon-btn,
   .q-icon-plain {
