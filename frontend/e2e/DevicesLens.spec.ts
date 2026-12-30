@@ -171,7 +171,7 @@ test('restored unknown device becomes not reporting with last-known values', { t
   await expect(card).toHaveCount(0);
 });
 
-test('starting device card shows the blue state cue', { tag: '@responsive' }, async ({ page }) => {
+test('starting device card uses the neutral state cue', { tag: '@responsive' }, async ({ page }) => {
   await page.route('**/api/hubstate', async (route) => {
     const response = await route.fetch();
     const state = await response.json();
@@ -187,7 +187,7 @@ test('starting device card shows the blue state cue', { tag: '@responsive' }, as
   const chip = card.locator('.nh-dcard-head .nh-chip');
   await expect(card).toHaveClass(/is-starting/);
   await expect(card).toHaveAttribute('data-presentation', 'starting');
-  await expect(card).toHaveAttribute('data-tone', 'info');
+  await expect(card).toHaveAttribute('data-tone', 'muted');
   await expect(card.locator('.nh-dcard-head')).toHaveAccessibleName(/^Open device page: Test Light 4.*Starting/);
   await expectHiddenStatusChip(card);
   await expect(chip).toContainText('Starting');
@@ -195,8 +195,8 @@ test('starting device card shows the blue state cue', { tag: '@responsive' }, as
   await expect(card).toContainText('Last known');
   await expect(card).not.toContainText('Updated');
   await expectFlatSurface(card);
-  await expectColorToken(icon, '--nh-info-strong');
-  await expectColorToken(chip.locator('.nh-ic'), '--nh-info-strong');
+  await expectColorToken(icon, '--nh-text-muted');
+  await expectColorToken(chip.locator('.nh-ic'), '--nh-text-muted');
   await expectContrast(icon, icon, 3, card);
   await expectContrast(chip.locator('.nh-ic'), chip, 3, card);
   await page.setViewportSize({ width: 360, height: 900 });
@@ -411,13 +411,13 @@ test('card status stays readable in dark mode', async ({ page }) => {
   const card = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
   const iconTokens = {
     'not-reporting': '--nh-warn-strong',
-    starting: '--nh-info-strong',
+    starting: '--nh-text-muted',
     unknown: '--nh-text-muted',
     offline: '--nh-danger-strong',
   } as const;
   const chipIconTokens = {
     'not-reporting': '--nh-warn-strong',
-    starting: '--nh-info-strong',
+    starting: '--nh-text-muted',
     unknown: '--nh-text-muted',
     offline: '--nh-danger-strong',
   } as const;

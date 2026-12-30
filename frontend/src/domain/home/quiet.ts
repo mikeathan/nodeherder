@@ -55,7 +55,7 @@ const FOOTPRINTS: Record<QuietCardRole, QuietRoleFootprint> = {
   compact: { columns: 6, rows: 1, chart: false },
   wide: { columns: 12, rows: 1, chart: false },
   status: { columns: 6, rows: 1, chart: false },
-  safety: { columns: 4, rows: 2, chart: false },
+  safety: { columns: 4, rows: 1, chart: false },
   integration: { columns: 12, rows: 2, chart: false },
   presence: { columns: 12, rows: 1, chart: false },
   presence_overview: { columns: 12, rows: 2, chart: false },

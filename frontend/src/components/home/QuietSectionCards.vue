@@ -42,13 +42,16 @@
     return entity ? quietReadingFacts(entity) : undefined;
   }
 
-  const safetyTrio = computed(() => !props.focus && quietSafetyCount(props.block, factsFor) >= 3);
+  const safetyTrio = computed(() => quietSafetyCount(props.block, factsFor) >= 3);
 
-  /** Focus cards keep the Home type scale on a roomier two-row panel; no card becomes a billboard. */
+  /** Focus keeps the same roles on a bounded 4-column grid: featured 2×2, tall 1×2, wide 2×1. */
   function focusFootprint(role: QuietCardRole): QuietRoleFootprint {
-    return role === 'featured'
-      ? { columns: 12, rows: 2, chart: true }
-      : { columns: 6, rows: 2, chart: false };
+    switch (role) {
+      case 'featured': return { columns: 2, rows: 2, chart: true };
+      case 'tall': return { columns: 1, rows: 2, chart: false };
+      case 'wide': return { columns: 2, rows: 1, chart: false };
+      default: return { columns: 1, rows: 1, chart: false };
+    }
   }
 
   const items = computed<QuietItem[]>(() =>
@@ -58,9 +61,11 @@
       }
       const resolved = quietCardRole(card, props.block, factsFor(card));
       // Without a safety trio, a lone safety reading uses the standard status presentation.
-      const role = !props.focus && resolved === 'safety' && !safetyTrio.value ? 'status' : resolved;
-      const footprint = props.focus ? focusFootprint(role) : quietRoleFootprint(role, safetyTrio.value);
-      // A standalone device card fills its single-track block, matching the edit surface.
+      const role = resolved === 'safety' && !safetyTrio.value ? 'status' : resolved;
+      const footprint = props.focus
+        ? focusFootprint(role)
+        : quietRoleFootprint(role, safetyTrio.value);
+      // A standalone device card fills its single-track Home block, matching the edit surface.
       return {
         card,
         deviceCard: card as DeviceHomeCard,
@@ -78,8 +83,7 @@
         v-if="item.deviceCard && item.footprint"
         :card="item.deviceCard"
         :role="item.role"
-        :footprint="item.footprint"
-        :focus="focus" />
+        :footprint="item.footprint" />
       <div v-else class="q-other">
         <HomeCardItem :card="item.card" :sources="sources" :source-error="sourceError" :editing="false" />
       </div>
@@ -96,8 +100,8 @@
     min-width: 0;
   }
   .q-grid.is-focus {
-    grid-auto-rows: minmax(96px, auto);
-    gap: 10px;
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    grid-auto-rows: minmax(72px, auto);
   }
   .q-other {
     grid-column: 1 / -1;
@@ -105,21 +109,29 @@
     min-width: 0;
     align-self: stretch;
   }
+  .q-grid.is-focus .q-other {
+    grid-column: span 2;
+  }
   @media (max-width: 560px) {
     .q-grid { grid-auto-rows: minmax(66px, auto); }
-    .q-grid > :deep(.q-card) {
+    .q-grid:not(.is-focus) > :deep(.q-card) {
       grid-column: span 12 !important;
       grid-row: span 1 !important;
     }
-    .q-grid > :deep(.q-card.q-role-featured),
-    .q-grid > :deep(.q-card.q-role-tall),
-    .q-grid > :deep(.q-card.q-role-safety) {
+    .q-grid:not(.is-focus) > :deep(.q-card.q-role-featured),
+    .q-grid:not(.is-focus) > :deep(.q-card.q-role-tall) {
       grid-row: span 2 !important;
     }
+    .q-grid.is-focus { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .q-grid.is-focus > :deep(.q-card) { grid-column: span 1 !important; }
+    .q-grid.is-focus > :deep(.q-card.q-role-featured),
+    .q-grid.is-focus > :deep(.q-card.q-role-wide) { grid-column: span 2 !important; }
+    .q-grid.is-focus > :deep(.q-card.q-role-featured),
+    .q-grid.is-focus > :deep(.q-card.q-role-tall) { grid-row: span 2 !important; }
+    .q-grid.is-focus > .q-other { grid-column: span 2; }
   }
 
   @media (pointer: coarse) {
     .q-grid { grid-auto-rows: minmax(84px, auto); }
-    .q-grid.is-focus { grid-auto-rows: minmax(104px, auto); }
   }
 </style>

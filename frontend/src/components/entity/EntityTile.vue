@@ -298,7 +298,7 @@
     color: var(--nh-warn-strong);
   }
   .nh-tile-meta.is-starting {
-    color: var(--nh-info-strong);
+    color: var(--nh-text-muted);
   }
   .nh-tile-age-icon {
     inline-size: 0.85rem;
@@ -317,21 +317,12 @@
     text-overflow: ellipsis;
     white-space: nowrap;
   }
-  .nh-tile.is-freshness-quiet {
-    box-shadow: inset 3px 0 0 var(--nh-warn);
-    border-color: color-mix(in srgb, var(--nh-warn) 30%, transparent);
+  .nh-tile.is-not-reporting {
+    background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
   }
+  .nh-tile.is-freshness-quiet,
   .nh-tile.is-freshness-stale {
-    box-shadow: inset 3px 0 0 var(--nh-danger);
-    border-color: color-mix(in srgb, var(--nh-danger) 30%, transparent);
-  }
-  .nh-tile.is-not-reporting .nh-tile-ic {
-    color: var(--nh-warn-strong);
-    background: var(--nh-warn-soft);
-  }
-  .nh-tile.is-starting .nh-tile-ic {
-    color: var(--nh-info-strong);
-    background: var(--nh-info-soft);
+    background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
   }
   .nh-tile.is-unknown .nh-tile-ic {
     color: var(--nh-text-muted);

@@ -13,9 +13,6 @@
   import UiIcon from '@/components/ui/UiIcon.vue';
   import QuietSectionCards from './QuietSectionCards.vue';
   import { useQuietSectionStatus } from '@/composables/home/useQuietSectionStatus';
-  import { useDeviceGroups } from '@/composables/useDeviceGroups';
-  import { useHub } from '@/composables/useHub';
-  import { quietFocusBlock } from '@/domain/home/focus';
 
   const props = defineProps<{
     block: HomeBlock;
@@ -31,12 +28,8 @@
     name: RouteName.Panel,
     query: { returnTo: route.fullPath, focus: props.block.id },
   }));
-  const { layout: groupsLayout } = useDeviceGroups();
-  const { devices } = useHub();
-  /** Curated placements plus every measurement sensor of devices assigned to the group. */
-  const focusedBlock = computed(() => quietFocusBlock(props.block, groupsLayout.value, devices.value));
-  const countLabel = computed(() => `${focusedBlock.value.cards.length} ${focusedBlock.value.cards.length === 1 ? 'reading' : 'readings'}`);
-  const status = useQuietSectionStatus(computed(() => [focusedBlock.value]));
+  const countLabel = computed(() => `${props.block.cards.length} ${props.block.cards.length === 1 ? 'reading' : 'readings'}`);
+  const status = useQuietSectionStatus(computed(() => [props.block]));
   const badge = computed(() => status.value[0]?.badge ?? null);
 </script>
 
@@ -77,17 +70,17 @@
             <span class="q-badge-dot" aria-hidden="true"></span>{{ badge.label }}
           </span>
         </div>
-        <p>{{ countLabel }} · only this group is shown</p>
+        <p>{{ countLabel }} · only cards placed on Home</p>
       </div>
       <div class="q-focus-actions">
         <UiButton size="sm" icon="edit" @click="$emit('edit', block)">Edit group</UiButton>
       </div>
     </div>
 
-    <p v-if="!focusedBlock.cards.length" class="q-focus-empty">
+    <p v-if="!block.cards.length" class="q-focus-empty">
       No readings are placed in this group yet. Choose <b>Edit group</b> to add some.
     </p>
-    <QuietSectionCards v-else :block="focusedBlock" :sources="sources" :source-error="sourceError" focus />
+    <QuietSectionCards v-else :block="block" :sources="sources" :source-error="sourceError" focus />
   </div>
 </template>
 
@@ -96,6 +89,8 @@
     display: flex;
     flex-direction: column;
     gap: 0.85rem;
+    width: 100%;
+    max-width: 65rem;
     min-width: 0;
   }
   .q-focus-top {

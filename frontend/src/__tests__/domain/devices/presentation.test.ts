@@ -40,6 +40,7 @@ describe('device presentation status', () => {
   test('labels, tones and last-known semantics are explicit', () => {
     expect(PRESENTATION_LABEL['not-reporting']).toBe('Not reporting');
     expect(PRESENTATION_TONE['not-reporting']).toBe('warn');
+    expect(PRESENTATION_TONE.starting).toBe('muted');
     expect(isLastKnownStatus('not-reporting')).toBe(true);
     expect(isLastKnownStatus('starting')).toBe(true);
     expect(isLastKnownStatus('offline')).toBe(true);

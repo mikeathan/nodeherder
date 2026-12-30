@@ -81,13 +81,13 @@ Independent verification: Playwright focus flow and domain tests.
 - AC-10: Every section heading exposes a labelled Focus action; activating it navigates to the
   focus view for that group (URL keeps the group), which renders only that group's readings, a
   back link to all rooms, and a switcher for the other groups.
-- AC-11: Group Focus uses the approved 12-column focus grid on desktop (featured reading spans
-  full width, every other device reading spans 6 columns × 2 rows) with the same Figtree/type
-  scale as Home (no values above the Home featured scale); cards collapse to one column on narrow
-  screens.
-- AC-12: Focus lists every reading in the group's section (and any group-bound sensors admitted by
-  the spec's group membership rule); Home's curated ordering is preserved. Unknown/unavailable
-  sources remain visible with their warning.
+- AC-11: Group Focus renders the focused group on a bounded 4-column grid (max ~65rem): featured
+  spans 2×2, tall 1×2, wide 2×1, and compact/status/safety 1×1; compact cards use the same
+  ~72px row and type scale as Home, not enlarged two-row billboards. On narrow screens the grid
+  collapses to two columns with featured/wide spanning both.
+- AC-12: Focus lists only the cards placed on Home for that group in their curated order; it does
+  not append device-group-only or unplaced sensors. Canonical Device Group membership remains owned
+  by the Device Groups dialog.
 - AC-13: `Panel mode` from focus keeps the focused group; returning to Home restores sections.
 
 ### US-04 — Read-only layout parity and calm card colours (priority P1; follow-up 2026-12-30)
@@ -101,8 +101,10 @@ Independent verification: Playwright Home geometry/order checks in view and edit
   grid rows.
 - AC-15: Card surfaces are neutral `--nh-surface` in both view and edit modes. Sensor-kind hues
   (`--nh-kind-*`) appear only as quiet icon glyphs and chart strokes; normal numeric/binary
-  readings never wash the whole card. Status colour is semantic and carried by text/chip/border;
-  only critical danger keeps a faint surface wash.
+  readings never wash the whole card. Stale/open readings use a very soft 4% amber wash and a
+  footer note (no amber outline or pill); starting/unavailable stay neutral; active alarms keep a
+  red border/chip and faint danger wash. Card status treatment follows the same rules on Home edit
+  tiles, All devices cards and integration inventory cards; the safety trio is compact 1-row.
 - AC-16: The same reading has the same surface treatment in Rooms and Edit layout, in light and
   dark modes across the standard themes.
 
@@ -112,7 +114,8 @@ Independent verification: Playwright Home geometry/order checks in view and edit
   layout DTO; default auto is computed, never written implicitly.
 - **Resolved:** size changes are made in the existing move/placement dialog instead of a new
   dialog, to keep one accepted transaction and avoid extra edit chrome.
-- **Resolved:** Focus appends every measurement expose of devices assigned to `group_id || block.id`
-  in the canonical device-groups layout after the curated Home placements, deduplicated by source.
+- **Resolved (superseded 2026-12-30):** Group Focus no longer appends every measurement expose of
+  devices assigned to `group_id || block.id`; it shows only the cards placed on Home for that group.
+  Canonical Device Group membership remains owned by the Device Groups dialog.
 - **Resolved:** featured/focus numeric cards request one bounded 24h history series through the
   existing shared queue and degrade to value-only when history is missing or fails.
