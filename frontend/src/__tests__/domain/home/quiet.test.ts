@@ -1,5 +1,6 @@
 import type { HomeBlock, HomeCard } from '@/types/home';
 import {
+  quietBlockClasses,
   quietCardRole,
   quietRoleFootprint,
   quietSafetyCount,
@@ -88,6 +89,32 @@ test('non-device placements resolve to their dedicated card roles and footprints
   expect(quietRoleFootprint('integration')).toEqual({ columns: 12, rows: 2, chart: false });
   expect(quietRoleFootprint('featured')).toEqual({ columns: 6, rows: 2, chart: true });
   expect(quietRoleFootprint('tall')).toEqual({ columns: 3, rows: 2, chart: false });
+});
+
+test('shared block classes keep spans identical between view and edit', () => {
+  const light = device('light', 'state');
+  const overview: HomeCard = { id: 'overview', kind: 'presence_overview', panel: true };
+  const bins: HomeCard = { id: 'bins', kind: 'waste_summary', instance_id: 'i', resource_id: 'r', panel: true };
+  expect(quietBlockClasses({ kind: 'group', cards: [light] })).toEqual({
+    'is-area': true,
+    'is-overview': false,
+    'is-integration': false,
+  });
+  expect(quietBlockClasses({ kind: 'card', cards: [overview] })).toEqual({
+    'is-area': false,
+    'is-overview': true,
+    'is-integration': false,
+  });
+  expect(quietBlockClasses({ kind: 'card', cards: [bins] })).toEqual({
+    'is-area': false,
+    'is-overview': false,
+    'is-integration': true,
+  });
+  expect(quietBlockClasses({ kind: 'card', cards: [light] })).toEqual({
+    'is-area': false,
+    'is-overview': false,
+    'is-integration': false,
+  });
 });
 
 test('section badge prioritises safety alerts, device state, open and stale readings', () => {

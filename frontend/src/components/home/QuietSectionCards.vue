@@ -59,11 +59,13 @@
       const resolved = quietCardRole(card, props.block, factsFor(card));
       // Without a safety trio, a lone safety reading uses the standard status presentation.
       const role = !props.focus && resolved === 'safety' && !safetyTrio.value ? 'status' : resolved;
+      const footprint = props.focus ? focusFootprint(role) : quietRoleFootprint(role, safetyTrio.value);
+      // A standalone device card fills its single-track block, matching the edit surface.
       return {
         card,
         deviceCard: card as DeviceHomeCard,
         role,
-        footprint: props.focus ? focusFootprint(role) : quietRoleFootprint(role, safetyTrio.value),
+        footprint: !props.focus && props.block.kind !== 'group' ? { ...footprint, columns: 12 } : footprint,
       };
     })
   );
@@ -78,7 +80,7 @@
         :role="item.role"
         :footprint="item.footprint"
         :focus="focus" />
-      <div v-else class="q-other" :class="{ 'is-focus': focus }">
+      <div v-else class="q-other">
         <HomeCardItem :card="item.card" :sources="sources" :source-error="sourceError" :editing="false" />
       </div>
     </template>
@@ -89,23 +91,22 @@
   .q-grid {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-auto-rows: 72px;
+    grid-auto-rows: minmax(72px, auto);
     gap: 8px;
     min-width: 0;
   }
   .q-grid.is-focus {
-    grid-auto-rows: 96px;
+    grid-auto-rows: minmax(96px, auto);
     gap: 10px;
   }
   .q-other {
     grid-column: 1 / -1;
-    grid-row: span 4;
+    grid-row: auto;
     min-width: 0;
-    align-self: start;
+    align-self: stretch;
   }
-  .q-other.is-focus { grid-row: span 3; }
   @media (max-width: 560px) {
-    .q-grid { grid-auto-rows: 66px; }
+    .q-grid { grid-auto-rows: minmax(66px, auto); }
     .q-grid > :deep(.q-card) {
       grid-column: span 12 !important;
       grid-row: span 1 !important;
@@ -118,7 +119,7 @@
   }
 
   @media (pointer: coarse) {
-    .q-grid { grid-auto-rows: 84px; }
-    .q-grid.is-focus { grid-auto-rows: 104px; }
+    .q-grid { grid-auto-rows: minmax(84px, auto); }
+    .q-grid.is-focus { grid-auto-rows: minmax(104px, auto); }
   }
 </style>

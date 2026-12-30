@@ -336,15 +336,12 @@
   .nh-tile.is-unknown .nh-tile-ic {
     color: var(--nh-text-muted);
   }
-  .nh-tile.is-on {
-    background: color-mix(in srgb, var(--nh-kc, var(--nh-accent)) 9%, var(--nh-surface));
-  }
   .nh-tile.is-on .nh-tile-ic {
-    background: color-mix(in srgb, var(--nh-kc, var(--nh-accent)) 22%, transparent);
+    background: color-mix(in srgb, var(--nh-kc, var(--nh-accent)) 10%, var(--nh-surface-2));
   }
   .nh-tile.is-alert {
     border-color: var(--nh-danger);
-    background: var(--nh-danger-soft);
+    background: color-mix(in srgb, var(--nh-danger) 8%, var(--nh-surface));
   }
   .nh-tile.is-alert .nh-tile-ic {
     background: var(--nh-danger);

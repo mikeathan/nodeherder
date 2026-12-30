@@ -233,25 +233,21 @@
   }
   [data-mode='dark'] .q-card { border-color: var(--nh-border); }
   .q-card.is-tone-warn {
-    border-color: color-mix(in srgb, var(--nh-warn) 36%, var(--nh-border));
-    background: color-mix(in srgb, var(--nh-warn) 7%, var(--nh-surface));
+    border-color: color-mix(in srgb, var(--nh-warn) 34%, var(--nh-border));
   }
   .q-card.is-tone-danger {
     border-color: color-mix(in srgb, var(--nh-danger) 52%, var(--nh-border));
-    background: color-mix(in srgb, var(--nh-danger) 11%, var(--nh-surface));
+    background: color-mix(in srgb, var(--nh-danger) 6%, var(--nh-surface));
   }
   .q-card.is-tone-muted { color: var(--nh-text-muted); }
   .q-card.q-role-featured {
     padding: 0.8rem 0.9rem 0.7rem;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--kind) 8%, var(--nh-surface)) 0%, var(--nh-surface) 72%);
   }
-  [data-mode='dark'] .q-card.q-role-featured { border-color: color-mix(in srgb, var(--kind) 24%, var(--nh-border)); }
   .q-card.q-role-tall,
   .q-card.q-role-safety {
     align-items: center;
     text-align: center;
     padding: 0.75rem 0.4rem 0.65rem;
-    background: linear-gradient(180deg, color-mix(in srgb, var(--kind) 7%, var(--nh-surface)) 0%, var(--nh-surface) 74%);
   }
   .q-card.q-role-wide { flex-direction: row; align-items: center; gap: 0.75rem; }
 
@@ -339,11 +335,11 @@
     flex: none;
     border: 0;
     padding: 0;
-    background: color-mix(in srgb, var(--kind) 16%, transparent);
+    background: var(--nh-surface-2);
     color: color-mix(in srgb, var(--kind) 80%, var(--nh-text));
   }
   .q-icon-btn { cursor: pointer; }
-  .q-icon-btn.is-on { background: color-mix(in srgb, var(--kind) 26%, transparent); }
+  .q-icon-btn.is-on { background: color-mix(in srgb, var(--kind) 10%, var(--nh-surface-2)); }
   .q-role-tall .q-icon-btn,
   .q-role-tall .q-icon-plain,
   .q-role-safety .q-icon-btn,

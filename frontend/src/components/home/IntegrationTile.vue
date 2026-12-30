@@ -83,24 +83,11 @@
     min-width: 0;
     min-height: var(--nh-tile-h);
     inline-size: 100%;
-    max-inline-size: 32rem;
     padding: 0.7rem 0.75rem;
     border: var(--nh-border-w) solid var(--nh-border);
     border-radius: var(--nh-radius-l);
     background: var(--nh-surface);
     box-shadow: var(--nh-shadow-1);
-  }
-  .nh-integration-tile:not(.is-panel)[data-source-kind='waste_summary'] {
-    max-inline-size: 28rem;
-  }
-  .nh-integration-tile:not(.is-panel)[data-source-kind='waste_service'] {
-    max-inline-size: 20rem;
-  }
-  .nh-integration-tile:not(.is-panel)[data-source-kind='air_quality'] {
-    max-inline-size: 23rem;
-  }
-  .nh-integration-tile:not(.is-panel)[data-source-kind='fuel_prices'] {
-    max-inline-size: 27rem;
   }
   .nh-integration-body {
     display: flex;

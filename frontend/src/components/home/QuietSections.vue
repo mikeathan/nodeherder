@@ -1,16 +1,18 @@
 <script setup lang="ts">
   /*
-   * Read-only Rooms view: one open section per Home group on a responsive masonry of columns.
-   * No enclosing room panel; the heading and card grid are the section. Editing stays in the
-   * existing Home editor surface until its drag/drop flow is migrated.
+   * Read-only Rooms view: one open section per Home group on the shared measured block grid.
+   * Same DOM order, column rule and row spans as Edit layout so switching modes never moves a
+   * block. No enclosing room panel; the heading and card grid are the section.
    */
   import { computed } from 'vue';
   import { homeCardTitle } from '@/domain/home/cards';
+  import { quietBlockClasses } from '@/domain/home/quiet';
   import type { HomeBlock } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import QuietSectionCards from './QuietSectionCards.vue';
   import { useQuietSectionStatus } from '@/composables/home/useQuietSectionStatus';
+  import { useHomeGrid } from '@/composables/home/useHomeGrid';
 
   const props = defineProps<{
     blocks: readonly HomeBlock[];
@@ -19,51 +21,61 @@
   }>();
   defineEmits<{ focus: [blockId: string] }>();
   const sections = useQuietSectionStatus(computed(() => props.blocks));
+  const gridChanges = computed(() =>
+    props.blocks.map((block) => `${block.id}:${block.cards.map((card) => card.id).join(',')}`).join('|')
+  );
+  const gridRoot = useHomeGrid(gridChanges);
 </script>
 
 <template>
-  <div class="q-board">
-    <section
-      v-for="{ block, badge } in sections"
-      :key="block.id"
-      class="q-section nh-area nh-home-block"
-      :data-area="block.name"
-      :data-home-block="block.id"
-      :aria-labelledby="block.name ? `quiet-${block.id}` : undefined"
-      :aria-label="block.name ? undefined : homeCardTitle(block.cards[0], sources)">
-      <header class="q-section-head nh-area-head">
-        <span class="q-section-mark" aria-hidden="true"><UiIcon name="home" /></span>
-        <h2 v-if="block.name" :id="`quiet-${block.id}`">{{ block.name }}</h2>
-        <span v-else class="q-standalone-title">{{ homeCardTitle(block.cards[0], sources) }}</span>
-        <span class="q-count">{{ block.cards.length }} {{ block.cards.length === 1 ? 'reading' : 'readings' }}</span>
-        <span class="q-section-right">
-          <span v-if="badge" class="q-badge" :class="`is-${badge.tone}`">
-            <span class="q-badge-dot" aria-hidden="true"></span>{{ badge.label }}
-          </span>
-          <button
-            type="button"
-            class="q-focus-btn"
-            :aria-label="`Focus ${block.name}`"
-            :title="`Focus ${block.name}`"
-            @click="$emit('focus', block.id)">
-            <UiIcon name="centre" />
-          </button>
-        </span>
-      </header>
-      <p v-if="!block.cards.length" class="q-empty">No readings yet. Use Edit layout to add some.</p>
-      <QuietSectionCards v-else :block="block" :sources="sources" :source-error="sourceError" />
-    </section>
+  <div ref="gridRoot" class="q-board-root">
+    <div class="nh-areas q-board">
+      <div
+        v-for="{ block, badge } in sections"
+        :key="block.id"
+        class="nh-home-block"
+        :class="quietBlockClasses(block)"
+        :data-home-block="block.id">
+        <div class="nh-home-block-content">
+          <section
+            class="q-section nh-area"
+            :data-area="block.name"
+            :data-home-block="block.id"
+            :aria-labelledby="block.name ? `quiet-${block.id}` : undefined"
+            :aria-label="block.name ? undefined : homeCardTitle(block.cards[0], sources)">
+            <header class="q-section-head nh-area-head">
+              <span class="q-section-mark" aria-hidden="true"><UiIcon name="home" /></span>
+              <h2 v-if="block.name" :id="`quiet-${block.id}`">{{ block.name }}</h2>
+              <span v-else class="q-standalone-title">{{ homeCardTitle(block.cards[0], sources) }}</span>
+              <span class="q-count">{{ block.cards.length }} {{ block.cards.length === 1 ? 'reading' : 'readings' }}</span>
+              <span class="q-section-right">
+                <span v-if="badge" class="q-badge" :class="`is-${badge.tone}`">
+                  <span class="q-badge-dot" aria-hidden="true"></span>{{ badge.label }}
+                </span>
+                <button
+                  type="button"
+                  class="q-focus-btn"
+                  :aria-label="`Focus ${block.name || homeCardTitle(block.cards[0], sources)}`"
+                  :title="`Focus ${block.name || homeCardTitle(block.cards[0], sources)}`"
+                  @click="$emit('focus', block.id)">
+                  <UiIcon name="centre" />
+                </button>
+              </span>
+            </header>
+            <p v-if="!block.cards.length" class="q-empty">No readings yet. Use Edit layout to add some.</p>
+            <QuietSectionCards v-else :block="block" :sources="sources" :source-error="sourceError" />
+          </section>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
 <style scoped>
   .q-board {
-    columns: 3 330px;
-    column-gap: 20px;
+    min-width: 0;
   }
   .q-section {
-    break-inside: avoid;
-    margin: 0 0 1.65rem;
     min-width: 0;
   }
   .q-section-head {

@@ -7,6 +7,7 @@
   import { store } from '@/store';
   import { useHomeLayout } from '@/composables/home/useHomeLayout';
   import { useHomeEditor } from '@/composables/home/useHomeEditor';
+  import { quietBlockClasses } from '@/domain/home/quiet';
   import { useHomeLayoutFiles } from '@/composables/home/useHomeLayoutFiles';
   import { useHomeGrid } from '@/composables/home/useHomeGrid';
   import { useDeviceGroups } from '@/composables/useDeviceGroups';
@@ -84,20 +85,8 @@
   const tileCount = computed(() => blocks.value.reduce((total, block) => total + block.cards.length, 0));
   const areaCount = computed(() => blocks.value.filter((block) => block.kind === 'group').length);
 
-  /** Read-only sections in accepted block order; a standalone placement stays in place as its own
-   * single-card section named after the card, instead of being moved into an appended virtual group. */
-  const quietBlocks = computed<HomeBlock[]>(() =>
-    blocks.value.map((block) =>
-      block.kind === 'group'
-        ? block
-        : {
-            id: block.id,
-            kind: 'group',
-            name: '',
-            cards: block.cards,
-          }
-    )
-  );
+  /** Read-only sections keep accepted block order and kinds so view and edit share the same grid. */
+  const quietBlocks = computed<HomeBlock[]>(() => blocks.value);
   const focusId = computed(() => (typeof route.query.focus === 'string' ? route.query.focus : ''));
   /** Focus is a read-only panel for one group; entering edit mode returns to the all-rooms view. */
   const focusBlock = computed<HomeBlock | null>(() =>
@@ -293,7 +282,7 @@
           <template #item="{ element, index }">
             <div
               class="nh-home-block"
-              :class="{ 'is-area': element.kind === 'group', 'is-overview': element.kind === 'card' && element.cards[0]?.kind === 'presence_overview', 'is-integration': element.kind === 'card' && !['device', 'presence', 'presence_overview'].includes(element.cards[0]?.kind ?? '') }"
+              :class="quietBlockClasses(element)"
               :data-home-block="element.id">
               <div class="nh-home-block-content">
                 <QuietEditSection
@@ -428,27 +417,6 @@
     --nh-home-heading-height: 2rem;
     --nh-home-heading-gap: 0.6rem;
   }
-  .nh-areas {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(100%, 11rem), 1fr));
-    grid-auto-rows: 2px;
-    gap: 0 var(--nh-gap);
-    align-items: start;
-  }
-  .nh-home-block {
-    min-width: 0;
-    align-self: start;
-    grid-row: auto / span 6;
-  }
-  .nh-home-block.is-overview {
-    grid-column: span 2;
-  }
-  @media (max-width: 640px) {
-    .nh-home-block.is-overview { grid-column: 1 / -1; }
-  }
-  .nh-home-block-content {
-    padding-bottom: var(--nh-gap);
-  }
   .nh-home :deep(.nh-home-edit-surface) {
     min-width: 0;
     border-radius: var(--nh-radius-l);
@@ -459,28 +427,13 @@
     outline-offset: 0.1rem;
     background: color-mix(in srgb, var(--nh-surface) 40%, transparent);
   }
-  .nh-home-block.is-area,
-  .nh-home-block.is-integration {
-    grid-column: span 2;
-  }
   .nh-home-hint {
     margin-bottom: calc(var(--nh-space) * 1.2);
   }
   .nh-home-add-card {
     margin-top: 1.5rem;
   }
-  .nh-areas :deep(.nh-home-block.is-ghost) {
-    opacity: 0.55;
-    outline: 2px dashed var(--nh-accent);
-    outline-offset: -2px;
-    border-radius: var(--nh-radius-l);
-  }
   .nh-alert {
     margin-bottom: 1rem;
-  }
-  @container (max-width: 340px) {
-    .nh-areas {
-      grid-template-columns: repeat(2, minmax(0, 1fr));
-    }
   }
 </style>

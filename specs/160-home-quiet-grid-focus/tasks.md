@@ -282,6 +282,31 @@ Remaining known items (not regressions introduced here):
   0 errors (113 pre-existing warnings); backend settings tests/build/vet pass.
 - Residual: physical tablet soak remains unrun.
 
+## Follow-up — read-only layout parity and calm card colours (2026-12-30)
+
+- [x] T030 Spec/plan follow-up AC-14–AC-16 recorded before implementation.
+- [x] T031 Share the block grid between QuietSections and edit; preserve standalone block kinds.
+- [x] T032 Fix QuietSectionCards auto rows/natural-height non-device cards; remove IntegrationTile
+      non-panel width caps.
+- [x] T033 Neutralise card surfaces in QuietReadingCard and EntityTile; keep kind hue on icons and
+      chart strokes and semantic warn/danger chips/borders.
+- [x] T034 Add view/edit alignment and neutral-surface browser assertions; run Jest/lint/build/e2e.
+
+Verification evidence (follow-up):
+- `npm run build` pass; `npm run lint` 0 errors (113 pre-existing warnings);
+  `npm run type-check:e2e` pass.
+- Affected Jest (domain/home, contracts/home, useHomeEditor, useHomeGrid): 12 suites / 76 tests
+  pass. Not run: full `npm test`; unrelated existing `useHomeLayoutFiles.test.ts` fails under
+  local Node 18 with `ReferenceError: File is not defined`.
+- `npm run build:e2e` pass; desktop `e2e/home.spec.ts` + `e2e/EntityTile.spec.ts` 26/26 pass
+  (including new AC-14/AC-15/AC-16 test covering standalone device cards, integration fill, and
+  Fleece dark/light + Graphite dark + Ember dark surfaces; existing responsive/theme geometry
+  sweep 390–1680 also passes); mobile `e2e/home.spec.ts` 5/5; desktop
+  `e2e/DeviceGroupsDialog.spec.ts` 9/9.
+- Review fixes: standalone device cards now fill their single-track block in view; shared
+  `quietBlockClasses` domain helper replaces duplicated view/edit class logic with unit coverage;
+  removed dead `.q-other.is-focus` class binding.
+
 ## CI follow-up (2026-12-30)
 
 - Kept QuietReadingCard's `.nh-tile-body` history button and `.nh-tile-label` text span so
