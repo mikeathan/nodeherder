@@ -376,11 +376,9 @@ func (l *motionLoop) tick(now time.Time) {
 		l.comparedAt = now
 		signals.Compare(l.detector.Events(), now)
 	}
-	if !native || session.needsFrames() || now.Sub(l.check.at) >= deliveryCheckInterval {
-		l.openStream(now)
-	} else {
-		l.closeStream()
-	}
+	// Local motion always runs. Camera signals still start and extend events
+	// through the session trigger; the two sources cover each other's misses.
+	l.openStream(now)
 	if l.frames != nil && now.Sub(l.lastFrameAt) > max(motionFrameTimeout, 3*l.interval()) {
 		message := l.detector.live.status(l.cfg.MotionStreamPath).Error
 		if message == "" {
@@ -473,17 +471,17 @@ func (s *motionSampler) sample(frame []byte, now time.Time) error {
 		s.detector.view.SceneChanged(now)
 	}
 	s.detector.recordSample(diff.Score, now)
-	native := s.detector.signals.FindsMotion(now)
 	interval := time.Duration(s.cfg.MotionIntervalMs) * time.Millisecond
-	if interval <= maxGatingInterval && !native {
-		stirring := diff.Stirring || diff.SceneChange || s.session.trigger(now).active
+	moving := !s.detector.view.IsMoving(now) && diff.triggers(s.cfg.MotionThreshold, s.cfg.MotionMinBlobCells)
+	if interval <= maxGatingInterval {
+		stirring := moving || diff.Stirring || diff.SceneChange || s.session.trigger(now).active
 		s.detector.activity.Observe(now, stirring, 3*interval+time.Second)
 	}
 	return s.session.observe(eventFrame{
 		jpeg:   frame,
 		width:  width,
 		height: height,
-		moving: !native && !s.detector.view.IsMoving(now) && diff.triggers(s.cfg.MotionThreshold, s.cfg.MotionMinBlobCells),
+		moving: moving,
 		score:  diff.Score,
 		box:    diff.Box,
 	}, now)

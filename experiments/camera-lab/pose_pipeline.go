@@ -39,10 +39,10 @@ const (
 	// poseStillAfter is how long landmarks must hold still before slowing down.
 	poseStillAfter = 3 * time.Second
 	// poseMoveDistance is the normalized landmark travel that counts as movement.
-	poseMoveDistance = 0.02
+	poseMoveDistance = 0.015
 	// Empty-scene rechecks: slow while motion detection vouches for the room.
 	poseEmptyInterval      = time.Second
-	poseEmptyQuietInterval = 5 * time.Second
+	poseEmptyQuietInterval = 2 * time.Second
 	sceneQuietAfter        = 5 * time.Second
 	// A damaged frame fails alone; only a lasting failure concerns subscribers.
 	poseRetryInterval = 100 * time.Millisecond
@@ -222,7 +222,6 @@ func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) 
 	defer timer.Stop()
 	pace := &posePace{}
 	interval := time.Duration(0)
-	sampledAt := time.Time{}
 	lastFrameAt := time.Now()
 	var failingSince time.Time
 	stats := &poseStats{}
@@ -237,11 +236,16 @@ func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) 
 			lastFrameAt = time.Now()
 			continue
 		case <-wake:
-			// Motion ends a slow recheck early; faster pacing is left alone.
-			if interval > poseEmptyInterval {
-				interval = poseEmptyInterval
+			// Motion ends a slow recheck at once and restores the active pace.
+			active := time.Second
+			if demand := g.demand(); demand.ActiveFPS > 0 {
+				active = time.Duration(float64(time.Second) / demand.ActiveFPS)
+			}
+			if interval > active {
+				interval = active
+				latest = nil // do not spend the wake look on a frame from before the motion
 				g.live.setInterval(path, frames, poseFrameInterval(interval), time.Now())
-				timer.Reset(max(0, time.Until(sampledAt.Add(interval))))
+				timer.Reset(0)
 			}
 			continue
 		case <-timer.C:
@@ -293,7 +297,6 @@ func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) 
 			log.Printf("pose: health %s", stats)
 			*stats = poseStats{}
 		}
-		sampledAt = now
 		g.live.setInterval(path, frames, poseFrameInterval(interval), now)
 		// Measure from the sample start so inference time does not lower the rate.
 		timer.Reset(max(0, time.Until(now.Add(interval))))

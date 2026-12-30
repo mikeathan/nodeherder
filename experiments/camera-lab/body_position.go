@@ -202,6 +202,8 @@ type positionTracker struct {
 	// How the current position looks, to notice a change without legs.
 	shoulderY float64
 	torso     float64
+	// refs learns sitting/standing shapes from frames where legs are visible.
+	refs *positionReferences
 }
 
 func smoothing(elapsed, settle time.Duration) float64 {
@@ -221,8 +223,18 @@ func (p *positionTracker) update(shape bodyShape, saved *postureBaseline, width,
 	// Visible legs count most: a posture saved under the wrong name must not
 	// overrule them.
 	seen := shape.position()
-	if seen == positionUnclear {
+	if seen == positionSitting || seen == positionStanding {
+		p.refs.learn(seen, shape)
+	} else if seen == positionUnclear {
 		seen = saved.lookalike(shape, width, height)
+		if seen == positionUnclear && !shape.HasThighs {
+			seen = p.refs.lookalike(shape)
+		}
+		if seen == positionUnclear && !shape.HasThighs && p.current == positionUnclear && p.refs != nil {
+			// First look with hidden legs: upper-body proportions still give a
+			// rough sitting/standing guess until the person changes or legs show.
+			seen = upperBodyPosition(shape)
+		}
 	}
 	if seen == positionUnclear && !shape.HasThighs {
 		seen = p.changeWithoutLegs(shape)
@@ -397,6 +409,8 @@ func describePosition(position bodyPosition, view bodyView, posture insightFeatu
 			feature.Verdict = "Upright"
 			if posture.State == "slouching" {
 				feature.Verdict = "Slouching"
+			} else if baseline.Auto {
+				feature.Detail = "Posture looks upright for this position."
 			}
 			return feature
 		}

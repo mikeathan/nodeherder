@@ -24,14 +24,21 @@ MODEL_LICENSE = "Apache-2.0"
 POSE_MODEL_PATH = os.environ.get("POSE_MODEL_PATH", "/app/model/pose_landmarker_lite.task")
 POSE_MODEL_NAME = "mediapipe-pose-landmarker-lite"
 POSE_LICENSE = "Apache-2.0"
-POSE_MIN_CONFIDENCE = float(os.environ.get("POSE_MIN_CONFIDENCE", "0.5"))
+POSE_MIN_CONFIDENCE = float(os.environ.get("POSE_MIN_CONFIDENCE", "0.4"))
+# A far/small person gives noisy landmarks. Find the person first and run pose
+# on a padded crop, then map the landmarks back to the full picture.
+POSE_CROP = os.environ.get("POSE_CROP", "1").strip().lower() not in ("0", "false", "no", "off")
+POSE_PERSON_THRESHOLD = float(os.environ.get("POSE_PERSON_THRESHOLD", "0.25"))
+POSE_CROP_MARGIN = float(os.environ.get("POSE_CROP_MARGIN", "0.18"))
+POSE_ROI_HOLD_SECONDS = float(os.environ.get("POSE_ROI_HOLD_SECONDS", "1.5"))
 _pose_landmarker = None
 _pose_lock = threading.RLock()
 _pose_last_timestamp_ms = 0
+_pose_crop_state = None
 GESTURE_MODEL_PATH = os.environ.get("GESTURE_MODEL_PATH", "/app/model/gesture_recognizer.task")
 GESTURE_MODEL_NAME = "mediapipe-gesture-recognizer"
 GESTURE_LICENSE = "Apache-2.0"
-GESTURE_MIN_CONFIDENCE = float(os.environ.get("GESTURE_MIN_CONFIDENCE", "0.5"))
+GESTURE_MIN_CONFIDENCE = float(os.environ.get("GESTURE_MIN_CONFIDENCE", "0.45"))
 GESTURE_NUM_HANDS = max(1, int(os.environ.get("GESTURE_NUM_HANDS", "1")))
 _gesture_recognizer = None
 _gesture_lock = threading.RLock()
@@ -355,28 +362,104 @@ def get_pose_landmarker():
         return _pose_landmarker
 
 
+def _next_pose_timestamp():
+    global _pose_last_timestamp_ms
+    timestamp_ms = max(int(time.monotonic() * 1000), _pose_last_timestamp_ms + 1)
+    _pose_last_timestamp_ms = timestamp_ms
+    return timestamp_ms
+
+
+def _person_crop_box(image):
+    """Return a padded crop around the largest person, kept briefly if detection blinks."""
+    global _pose_crop_state
+    width, height = image.size
+    now = time.monotonic()
+    detections, _ = run_pass(image, POSE_PERSON_THRESHOLD, ["person"])
+    persons = [item for item in detections if item.get("label") == "person"]
+    if not persons:
+        if _pose_crop_state and now - _pose_crop_state["at"] <= POSE_ROI_HOLD_SECONDS:
+            return _pose_crop_state["box"]
+        _pose_crop_state = None
+        return None
+    best = max(persons, key=lambda item: (item["bbox"][2] - item["bbox"][0]) * (item["bbox"][3] - item["bbox"][1]))
+    x1, y1, x2, y2 = best["bbox"]
+    margin = max(0.0, min(POSE_CROP_MARGIN, 1.0))
+    cx, cy = (x1 + x2) / 2.0, (y1 + y2) / 2.0
+    box_w = max(16.0, (x2 - x1) * (1.0 + 2.0 * margin))
+    box_h = max(16.0, (y2 - y1) * (1.0 + 2.0 * margin))
+    box_w = max(box_w, min(float(width), max(128.0, 0.20 * width)))
+    box_h = max(box_h, min(float(height), max(128.0, 0.25 * height)))
+    box_w, box_h = min(box_w, float(width)), min(box_h, float(height))
+    if _pose_crop_state:
+        previous = _pose_crop_state
+        if abs(cx - previous["cx"]) <= max(previous["w"], box_w) * 0.7 and abs(cy - previous["cy"]) <= max(previous["h"], box_h) * 0.7:
+            cx = 0.6 * cx + 0.4 * previous["cx"]
+            cy = 0.6 * cy + 0.4 * previous["cy"]
+            box_w = 0.6 * box_w + 0.4 * previous["w"]
+            box_h = 0.6 * box_h + 0.4 * previous["h"]
+    x0, y0 = cx - box_w / 2.0, cy - box_h / 2.0
+    if x0 < 0:
+        x0 = 0.0
+    if y0 < 0:
+        y0 = 0.0
+    if x0 + box_w > width:
+        x0 = max(0.0, width - box_w)
+    if y0 + box_h > height:
+        y0 = max(0.0, height - box_h)
+    box = (int(round(x0)), int(round(y0)), int(round(x0 + box_w)), int(round(y0 + box_h)))
+    if box[2] - box[0] < 16 or box[3] - box[1] < 16:
+        return None
+    if box_w >= 0.94 * width and box_h >= 0.94 * height:
+        _pose_crop_state = None
+        return None
+    _pose_crop_state = {"box": box, "cx": cx, "cy": cy, "w": box_w, "h": box_h, "at": now}
+    return box
+
+
 def detect_pose(image_bytes):
+    global _pose_crop_state
     started = time.perf_counter()
     image = load_image(image_bytes)
     width, height = image.size
-    rgb = np.asarray(image, dtype=np.uint8)
     import mediapipe as mp
-    mp_image = mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb)
-    global _pose_last_timestamp_ms
-    with _pose_lock:
-        landmarker = get_pose_landmarker()
-        timestamp_ms = max(int(time.monotonic() * 1000), _pose_last_timestamp_ms + 1)
-        _pose_last_timestamp_ms = timestamp_ms
-        result = landmarker.detect_for_video(mp_image, timestamp_ms)
     landmarks = []
-    if result.pose_landmarks:
-        for lm in result.pose_landmarks[0]:
-            landmarks.append({
-                "x": round(float(lm.x), 4),
-                "y": round(float(lm.y), 4),
-                "z": round(float(lm.z), 4),
-                "visibility": round(float(getattr(lm, "visibility", 0.0)), 4),
-            })
+    roi = [0.0, 0.0, 1.0, 1.0]
+    with _pose_lock:
+        box = _person_crop_box(image) if POSE_CROP else None
+        crop = image.crop(box) if box else image
+        rgb = np.asarray(crop, dtype=np.uint8)
+        landmarker = get_pose_landmarker()
+        result = landmarker.detect_for_video(
+            mp.Image(image_format=mp.ImageFormat.SRGB, data=rgb),
+            _next_pose_timestamp(),
+        )
+        if not result.pose_landmarks and box is not None:
+            # The crop was wrong or the person is partly outside it. Retry the full frame.
+            box = None
+            _pose_crop_state = None
+            full_rgb = np.asarray(image, dtype=np.uint8)
+            result = landmarker.detect_for_video(
+                mp.Image(image_format=mp.ImageFormat.SRGB, data=full_rgb),
+                _next_pose_timestamp(),
+            )
+        if result.pose_landmarks:
+            if box:
+                x0, y0, x1, y1 = box
+                crop_w, crop_h = max(1, x1 - x0), max(1, y1 - y0)
+                roi = [round(x0 / width, 4), round(y0 / height, 4), round(x1 / width, 4), round(y1 / height, 4)]
+            for lm in result.pose_landmarks[0]:
+                if box:
+                    x = (lm.x * crop_w + x0) / width
+                    y = (lm.y * crop_h + y0) / height
+                    z = lm.z * crop_w / width
+                else:
+                    x, y, z = lm.x, lm.y, lm.z
+                landmarks.append({
+                    "x": round(float(x), 4),
+                    "y": round(float(y), 4),
+                    "z": round(float(z), 4),
+                    "visibility": round(float(getattr(lm, "visibility", 0.0)), 4),
+                })
     inference_ms = (time.perf_counter() - started) * 1000.0
     return {
         "model": POSE_MODEL_NAME,
@@ -386,6 +469,8 @@ def detect_pose(image_bytes):
         "imageHeight": height,
         "poseDetected": bool(landmarks),
         "landmarks": landmarks,
+        "roi": roi,
+        "cropped": bool(landmarks) and box is not None,
     }
 
 

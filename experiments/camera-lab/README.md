@@ -83,7 +83,9 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   (`motion`/`manual`); legacy event files load with defaults.
 - Event storage has periodic cleanup (`EVENT_CLEANUP_INTERVAL_MIN`), low-disk guard
   (`EVENT_MIN_FREE_MB`: below it new pictures are refused, history is kept, `0` turns it off), and storage/disk stats in the motion status.
-- Motion detection compares current frames against both the previous sample and a
+- Motion detection **always runs locally**, even when the camera's ONVIF signals are also
+  used: camera motion/person signals start or extend events alongside the lab's own pixel
+  detector. Local motion compares current frames against both the previous sample and a
   ~`MOTION_WINDOW_FRAMES`-second-old reference to catch slow motion (e.g. sitting down).
   Each grid cell is a brightness average, whole-frame brightness changes are cancelled,
   and frames where nearly everything changes (IR switch) are ignored. One compact moving
@@ -140,32 +142,43 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   skipped; posture and rest change on the page after 1 s, gestures at once
   (pushed over `GET /api/insights/stream`). Posture collects evidence over about a second (as
   ML Kit's pose classifier does) from the hips and thighs, and keeps the position while the
-  legs are out of view. Upright or slouching is judged only against a posture saved for the
-  same position and view (front, back, facing left or right). Slouching
-  shows after about 5 s, so that reaching for something does not count.
+  legs are out of view. **Posture is learned automatically** per position and view (front,
+  back, facing left or right) from normal use, so no measuring is required; **Save sitting**
+  and **Save standing** remain as an optional manual override. Slouching shows after a
+  sustained deviation, so reaching for something does not count. Pose runs on a padded crop
+  around the detected person, which makes far/small subjects substantially more accurate.
+  The pose sidecar finds the person, crops a padded square around them, runs pose
+  on that crop and maps the landmarks back; posture and gestures use the automatic
+  person crop/tracking.
   - **Presence**: person detection once a second while something moves (every
-    10–30 s in a still scene) with 2-sample confirmation, 30 s absence
-    hysteresis and configured-zone label (`Present` / `Absent` / `Checking…`).
+    4–5 s in a still scene) with 2-sample confirmation, 30 s absence hysteresis and
+    configured-zone label (`Present` / `Absent` / `Checking…`). A camera person
+    signal also counts as evidence even when pets/zones need the local detector.
     A **Pets** card does the same for cats and dogs when the detector looks for them; it
     reuses the same inference.
   - **Posture & ergonomics**: MediaPipe upper-body measurements over a short rolling
     window; reports at most one highest-priority correction hint at a time. Uses
     posture-guard-style calibrated deltas: shoulder tilt/drop/narrowing (hunching),
     torso lean, lateral lean, neck gap, forward-head CVA and head tilt. Works best
-    around 1–2 m with the torso filling a good part of the frame. **Save sitting** and
-    **Save standing** count down 5 s, record 3 s and keep the medians (as PostureFix does), so
-    camera tilt cancels out. Save once per direction the chair faces; the same position and
-    direction is replaced, and moving or turning while recording is refused. Postures saved by
-    versions without a direction are ignored. Without a fitting one only the position is shown.
+    around 1–2 m with the torso filling a good part of the frame. **Posture is learned
+    automatically** from normal sitting/standing per position and view (front, back,
+    facing left or right), so no measuring is needed; pose runs on a padded crop of the
+    detected person for better accuracy at a distance. **Save sitting** and **Save
+    standing** remain as an optional manual override (5 s countdown, 3 s recording of
+    medians); moving or turning while recording is refused. Without a manual or learned
+    reference only the position is shown.
   - **Gesture**: one merged Gesture card combines body-level pose gestures (hand
     raised, both hands up, wave, one arm out, both arms out) with static hand signs
     from the MediaPipe Gesture Recognizer (fist, open palm, pointing up, thumbs
-    up/down, victory, I love you). Raise/extend classification uses shoulder-width
-    geometry; wave motion is measured relative to the shoulders. The static hand
-    model runs only when gesture insight is enabled and pose indicates a hand above
-    its elbow and the hips, looks only at a crop around that hand, is lazy-loaded, and defaults to one hand to keep CPU low. Body-level
-    dynamic gestures take display priority over static hand signs. Currently
-    recognition/status only, no device actions mapped.
+    up/down, victory, I love you). Raise/extend classification uses torso-relative
+    geometry (not a measured hand position); wave motion is measured relative to the
+    torso. The static hand model runs automatically whenever a visible hand is held
+    above the hips or folded up toward the elbow (not only overhead), looks at a
+    tight crop around the chosen hand, is lazy-loaded, and defaults to one hand to
+    keep CPU low. Signs are confirmed by a short score-weighted vote to absorb
+    recognizer flicker. Body-level dynamic gestures take display priority over
+    static hand signs where both apply. Currently recognition/status only, no
+    device actions mapped.
   - **Rest / inactivity**: `Resting` when lying still, `Still` after 60 s without
     much movement (for example at a desk), otherwise `Active`; lying comes from the position
     check of Posture. Descriptive only, not medical sleep detection.
@@ -229,8 +242,11 @@ variables take precedence.
 | `INSIGHT_POSTURE_ENABLED` | `false` | Enable posture/ergonomics insight on stack start |
 | `INSIGHT_GESTURE_ENABLED` | `false` | Enable coarse gesture insight on stack start |
 | `INSIGHT_REST_ENABLED` | `false` | Enable rest/inactivity insight on stack start |
-| `POSE_MIN_CONFIDENCE` | `0.5` | MediaPipe pose detection/presence threshold |
-| `GESTURE_MIN_CONFIDENCE` | `0.5` | MediaPipe static hand gesture detection/score threshold |
+| `POSE_MIN_CONFIDENCE` | `0.4` | MediaPipe pose detection/presence threshold |
+| `POSE_CROP` | `1` | Crop around the detected person before pose inference |
+| `POSE_PERSON_THRESHOLD` | `0.25` | Person confidence for the pose crop |
+| `POSE_CROP_MARGIN` | `0.18` | Padding around the person box for pose |
+| `GESTURE_MIN_CONFIDENCE` | `0.45` | MediaPipe static hand gesture detection/score threshold |
 | `GESTURE_NUM_HANDS` | `1` | Static hand recognizer max hands (1 keeps CPU low) |
 | `MAX_CONCURRENT_INFERENCE` | `2` | Bounded sidecar inference concurrency |
 | `EVENT_PERSON_THRESHOLD` | `0.40` | Lower threshold for motion-triggered events |
@@ -270,11 +286,12 @@ notifications can stay off.
 
 1. **Compare** for a few days. Nothing changes; the table counts what both, only the camera
    or only the lab saw.
-2. **Use**: the camera starts events. The lab opens the picture stream for events and one
-   short check every 30 s (presence, live view and pose still keep it open while they are on).
+2. **Use**: the camera signals start/extend events, while the lab's own local motion detector
+   now keeps running alongside them (local events fall back automatically if camera signals
+   are missing).
 3. **Trust the camera** per label, once the comparison looks good. The lab then skips its own
-   check for that label. Such an event has no box, and does not say whether a cat or dog was
-   there too.
+   local object check for that label. Such an event has no box, and does not say whether a cat
+   or dog was there too.
 
 The table shows who does each job and why. It depends only on what the camera has really
 sent, so another camera is learned from zero. What a camera lacks, the lab does. If signals

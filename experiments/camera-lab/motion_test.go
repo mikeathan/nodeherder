@@ -246,8 +246,8 @@ func TestStreamIsOpenOnlyWhenNeeded(t *testing.T) {
 	loop.frame(sceneJPEG(t, -1), now)
 	now = now.Add(time.Second)
 	loop.tick(now)
-	if loop.frames != nil {
-		t.Fatal("the stream stayed open while the camera watches")
+	if loop.frames == nil {
+		t.Fatal("local detection must stay on while camera signals are also used")
 	}
 	quietLater := now.Add(nativeActivityValid - time.Second)
 	if detector.activity.Observe(now.Add(-time.Minute), true, 0); !detector.activity.Quiet(now, 0) {

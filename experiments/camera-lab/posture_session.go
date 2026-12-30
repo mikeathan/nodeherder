@@ -19,6 +19,9 @@ type postureSession struct {
 	shown          string
 	trace          []string
 	tracedAt       time.Time
+	// auto learns a baseline from normal use; nil in unit tests/direct callers.
+	auto     *autoPostureState
+	autoFrom time.Time
 }
 
 func newPostureSession() *postureSession {
@@ -54,8 +57,16 @@ func (s *postureSession) update(landmarks []poseLandmark, width, height int, sav
 		s.evaluator.Reset()
 		s.slouchingSince = time.Time{}
 		s.shown = ""
+		s.autoFrom = now
+	}
+	var autoBaseline *postureBaseline
+	if now.Sub(s.autoFrom) >= 700*time.Millisecond {
+		autoBaseline = s.auto.observe(s.position.current, s.view.current, result.reading, now)
 	}
 	result.baseline = baselineFor(saved, s.position.current, s.view.current)
+	if result.baseline == nil {
+		result.baseline = autoBaseline
+	}
 	s.evaluator.baseline = result.baseline
 	posture := s.evaluator.Update(result.reading, now)
 	switch {
@@ -71,7 +82,13 @@ func (s *postureSession) update(landmarks []poseLandmark, width, height int, sav
 	if positionChanged {
 		confirm = 0 // the tracker has confirmed it already
 	}
-	result.feature, result.changed = s.hold.apply(describePosition(s.position.current, s.view.current, posture, result.baseline), now, confirm)
+	described := describePosition(s.position.current, s.view.current, posture, result.baseline)
+	if result.baseline == nil && s.auto != nil && s.view.current != "" &&
+		(s.position.current == positionSitting || s.position.current == positionStanding) {
+		described.Detail = "Learning your normal posture for this position…"
+		described.Verdict = ""
+	}
+	result.feature, result.changed = s.hold.apply(described, now, confirm)
 	s.shown = result.feature.State
 	if now.Sub(s.tracedAt) >= time.Second {
 		s.tracedAt = now

@@ -30,7 +30,7 @@ services:
       context: ./person-detector
     # Change the tag with every app.py or Dockerfile change: "up" builds only when
     # the tagged image is missing, so an unchanged tag keeps running old code.
-    image: nodeherder-camera-lab-person-detector:local-2
+    image: nodeherder-camera-lab-person-detector:local-3
     container_name: nodeherder-camera-lab-person-detector
     restart: unless-stopped
     logging: *default-logging
@@ -44,8 +44,11 @@ services:
       PERSON_THRESHOLD: ${PERSON_THRESHOLD:-0.45}
       ORT_INTRA_OP_THREADS: ${ORT_INTRA_OP_THREADS:-1}
       DETECTOR_CLASSES: ${DETECTOR_CLASSES:-person,cat,dog}
-      POSE_MIN_CONFIDENCE: ${POSE_MIN_CONFIDENCE:-0.5}
-      GESTURE_MIN_CONFIDENCE: ${GESTURE_MIN_CONFIDENCE:-0.5}
+      POSE_MIN_CONFIDENCE: ${POSE_MIN_CONFIDENCE:-0.4}
+      POSE_CROP: ${POSE_CROP:-1}
+      POSE_PERSON_THRESHOLD: ${POSE_PERSON_THRESHOLD:-0.25}
+      POSE_CROP_MARGIN: ${POSE_CROP_MARGIN:-0.18}
+      GESTURE_MIN_CONFIDENCE: ${GESTURE_MIN_CONFIDENCE:-0.45}
       GESTURE_NUM_HANDS: ${GESTURE_NUM_HANDS:-1}
       MAX_CONCURRENT_INFERENCE: ${MAX_CONCURRENT_INFERENCE:-2}
     read_only: true

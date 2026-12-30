@@ -19,8 +19,12 @@ func (b *postureBaseline) String() string {
 	if b == nil {
 		return "nothing saved"
 	}
-	return fmt.Sprintf("%s %s shoulderY=%.2f torsoLength=%.3f shoulder=%.0f° torso=%.0f° head=%.0f°",
-		b.Position, b.View, b.ShoulderMidY, b.TorsoLength, b.ShoulderTiltDeg, b.TorsoLeanDeg, b.HeadTiltDeg)
+	kind := "saved"
+	if b.Auto {
+		kind = "auto"
+	}
+	return fmt.Sprintf("%s %s %s shoulderY=%.2f torsoLength=%.3f shoulder=%.0f° torso=%.0f° head=%.0f°",
+		kind, b.Position, b.View, b.ShoulderMidY, b.TorsoLength, b.ShoulderTiltDeg, b.TorsoLeanDeg, b.HeadTiltDeg)
 }
 
 // usable lists the saved postures. Those of earlier versions have no view and are
@@ -114,7 +118,7 @@ func baselineFrom(position bodyPosition, samples []calibrationSample) (postureBa
 	if spread > 6 {
 		return postureBaseline{}, errors.New("you were moving")
 	}
-	baseline := postureBaseline{Position: position, View: view, Extended: true, TorsoLeanDeg: round1(lean)}
+	baseline := postureBaseline{Position: position, View: view, Extended: true, HasTorso: true, NeckGapWidth: true, TorsoLeanDeg: round1(lean)}
 	always := func(value func(postureReading) float64) float64 {
 		result, _ := pick(func(r postureReading) (float64, bool) { return value(r), true })
 		return result
@@ -124,8 +128,15 @@ func baselineFrom(position bodyPosition, samples []calibrationSample) (postureBa
 	baseline.ShoulderWidth = round3(always(func(r postureReading) float64 { return r.ShoulderWidth }))
 	length, _ := pick(func(r postureReading) (float64, bool) { return r.TorsoLength, !r.HipsHidden })
 	baseline.TorsoLength = round3(length)
+	if width, ok := pick(func(r postureReading) (float64, bool) { return r.ShoulderWidth, !r.HipsHidden }); ok && width > 0 {
+		baseline.ShoulderWidth = round3(width)
+	}
 	baseline.HeadTiltDeg, baseline.HasHead = pick(func(r postureReading) (float64, bool) { return r.HeadTiltDeg, r.HasHead })
-	baseline.NeckGap, baseline.HasNeck = pick(func(r postureReading) (float64, bool) { return r.NeckGap, r.HasNeck })
+	baseline.NeckGap, baseline.HasNeck = pick(func(r postureReading) (float64, bool) { return r.NeckGapW, r.HasNeck })
+	if !baseline.HasNeck {
+		baseline.NeckGap, baseline.HasNeck = pick(func(r postureReading) (float64, bool) { return r.NeckGap, r.HasNeck })
+		baseline.NeckGapWidth = baseline.HasNeck
+	}
 	baseline.LeanOffset, _ = pick(func(r postureReading) (float64, bool) { return r.LeanOffset, r.HasNeck })
 	baseline.EarTiltDeg, baseline.HasEars = pick(func(r postureReading) (float64, bool) { return r.EarTiltDeg, r.HasEars })
 	baseline.CVADeg, _ = pick(func(r postureReading) (float64, bool) { return r.CVADeg, r.HasEars })
@@ -306,6 +317,8 @@ func (a *App) handleInsightsCalibrateReset(w http.ResponseWriter, r *http.Reques
 		return
 	}
 	a.insights.cancelCalibration()
+	a.insights.autoPosture.reset()
+	a.insights.positionRefs.reset()
 	if _, err := a.setPostureBaseline(nil); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return

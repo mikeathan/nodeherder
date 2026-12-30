@@ -82,6 +82,8 @@ type insightManager struct {
 	modelWait       time.Duration // how long one failing model may hold back the rest
 	lastPosition    rememberedPosition
 	postureTrace    []string // what "Log it" shows
+	autoPosture     *autoPostureState
+	positionRefs    *positionReferences
 }
 
 func newInsightManager(cfg Config, live *liveManager, pose *poseGateway, activity *sceneActivity, shared *sharedDetector) *insightManager {
@@ -98,6 +100,8 @@ func newInsightManager(cfg Config, live *liveManager, pose *poseGateway, activit
 		calibrationTime: 3 * time.Second,
 		calibration:     &postureCalibration{},
 		modelWait:       2 * time.Minute,
+		autoPosture:     newAutoPostureState(),
+		positionRefs:    newPositionReferences(),
 	}
 }
 
@@ -502,9 +506,12 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 				m.setPresence(noFrames, noFrames)
 				continue
 			}
-			if cameraAnswersPresence(cfg) && m.signals.Route(signalPerson, now).Source == sourceCamera && m.signals.Active(signalPerson, now) {
+			cameraPerson := m.signals.Active(signalPerson, now)
+			if cameraPerson {
 				// Only seeing someone counts: silence may be a person sitting still.
 				evaluator.SeenByCamera(now)
+			}
+			if cameraPerson && cameraAnswersPresence(cfg) {
 				checkedAt = now
 				m.setPresence(evaluator.Feature(now), pets.Feature(now))
 				continue
@@ -542,6 +549,9 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 			}
 			evaluator.Update(now, result, zones)
 			pets.Update(now, result, zones)
+			if cameraPerson && !result.Detected {
+				evaluator.SeenByCamera(now)
+			}
 			m.setPresence(evaluator.Feature(now), pets.Feature(now))
 		}
 	}
@@ -584,15 +594,15 @@ func (m *insightManager) runHandGesture(ctx context.Context, cfg Config) {
 				continue
 			}
 			response := sample.Response
-			region, raised := raisedHandRegion(response.Landmarks, response.ImageWidth, response.ImageHeight)
-			if !raised {
+			region, visible := visibleHandRegion(response.Landmarks, response.ImageWidth, response.ImageHeight)
+			if !visible {
 				misses = 0
 				show(evaluator.Update(handGestureObservation{}, now), now)
 				continue
 			}
-			// A raised hand that keeps showing no sign (resting on the chin,
-			// holding a phone) is checked about once a second instead.
-			if misses >= 12 && now.Sub(calledAt) < time.Second {
+			// A hand that keeps showing no sign (resting on a desk, holding a
+			// phone) is checked a few times a second instead of every sample.
+			if misses >= 12 && now.Sub(calledAt) < 300*time.Millisecond {
 				continue
 			}
 			calledAt = now
@@ -770,44 +780,144 @@ func raisedHandRegion(landmarks []poseLandmark, width, height int) (*[4]float64,
 	return &region, true
 }
 
+// visibleHandRegion finds a hand that is held up where a sign could be shown:
+// above the hips, or raised above its elbow. Unlike raisedHandRegion it does not
+// demand an overhead wrist, so chest- and face-level signs reach the model.
+func visibleHandRegion(landmarks []poseLandmark, width, height int) (*[4]float64, bool) {
+	if len(landmarks) < 33 {
+		return nil, false
+	}
+	shoulderY := (landmarks[11].Y + landmarks[12].Y) / 2
+	hipY := (landmarks[23].Y + landmarks[24].Y) / 2
+	if landmarks[23].Visibility < 0.2 && landmarks[24].Visibility < 0.2 {
+		hipY = shoulderY + 0.25 // hips out of frame: assume a normal torso below
+	}
+	torso := math.Abs(hipY - shoulderY)
+	if torso < 0.03 {
+		torso = 0.12
+	}
+	best := -1
+	for side := range 2 {
+		wrist, elbow := landmarks[15+side], landmarks[13+side]
+		if wrist.Visibility < 0.3 {
+			continue
+		}
+		aboveHip := wrist.Y < hipY+0.05*torso
+		foldedUp := elbow.Visibility >= 0.3 && wrist.Y < elbow.Y-0.02*torso
+		if !aboveHip || !foldedUp && wrist.Y > hipY-0.05*torso {
+			continue
+		}
+		if best < 0 || wrist.Y < landmarks[15+best].Y-0.02*torso ||
+			(math.Abs(wrist.Y-landmarks[15+best].Y) <= 0.02*torso && wrist.Visibility > landmarks[15+best].Visibility) {
+			best = side
+		}
+	}
+	if best < 0 {
+		return nil, false
+	}
+	if width <= 0 || height <= 0 {
+		return nil, true
+	}
+	scaled := scaleLandmarks(landmarks, width, height)
+	elbow, wrist := scaled[13+best], scaled[15+best]
+	centerX, centerY := wrist.X, wrist.Y
+	forearm := 0.0
+	if elbow.Visibility >= 0.25 {
+		forearm = math.Hypot(wrist.X-elbow.X, wrist.Y-elbow.Y)
+		if forearm > 2 {
+			// The hand continues past the wrist along the forearm.
+			centerX += 0.35 * (wrist.X - elbow.X)
+			centerY += 0.35 * (wrist.Y - elbow.Y)
+		}
+	}
+	torsoPx := math.Hypot(
+		(scaled[11].X+scaled[12].X-scaled[23].X-scaled[24].X)/2,
+		(scaled[11].Y+scaled[12].Y-scaled[23].Y-scaled[24].Y)/2,
+	)
+	if torsoPx < 10 {
+		torsoPx = torso * float64(height)
+	}
+	if shoulderPx := math.Abs(scaled[12].X - scaled[11].X); shoulderPx > 4 {
+		torsoPx = min(torsoPx, 2.2*shoulderPx)
+	}
+	half := max(forearm, 0.35*torsoPx, 24)
+	half = min(half, 0.4*math.Min(float64(width), float64(height)))
+	w, h := float64(width), float64(height)
+	region := [4]float64{
+		max(0, (centerX-half)/w), max(0, (centerY-half)/h),
+		min(1, (centerX+half)/w), min(1, (centerY+half)/h),
+	}
+	if region[2]-region[0] < 0.02 || region[3]-region[1] < 0.02 {
+		return nil, false
+	}
+	return &region, true
+}
+
 type handGestureObservation struct {
 	Name       string
 	Score      float64
 	Handedness string
 }
 
+type handGestureVote struct {
+	state string
+	obs   handGestureObservation
+	at    time.Time
+}
+
 type handGestureEvaluator struct {
-	candidate    string
-	count        int
-	active       string
-	activeObs    handGestureObservation
-	candidateObs handGestureObservation
+	history   []handGestureVote
+	active    string // "" until a sign is confirmed, "none" when cleared
+	activeObs handGestureObservation
 }
 
 func (e *handGestureEvaluator) Reset() {
-	e.candidate = ""
-	e.count = 0
-	e.active = ""
-	e.activeObs = handGestureObservation{}
-	e.candidateObs = handGestureObservation{}
+	*e = handGestureEvaluator{}
 }
 
 func (e *handGestureEvaluator) Update(obs handGestureObservation, now time.Time) insightFeature {
 	rawState, _ := mapHandGesture(obs.Name)
-	if rawState != e.candidate {
-		e.candidate = rawState
-		e.count = 1
-		e.candidateObs = obs
-	} else {
-		e.count++
-		e.candidateObs = obs
+	e.history = append(e.history, handGestureVote{rawState, obs, now})
+	kept := e.history[:0]
+	for _, vote := range e.history {
+		if now.Sub(vote.at) <= 1200*time.Millisecond {
+			kept = append(kept, vote)
+		}
 	}
-	if e.count >= 2 {
-		e.active = e.candidate
-		e.activeObs = e.candidateObs
+	e.history = kept
+	votes := map[string]int{}
+	scores := map[string]float64{}
+	latest := map[string]handGestureObservation{}
+	var order []string
+	var lastSignAt time.Time
+	for _, vote := range e.history {
+		if vote.state == "none" {
+			continue
+		}
+		if votes[vote.state] == 0 {
+			order = append(order, vote.state)
+		}
+		votes[vote.state]++
+		scores[vote.state] += max(vote.obs.Score, 0.45)
+		latest[vote.state] = vote.obs
+		if vote.at.After(lastSignAt) {
+			lastSignAt = vote.at
+		}
 	}
-	state, label := mapHandGesture(e.activeObs.Name)
-	if e.active == "none" {
+	best, bestCount, bestScore := "", 0, 0.0
+	for _, state := range order {
+		count, score := votes[state], scores[state]
+		if count > bestCount || (count == bestCount && (best == "" || state == e.active || score > bestScore+1e-9)) {
+			best, bestCount, bestScore = state, count, score
+		}
+	}
+	if bestCount >= 2 && (e.active == "" || best == e.active || votes[e.active] < bestCount) {
+		e.active, e.activeObs = best, latest[best]
+	}
+	if e.active == "" || lastSignAt.IsZero() || now.Sub(lastSignAt) > 450*time.Millisecond {
+		e.active, e.activeObs = "none", handGestureObservation{}
+	}
+	if e.active == "none" || e.active == "" {
 		return insightFeature{
 			Enabled:   true,
 			State:     "none",
@@ -816,6 +926,7 @@ func (e *handGestureEvaluator) Update(obs handGestureObservation, now time.Time)
 			UpdatedAt: timestampPtr(now),
 		}
 	}
+	state, label := mapHandGesture(e.activeObs.Name)
 	detail := label
 	if e.activeObs.Handedness != "" {
 		detail += fmt.Sprintf(" · %s hand", strings.ToLower(e.activeObs.Handedness))
@@ -913,14 +1024,16 @@ func insightPoseDemand(cfg Config) poseDemand {
 	if cfg.InsightGestureEnabled {
 		return poseDemand{ActiveFPS: float64(clampPoseFPS(cfg.InsightFPS, 6)), QuietFPS: 4}
 	}
-	return poseDemand{ActiveFPS: float64(min(2, clampPoseFPS(cfg.InsightFPS, 6))), QuietFPS: 1}
+	return poseDemand{ActiveFPS: float64(min(4, clampPoseFPS(cfg.InsightFPS, 6))), QuietFPS: 2}
 }
 
 func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	samples, unsubscribe := m.pose.subscribe(insightPoseDemand(cfg))
 	defer unsubscribe()
 	posture := newPostureSession()
+	posture.auto = m.autoPosture
 	posture.position, posture.view = m.recallPosition(cfg.MotionStreamPath, time.Now())
+	posture.position.refs = m.positionRefs
 	gestureEvaluator := &gestureEvaluator{}
 	restEvaluator := &restEvaluator{}
 	var gestureHold, restHold featureHold
@@ -1046,8 +1159,8 @@ type presenceEvaluator struct {
 
 const (
 	presenceQuietAfter     = 5 * time.Second
-	presencePresentRecheck = 10 * time.Second
-	presenceAbsentRecheck  = 30 * time.Second
+	presencePresentRecheck = 5 * time.Second
+	presenceAbsentRecheck  = 4 * time.Second
 )
 
 // checkInterval returns the minimum delay between inferences. Unknown or
@@ -1236,16 +1349,19 @@ type postureReading struct {
 	ShoulderTiltDeg float64 // signed: positive means right shoulder lower in image
 	TorsoLeanDeg    float64 // signed: positive means shoulders right of hips
 	HeadTiltDeg     float64 // signed: positive means head right of shoulders
+	Aspect          float64 // image height/width at measurement, 0 when unknown
 	ShoulderMidY    float64 // normalized 0..1 image y of shoulder midpoint
 	ShoulderWidth   float64 // normalized 0..1 horizontal shoulder span
 	TorsoLength     float64 // shoulder-to-hip distance in image widths
-	NeckGap         float64 // normalized nose.y - shoulder midpoint y
+	NeckGap         float64 // normalized nose.y - shoulder midpoint y (legacy height units)
+	NeckGapW        float64 // same gap in image widths, comparable with TorsoLength
 	LeanOffset      float64 // normalized nose.x - shoulder midpoint x
 	EarTiltDeg      float64 // signed ear-line angle from horizontal
 	CVADeg          float64 // craniovertebral angle from horizontal (90 = upright)
 	HasHead         bool
 	HasNeck         bool
 	HasEars         bool
+	SideOnKnown     bool // whether SideOn was measurable for this sample
 	SideOn          bool // left/right tilt cannot be measured from the side
 	HipsHidden      bool // behind a desk; torso measurements are unusable
 }
@@ -1267,13 +1383,16 @@ type postureBaseline struct {
 	ShoulderWidth   float64 `json:"shoulderWidth,omitempty"`
 	TorsoLength     float64 `json:"torsoLength,omitempty"`
 	NeckGap         float64 `json:"neckGap,omitempty"`
+	NeckGapWidth    bool    `json:"neckGapWidth,omitempty"` // NeckGap is stored in image-width units
 	LeanOffset      float64 `json:"leanOffset,omitempty"`
 	EarTiltDeg      float64 `json:"earTiltDeg,omitempty"`
 	CVADeg          float64 `json:"cvaDeg,omitempty"`
 	HasHead         bool    `json:"hasHead,omitempty"`
 	HasNeck         bool    `json:"hasNeck,omitempty"`
 	HasEars         bool    `json:"hasEars,omitempty"`
+	HasTorso        bool    `json:"hasTorso,omitempty"`
 	Extended        bool    `json:"extended,omitempty"`
+	Auto            bool    `json:"-"` // learned automatically, not saved by the user
 	// Position is what the user said when saving.
 	Position bodyPosition `json:"position,omitempty"`
 	View     bodyView     `json:"view,omitempty"` // empty in postures saved by earlier versions
@@ -1338,6 +1457,9 @@ func measurePosture(landmarks []poseLandmark, width, height int) postureReading 
 		// The model still guesses a position for hidden hips.
 		HipsHidden: hipConf < 0.5,
 	}
+	if width > 0 && height > 0 {
+		reading.Aspect = float64(height) / float64(width)
+	}
 	shoulderMidXNorm := (landmarks[11].X + landmarks[12].X) / 2
 	shoulderMidYNorm := (landmarks[11].Y + landmarks[12].Y) / 2
 	reading.ShoulderMidY = round3(shoulderMidYNorm)
@@ -1345,6 +1467,9 @@ func measurePosture(landmarks []poseLandmark, width, height int) postureReading 
 	if landmarks[0].Visibility >= 0.25 {
 		reading.HasNeck = true
 		reading.NeckGap = round3(landmarks[0].Y - shoulderMidYNorm)
+		if width > 0 {
+			reading.NeckGapW = round3((landmarks[0].Y - shoulderMidYNorm) * float64(height) / float64(width))
+		}
 		reading.LeanOffset = round3(landmarks[0].X - shoulderMidXNorm)
 	}
 	dxSh := scaled[12].X - scaled[11].X
@@ -1356,14 +1481,18 @@ func measurePosture(landmarks []poseLandmark, width, height int) postureReading 
 	hipMidY := (scaled[23].Y + scaled[24].Y) / 2
 	dxTorso := shoulderMidX - hipMidX
 	dyTorso := shoulderMidY - hipMidY
+	torso := math.Hypot(dxTorso, dyTorso)
+	if torso > 0 {
+		// Use the estimated torso even while hips are hidden, so a side-on
+		// person is not judged by shoulders that nearly overlap.
+		reading.SideOnKnown = true
+		reading.SideOn = math.Abs(dxSh) < 0.35*torso
+	}
 	if !reading.HipsHidden {
-		torso := math.Hypot(dxTorso, dyTorso)
 		if width > 0 {
 			reading.TorsoLength = round3(torso / float64(width))
 		}
 		reading.TorsoLeanDeg = round1(math.Atan2(dxTorso, math.Abs(dyTorso)) * 180 / math.Pi)
-		// Shoulders behind each other turn a pixel of noise into many degrees.
-		reading.SideOn = math.Abs(dxSh) < 0.35*torso
 	}
 	headConf := landmarkConfidence(landmarks, 7, 8)
 	headX := (scaled[7].X + scaled[8].X) / 2
@@ -1407,20 +1536,23 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 	}
 	reading.At = now
 	p.readings = append(recentReadings(p.readings, now, postureWindow), reading)
-	var shoulderTilt, torsoLean, headTilt, shoulderWidth, torsoLength, confidence float64
-	var neckGap, leanOffset, earTilt, cva float64
+	var shoulderTilt, torsoLean, headTilt, torsoWidth, torsoLength, confidence float64
+	var neckGap, neckGapW, leanOffset, earTilt, cva, aspect float64
 	headCount, neckCount, earCount, frontCount, torsoCount := 0, 0, 0, 0, 0
 	for _, sample := range p.readings {
-		if !sample.SideOn {
+		if sample.Aspect > 0 {
+			aspect = sample.Aspect
+		}
+		if sample.SideOnKnown && !sample.SideOn {
 			shoulderTilt += sample.ShoulderTiltDeg
 			frontCount++
 		}
 		if !sample.HipsHidden {
 			torsoLean += sample.TorsoLeanDeg
+			torsoWidth += sample.ShoulderWidth
 			torsoLength += sample.TorsoLength
 			torsoCount++
 		}
-		shoulderWidth += sample.ShoulderWidth
 		confidence += sample.Confidence
 		if sample.HasHead {
 			headTilt += sample.HeadTiltDeg
@@ -1428,6 +1560,7 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 		}
 		if sample.HasNeck {
 			neckGap += sample.NeckGap
+			neckGapW += sample.NeckGapW
 			leanOffset += sample.LeanOffset
 			neckCount++
 		}
@@ -1441,7 +1574,7 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 	shoulderTilt /= float64(max(1, frontCount))
 	torsoLean /= float64(max(1, torsoCount))
 	torsoLength /= float64(max(1, torsoCount))
-	shoulderWidth /= count
+	ratioWidth := torsoWidth / float64(max(1, torsoCount))
 	facesCamera := 2*frontCount > len(p.readings)
 	seesTorso := 2*torsoCount > len(p.readings)
 	confidence /= count
@@ -1452,6 +1585,7 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 	hasNeck := neckCount > 0
 	if hasNeck {
 		neckGap /= float64(neckCount)
+		neckGapW /= float64(neckCount)
 		leanOffset /= float64(neckCount)
 	}
 	hasEars := earCount > 0
@@ -1461,9 +1595,13 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 	}
 	shoulderThreshold, torsoThreshold, headThreshold := 10.0, 12.0, 18.0
 	extendedBaseline := p.baseline != nil && p.baseline.Extended
+	baselineHasTorso := true
 	if p.baseline != nil {
+		baselineHasTorso = !p.baseline.Extended || p.baseline.HasTorso || p.baseline.TorsoLength > 0
 		shoulderTilt -= p.baseline.ShoulderTiltDeg
-		torsoLean -= p.baseline.TorsoLeanDeg
+		if baselineHasTorso {
+			torsoLean -= p.baseline.TorsoLeanDeg
+		}
 		headTilt -= p.baseline.HeadTiltDeg
 		if extendedBaseline {
 			shoulderThreshold, torsoThreshold, headThreshold = 8.0, 10.0, 10.0
@@ -1492,7 +1630,7 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 		}
 		consider(math.Abs(shoulderTilt)/shoulderThreshold, fmt.Sprintf("%s shoulder is lower by %.0f° — level your shoulders.", capitalize(side), math.Abs(shoulderTilt)))
 	}
-	if seesTorso && math.Abs(torsoLean) >= torsoThreshold {
+	if seesTorso && (p.baseline == nil || baselineHasTorso) && math.Abs(torsoLean) >= torsoThreshold {
 		dir := "left"
 		if torsoLean > 0 {
 			dir = "right"
@@ -1510,9 +1648,9 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 		// Compare proportions, not image positions: moving the chair or stepping
 		// back scales everything together and must not read as slouching.
 		// Baselines saved before TorsoLength existed skip these checks.
-		if facesCamera && seesTorso && p.baseline.TorsoLength > 0 && p.baseline.ShoulderWidth > 0 && torsoLength > 0 && shoulderWidth > 0 {
+		if facesCamera && seesTorso && p.baseline.TorsoLength > 0 && p.baseline.ShoulderWidth > 0 && torsoLength > 0 && ratioWidth > 0 {
 			baselineRatio := p.baseline.ShoulderWidth / p.baseline.TorsoLength
-			change := shoulderWidth/torsoLength/baselineRatio - 1
+			change := ratioWidth/torsoLength/baselineRatio - 1
 			if change >= 0.18 {
 				consider(change/0.18, "Torso is slumped — sit or stand tall and lift your chest.")
 			}
@@ -1520,7 +1658,15 @@ func (p *postureEvaluator) Update(reading postureReading, now time.Time) insight
 				consider(-change/0.18, "Hunching forward — open your shoulders.")
 			}
 			if hasNeck && p.baseline.HasNeck {
-				neckDelta := neckGap/torsoLength - p.baseline.NeckGap/p.baseline.TorsoLength
+				liveNeckGap, baseNeckGap := neckGapW, p.baseline.NeckGap
+				if !p.baseline.NeckGapWidth {
+					if aspect > 0 {
+						baseNeckGap *= aspect // old baselines stored height-normalized values
+					} else {
+						liveNeckGap = neckGap
+					}
+				}
+				neckDelta := liveNeckGap/torsoLength - baseNeckGap/p.baseline.TorsoLength
 				if neckDelta >= 0.15 {
 					consider(neckDelta/0.15, "Head pushed forward — bring your head back over your shoulders.")
 				}
@@ -1615,16 +1761,29 @@ func observeGesture(landmarks []poseLandmark, width, height int) gestureObservat
 	}
 	scaled := scaleLandmarks(landmarks, width, height)
 	// The model also guesses hidden wrists; an average with the shoulder hides that.
-	leftSeen := min(landmarks[11].Visibility, landmarks[15].Visibility) >= minJointVisibility
-	rightSeen := min(landmarks[12].Visibility, landmarks[16].Visibility) >= minJointVisibility
-	// From the side the shoulders nearly coincide; the torso then tells how large
-	// the person is, so that a few pixels of movement are not a gesture.
+	gestureVisibility := 0.35
+	leftSeen := min(landmarks[11].Visibility, landmarks[15].Visibility) >= gestureVisibility
+	rightSeen := min(landmarks[12].Visibility, landmarks[16].Visibility) >= gestureVisibility
+	// The torso is the person's ruler: thresholds stay the same at any distance
+	// and camera angle, and do not depend on a measured hand position.
 	torso := math.Hypot((scaled[11].X+scaled[12].X-scaled[23].X-scaled[24].X)/2, (scaled[11].Y+scaled[12].Y-scaled[23].Y-scaled[24].Y)/2)
-	shoulderWidth := max(math.Abs(scaled[12].X-scaled[11].X), 0.7*torso, 1)
+	if torso < 1 {
+		torso = 1
+	}
 	centerX := (scaled[11].X + scaled[12].X) / 2
-	raisedMargin := 0.45 * shoulderWidth
-	outDistance := 0.75 * shoulderWidth
-	outHeightTolerance := 0.35 * shoulderWidth
+	shoulderWidth := math.Abs(scaled[12].X - scaled[11].X)
+	// Use the torso and shoulders together: a guessed hip line should not make a
+	// normal hand raise or arm extension impossible to reach. Side-on, the
+	// shoulders nearly coincide, so the torso is the only reliable ruler.
+	raisedMargin := 0.25 * torso
+	outDistance := 0.85 * torso
+	if shoulderWidth >= 0.35*torso {
+		raisedMargin = min(raisedMargin, 0.40*shoulderWidth)
+		outDistance = min(outDistance, 1.10*shoulderWidth)
+	}
+	raisedMargin = max(4, raisedMargin)
+	outDistance = max(8, outDistance)
+	outHeightTolerance := max(0.40*torso, 0.30*shoulderWidth)
 	leftOut := leftSeen &&
 		(scaled[15].X-centerX)*(scaled[11].X-centerX) > 0 &&
 		math.Abs(scaled[15].X-scaled[11].X) > outDistance &&
@@ -1633,9 +1792,9 @@ func observeGesture(landmarks []poseLandmark, width, height int) gestureObservat
 		(scaled[16].X-centerX)*(scaled[12].X-centerX) > 0 &&
 		math.Abs(scaled[16].X-scaled[12].X) > outDistance &&
 		math.Abs(scaled[16].Y-scaled[12].Y) < outHeightTolerance
-	span := shoulderWidth
+	span := torso
 	if width > 0 {
-		span /= float64(width) // wave positions are normalized
+		span /= float64(width) // wave positions are normalized to the torso
 	}
 	return gestureObservation{
 		Valid:       true,
@@ -1761,17 +1920,22 @@ func detectWave(xs []float64) bool {
 // --- rest / inactivity ---
 
 type restObservation struct {
-	Valid   bool
-	Lying   bool
-	CenterX float64
-	CenterY float64
-	Width   int
-	Height  int
+	Valid     bool
+	Lying     bool
+	CenterX   float64
+	CenterY   float64
+	Width     int
+	Height    int
+	Torso     float64
+	Points    [4][2]float64 // torso, wrists, head; only bits in PointMask are valid
+	PointMask uint8
 }
 
 type restEvaluator struct {
 	lastCenter [2]float64
 	haveCenter bool
+	lastPoints [4][2]float64
+	havePoints [4]bool
 	lastMoveAt time.Time
 	lyingSince time.Time
 	lastSeenAt time.Time
@@ -1783,6 +1947,7 @@ const restPoseGrace = 10 * time.Second
 
 func (r *restEvaluator) Reset() {
 	r.haveCenter = false
+	r.lastPoints, r.havePoints = [4][2]float64{}, [4]bool{}
 	r.lastMoveAt = time.Time{}
 	r.lyingSince = time.Time{}
 	r.lastSeenAt = time.Time{}
@@ -1798,14 +1963,34 @@ func observeRest(landmarks []poseLandmark, width, height int, position bodyPosit
 	scaled := scaleLandmarks(landmarks, width, height)
 	centerX := (scaled[11].X + scaled[12].X + scaled[23].X + scaled[24].X) / 4
 	centerY := (scaled[11].Y + scaled[12].Y + scaled[23].Y + scaled[24].Y) / 4
-	return restObservation{
-		Valid:   true,
-		Lying:   position == positionLying,
-		CenterX: centerX,
-		CenterY: centerY,
-		Width:   width,
-		Height:  height,
+	shoulderX := (scaled[11].X + scaled[12].X) / 2
+	shoulderY := (scaled[11].Y + scaled[12].Y) / 2
+	hipX := (scaled[23].X + scaled[24].X) / 2
+	hipY := (scaled[23].Y + scaled[24].Y) / 2
+	observation := restObservation{
+		Valid:     true,
+		Lying:     position == positionLying,
+		CenterX:   centerX,
+		CenterY:   centerY,
+		Width:     width,
+		Height:    height,
+		Torso:     math.Hypot(shoulderX-hipX, shoulderY-hipY),
+		Points:    [4][2]float64{{centerX, centerY}},
+		PointMask: 1,
 	}
+	if landmarks[15].Visibility >= 0.35 {
+		observation.Points[1] = [2]float64{scaled[15].X, scaled[15].Y}
+		observation.PointMask |= 1 << 1
+	}
+	if landmarks[16].Visibility >= 0.35 {
+		observation.Points[2] = [2]float64{scaled[16].X, scaled[16].Y}
+		observation.PointMask |= 1 << 2
+	}
+	if landmarkConfidence(landmarks, 7, 8) >= 0.35 {
+		observation.Points[3] = [2]float64{(scaled[7].X + scaled[8].X) / 2, (scaled[7].Y + scaled[8].Y) / 2}
+		observation.PointMask |= 1 << 3
+	}
+	return observation
 }
 
 func (r *restEvaluator) Update(obs restObservation, now time.Time) insightFeature {
@@ -1829,7 +2014,27 @@ func (r *restEvaluator) Update(obs restObservation, now time.Time) insightFeatur
 	if height <= 0 {
 		height = 360
 	}
-	moved := math.Hypot(obs.CenterX-r.lastCenter[0], obs.CenterY-r.lastCenter[1]) > 0.015*math.Hypot(float64(width), float64(height))
+	threshold := 0.015 * math.Hypot(float64(width), float64(height))
+	if obs.Torso > 0 {
+		threshold = max(4, 0.18*obs.Torso)
+	}
+	moved := math.Hypot(obs.CenterX-r.lastCenter[0], obs.CenterY-r.lastCenter[1]) > threshold
+	for i := range 4 {
+		if obs.PointMask&(1<<i) == 0 {
+			r.havePoints[i] = false
+			continue
+		}
+		point := obs.Points[i]
+		if !r.havePoints[i] {
+			r.havePoints[i] = true
+			r.lastPoints[i] = point
+			continue
+		}
+		if math.Hypot(point[0]-r.lastPoints[i][0], point[1]-r.lastPoints[i][1]) > threshold {
+			moved = true
+			r.lastPoints[i] = point
+		}
+	}
 	if moved {
 		// Keep the reference until it is left, so slow movement adds up.
 		r.lastCenter = [2]float64{obs.CenterX, obs.CenterY}
