@@ -18,10 +18,11 @@ measured results.
 - **Panel mode** (`/panel`): fullscreen wall layout, local wake-lock preference, and optional exit
   PIN stored as a salted hash. Wake lock is requested only while visible and re-acquired after
   visibility changes when the browser grants it.
-- **Quiet Grid/Focus** cards load featured/focus sparklines through the shared bounded history
-  queue. While a card is visible, its 24h window refreshes every 15 minutes using one shared
-  `useNow` clock per interval; hidden tabs skip the refresh and fetch when visible again. No
-  per-card interval exists, and refresh failures keep the previous chart.
+- **Quiet Grid/Focus** cards request hourly 24 h sparklines only for visible fresh Power/Temperature
+  readings (except horizontal `wide` cards) through the shared bounded history queue; rings,
+  state dots and stale chips use live store values without history calls. While a card is visible, its 24 h window refreshes every
+  15 minutes using one shared `useNow` clock per interval; hidden tabs skip the refresh and fetch
+  when visible again. No per-card interval exists, and refresh failures keep the previous chart.
 
 ## Likely kiosk problems and how to avoid them
 

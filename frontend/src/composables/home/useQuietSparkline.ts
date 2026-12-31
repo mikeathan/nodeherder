@@ -11,9 +11,9 @@ export interface QuietSparklineTarget {
 }
 
 /**
- * Load one bounded 24-hour numeric history series for a Quiet card through the existing shared
- * history queue. Releases its subscription on target change/unmount; any failure or missing data
- * leaves `ready` false so the card renders value-only.
+ * Load one bounded 24-hour hourly numeric history series for a Quiet card through the existing
+ * shared history queue. Releases its subscription on target change/unmount; any failure or missing
+ * data leaves `ready` false so the card renders value-only.
  *
  * @param target Getter returning the device/expose to trend, or null when the card should not chart.
  * @returns Reactive polyline points and whether a drawable trend is available.
@@ -28,10 +28,24 @@ export function useQuietSparkline(target: () => QuietSparklineTarget | null): {
   let generation = 0;
   let lastTarget = '';
   const visible = ref(typeof document === 'undefined' ? true : !document.hidden);
+  const canListen =
+    typeof document !== 'undefined' &&
+    typeof document.addEventListener === 'function' &&
+    typeof document.removeEventListener === 'function';
+  let listening = false;
   const onVisibility = () => {
     visible.value = typeof document === 'undefined' ? true : !document.hidden;
   };
-  if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisibility);
+  const listenVisibility = () => {
+    if (listening || !canListen) return;
+    document.addEventListener('visibilitychange', onVisibility);
+    listening = true;
+  };
+  const unlistenVisibility = () => {
+    if (!listening || !canListen) return;
+    document.removeEventListener('visibilitychange', onVisibility);
+    listening = false;
+  };
   // One shared clock per interval app-wide; a new bucket refreshes the 24h window while the
   // card is visible (long-lived kiosk sessions would otherwise keep an hours-old sparkline).
   const intervalMs = 15 * 60 * 1000;
@@ -55,14 +69,20 @@ export function useQuietSparkline(target: () => QuietSparklineTarget | null): {
         ready.value = false;
         lastTarget = targetKey;
       }
-      if (!current || !visible.value) return;
+      if (!current) {
+        unlistenVisibility();
+        return;
+      }
+      listenVisibility();
+      if (!visible.value) return;
       const to = Date.now();
       const request: HistoryRequest = {
         deviceId: current.deviceId,
         exposes: [current.expose],
         from: to - 24 * 60 * 60 * 1000,
         to,
-        resolution: 'auto',
+        // Hourly rollups keep a compact sparkline at 24 points / 24 h instead of 1-minute buckets.
+        resolution: '1h',
       };
       let lease: ReturnType<typeof acquireHistory>;
       try {
@@ -88,7 +108,7 @@ export function useQuietSparkline(target: () => QuietSparklineTarget | null): {
     generation++;
     release?.();
     release = null;
-    if (typeof document !== 'undefined') document.removeEventListener('visibilitychange', onVisibility);
+    unlistenVisibility();
   });
 
   return { points, ready };

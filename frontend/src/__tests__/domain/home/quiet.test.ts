@@ -87,7 +87,9 @@ test('non-device placements resolve to their dedicated card roles and footprints
   ]);
   expect(quietRoleFootprint('integration')).toEqual({ columns: 6, rows: 1, chart: false });
   expect(quietRoleFootprint('featured')).toEqual({ columns: 6, rows: 2, chart: true });
-  expect(quietRoleFootprint('tall')).toEqual({ columns: 3, rows: 2, chart: false });
+  expect(quietRoleFootprint('tall')).toEqual({ columns: 3, rows: 2, chart: true });
+  expect(quietRoleFootprint('compact')).toEqual({ columns: 6, rows: 1, chart: true });
+  expect(quietRoleFootprint('wide')).toEqual({ columns: 12, rows: 1, chart: false });
 });
 
 test('shared block classes keep spans identical between view and edit', () => {

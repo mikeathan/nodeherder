@@ -52,8 +52,8 @@ export interface QuietRoleFootprint {
 
 const FOOTPRINTS: Record<QuietCardRole, QuietRoleFootprint> = {
   featured: { columns: 6, rows: 2, chart: true },
-  tall: { columns: 3, rows: 2, chart: false },
-  compact: { columns: 6, rows: 1, chart: false },
+  tall: { columns: 3, rows: 2, chart: true },
+  compact: { columns: 6, rows: 1, chart: true },
   wide: { columns: 12, rows: 1, chart: false },
   status: { columns: 6, rows: 1, chart: false },
   safety: { columns: 4, rows: 1, chart: false },

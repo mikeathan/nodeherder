@@ -317,7 +317,7 @@ test('standalone cards keep their section order without a separate heading', asy
 });
 
 
-test('read-only sections share the edit block grid and neutral card surfaces', async ({ page }) => {
+test('read-only sections share the edit block grid and theme-tinted card surfaces', async ({ page }) => {
   test.slow();
   await page.setViewportSize({ width: 1680, height: 1000 });
   await mixedHomeFixture(page);
@@ -391,6 +391,33 @@ test('read-only sections share the edit block grid and neutral card surfaces', a
     expect(backgrounds.length).toBeGreaterThan(0);
     expect(new Set(backgrounds)).toEqual(new Set([surface]));
   };
+  const kindTintedSurfaces = async (selector: string) => {
+    const comparisons = await page.locator(selector).evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const style = getComputedStyle(node);
+        const kind = (node as HTMLElement).style.getPropertyValue('--kind').trim() || 'var(--nh-kind-misc)';
+        const binary = node.classList.contains('is-binary');
+        const probe = document.createElement('span');
+        probe.style.borderTopColor = `color-mix(in srgb, ${kind} ${binary ? 30 : 18}%, var(--nh-border))`;
+        probe.style.backgroundImage = binary
+          ? `linear-gradient(150deg, color-mix(in srgb, ${kind} 13%, var(--nh-surface)) 0%, color-mix(in srgb, ${kind} 5%, var(--nh-surface)) 60%, var(--nh-surface) 100%)`
+          : `linear-gradient(180deg, color-mix(in srgb, ${kind} 6%, var(--nh-surface)) 0%, var(--nh-surface) 82%)`;
+        document.body.append(probe);
+        const expectedBorder = getComputedStyle(probe).borderTopColor;
+        const expectedBackground = getComputedStyle(probe).backgroundImage;
+        probe.remove();
+        return {
+          ok: style.borderTopColor === expectedBorder && style.backgroundImage === expectedBackground,
+          actualBorder: style.borderTopColor,
+          expectedBorder,
+          actualBackground: style.backgroundImage,
+          expectedBackground,
+        };
+      })
+    );
+    expect(comparisons.length).toBeGreaterThan(0);
+    expect(comparisons.filter((item) => !item.ok)).toEqual([]);
+  };
   for (const { theme, mode } of [
     { theme: 'fleece', mode: 'dark' },
     { theme: 'fleece', mode: 'light' },
@@ -408,7 +435,7 @@ test('read-only sections share the edit block grid and neutral card surfaces', a
     await expect(page.locator('.nh-home-block')).toHaveCount(5);
     await settleHomeView(page);
     expect(await geometry()).toEqual(viewGeometry);
-    await neutralSurfaces('.nh-home .q-card.is-tone-neutral, .nh-home .q-card.is-tone-ok');
+    await kindTintedSurfaces('.nh-home .q-card.is-tone-neutral, .nh-home .q-card.is-tone-ok');
   }
 
   await ui.home.editLayout(page);
@@ -434,7 +461,12 @@ test('group focus shows only curated Home cards in a bounded compact grid', { ta
       Math.round(node.getBoundingClientRect().height),
     ]))
   );
-  await page.getByRole('button', { name: 'Focus Test Area 1', exact: true }).click();
+  await expect(page.locator('.q-focus-btn')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Focus Test Area 1', exact: true })).toHaveAttribute(
+    'aria-label',
+    'Focus Test Area 1'
+  );
+  await area.locator('.q-section-head').click();
   await expect(page).toHaveURL(/focus=/);
   await expect(page.locator('.q-focus-title p')).toContainText(`${homeCount} reading`);
   await expect(page.locator('.q-focus-title p')).toContainText('only cards placed on Home');
@@ -710,6 +742,281 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   expect(Math.abs((await focusFeatured.boundingBox())!.width - focusGridWidth)).toBeLessThanOrEqual(2);
   const focusCompactWidth = (await focusGrid.locator('.q-card.q-role-status').first().boundingBox())!.width;
   expect(focusCompactWidth).toBeLessThan(focusGridWidth * 0.6);
+});
+
+test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale chips and clickable headers', { tag: '@responsive' }, async ({
+  page,
+}, info) => {
+  await page.setViewportSize({ width: 1440, height: 950 });
+  const now = Date.now();
+  const ids = {
+    temp: '0x0000000000000012',
+    door: '0x0000000000000007',
+    light: '0x0000000000000009',
+    light2: '0x000000000000000e',
+    socket: '0x0000000000000011',
+    socket2: '0x000000000000000f',
+    dial: '0x000000000000000d',
+    presence: '0x0000000000000013',
+    alarm: '0x0000000000000014',
+    air: '0x0000000000000016',
+  };
+  type HubDevice = {
+    id: string;
+    availability: string;
+    last_seen: string;
+    exposes: Record<string, { data: unknown }>;
+  };
+  type SparkRequest = {
+    exposes: string[];
+    deviceIds: string[];
+    time: { from: string; to: string };
+    resolution: string;
+  };
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = (await response.json()) as { devices: HubDevice[] };
+    const byId = new Map(state.devices.map((device) => [device.id, device]));
+    const online = (id: string) => {
+      const device = byId.get(id);
+      if (!device) return;
+      device.availability = 'online';
+      device.last_seen = new Date(now).toISOString();
+    };
+    online(ids.temp);
+    online(ids.door);
+    online(ids.light);
+    online(ids.socket);
+    online(ids.dial);
+    online(ids.alarm);
+    online(ids.air);
+    byId.get(ids.light)!.exposes.brightness.data = 184;
+    byId.get(ids.light)!.exposes.state.data = 'ON';
+    byId.get(ids.socket)!.exposes.power.data = 116.1;
+    byId.get(ids.socket)!.exposes.state.data = 'ON';
+    byId.get(ids.temp)!.exposes.temperature.data = 14.8;
+    byId.get(ids.temp)!.exposes.humidity.data = 69.4;
+    byId.get(ids.door)!.exposes.contact.data = true;
+    byId.get(ids.air)!.exposes.co2.data = 612;
+    byId.get(ids.dial)!.exposes.brightness.data = 127;
+    byId.get(ids.alarm)!.exposes.alarm.data = null;
+    const stale = byId.get(ids.presence)!;
+    stale.availability = 'unknown';
+    stale.last_seen = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+    stale.exposes.illuminance.data = 178;
+    const staleOnline = (id: string, expose: string, value: number) => {
+      const device = byId.get(id)!;
+      device.availability = 'online';
+      device.last_seen = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
+      device.exposes[expose].data = value;
+    };
+    staleOnline(ids.light2, 'brightness', 100);
+    staleOnline(ids.socket2, 'power', 80);
+    await route.fulfill({ response, json: state });
+  });
+  const historyRequests: SparkRequest[] = [];
+  await page.route('**/api/metrics/query', async (route) => {
+    const request = route.request().postDataJSON() as SparkRequest;
+    historyRequests.push(request);
+    const expose = request.exposes?.[0];
+    if (!expose || !Array.isArray(request.deviceIds) || request.deviceIds.length !== 1) {
+      await route.fallback();
+      return;
+    }
+    const from = Date.parse(request.time.from);
+    const to = Date.parse(request.time.to);
+    const points = Array.from({ length: 24 }, (_, index) => ({
+      timestamp: from + Math.round(((to - from) * index) / 23),
+      value: expose === 'power' ? 50 + index * 2 : 13 + index / 10,
+    }));
+    await route.fulfill({
+      json: [{
+        expose,
+        values: [{
+          device_id: request.deviceIds[0],
+          unit: expose === 'power' ? 'W' : '°C',
+          value: {
+            name: expose,
+            type: 'numeric',
+            from,
+            to,
+            partial: false,
+            resolution: request.resolution,
+            data: points,
+          },
+        }],
+      }],
+    });
+  });
+  await signIn(page, ui.home.path);
+  const card = (id: string, deviceId: string, expose: string, size?: 'tall') => ({
+    id,
+    kind: 'device',
+    panel: true,
+    device_id: deviceId,
+    expose,
+    ...(size ? { size } : {}),
+  });
+  const layout = {
+    version: 1,
+    revision: 1,
+    etag: '"quiet-option-1"',
+    blocks: [
+      {
+        id: 'quiet-living',
+        kind: 'group',
+        name: 'Living room',
+        cards: [
+          card('quiet-brightness', ids.light, 'brightness'),
+          card('quiet-tall-brightness', ids.dial, 'brightness', 'tall'),
+          card('quiet-power', ids.socket, 'power'),
+          card('quiet-contact', ids.door, 'contact'),
+          card('quiet-illuminance', ids.presence, 'illuminance'),
+          card('quiet-alarm', ids.alarm, 'alarm'),
+          card('quiet-stale-brightness', ids.light2, 'brightness'),
+          card('quiet-stale-power', ids.socket2, 'power'),
+        ],
+      },
+      {
+        id: 'quiet-attic',
+        kind: 'group',
+        name: 'Attic room',
+        cards: [
+          card('quiet-temp', ids.temp, 'temperature'),
+          card('quiet-humidity', ids.temp, 'humidity'),
+          card('quiet-co2', ids.air, 'co2'),
+          card('quiet-energy', ids.socket, 'energy'),
+        ],
+      },
+    ],
+  };
+  await page.route('**/api/home/layout', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({ data: layout, error: null }),
+    });
+  });
+  historyRequests.length = 0;
+  await page.reload();
+
+  const living = ui.home.area(page, 'Living room');
+  const attic = ui.home.area(page, 'Attic room');
+  await expect(living.locator('.q-card')).toHaveCount(8);
+  await expect(attic.locator('.q-card')).toHaveCount(4);
+
+  // Only Power and Temperature request history, at hourly resolution for 24 hours.
+  const powerCard = living.locator('.q-card[data-home-quiet-card="quiet-power"]');
+  const tempCard = attic.locator('.q-card[data-home-quiet-card="quiet-temp"]');
+  await expect(powerCard.locator('.q-chart')).toBeVisible();
+  await expect(tempCard.locator('.q-chart')).toBeVisible();
+  await expect.poll(() => historyRequests.length).toBe(2);
+  expect(historyRequests.map((request) => request.exposes[0]).sort()).toEqual(['power', 'temperature']);
+  for (const request of historyRequests) {
+    expect(request.resolution).toBe('1h');
+    expect(Date.parse(request.time.to) - Date.parse(request.time.from)).toBe(24 * 60 * 60 * 1000);
+  }
+  for (const selector of [
+    '.q-card[data-expose="brightness"] .q-chart',
+    '.q-card[data-expose="humidity"] .q-chart',
+    '.q-card[data-expose="co2"] .q-chart',
+    '.q-card[data-expose="energy"] .q-chart',
+    '.q-card[data-expose="illuminance"] .q-chart',
+  ]) {
+    await expect(page.locator(selector)).toHaveCount(0);
+  }
+
+  // Live rings replace history for Brightness (184/254 -> 72%) and Humidity (69.4 -> 69%).
+  const brightnessRing = living.locator('[data-home-quiet-card="quiet-brightness"] .q-ring');
+  const humidityRing = attic.locator('[data-home-quiet-card="quiet-humidity"] .q-ring');
+  await expect(brightnessRing).toBeVisible();
+  await expect(humidityRing).toBeVisible();
+  expect(await brightnessRing.evaluate((element) => (element as HTMLElement).style.getPropertyValue('--q-ring'))).toBe('72');
+  expect(await humidityRing.evaluate((element) => (element as HTMLElement).style.getPropertyValue('--q-ring'))).toBe('69');
+  await expect(living.locator('[data-home-quiet-card="quiet-brightness"] button.nh-tile-ic')).toBeVisible();
+
+  // Binary readings are state-first with a semantic dot and keep the value text.
+  const contactCard = living.locator('.q-card[data-home-quiet-card="quiet-contact"]');
+  await expect(contactCard).toHaveClass(/is-binary/);
+  await expect(contactCard.locator('.q-state-dot')).toHaveClass(/is-ok/);
+  await expect(contactCard.locator('.nh-tile-value')).toContainText('Closed');
+  const alarmCard = living.locator('.q-card[data-home-quiet-card="quiet-alarm"]');
+  await expect(alarmCard).toHaveClass(/is-binary/);
+  await expect(alarmCard.locator('.nh-tile-value')).toHaveText('—');
+  await expect(alarmCard.locator('.q-state-dot')).toHaveCount(0);
+
+  // Tall ring cards center their ring and size it with the other tall controls.
+  const tallCard = living.locator('.q-card[data-home-quiet-card="quiet-tall-brightness"]');
+  await expect(tallCard).toHaveClass(/q-role-tall/);
+  const tallRing = tallCard.locator('.q-ring');
+  await expect(tallRing).toBeVisible();
+  const tallGeometry = await tallCard.evaluate((element) => {
+    const cardBox = element.getBoundingClientRect();
+    const ringBox = element.querySelector('.q-ring')!.getBoundingClientRect();
+    return {
+      ringSize: ringBox.width,
+      centerDelta: Math.abs(ringBox.left + ringBox.width / 2 - (cardBox.left + cardBox.width / 2)),
+    };
+  });
+  expect(tallGeometry.centerDelta).toBeLessThanOrEqual(1);
+  expect(tallGeometry.ringSize).toBeGreaterThanOrEqual(31.5);
+
+  // Stale readings use a neutral card + age chip, and the section header counts them.
+  const staleCard = living.locator('.q-card[data-home-quiet-card="quiet-illuminance"]');
+  await expect(staleCard).toHaveClass(/is-stale/);
+  await expect(staleCard.locator('.q-age')).toContainText('2 d');
+  await expect(staleCard.locator('.q-cue')).toHaveCount(0);
+  await expect(staleCard.locator('.q-ring')).toHaveCount(0);
+  const staleSurface = await staleCard.evaluate((element) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'var(--nh-surface)';
+    element.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  await expect(staleCard).toHaveCSS('background-color', staleSurface);
+  const staleBrightness = living.locator('.q-card[data-home-quiet-card="quiet-stale-brightness"]');
+  await expect(staleBrightness).toHaveClass(/is-stale/);
+  await expect(staleBrightness.locator('.q-ring')).toHaveCount(0);
+  const stalePower = living.locator('.q-card[data-home-quiet-card="quiet-stale-power"]');
+  await expect(stalePower).toHaveClass(/is-stale/);
+  await expect(stalePower.locator('.q-chart')).toHaveCount(0);
+  expect(historyRequests).toHaveLength(2);
+  await expect(living.locator('.q-stale-badge')).toHaveText('3 stale');
+  await expect(attic.locator('.q-stale-badge')).toHaveCount(0);
+  await page.screenshot({ path: info.outputPath('home-quiet-option-1.png'), fullPage: true });
+
+  // The separate focus icon button is gone; the header itself opens Focus with pointer/keyboard.
+  await expect(page.locator('.nh-home .q-focus-btn')).toHaveCount(0);
+  await living.locator('.q-section-head').click();
+  await expect(page).toHaveURL(/focus=quiet-living/);
+  await expect(page.locator('.q-focus-title h1')).toHaveText('Living room');
+  await page.getByRole('button', { name: 'All rooms', exact: true }).click();
+  await expect(attic).toBeVisible();
+  const atticTrigger = attic.locator('.q-section-trigger');
+  await expect(atticTrigger).toHaveAttribute('aria-label', 'Focus Attic room');
+  await atticTrigger.focus();
+  await expect(atticTrigger).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(/focus=quiet-attic/);
+  await expect(page.locator('.q-focus-title h1')).toHaveText('Attic room');
+
+  // Phone Home shows the same live visuals but hides charts and sends no history requests.
+  historyRequests.length = 0;
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(ui.home.path);
+  await expect(living.locator('.q-card')).toHaveCount(8);
+  expect(
+    await living.locator('.q-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)
+  ).toBe(2);
+  await expect(page.locator('.q-chart')).toHaveCount(0);
+  await expect.poll(() => historyRequests.length).toBe(0);
+  await expect(living.locator('[data-home-quiet-card="quiet-brightness"] .q-ring')).toBeVisible();
+  await expect(living.locator('[data-home-quiet-card="quiet-stale-brightness"] .q-ring')).toHaveCount(0);
+  await expect(living.locator('.q-stale-badge')).toHaveText('3 stale');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
 test('individual integration cards move naturally between areas and Home with shared panel visibility', { tag: '@responsive' }, async ({

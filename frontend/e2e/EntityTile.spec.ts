@@ -126,28 +126,32 @@ test('restored device past the grace is not reporting, not live', async ({ page 
   const tile = ui.home.tile(page, 'Test Area 1', 'Brightness');
   await expect(tile).toHaveAttribute('data-presentation', 'not-reporting');
   await expect(tile).toHaveAttribute('data-tone', 'warn');
+  await expect(tile).toHaveClass(/is-stale/);
   const value = tile.locator('.nh-tile-value');
   await expect(value).toContainText(/72\s*%/);
-  const expectedTint = await tile.evaluate((element) => {
+  const surface = await tile.evaluate((element) => {
     const probe = document.createElement('span');
-    probe.style.color = 'color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface))';
+    probe.style.color = 'var(--nh-surface)';
     element.append(probe);
     const colour = getComputedStyle(probe).color;
     probe.remove();
     return colour;
   });
-  await expect(tile).toHaveCSS('background-color', expectedTint);
+  await expect(tile).toHaveCSS('background-color', surface);
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-note')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
-  const cue = tile.locator('.q-cue');
-  await expect(cue).toBeVisible();
-  await expect(cue).toHaveClass(/is-warn/);
+  const age = tile.locator('.q-age');
+  await expect(age).toBeVisible();
+  await expect(age).toContainText(/22 min/);
+  await expect(age.locator('svg')).toHaveCount(1);
+  await expect(tile.locator('.q-cue')).toHaveCount(0);
+  await expect(tile.locator('.q-ring')).toHaveCount(0);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%, Stale$/);
   await expect(tile.locator('.sr-only')).toHaveText('Stale');
   expect(await isOneLine(value)).toBe(true);
-  await expectContrast(cue, tile, 3);
+  await expectContrast(age, tile, 3);
   await expectContrast(value, tile, 4.5);
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
 });
@@ -287,7 +291,7 @@ test('tile status stays readable in dark mode', async ({ page }) => {
   const tile = ui.home.tile(page, 'Test Area 1', 'Brightness');
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
   const expected = {
-    'not-reporting': { cue: 'is-warn', value: /72\s*%/ },
+    'not-reporting': { stale: true, value: /72\s*%/ },
     starting: { cue: 'is-warn', value: /72\s*%/ },
     unknown: { cue: 'is-muted', value: /—/ },
     offline: { cue: 'is-muted', value: /Offline/ },
@@ -297,11 +301,21 @@ test('tile status stays readable in dark mode', async ({ page }) => {
     if (next !== 'not-reporting') await page.reload();
     await expect(tile).toHaveAttribute('data-presentation', next);
     const value = tile.locator('.nh-tile-value');
-    const cue = tile.locator('.q-cue');
     await expect(tile.locator('.q-chip')).toHaveCount(0);
     await expect(tile.locator('.q-note')).toHaveCount(0);
-    await expect(cue).toHaveClass(new RegExp(expected[next].cue));
-    await expectContrast(cue, tile, 3);
+    if ('stale' in expected[next]) {
+      await expect(tile).toHaveClass(/is-stale/);
+      await expect(tile.locator('.q-cue')).toHaveCount(0);
+      const age = tile.locator('.q-age');
+      await expect(age).toBeVisible();
+      await expect(age).toContainText(/22 min/);
+      await expectContrast(age, tile, 3);
+    } else {
+      const cue = tile.locator('.q-cue');
+      await expect(cue).toBeVisible();
+      await expect(cue).toHaveClass(new RegExp(expected[next].cue));
+      await expectContrast(cue, tile, 3);
+    }
     await expect(value).toContainText(expected[next].value);
     await expectContrast(value, tile, 4.5);
   }
@@ -373,25 +387,26 @@ test('long home tile labels truncate without hiding the state', { tag: '@respons
   const tile = page.locator('section[data-area="Test Area 1"] .nh-tile[data-expose="brightness"]').first();
   const label = tile.locator('.nh-tile-label');
   const value = tile.locator('.nh-tile-value');
-  const cue = tile.locator('.q-cue');
+  const age = tile.locator('.q-age');
   await expect(label).toHaveAttribute('title', longLabel);
   await expect(label).toHaveCSS('text-overflow', 'ellipsis');
   await expect(label).toHaveCSS('white-space', 'nowrap');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-note')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
-  await expect(cue).toBeVisible();
-  await expect(cue).toHaveClass(/is-warn/);
+  await expect(tile.locator('.q-cue')).toHaveCount(0);
+  await expect(age).toBeVisible();
+  await expect(age).toContainText(/22 min/);
   await expect(tile).toHaveAttribute('aria-label', new RegExp(longLabel));
   expect(await tile.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   expect(await isOneLine(value)).toBe(true);
-  await expectContrast(cue, tile, 3);
+  await expectContrast(age, tile, 3);
 
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
     await expect(label).toBeVisible();
-    await expect(cue).toBeVisible();
+    await expect(age).toBeVisible();
     expect(await isOneLine(value)).toBe(true);
   }
 });
