@@ -46,6 +46,35 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md)
 - Expanded tests: selection reconciliation unit cases, keyboard Arrow/Home/End, outside click,
   Tab focus-trap, Escape-before-dialog, chevron open, mobile multi-select and search.
 
+## Integration reading tiles follow-up (Option 3 mocks)
+
+- [x] T009 Update spec 162 / plan for US-05 (compact device-style integration readings, no
+      descriptions, click for full result); record selected Option 3 mock direction.
+- [x] T010 Add capability-owned compact tile view models to weather, air-quality, waste, alerts and
+      fuel presenters plus new additive weather/air-quality source kinds in frontend references and
+      backend `Sources()`; make individual bins selectable and summary non-selectable for new picks.
+- [x] T011 Build `QuietIntegrationCard.vue` and wire Home read-only sections, Focus and Edit layout
+      to place integration cards as 6×1 grid tiles (12×1 standalone; 1×1 Focus) while keeping Panel
+      mode's detailed `IntegrationTile` unchanged.
+- [x] T012 Add/update backend, Jest and Playwright coverage for split readings, missing states,
+      picker multi-select, compact geometry, legacy references, edit/move/remove and Panel regression.
+- [x] T013 Run Go tests/build/vet, targeted Jest, lint, build, type-check:e2e, build:e2e, and
+      affected Playwright specs; record actual results and unrun checks.
+
+### US-05 review follow-up (completed)
+
+- Fixed compact-card focus/remove clipping by removing card overflow clipping and using an inset
+  focus ring; added coarse-pointer hit area and focus-visible style for the remove button.
+- Link/accessibility: the single card link now carries the full reading aria-label; warning cue,
+  labels, tags and footers expose titles; long header tags ellipsize in narrow Focus tiles.
+- Weather High / Low now names the available bound when only one side exists; presenters no longer
+  compose legacy source values from tile value+unit strings.
+- Restored Panel detailed-summary regression via a legacy `waste_summary` placement with three
+  injected service rows; added browser coverage for legacy/status tiles (weather, air quality,
+  warnings/footer, fuel), edit-mode non-navigation/remove, and all six new backend admission kinds.
+- Moved `isHomeIntegrationCard` below imports in `domain/home/cards.ts`; updated QuietSectionCards
+  header comment; fixed picker/legacy expectations.
+
 ## Verification evidence
 
 - **Backend:** `go test ./models/... ./repository/... ./internal/...` passed (all packages).
@@ -71,3 +100,23 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md)
 - **Mock server:** `node -r /tmp/opencode/ws-preload.cjs --test tools/server/routes.test.mjs`
   passed 10/10 (Node 18 lacks global WebSocket without the preload).
 - **Not run:** physical tablet soak; full Go `./...` due local data-directory permissions.
+
+## US-05 integration reading tiles verification evidence
+
+- **Backend:** `go test ./internal/integrations/... ./internal/api/... ./models/...` passed;
+  `go vet` on the changed capabilities/API and `go build ./internal/integrations/...
+  ./internal/api/... ./models/...` passed; `gofmt` clean on touched Go files.
+- **Frontend unit (targeted):** 9 Jest suites / 69 tests passed (home cards, quiet, picker,
+  weather/air-quality/alerts/fuel presenters, registry, home contracts). Full
+  `npm test -- --runInBand`: 218 suites passed, 6 pre-existing environment failures (Node 18 date
+  formatting, `File is not defined`, `crypto.randomUUID`), 1622 tests passed.
+- **Frontend static:** `npm run lint` 0 errors (113 pre-existing warnings); `npm run build` pass;
+  `npm run type-check:e2e` pass; `npm run build:e2e` pass.
+- **Browser (desktop + mobile):** `npx playwright test e2e/home.spec.ts` 30/30 passed, including
+  compact tile geometry/link click/Focus 1×1, edit non-navigation/remove, picker multi-select,
+  legacy summary/alert-footer tiles, mobile @responsive cases, and restored Panel summary rows.
+  `npx playwright test e2e/panel.spec.ts --project=desktop` 19/19 passed.
+- **Version:** MINOR bump `frontend/package.json` 3.38.0 → 3.39.0 (new user-visible split
+  integration reading tiles).
+- **Not run:** physical tablet soak; full Go `go test ./...` blocked in this environment by
+  pre-existing permission denial reading `backend/data/device-providers`.

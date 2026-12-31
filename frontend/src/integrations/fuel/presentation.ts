@@ -6,6 +6,7 @@ import type {
   IntegrationPresenter,
   IntegrationResource,
   IntegrationSourcePresentation,
+  IntegrationTilePresentation,
   SourceIcon as SourceIconModel,
   SourceRow,
 } from '../types';
@@ -56,6 +57,22 @@ function metricRows(fuel: FuelPrices): SourceRow[] {
   return rows;
 }
 
+/** Compact headline tile: cheapest supplied price + grade, never a guessed station value. */
+function fuelTile(first: FuelPrices['stations'][number] | undefined, cheapest: ReturnType<typeof cheapestFuelPrice>): IntegrationTilePresentation {
+  if (!first || !cheapest)
+    return {
+      label: 'Fuel prices',
+      value: 'No stations',
+      accent: 'power',
+    };
+  return {
+    label: 'Fuel prices',
+    value: fuelPriceValue(cheapest),
+    note: cheapest.label,
+    accent: 'power',
+  };
+}
+
 function sources(instance: ConnectionInstance, resource: IntegrationResource): IntegrationSourcePresentation[] {
   if (resource.contract_version !== 'fuel_prices/v1') return [];
   const first = resource.stations[0];
@@ -86,6 +103,7 @@ function sources(instance: ConnectionInstance, resource: IntegrationResource): I
       warning: !instance.enabled || !!instance.last_error || resource.freshness === 'stale',
       error: !!instance.last_error,
       rows: metricRows(resource),
+      tile: fuelTile(first, cheapest),
     },
   ];
 }

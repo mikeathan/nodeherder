@@ -29,6 +29,48 @@ export interface SourceRow {
   colour: string | null;
   icon?: SourceIcon;
 }
+/** Semantic accent token names a compact Home tile may use; mapped to theme variables by the UI. */
+export type IntegrationTileAccent =
+  | 'misc'
+  | 'info'
+  | 'air'
+  | 'energy'
+  | 'power'
+  | 'temp'
+  | 'humidity'
+  | 'light'
+  | 'ok'
+  | 'warn';
+
+/** Short state chip shown in a compact tile header; text is always present, never colour alone. */
+export interface IntegrationTileTag {
+  label: string;
+  tone?: 'neutral' | 'ok' | 'warn' | 'info' | 'accent';
+}
+
+/**
+ * Capability-owned compact Home tile view model. Home renders labels and values only — no prose,
+ * origin paragraph or status sentence. Full details stay in the integration result opened by click;
+ * missing values use the shared missing placeholder rather than a guessed zero.
+ */
+export interface IntegrationTilePresentation {
+  /** Header label, rendered uppercase by the Quiet Grid tile. */
+  label: string;
+  /** Main value shown at the device-tile scale. */
+  value: string;
+  /** Optional unit or short qualifier immediately after the value. */
+  unit?: string;
+  /** Optional short secondary phrase beside the value (for example a condition or bin name). */
+  note?: string;
+  /** Optional semantic chip in the header. */
+  tag?: IntegrationTileTag;
+  /** Optional single short footer fact (never a sentence or description). */
+  foot?: string;
+  /** Optional semantic accent shared by the tile icon and subtle background tint. */
+  accent?: IntegrationTileAccent;
+  /** Optional warning treatment; source warning/error state still adds the standard cue. */
+  tone?: 'neutral' | 'warn';
+}
 /** Shared Home/Panel view model; it owns neither transport nor saved placement. */
 export interface IntegrationSourcePresentation {
   pickerLabel?: string;
@@ -45,6 +87,8 @@ export interface IntegrationSourcePresentation {
   warning: boolean;
   error?: boolean;
   rows: SourceRow[];
+  /** Compact Home tile view model; omitted only for tests/legacy callers, never for built-ins. */
+  tile?: IntegrationTilePresentation;
 }
 /** Domain presentation boundary consumed by generic Home and Connections components. */
 export interface IntegrationSourceKind {

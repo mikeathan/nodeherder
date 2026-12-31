@@ -6,6 +6,8 @@ import type {
   IntegrationPresenter,
   IntegrationResource,
   IntegrationSourcePresentation,
+  IntegrationTilePresentation,
+  IntegrationTileTag,
   SourceIcon as SourceIconModel,
   SourceRow,
 } from '../types';
@@ -65,6 +67,50 @@ function metricRows(forecast: AirQualityForecast): SourceRow[] {
   return rows;
 }
 
+/** Map the air-quality category to a compact tag tone without inventing a health claim. */
+function categoryTagTone(category: AirQualityForecast['category']): IntegrationTileTag['tone'] {
+  switch (category) {
+    case 'good':
+      return 'ok';
+    case 'fair':
+      return 'info';
+    case 'moderate':
+    case 'unhealthy_sensitive':
+    case 'poor':
+    case 'very_poor':
+    case 'extremely_poor':
+    case 'unhealthy':
+    case 'very_unhealthy':
+    case 'hazardous':
+      return 'warn';
+    default:
+      return 'neutral';
+  }
+}
+
+/** Build one individual Home reading source with a shared air-quality context. */
+function readingSource(
+  instance: ConnectionInstance,
+  resource: IntegrationResource,
+  context: Pick<IntegrationSourcePresentation, 'origin' | 'status' | 'checked' | 'warning' | 'error'>,
+  kind: 'air_quality_pm25' | 'air_quality_pm10' | 'air_quality_pollen',
+  title: string,
+  iconName: IconName,
+  value: string,
+  tile: IntegrationTilePresentation
+): IntegrationSourcePresentation {
+  return {
+    ...context,
+    reference: { kind, instance_id: instance.id, resource_id: resource.resource_id },
+    title,
+    icon: metricIcon(iconName),
+    value,
+    colour: null,
+    rows: [],
+    tile,
+  };
+}
+
 function sources(instance: ConnectionInstance, resource: IntegrationResource): IntegrationSourcePresentation[] {
   if (resource.contract_version !== 'air_quality/v1') return [];
   const current = currentValues(resource);
@@ -76,26 +122,66 @@ function sources(instance: ConnectionInstance, resource: IntegrationResource): I
   else if (resource.freshness === 'stale') status = 'Needs refreshing';
   if (!instance.enabled) status = 'Disabled';
   if (instance.last_error) status = instance.last_error.message;
+  const warning =
+    !instance.enabled ||
+    !!instance.last_error ||
+    resource.freshness === 'stale' ||
+    !current ||
+    resource.category === 'unknown';
+  const context = {
+    origin: resource.location,
+    status,
+    checked: formatLocalDateTime(resource.last_checked_at),
+    warning,
+    error: !!instance.last_error,
+  };
+  const pollen = dominantPollen(resource.pollen);
+  const pm25 = formatQuantity(current?.pm2_5, 'pollutant');
+  const pm10 = formatQuantity(current?.pm10, 'pollutant');
+  const pollenValue = pollen ? `${pollen.label} ${formatQuantity(pollen.value, 'pollen')}` : '—';
   return [
     {
+      ...context,
       reference: { kind: 'air_quality', instance_id: instance.id, resource_id: resource.resource_id },
       title: 'Air quality',
       icon: { component: markRaw(SourceIcon), props: { category: resource.category } },
       value: valueParts.join(' · '),
       detail: `Captured ${formatLocalDateTime(resource.captured_at)}`,
-      origin: resource.location,
-      status,
-      checked: formatLocalDateTime(resource.last_checked_at),
       colour: null,
-      warning:
-        !instance.enabled ||
-        !!instance.last_error ||
-        resource.freshness === 'stale' ||
-        !current ||
-        resource.category === 'unknown',
-      error: !!instance.last_error,
       rows: metricRows(resource),
+      tile: {
+        label: 'Air quality',
+        value: resource.index != null ? formatQuantity(resource.index, 'aqi') : '—',
+        ...(resource.index != null ? { unit: airQualityIndexFamilyLabel(resource.index_family) } : {}),
+        tag: { label: airQualityCategoryLabel(resource.category), tone: categoryTagTone(resource.category) },
+        accent: 'air',
+      },
     },
+    readingSource(instance, resource, context, 'air_quality_pm25', 'PM2.5', 'weatherParticle', pm25, {
+      label: 'PM2.5',
+      value: pm25,
+      accent: 'air',
+    }),
+    readingSource(instance, resource, context, 'air_quality_pm10', 'PM10', 'weatherParticle', pm10, {
+      label: 'PM10',
+      value: pm10,
+      accent: 'air',
+    }),
+    readingSource(
+      instance,
+      resource,
+      context,
+      'air_quality_pollen',
+      'Pollen',
+      'weatherPollen',
+      pollenValue,
+      {
+        label: 'Pollen',
+        value: pollen?.label ?? '—',
+        ...(pollen ? { unit: formatQuantity(pollen.value, 'pollen') } : {}),
+        accent: 'energy',
+      }
+    ),
   ];
 }
 
@@ -155,7 +241,12 @@ export const airQualityPresenter: IntegrationPresenter = {
   integrationType: 'air_quality',
   help: airQualityHelp,
   widget: airQualityWidget,
-  sourceKinds: { air_quality: { title: 'Air quality', requiresService: false } },
+  sourceKinds: {
+    air_quality: { title: 'Air quality', requiresService: false },
+    air_quality_pm25: { title: 'PM2.5', requiresService: false },
+    air_quality_pm10: { title: 'PM10', requiresService: false },
+    air_quality_pollen: { title: 'Pollen', requiresService: false },
+  },
   sources,
   icon: () => ({ component: markRaw(SourceIcon), props: {} }),
   results: markRaw(Results),

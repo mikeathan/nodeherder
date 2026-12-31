@@ -74,13 +74,33 @@ test('weather sources keep resource identity and explicit unavailable placements
   const bins = instance();
   const item: ConnectionInstance = { ...bins, provider_key: 'weather/open_meteo', resources: [weather] };
   const sources = homeIntegrationSources([item]);
-  expect(sources.size).toBe(1);
-  const entry = [...sources.values()][0];
+  expect(sources.size).toBe(4);
+  const entries = [...sources.values()];
+  const entry = entries[0];
+  expect(entries.map((source) => source.reference.kind)).toEqual([
+    'weather',
+    'weather_high_low',
+    'weather_rain',
+    'weather_uv',
+  ]);
   expect(entry.reference.kind).toBe('weather');
   expect(entry.value).toContain('14°');
   expect(entry.icon?.props.condition).toBe(weather.current.condition);
+  expect(entry.tile).toMatchObject({ label: 'Weather', value: '14°', note: 'Partly cloudy', accent: 'info' });
+  expect(entries[1].tile).toMatchObject({ label: 'High / Low', value: '16°', unit: '/ 9°' });
+  expect(entries[2].tile).toMatchObject({ label: 'Rain chance', value: '20%' });
+  expect(entries[3].tile).toMatchObject({ label: 'UV max', value: '—' });
+  expect(homePickerChoices('integrations', [], sources, []).map((choice) => choice.reference.kind)).toEqual([
+    'weather',
+    'weather_high_low',
+    'weather_rain',
+    'weather_uv',
+  ]);
   const card: HomeCard = { ...entry.reference, id: 'weather-card', panel: true };
-  expect(homeIntegrationCard(card, new Map()).value).toBe('Unavailable');
+  expect(homeIntegrationCard(card, new Map())).toMatchObject({
+    value: 'Unavailable',
+    tile: { label: 'Weather', value: 'Unavailable', tone: 'warn' },
+  });
   item.last_error = { code: 'credential_required', message: 'This provider requires a credential.' };
   expect([...homeIntegrationSources([item]).values()][0]).toMatchObject({
     error: true,
@@ -89,13 +109,23 @@ test('weather sources keep resource identity and explicit unavailable placements
 });
 
 
-test('bin picker offers the full schedule while existing service cards remain available', () => {
+test('bin picker offers each service while existing summary and service cards remain available', () => {
   const sources = homeIntegrationSources([instance()]);
   const choices = homePickerChoices('integrations', [], sources, []);
-  expect(choices.map((choice) => choice.reference.kind)).toEqual(['waste_summary']);
+  expect(choices.map((choice) => choice.reference.kind)).toEqual(
+    instance().resources[0].services.map(() => 'waste_service')
+  );
+  expect(choices.every((choice) => choice.reference.kind === 'waste_service' && 'service_id' in choice.reference)).toBe(true);
+  const summary = [...sources.values()].find((source) => source.reference.kind === 'waste_summary')!;
+  expect(summary.selectable).toBe(false);
+  expect(summary.tile).toMatchObject({ label: 'Bins', note: summary.tile?.note, accent: 'info' });
   const service = [...sources.values()].find((source) => source.reference.kind === 'waste_service')!;
+  expect(service.tile).toMatchObject({ label: service.title, value: service.value, accent: 'info' });
+  expect(service.tile?.tag?.label).toBe('Next');
   const card: HomeCard = { ...service.reference, id: 'existing', panel: true };
   expect(homeIntegrationCard(card, sources).title).toBe(service.title);
+  const summaryCard: HomeCard = { ...summary.reference, id: 'old-summary', panel: true };
+  expect(homeIntegrationCard(summaryCard, sources).tile?.value).toBeTruthy();
 });
 
 test('presence cards have a stable title without a source presentation', () => {

@@ -1,9 +1,10 @@
 <script setup lang="ts">
   import type { HomeCard } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
+  import { isHomeIntegrationCard } from '@/domain/home/cards';
   import EntityTile from '@/components/entity/EntityTile.vue';
   import UiButton from '@/components/ui/UiButton.vue';
-  import IntegrationTile from './IntegrationTile.vue';
+  import QuietIntegrationCard from './QuietIntegrationCard.vue';
   import HomePresenceCard from './HomePresenceCard.vue';
   import HomePresenceOverviewCard from './HomePresenceOverviewCard.vue';
   import HomeObservationCard from './HomeObservationCard.vue';
@@ -22,11 +23,7 @@
   <div
     class="nh-home-card"
     :class="{
-      'is-integration':
-        card.kind !== 'device' &&
-        card.kind !== 'presence' &&
-        card.kind !== 'presence_overview' &&
-        card.kind !== 'observation',
+      'is-integration': isHomeIntegrationCard(card),
       'is-presence': card.kind === 'presence',
       'is-presence-overview': card.kind === 'presence_overview',
       'is-observation': card.kind === 'observation',
@@ -60,7 +57,7 @@
       :editing="editing"
       :busy="busy"
       @remove="$emit('remove')" />
-    <IntegrationTile
+    <QuietIntegrationCard
       v-else
       :card="card"
       :sources="sources"
@@ -79,15 +76,10 @@
   .nh-home-card {
     min-width: 0;
     position: relative;
-  }
-  .nh-home-card:not(.is-integration) {
     display: flex;
   }
-  .nh-home-card:not(.is-integration) :deep(.nh-tile) {
+  .nh-home-card :deep(.nh-tile) {
     flex: 1;
-  }
-  .nh-home-card.is-integration {
-    grid-column: 1 / -1;
   }
   .nh-home-card.is-presence,
   .nh-home-card.is-presence-overview,

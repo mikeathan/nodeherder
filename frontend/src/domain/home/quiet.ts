@@ -1,4 +1,5 @@
 import type { HomeBlock, HomeCard, HomeCardSize } from '@/types/home';
+import { isHomeIntegrationCard } from './cards';
 
 /** Visual role a Home placement takes in Quiet Grid sections. Independent of array position. */
 export type QuietCardRole =
@@ -25,11 +26,11 @@ export interface QuietBlockClasses {
  * @returns Reactive class map with the named area, overview and integration flags.
  */
 export function quietBlockClasses(block: Pick<HomeBlock, 'kind' | 'cards'>): QuietBlockClasses {
-  const kind = block.cards[0]?.kind ?? '';
+  const first = block.cards[0];
   return {
     'is-area': block.kind === 'group',
-    'is-overview': block.kind === 'card' && kind === 'presence_overview',
-    'is-integration': block.kind === 'card' && !['device', 'presence', 'presence_overview'].includes(kind),
+    'is-overview': block.kind === 'card' && first?.kind === 'presence_overview',
+    'is-integration': block.kind === 'card' && !!first && isHomeIntegrationCard(first),
   };
 }
 
@@ -56,7 +57,7 @@ const FOOTPRINTS: Record<QuietCardRole, QuietRoleFootprint> = {
   wide: { columns: 12, rows: 1, chart: false },
   status: { columns: 6, rows: 1, chart: false },
   safety: { columns: 4, rows: 1, chart: false },
-  integration: { columns: 12, rows: 2, chart: false },
+  integration: { columns: 6, rows: 1, chart: false },
   presence: { columns: 12, rows: 1, chart: false },
   presence_overview: { columns: 12, rows: 2, chart: false },
   observation: { columns: 12, rows: 1, chart: false },

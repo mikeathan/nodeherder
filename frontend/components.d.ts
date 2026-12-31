@@ -191,6 +191,7 @@ declare module 'vue' {
     ProviderTestPanel: typeof import('./src/components/integrations/provider/ProviderTestPanel.vue')['default']
     QuietEditSection: typeof import('./src/components/home/QuietEditSection.vue')['default']
     QuietFocusPanel: typeof import('./src/components/home/QuietFocusPanel.vue')['default']
+    QuietIntegrationCard: typeof import('./src/components/home/QuietIntegrationCard.vue')['default']
     QuietReadingCard: typeof import('./src/components/home/QuietReadingCard.vue')['default']
     QuietSectionCards: typeof import('./src/components/home/QuietSectionCards.vue')['default']
     QuietSections: typeof import('./src/components/home/QuietSections.vue')['default']

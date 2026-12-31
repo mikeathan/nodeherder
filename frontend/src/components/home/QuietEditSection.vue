@@ -9,7 +9,7 @@
   import draggable from 'vuedraggable';
   import type { HomeBlock, HomeCard } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
-  import { homeCardTitle } from '@/domain/home/cards';
+  import { homeCardTitle, isHomeIntegrationCard } from '@/domain/home/cards';
   import { quietCardRole, quietRoleFootprint, quietSafetyCount, type QuietReadingFacts } from '@/domain/home/quiet';
   import { quietReadingFacts } from '@/domain/home/quietReading';
   import { findDevice } from '@/composables/useHub';
@@ -70,6 +70,7 @@
   /** Column span follows the same persisted/reading role rule as the read-only grid. */
   function columnsFor(card: HomeCard): number {
     if (!isArea.value) return 12;
+    if (isHomeIntegrationCard(card)) return quietRoleFootprint('integration').columns;
     if (card.kind !== 'device') return 12;
     const resolved = quietCardRole(card, props.block, factsFor(card));
     const role = resolved === 'safety' && !safetyTrio.value ? 'status' : resolved;
