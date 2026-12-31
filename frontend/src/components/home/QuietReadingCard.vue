@@ -184,7 +184,7 @@
       <button
         type="button"
         class="q-main nh-tile-body"
-        :aria-label="`Open ${label} details`"
+        :aria-label="`${label}: ${displayValue}, open details`"
         @click.stop="openHistory">
         <span class="q-value nh-tile-value"><span class="nh-tile-value-text">{{ displayValue }}</span></span>
       </button>

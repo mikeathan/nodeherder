@@ -16,7 +16,7 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md)
 Review follow-up fixed:
 - **Accessibility:** card accessible label now includes Stale / Starting / Alert active / No updates
   status, with hidden status text for screen readers; the value button is labelled
-  `Open <label> details`.
+  `<label>: <value>, open details`.
 - **Icon lifecycle:** unbound Home group blocks reject icons, deleting a group clears its icon from
   bound Home areas, legacy Home import preserves `group_id`/`icon`, empty icon tokens are coerced
   consistently, and an unknown stored token can be reset to Home in the picker.
@@ -28,6 +28,10 @@ Review follow-up fixed:
 - **Second re-review fixes:** null/empty icon tokens handled consistently across Go, TS contracts
   and the mock server; coarse picker targets; Go API test now asserts Home GET/PUT icon round-trip
   and Home ETag changes on sync/clear; added unknown-token reset e2e and muted 4% tint assertion.
+
+- **CI axe fix:** value button accessible name now includes the visible reading
+  (`<label>: <value>, open details`), resolving `label-content-name-mismatch` seen in CI
+  GlobalSearchDialog and main-route axe suites (desktop + mobile verified).
 
 Final verification:
 - Backend: `go test ./models/settings/... ./internal/api/...` pass.

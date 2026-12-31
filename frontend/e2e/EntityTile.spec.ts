@@ -28,7 +28,7 @@ test('Home tile shows a quiet online reading without a timestamp', async ({ page
   await expect(tile.locator('.q-cue')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
   await expect(tile.locator('.q-label svg')).toHaveCount(0);
-  await expect(tile.locator('.nh-tile-body')).toHaveAttribute('aria-label', 'Open Brightness details');
+  await expect(tile.locator('.nh-tile-body')).toHaveAttribute('aria-label', /^Brightness: 72\s*%, open details$/);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
   await expect(tile.getByText(/Report age|min ago/)).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%$/);
