@@ -25,6 +25,9 @@ test('Home tile shows a quiet online reading without a timestamp', async ({ page
   await expect(tile).toHaveAttribute('data-tone', 'neutral');
   await expect(tile.locator('.nh-tile-value')).toContainText(/72\s*%/);
   await expect(tile.locator('.q-chip')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toHaveCount(0);
+  await expect(tile.locator('.q-more')).toHaveCount(0);
+  await expect(tile.locator('.q-label svg')).toHaveCount(0);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
   await expect(tile.getByText(/Report age|min ago/)).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%$/);
@@ -49,8 +52,11 @@ test('online device with no last_seen keeps its normal icon and quiet surface', 
   await expect(tile).toHaveAttribute('data-presentation', 'online');
   await expect(tile).toHaveAttribute('data-tone', 'neutral');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
-  await expect(tile.locator('.q-label-icon')).toBeVisible();
+  await expect(tile.locator('.q-label svg')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toHaveCount(0);
   await expect(tile.locator('button.nh-tile-ic')).toHaveAttribute('aria-pressed', 'true');
+  await expect(tile.locator('.q-icon-btn svg')).toHaveCount(1);
+  await expect(tile.locator('.q-more')).toHaveCount(0);
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
   expect(await isOneLine(tile.locator('.nh-tile-value'))).toBe(true);
@@ -124,13 +130,16 @@ test('restored device past the grace is not reporting, not live', async ({ page 
   });
   await expect(tile).toHaveCSS('background-color', expectedTint);
   await expect(tile.locator('.q-chip')).toHaveCount(0);
-  const note = tile.locator('.q-note');
-  await expect(note).toHaveText('Stale · Last known reading');
+  await expect(tile.locator('.q-note')).toHaveCount(0);
+  await expect(tile.locator('.q-more')).toHaveCount(0);
+  const cue = tile.locator('.q-cue');
+  await expect(cue).toBeVisible();
+  await expect(cue).toHaveClass(/is-warn/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%$/);
   expect(await isOneLine(value)).toBe(true);
-  expect(await isOneLine(note)).toBe(true);
-  await expectContrast(note, tile, 4.5);
+  await expectContrast(cue, tile, 3);
+  await expectContrast(value, tile, 4.5);
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
 });
 
@@ -155,21 +164,21 @@ test('restored, unknown and offline home tiles stay compact and explicit', { tag
   const value = tile.locator('.nh-tile-value');
 
   await expect(tile).toHaveAttribute('data-presentation', 'starting');
-  await expect(tile).toHaveAttribute('data-tone', 'neutral');
+  await expect(tile).toHaveAttribute('data-tone', 'warn');
   await expect(value).toContainText(/72\s*%/);
   await expect(tile.locator('.q-chip')).toHaveCount(0);
-  const startingNote = tile.locator('.q-note');
-  await expect(startingNote).toHaveText('Starting · Waiting for first report');
+  await expect(tile.locator('.q-note')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toBeVisible();
+  await expect(tile.locator('.q-cue')).toHaveClass(/is-warn/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%$/);
   expect(await isOneLine(value)).toBe(true);
-  expect(await isOneLine(startingNote)).toBe(true);
-  await expectContrast(startingNote, tile, 4.5);
+  await expectContrast(tile.locator('.q-cue'), tile, 3);
+  await expectContrast(value, tile, 4.5);
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
   expect(await isOneLine(value)).toBe(true);
-  expect(await isOneLine(startingNote)).toBe(true);
 
   mode = 'unknown';
   await page.reload();
@@ -177,14 +186,15 @@ test('restored, unknown and offline home tiles stay compact and explicit', { tag
   await expect(tile).toHaveAttribute('data-tone', 'muted');
   await expect(value).toContainText('—');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
-  const unknownNote = tile.locator('.q-note');
-  await expect(unknownNote).toHaveText('No updates yet');
+  await expect(tile.locator('.q-note')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toBeVisible();
+  await expect(tile.locator('.q-cue')).toHaveClass(/is-muted/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', 'Brightness: —');
   expect(await isOneLine(value)).toBe(true);
-  expect(await isOneLine(unknownNote)).toBe(true);
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
-  await expectContrast(unknownNote, tile, 4.5);
+  await expectContrast(tile.locator('.q-cue'), tile, 3);
+  await expectContrast(value, tile, 4.5);
 
   mode = 'offline';
   await page.reload();
@@ -193,6 +203,8 @@ test('restored, unknown and offline home tiles stay compact and explicit', { tag
   await expect(value).toContainText('Offline');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-note')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toBeVisible();
+  await expect(tile.locator('.q-cue')).toHaveClass(/is-muted/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', 'Brightness: Offline');
   expect(await isOneLine(value)).toBe(true);
@@ -220,6 +232,7 @@ test('offline tile without a last-seen timestamp avoids a dash', async ({ page }
   await expect(value).toContainText('Offline');
   await expect(value).not.toContainText('—');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toBeVisible();
   await expect(tile).toHaveAttribute('aria-label', 'Brightness: Offline');
   expect(await isOneLine(value)).toBe(true);
 });
@@ -256,23 +269,21 @@ test('tile status stays readable in dark mode', async ({ page }) => {
   const tile = ui.home.tile(page, 'Test Area 1', 'Brightness');
   await expect(page.locator('html')).toHaveAttribute('data-mode', 'dark');
   const expected = {
-    'not-reporting': { note: 'Stale · Last known reading', value: /72\s*%/ },
-    starting: { note: 'Starting · Waiting for first report', value: /72\s*%/ },
-    unknown: { note: 'No updates yet', value: /—/ },
-    offline: { note: null, value: /Offline/ },
+    'not-reporting': { cue: 'is-warn', value: /72\s*%/ },
+    starting: { cue: 'is-warn', value: /72\s*%/ },
+    unknown: { cue: 'is-muted', value: /—/ },
+    offline: { cue: 'is-muted', value: /Offline/ },
   } as const;
   for (const next of ['not-reporting', 'starting', 'unknown', 'offline'] as const) {
     mode = next;
     if (next !== 'not-reporting') await page.reload();
     await expect(tile).toHaveAttribute('data-presentation', next);
     const value = tile.locator('.nh-tile-value');
-    const note = tile.locator('.q-note');
+    const cue = tile.locator('.q-cue');
     await expect(tile.locator('.q-chip')).toHaveCount(0);
-    if (expected[next].note === null) await expect(note).toHaveCount(0);
-    else {
-      await expect(note).toHaveText(expected[next].note);
-      await expectContrast(note, tile, 4.5);
-    }
+    await expect(tile.locator('.q-note')).toHaveCount(0);
+    await expect(cue).toHaveClass(new RegExp(expected[next].cue));
+    await expectContrast(cue, tile, 3);
     await expect(value).toContainText(expected[next].value);
     await expectContrast(value, tile, 4.5);
   }
@@ -293,6 +304,8 @@ test('disabled home tile keeps its value and hides the control', async ({ page }
   await expect(tile.locator('.nh-tile-value')).toContainText('Disabled');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-note')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toBeVisible();
+  await expect(tile.locator('.q-cue')).toHaveClass(/is-muted/);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile.locator('.q-icon-plain')).toBeVisible();
@@ -316,6 +329,8 @@ test('removed home tile says Device removed without a status line', async ({ pag
   await expect(tile.locator('.nh-tile-value')).toContainText('Device removed');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-note')).toHaveCount(0);
+  await expect(tile.locator('.q-cue')).toBeVisible();
+  await expect(tile.locator('.q-cue')).toHaveClass(/is-muted/);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', 'Brightness: Device removed');
@@ -340,24 +355,25 @@ test('long home tile labels truncate without hiding the state', { tag: '@respons
   const tile = page.locator('section[data-area="Test Area 1"] .nh-tile[data-expose="brightness"]').first();
   const label = tile.locator('.nh-tile-label');
   const value = tile.locator('.nh-tile-value');
-  const note = tile.locator('.q-note');
+  const cue = tile.locator('.q-cue');
   await expect(label).toHaveAttribute('title', longLabel);
   await expect(label).toHaveCSS('text-overflow', 'ellipsis');
   await expect(label).toHaveCSS('white-space', 'nowrap');
   await expect(tile.locator('.q-chip')).toHaveCount(0);
-  await expect(note).toHaveText('Stale · Last known reading');
+  await expect(tile.locator('.q-note')).toHaveCount(0);
+  await expect(tile.locator('.q-more')).toHaveCount(0);
+  await expect(cue).toBeVisible();
+  await expect(cue).toHaveClass(/is-warn/);
   await expect(tile).toHaveAttribute('aria-label', new RegExp(longLabel));
   expect(await tile.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   expect(await isOneLine(value)).toBe(true);
-  expect(await isOneLine(note)).toBe(true);
-  await expectContrast(note, tile, 4.5);
+  await expectContrast(cue, tile, 3);
 
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });
     expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
     await expect(label).toBeVisible();
-    await expect(note).toBeVisible();
+    await expect(cue).toBeVisible();
     expect(await isOneLine(value)).toBe(true);
-    expect(await isOneLine(note)).toBe(true);
   }
 });

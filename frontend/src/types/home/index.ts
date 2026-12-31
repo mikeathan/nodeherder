@@ -52,6 +52,8 @@ export interface HomeBlock {
   name: string;
   /** Optional canonical group binding for group blocks; cards stay explicit placements. */
   group_id?: string;
+  /** Optional presentation icon token, synced from the canonical group. */
+  icon?: string;
   cards: HomeCard[];
 }
 

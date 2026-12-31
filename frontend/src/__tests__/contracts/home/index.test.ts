@@ -37,6 +37,21 @@ test('group blocks accept an optional canonical group binding and card blocks re
   ).toThrow();
 });
 
+test('group blocks accept an optional icon token while card blocks reject one', () => {
+  const raw = valid();
+  (raw.blocks[0] as Record<string, unknown>).icon = 'kitchen';
+  expect(parseHomeLayout(raw).blocks[0].icon).toBe('kitchen');
+  expect(() => parseHomeLayout({ ...raw, blocks: [{ ...raw.blocks[0], icon: 'Bad Icon' }] })).toThrow();
+  expect(() =>
+    parseHomeLayout({
+      version: 1,
+      revision: 0,
+      etag: '',
+      blocks: [{ id: 'card', kind: 'card', name: '', icon: 'garden', cards: [{ id: 'one', kind: 'device', panel: true, device_id: 'lamp', expose: 'state' }] }],
+    })
+  ).toThrow();
+});
+
 test('two Home blocks cannot bind the same derived canonical group', () => {
   const raw = valid();
   raw.blocks.push({ id: 'second', kind: 'group', name: 'Second', group_id: 'kitchen', cards: [] } as never);

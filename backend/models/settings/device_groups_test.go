@@ -30,6 +30,8 @@ func TestDeviceGroupsValidationRejectsAmbiguityAndOversize(t *testing.T) {
 		"empty name":    func(l *settings.DeviceGroupsLayout) { l.Groups[0].Name = " " },
 		"long name":     func(l *settings.DeviceGroupsLayout) { l.Groups[0].Name = strings.Repeat("a", 61) },
 		"control name":  func(l *settings.DeviceGroupsLayout) { l.Groups[0].Name = "Attic\x00" },
+		"invalid icon":  func(l *settings.DeviceGroupsLayout) { l.Groups[0].Icon = "Attic Icon" },
+		"long icon":     func(l *settings.DeviceGroupsLayout) { l.Groups[0].Icon = strings.Repeat("a", 33) },
 		"unknown group": func(l *settings.DeviceGroupsLayout) { l.Assignments["device"] = "missing" },
 		"empty device":  func(l *settings.DeviceGroupsLayout) { l.Assignments[""] = "attic" },
 	}
@@ -67,7 +69,7 @@ func TestDeviceGroupsFromHomeMigrationIsDeterministicAndPreservesCards(t *testin
 			{ID: "a1", Kind: "device", DeviceID: "one", Expose: "state", Panel: true},
 			{ID: "a2", Kind: "device", DeviceID: "shared", Expose: "state", Panel: true},
 		}},
-		{ID: "bound-block", GroupID: "living", Kind: "group", Name: "Living room", Cards: []settings.HomeCard{
+		{ID: "bound-block", GroupID: "living", Kind: "group", Name: "Living room", Icon: "living", Cards: []settings.HomeCard{
 			{ID: "l1", Kind: "device", DeviceID: "two", Expose: "brightness", Panel: true},
 			{ID: "l2", Kind: "presence", DeviceID: "shared", Panel: true},
 		}},
@@ -84,7 +86,7 @@ func TestDeviceGroupsFromHomeMigrationIsDeterministicAndPreservesCards(t *testin
 	}
 	if !reflect.DeepEqual(groups.Groups, []settings.DeviceGroupEntry{
 		{ID: "attic", Name: "Attic"},
-		{ID: "living", Name: "Living room"},
+		{ID: "living", Name: "Living room", Icon: "living"},
 	}) {
 		t.Fatalf("groups = %+v", groups.Groups)
 	}

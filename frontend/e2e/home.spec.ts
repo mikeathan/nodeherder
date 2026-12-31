@@ -393,7 +393,7 @@ test('read-only sections share the edit block grid and neutral card surfaces', a
     await expect(page.locator('.nh-home-block')).toHaveCount(5);
     await settleHomeView(page);
     expect(await geometry()).toEqual(viewGeometry);
-    await neutralSurfaces('.nh-home .q-card:not(.is-tone-danger):not(.is-tone-warn)');
+    await neutralSurfaces('.nh-home .q-card.is-tone-neutral, .nh-home .q-card.is-tone-ok');
   }
 
   await ui.home.editLayout(page);

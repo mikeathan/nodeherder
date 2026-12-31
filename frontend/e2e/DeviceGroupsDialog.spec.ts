@@ -1,4 +1,5 @@
 import { test, expect, signIn, waitForContentReady, HUB_API } from './support/fixtures';
+import { ui } from './support/ui';
 import { APP_ORIGIN } from './support/ports';
 import { MOCK } from './support/mock';
 
@@ -169,6 +170,30 @@ test('Groups dialog creates, assigns, renames and deletes groups without auto-ad
   await expect(reopened.getByRole('button', { name: /Loft/ })).toHaveCount(0);
   await reopened.getByRole('button', { name: /Ungrouped/ }).click();
   await expect(reopened.locator(`.nh-groups-device[data-device="${MOCK.smokeAlarm.id}"]`)).toBeVisible();
+});
+
+test('Groups dialog icon picker updates the group and bound Home area', { tag: '@responsive' }, async ({ page }) => {
+  await signIn(page, ui.home.path);
+  const section = ui.home.area(page, 'Test Area 1');
+  const before = await section.locator('.q-section-mark path').getAttribute('d');
+  await page.getByRole('tab', { name: /All devices/ }).click();
+  const dialog = await openGroups(page);
+  await dialog.getByRole('button', { name: /Test Area 1/ }).click();
+  await dialog.getByRole('button', { name: 'Change icon', exact: true }).click();
+  const picker = dialog.getByRole('group', { name: 'Choose icon for Test Area 1' });
+  await expect(picker).toBeVisible();
+  const garden = picker.getByRole('button', { name: 'Garden', exact: true });
+  await garden.click();
+  await expect(garden).toHaveAttribute('aria-pressed', 'true');
+  const gardenPath = await garden.locator('path').getAttribute('d');
+  expect(gardenPath).toBeTruthy();
+  await expect(dialog.locator('.nh-groups-title-icon path')).toHaveAttribute('d', gardenPath!);
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rooms' }).click();
+  await expect.poll(() => section.locator('.q-section-mark path').getAttribute('d')).not.toBe(before);
+  const after = await section.locator('.q-section-mark path').getAttribute('d');
+  await page.reload();
+  await expect(ui.home.area(page, 'Test Area 1').locator('.q-section-mark path')).toHaveAttribute('d', after!);
 });
 
 test('Home area create, rename and delete stay unified with canonical groups', async ({ page }) => {

@@ -66,6 +66,11 @@ func TestHomeValidationRejectsAmbiguityAndAliasing(t *testing.T) {
 		"derived group id collision": func(l *settings.HomeLayout) {
 			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "second", Kind: "group", Name: "Second", GroupID: l.Blocks[0].ID, Cards: []settings.HomeCard{}})
 		},
+		"invalid group icon": func(l *settings.HomeLayout) { l.Blocks[0].Icon = "Bad Icon!" },
+		"long group icon":    func(l *settings.HomeLayout) { l.Blocks[0].Icon = "a123456789012345678901234567890123" },
+		"icon on card block": func(l *settings.HomeLayout) {
+			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "standalone", Kind: "card", Icon: "garden", Cards: []settings.HomeCard{{ID: "solo", Kind: "device", DeviceID: "device", Expose: "state", Panel: true}}})
+		},
 	}
 	for name, mutate := range cases {
 		t.Run(name, func(t *testing.T) {

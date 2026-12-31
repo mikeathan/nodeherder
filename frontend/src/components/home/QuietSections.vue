@@ -10,8 +10,8 @@
   import type { HomeBlock } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
   import UiIcon from '@/components/ui/UiIcon.vue';
+  import { groupIconPath } from '@/components/ui/icons';
   import QuietSectionCards from './QuietSectionCards.vue';
-  import { useQuietSectionStatus } from '@/composables/home/useQuietSectionStatus';
   import { useHomeGrid } from '@/composables/home/useHomeGrid';
 
   const props = defineProps<{
@@ -20,7 +20,6 @@
     sourceError?: string | null;
   }>();
   defineEmits<{ focus: [blockId: string] }>();
-  const sections = useQuietSectionStatus(computed(() => props.blocks));
   const gridChanges = computed(() =>
     props.blocks.map((block) => `${block.id}:${block.cards.map((card) => card.id).join(',')}`).join('|')
   );
@@ -31,7 +30,7 @@
   <div ref="gridRoot" class="q-board-root">
     <div class="nh-areas q-board">
       <div
-        v-for="{ block, badge } in sections"
+        v-for="block in blocks"
         :key="block.id"
         class="nh-home-block"
         :class="quietBlockClasses(block)"
@@ -44,14 +43,11 @@
             :aria-labelledby="block.name ? `quiet-${block.id}` : undefined"
             :aria-label="block.name ? undefined : homeCardTitle(block.cards[0], sources)">
             <header class="q-section-head nh-area-head">
-              <span class="q-section-mark" aria-hidden="true"><UiIcon name="home" /></span>
+              <span class="q-section-mark" aria-hidden="true"><UiIcon :path="groupIconPath(block.icon)" /></span>
               <h2 v-if="block.name" :id="`quiet-${block.id}`">{{ block.name }}</h2>
               <span v-else class="q-standalone-title">{{ homeCardTitle(block.cards[0], sources) }}</span>
               <span class="q-count">{{ block.cards.length }} {{ block.cards.length === 1 ? 'reading' : 'readings' }}</span>
               <span class="q-section-right">
-                <span v-if="badge" class="q-badge" :class="`is-${badge.tone}`">
-                  <span class="q-badge-dot" aria-hidden="true"></span>{{ badge.label }}
-                </span>
                 <button
                   type="button"
                   class="q-focus-btn"
@@ -128,33 +124,6 @@
   }
 
   .q-section-right { margin-left: auto; display: flex; align-items: center; gap: 0.35rem; flex: none; }
-  .q-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    height: 1.375rem;
-    padding: 0 0.5rem;
-    border: var(--nh-border-w) solid var(--nh-border);
-    border-radius: 99px;
-    background: var(--nh-surface);
-    color: var(--nh-text-muted);
-    font-size: 0.65rem;
-    font-weight: 600;
-    letter-spacing: 0.01em;
-    white-space: nowrap;
-  }
-  .q-badge-dot { width: 0.3rem; height: 0.3rem; border-radius: 50%; background: currentColor; flex: none; }
-  .q-badge.is-ok .q-badge-dot { background: var(--nh-ok); }
-  .q-badge.is-warn {
-    border-color: color-mix(in srgb, var(--nh-warn) 32%, var(--nh-border));
-    background: var(--nh-warn-soft);
-    color: color-mix(in srgb, var(--nh-warn-strong) 65%, var(--nh-text));
-  }
-  .q-badge.is-danger {
-    border-color: color-mix(in srgb, var(--nh-danger) 38%, var(--nh-border));
-    background: var(--nh-danger-soft);
-    color: var(--nh-danger-strong);
-  }
   .q-focus-btn {
     margin-left: 0;
     display: inline-grid;

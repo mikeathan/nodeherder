@@ -1,5 +1,5 @@
 import type { DeviceGroupEntry, DeviceGroupsLayout } from '@/types/groups';
-import { GROUPS_LIMITS } from '@/domain/groups';
+import { GROUPS_LIMITS, isGroupIconToken } from '@/domain/groups';
 
 const encoder = new TextEncoder();
 
@@ -24,7 +24,13 @@ function readGroupName(value: unknown): string {
 
 function readGroup(value: unknown): DeviceGroupEntry {
   const raw = readRecord(value);
-  return { id: readBoundedText(raw.id, GROUPS_LIMITS.referenceBytes), name: readGroupName(raw.name) };
+  const icon = raw.icon === undefined ? undefined : readBoundedText(raw.icon, GROUPS_LIMITS.iconBytes);
+  if (icon !== undefined && !isGroupIconToken(icon)) throw new Error('Invalid group icon');
+  return {
+    id: readBoundedText(raw.id, GROUPS_LIMITS.referenceBytes),
+    name: readGroupName(raw.name),
+    ...(icon ? { icon } : {}),
+  };
 }
 
 /**

@@ -18,9 +18,13 @@
     moveGroup,
     newGroupId,
     renameGroup,
+    setGroupIcon,
+    GROUP_ICON_OPTIONS,
+    groupIconName,
+    type GroupIconName,
   } from '@/domain/groups';
   import { sortDevices } from '@/domain/network';
-  import { deviceIcon } from '@/components/ui/icons';
+  import { deviceIcon, groupIconPath } from '@/components/ui/icons';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiDialog from '@/components/ui/UiDialog.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
@@ -42,6 +46,7 @@
   const renaming = ref(false);
   const renameName = ref('');
   const renameError = ref<string | null>(null);
+  const editingIcon = ref(false);
   const statusMessage = ref('');
 
   const orderedDevices = computed(() => sortDevices(devices.value, 'name'));
@@ -102,6 +107,7 @@
     renaming.value = false;
     renameName.value = '';
     renameError.value = null;
+    editingIcon.value = false;
     statusMessage.value = '';
   }
 
@@ -109,6 +115,7 @@
     selected.value = view;
     renaming.value = false;
     renameError.value = null;
+    editingIcon.value = false;
     statusMessage.value = '';
   }
 
@@ -117,6 +124,7 @@
     newName.value = '';
     newError.value = null;
     renaming.value = false;
+    editingIcon.value = false;
   }
 
   async function submitCreate() {
@@ -145,7 +153,16 @@
     renameName.value = selectedGroup.value.name;
     renameError.value = null;
     renaming.value = true;
+    editingIcon.value = false;
     statusMessage.value = '';
+  }
+
+  async function chooseGroupIcon(icon: GroupIconName) {
+    if (!layout.value || !selectedGroup.value || busy.value) return;
+    if (groupIconName(selectedGroup.value.icon) === icon) return;
+    if (await save(setGroupIcon(layout.value, selectedGroup.value.id, icon))) {
+      statusMessage.value = `Icon updated for ${selectedGroup.value.name}`;
+    }
   }
 
   async function submitRename() {
@@ -268,7 +285,7 @@
             class="nh-groups-row"
             :aria-current="selected === group.id ? 'true' : undefined"
             @click="selectView(group.id)">
-            <UiIcon name="groups" />
+            <UiIcon :path="groupIconPath(group.icon)" />
             <span class="nh-groups-row-name">{{ group.name }}</span>
             <span class="nh-groups-row-count">{{ counts.get(group.id) ?? 0 }}</span>
           </button>
@@ -308,7 +325,12 @@
           </template>
           <template v-else>
             <div class="nh-groups-title">
-              <h3>{{ viewTitle }}</h3>
+              <div class="nh-groups-title-line">
+                <span v-if="selectedGroup" class="nh-groups-title-icon" aria-hidden="true">
+                  <UiIcon :path="groupIconPath(selectedGroup.icon)" />
+                </span>
+                <h3>{{ viewTitle }}</h3>
+              </div>
               <p v-if="selectedGroup">
                 {{ counts.get(selectedGroup.id) ?? 0 }} device{{ (counts.get(selectedGroup.id) ?? 0) === 1 ? '' : 's' }}
               </p>
@@ -317,6 +339,12 @@
             </div>
             <div v-if="selectedGroup" class="nh-groups-actions">
               <UiButton size="sm" icon="edit" :disabled="busy" @click="beginRename">Rename</UiButton>
+              <UiButton
+                size="sm"
+                icon="palette"
+                :aria-expanded="editingIcon"
+                :disabled="busy"
+                @click="editingIcon = !editingIcon">Change icon</UiButton>
               <UiButton
                 size="sm"
                 icon="moveUp"
@@ -333,6 +361,25 @@
             </div>
           </template>
         </header>
+
+        <div
+          v-if="selectedGroup && editingIcon && !renaming"
+          class="nh-groups-icon-picker"
+          role="group"
+          :aria-label="`Choose icon for ${selectedGroup.name}`">
+          <button
+            v-for="choice in GROUP_ICON_OPTIONS"
+            :key="choice.value"
+            type="button"
+            class="nh-groups-icon-choice"
+            :aria-pressed="groupIconName(selectedGroup.icon) === choice.value"
+            :aria-label="choice.label"
+            :title="choice.label"
+            :disabled="busy"
+            @click="chooseGroupIcon(choice.value)">
+            <UiIcon :path="groupIconPath(choice.value)" />
+          </button>
+        </div>
 
         <p v-if="error" class="nh-alert is-danger nh-groups-alert" role="alert">
           {{ error }}
@@ -501,6 +548,64 @@
     margin: 0.15rem 0 0;
     color: var(--nh-text-muted);
     font-size: 0.78rem;
+  }
+  .nh-groups-title-line {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    min-width: 0;
+  }
+  .nh-groups-title-icon {
+    display: inline-grid;
+    place-items: center;
+    width: 1.75rem;
+    height: 1.75rem;
+    flex: none;
+    border-radius: var(--nh-radius-s);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-strong);
+  }
+  .nh-groups-title-icon .nh-ic {
+    width: 1rem;
+    height: 1rem;
+  }
+  .nh-groups-icon-picker {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(2.4rem, 1fr));
+    gap: 0.35rem;
+    padding: 0.5rem;
+    border: var(--nh-border-w) solid var(--nh-border);
+    border-radius: var(--nh-radius-m);
+    background: var(--nh-surface);
+  }
+  .nh-groups-icon-choice {
+    display: grid;
+    place-items: center;
+    width: 2.4rem;
+    height: 2.4rem;
+    padding: 0;
+    border: var(--nh-border-w) solid var(--nh-border);
+    border-radius: var(--nh-radius-s);
+    background: var(--nh-surface-2);
+    color: var(--nh-text-muted);
+    cursor: pointer;
+  }
+  .nh-groups-icon-choice:hover:not(:disabled) {
+    color: var(--nh-text);
+    border-color: var(--nh-border-strong);
+  }
+  .nh-groups-icon-choice[aria-pressed='true'] {
+    background: var(--nh-accent-soft);
+    border-color: var(--nh-accent);
+    color: var(--nh-accent-strong);
+  }
+  .nh-groups-icon-choice:focus-visible {
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 1px;
+  }
+  .nh-groups-icon-choice .nh-ic {
+    width: 1.15rem;
+    height: 1.15rem;
   }
   .nh-groups-actions {
     display: flex;

@@ -43,6 +43,10 @@ function validIdentifier(value) {
   );
 }
 
+function validGroupIcon(value) {
+  return value === undefined || value === '' || (typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value));
+}
+
 function validFixtureLayout(layout) {
   if (layout?.version !== 1 || !Array.isArray(layout.blocks) || layout.blocks.length > 50) return false;
   const blockIds = new Set();
@@ -51,8 +55,13 @@ function validFixtureLayout(layout) {
   for (const block of layout.blocks) {
     if (!validIdentifier(block?.id) || blockIds.has(block.id) || !['group', 'card'].includes(block.kind) || !Array.isArray(block.cards))
       return false;
-    if (block.kind === 'card' && (block.cards.length !== 1 || block.group_id !== undefined)) return false;
+    if (
+      block.kind === 'card' &&
+      (block.cards.length !== 1 || block.group_id !== undefined || block.icon !== undefined)
+    )
+      return false;
     if (block.kind === 'group' && block.group_id !== undefined && !validIdentifier(block.group_id)) return false;
+    if (block.kind === 'group' && !validGroupIcon(block.icon)) return false;
     if (block.kind === 'group') {
       const derivedGroupId = block.group_id || block.id;
       if (groupIds.has(derivedGroupId)) return false;
@@ -100,7 +109,7 @@ function deriveGroups(home) {
   for (const block of home.blocks) {
     if (block.kind !== 'group') continue;
     const id = block.group_id || block.id;
-    groups.push({ id, name: block.name });
+    groups.push({ id, name: block.name, ...(block.icon ? { icon: block.icon } : {}) });
     for (const card of block.cards) {
       if (!card.device_id) continue;
       const set = deviceAreas.get(card.device_id) ?? new Set();
@@ -133,6 +142,7 @@ function validGroups(groups) {
     if (!group || !validIdentifier(group.id) || ids.has(group.id)) return false;
     if (typeof group.name !== 'string' || !group.name.trim() || group.name !== group.name.trim()) return false;
     if ([...group.name].length > 60 || /\p{Cc}/u.test(group.name)) return false;
+    if (!validGroupIcon(group.icon)) return false;
     const key = group.name.toLowerCase();
     if (names.has(key)) return false;
     ids.add(group.id);
@@ -154,9 +164,12 @@ function syncHomeGroups(home, groups) {
     if (!binding) return block;
     const group = byId.get(binding);
     if (group) {
-      if (block.group_id !== binding || block.name !== group.name) {
+      if (block.group_id !== binding || block.name !== group.name || (block.icon ?? '') !== (group.icon ?? '')) {
         changed = true;
-        return { ...block, group_id: binding, name: group.name };
+        const synced = { ...block, group_id: binding, name: group.name };
+        if (group.icon) synced.icon = group.icon;
+        else delete synced.icon;
+        return synced;
       }
       return block;
     }
@@ -234,7 +247,12 @@ export function registerHomeRoutes(app, state) {
     }
     const normalized = clone(request.body);
     for (const block of normalized.blocks) {
-      if (block.kind === 'group' && block.group_id) block.name = groupsById.get(block.group_id).name;
+      if (block.kind === 'group' && block.group_id) {
+        const group = groupsById.get(block.group_id);
+        block.name = group.name;
+        if (group.icon) block.icon = group.icon;
+        else delete block.icon;
+      }
     }
     accepted = clone({ ...normalized, revision: previous.revision + 1, etag: '' });
     accepted.etag = layoutETag(accepted);

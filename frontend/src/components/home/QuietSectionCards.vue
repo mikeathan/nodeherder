@@ -95,13 +95,13 @@
   .q-grid {
     display: grid;
     grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-auto-rows: minmax(72px, auto);
+    grid-auto-rows: minmax(86px, auto);
     gap: 8px;
     min-width: 0;
   }
   .q-grid.is-focus {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-    grid-auto-rows: minmax(72px, auto);
+    grid-auto-rows: minmax(86px, auto);
   }
   .q-other {
     grid-column: 1 / -1;
@@ -113,7 +113,6 @@
     grid-column: span 2;
   }
   @media (max-width: 560px) {
-    .q-grid { grid-auto-rows: minmax(66px, auto); }
     .q-grid:not(.is-focus) > :deep(.q-card) {
       grid-column: span 12 !important;
       grid-row: span 1 !important;
@@ -132,6 +131,7 @@
   }
 
   @media (pointer: coarse) {
-    .q-grid { grid-auto-rows: minmax(84px, auto); }
+    .q-grid,
+    .q-grid.is-focus { grid-auto-rows: minmax(92px, auto); }
   }
 </style>
