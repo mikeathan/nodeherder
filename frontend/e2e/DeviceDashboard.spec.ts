@@ -74,7 +74,7 @@ test('mixed online and offline cards pack at natural heights with compact footer
       expect(geometry.every((card) => card.overflow <= 1)).toBe(true);
       const air = geometry.find((card) => card.title === 'Test Air Sensor')!;
       const alarm = geometry.find((card) => card.title === 'Test Alarm 1')!;
-      expect(air.footerHeight).toBeLessThan(56);
+      expect(air.footerHeight).toBeLessThan(40);
       expect(air.height - alarm.height).toBeGreaterThan(100);
       expect(geometry.every((card) => card.fragments === 1)).toBe(true);
       const gap = await page.locator('.nh-dcards').evaluate((grid) => parseFloat(getComputedStyle(grid).columnGap));
@@ -102,6 +102,117 @@ test('mixed online and offline cards pack at natural heights with compact footer
       }
     }
   }
+});
+
+test('dense device cards keep every reading and control while tightening chrome', { tag: '@responsive' }, async ({ page }) => {
+  await cardFixture(page);
+  await signIn(page, '/devicedashboard');
+  const cards = page.locator('.nh-dcard');
+  await expect(cards).toHaveCount(MOCK.deviceCount);
+  const air = cards.filter({ has: page.locator('.nh-dcard-t b', { hasText: 'Test Air Sensor' }) });
+  const light = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(air.locator('.nh-row.is-card')).toHaveCount(6);
+    await expect(air.locator('.nh-row.is-card.is-card-control')).toHaveCount(0);
+    const readOnlyHeights = await air
+      .locator('.nh-row.is-card:not(.is-card-control)')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+    expect(readOnlyHeights.every((height) => height <= 40)).toBe(true);
+
+    const footer = air.locator('.nh-dcard-foot');
+    expect(await footer.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(38);
+    await expect(footer.locator('.nh-chipline')).toBeVisible();
+    await expect(footer.locator('.nh-chip')).toHaveCount(0);
+    for (const text of ['Zigbee', 'Mains']) await expect(footer).toContainText(text);
+    expect(await footer.locator('.nh-chipline-item').count()).toBeGreaterThanOrEqual(2);
+    // Screen-reader commas separate the inline metadata items and the freshness label.
+    await expect(footer.locator('.nh-chipline .sr-only').first()).toHaveText(',');
+    await expect(footer.locator(':scope > .sr-only')).toHaveText(',');
+    expect((await footer.locator('.nh-chipline').textContent())?.replace(/·/g, '')).toContain('Zigbee, Mains');
+
+    // All three light controls remain full, comfortable control rows.
+    await expect(light.locator('.nh-row.is-card.is-card-control')).toHaveCount(3);
+    const controlHeights = await light
+      .locator('.nh-row.is-card.is-card-control')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+    expect(controlHeights.every((height) => height >= 44)).toBe(true);
+    const ranges = light.locator('.nh-row.is-card.is-card-control input[type="range"]');
+    for (const range of await ranges.all()) expect((await range.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  }
+});
+
+test('dense cards keep every control type touch-sized and table view keeps pill chips', { tag: '@responsive' }, async ({ page }) => {
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const base = state.devices[0] as Record<string, unknown>;
+    const expose = (
+      name: string,
+      description: string,
+      data: unknown,
+      type: 'numeric' | 'text' | 'enum' | 'button',
+      access: 'readwrite' | 'write' | 'read',
+      extra: Record<string, unknown> = {}
+    ) => ({ name, description, unit: '', data, type, category: 'measurement', access_mode: access, attributes: null, values: null, ...extra });
+    state.devices.push({
+      ...base,
+      id: 'dense-controls',
+      friendly_name: 'Dense controls',
+      description: 'Control test',
+      provider: 'mqtt',
+      connection_type: 'mqtt',
+      availability: 'online',
+      last_seen: new Date().toISOString(),
+      power_source: 'Mains',
+      exposes: {
+        target: expose('target', 'Target', 12, 'numeric', 'readwrite'),
+        label: expose('label', 'Label', 'Desk', 'text', 'readwrite'),
+        mode: expose('mode', 'Mode', 'auto', 'enum', 'readwrite', { values: { auto: 'auto', manual: 'manual' } }),
+        run: expose('run', 'Run', null, 'button', 'write'),
+        linkquality: expose('linkquality', 'Link quality', 42, 'numeric', 'read', { category: 'diagnostic', unit: 'lqi' }),
+      },
+    });
+    state.config.hub.dashboardGroups['Dense controls'] = {
+      name: 'Dense controls',
+      order: 99,
+      deviceGroup: {
+        'dense-controls': { deviceId: 'dense-controls', exposes: ['target', 'label', 'mode', 'run', 'linkquality'] },
+      },
+    };
+    await route.fulfill({ response, json: state });
+  });
+  await signIn(page, '/devicedashboard');
+  const card = page.locator('.nh-dcard[data-device="dense-controls"]');
+  await expect(card).toBeVisible();
+  const controls = card.locator('.nh-row.is-card.is-card-control');
+  await expect(controls).toHaveCount(4);
+  await expect(card.getByRole('spinbutton')).toBeVisible();
+  await expect(card.getByRole('textbox', { name: 'Label' })).toBeVisible();
+  await expect(card.getByRole('combobox')).toBeVisible();
+  await expect(card.getByRole('button', { name: 'Run', exact: true })).toBeVisible();
+  await expect(card.locator('.nh-dcard-foot .nh-chipline-item')).toHaveCount(3);
+
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    const heights = await controls.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+    expect(heights.every((height) => height >= 44)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+    expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  }
+  for (const density of ['compact', 'spacious']) {
+    await page.locator('html').evaluate((html, value) => { html.dataset.density = value; }, density);
+    const heights = await controls.evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+    expect(heights.every((height) => height >= 44)).toBe(true);
+    expect(await card.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  }
+
+  await page.getByRole('group', { name: 'Device layout' }).getByRole('button', { name: 'Table', exact: true }).click();
+  await expect(page.locator('.nh-table')).toBeVisible();
+  await expect(page.locator('.nh-table .nh-chip').first()).toBeVisible();
+  await expect(page.locator('.nh-table .nh-chipline')).toHaveCount(0);
 });
 
 test('friendly-name headers navigate to online and offline device pages without sending commands', async ({ page }) => {

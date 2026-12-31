@@ -30,11 +30,16 @@
   import { QUIET_SAFETY_EXPOSES } from '@/domain/home/quietReading';
   import { useQuietSparkline } from '@/composables/home/useQuietSparkline';
 
-  const props = defineProps<{
-    card: HomeCard & { kind: 'device' };
-    role: QuietCardRole;
-    footprint: QuietRoleFootprint;
-  }>();
+  const props = withDefaults(
+    defineProps<{
+      card: HomeCard & { kind: 'device' };
+      role: QuietCardRole;
+      footprint: QuietRoleFootprint;
+      /** False when the phone Home grid hides the featured chart; avoids invisible history loads. */
+      chartEnabled?: boolean;
+    }>(),
+    { chartEnabled: true }
+  );
 
   const { send, isPending, canControl } = useDeviceCommand();
   const now = useNow();
@@ -52,7 +57,7 @@
   const numericOnline = computed(
     () => presentation.value === 'online' && entity.value?.type === 'numeric'
   );
-  const wantsSpark = computed(() => numericOnline.value && props.role === 'featured');
+  const wantsSpark = computed(() => props.chartEnabled && numericOnline.value && props.role === 'featured');
   const { points: sparkPoints, ready: sparkReady } = useQuietSparkline(() =>
     wantsSpark.value ? { deviceId: props.card.device_id, expose: props.card.expose } : null
   );

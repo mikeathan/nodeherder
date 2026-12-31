@@ -12,6 +12,7 @@
   const label = computed(() => exposeDisplayLabel(props.expose));
   const icon = computed(() => exposeIcon(exposeSemanticName(props.expose), isBinaryOn(props.expose)));
   const cardSlider = computed(() => props.card && controlOf(props.expose) === 'slider');
+  const cardControl = computed(() => props.card === true && controlOf(props.expose) !== 'none');
 
   const help = computed(() => resolveEntityHelp(props.expose));
   const showInlineHelp = computed(() => props.showDescription && help.value?.kind === EntityHelpKinds.Provider);
@@ -25,7 +26,9 @@
 </script>
 
 <template>
-  <div class="nh-row" :class="[`kind-${exposeKind(exposeSemanticName(expose))}`, { 'is-card': card, 'has-slider': cardSlider }]">
+  <div
+    class="nh-row"
+    :class="[`kind-${exposeKind(exposeSemanticName(expose))}`, { 'is-card': card, 'is-card-control': cardControl, 'has-slider': cardSlider }]">
     <UiIcon :path="icon" class="nh-row-ic" />
     <div v-if="!cardSlider" class="nh-row-label">
       <div class="nh-row-title">
@@ -131,14 +134,26 @@
   }
   .nh-row.is-card {
     display: grid;
-    grid-template-columns: 1.1rem minmax(0, 1fr) auto;
-    column-gap: 0.65rem;
-    min-height: 3rem;
-    padding-block: 0.6rem;
+    grid-template-columns: 1rem minmax(0, 1fr) auto;
+    column-gap: 0.5rem;
+    min-height: 2.4rem;
+    padding: 0.35rem 0.75rem;
   }
   .is-card .nh-row-ic {
-    width: 1.1rem;
-    height: 1.1rem;
+    width: 1rem;
+    height: 1rem;
+  }
+  .is-card .nh-row-label {
+    font-size: 0.8rem;
+    line-height: 1.25;
+  }
+  .is-card :deep(.nh-xc-read) {
+    font-size: 0.8rem;
+  }
+  /* Actionable rows keep the comfortable 48px touch height; read-only rows above stay dense. */
+  .nh-row.is-card.is-card-control {
+    min-height: 3rem;
+    padding-block: 0.5rem 0.45rem;
   }
   .is-card.has-slider {
     align-items: start;
