@@ -34,7 +34,7 @@
     quietBinaryStateTone,
     quietIsStale,
     quietRingPercent,
-    quietSparklineEligible,
+    quietSparklineAllowed,
     quietValueParts,
   } from '@/domain/home/quietReading';
   import {
@@ -79,20 +79,12 @@
     if (quietIsStale(presentation.value, freshness.value)) return 'stale';
     return 'none';
   });
-  /** Only fresh online numeric readings may draw live rings or request sparkline history. */
-  const liveNumeric = computed(
-    () =>
-      presentation.value === 'online' &&
-      statusKind.value === 'none' &&
-      entity.value?.type === 'numeric'
-  );
   const wantsSpark = computed(
     () =>
       props.chartEnabled &&
-      liveNumeric.value &&
       props.role !== 'wide' &&
       !!entity.value &&
-      quietSparklineEligible(entity.value)
+      quietSparklineAllowed(presentation.value, entity.value)
   );
   const { points: sparkPoints, ready: sparkReady } = useQuietSparkline(() =>
     wantsSpark.value ? { deviceId: props.card.device_id, expose: props.card.expose } : null
@@ -103,8 +95,13 @@
       : ''
   );
   const isActive = computed(() => !!entity.value && presentation.value === 'online' && isBinaryOn(entity.value));
+  /** A live ring only represents a fresh online percentage; stale/starting cards stay flat. */
   const ringPercent = computed(() =>
-    liveNumeric.value && entity.value ? quietRingPercent(entity.value) : null
+    presentation.value === 'online' &&
+    statusKind.value === 'none' &&
+    entity.value?.type === 'numeric'
+      ? quietRingPercent(entity.value)
+      : null
   );
   const ringStyle = computed(() => ({ '--q-ring': String(ringPercent.value ?? 0) }));
   const isAlert = computed(() => isSafety.value && isActive.value);

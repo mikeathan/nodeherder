@@ -4,6 +4,7 @@ import {
   quietIsStale,
   quietReadingFacts,
   quietRingPercent,
+  quietSparklineAllowed,
   quietSparklineEligible,
   quietValueParts,
 } from '@/domain/home/quietReading';
@@ -45,35 +46,47 @@ test('reading facts use semantic expose names and only short numeric values qual
   });
 });
 
-test('sparkline eligibility is limited to numeric Power and Temperature readings', () => {
+test('sparkline eligibility is limited to numeric Power, Temperature, Humidity and CO₂ readings', () => {
   const numeric = (name: string, extra: Record<string, unknown> = {}) =>
     ({ name, type: 'numeric', data: 12, ...extra }) as never;
   expect(quietSparklineEligible(numeric('power'))).toBe(true);
   expect(quietSparklineEligible(numeric('temperature'))).toBe(true);
   expect(quietSparklineEligible(numeric('local_temperature'))).toBe(true);
   expect(quietSparklineEligible(numeric('device_temperature'))).toBe(true);
+  expect(quietSparklineEligible(numeric('humidity'))).toBe(true);
+  expect(quietSparklineEligible(numeric('co2'))).toBe(true);
   // Device-class metadata classifies opaque provider exposes by semantics.
   expect(
     quietSparklineEligible(numeric('00000000-00000010', { attributes: { device_class: 'temperature' } }))
   ).toBe(true);
-  for (const name of ['energy', 'energy_today', 'humidity', 'brightness', 'illuminance', 'co2', 'current', 'voltage'])
+  for (const name of ['energy', 'energy_today', 'brightness', 'illuminance', 'pressure', 'current', 'voltage'])
     expect(quietSparklineEligible(numeric(name))).toBe(false);
   expect(quietSparklineEligible({ name: 'power', type: 'binary', data: 1 } as never)).toBe(false);
   expect(quietSparklineEligible({ name: 'mode', type: 'enum', data: 'eco' } as never)).toBe(false);
 });
 
-test('ring percentage uses live Brightness/Humidity values only and clamps to 0–100', () => {
+test('sparkline history allows fresh and last-known numeric cards but not missing/offline states', () => {
+  const temperature = { name: 'temperature', type: 'numeric', data: 21 } as never;
+  const humidity = { name: 'humidity', type: 'numeric', data: 55 } as never;
+  const energy = { name: 'energy', type: 'numeric', data: 5 } as never;
+  expect(quietSparklineAllowed('online', temperature)).toBe(true);
+  expect(quietSparklineAllowed('starting', humidity)).toBe(true);
+  expect(quietSparklineAllowed('not-reporting', temperature)).toBe(true);
+  expect(quietSparklineAllowed('offline', temperature)).toBe(false);
+  expect(quietSparklineAllowed('disabled', temperature)).toBe(false);
+  expect(quietSparklineAllowed('unknown', temperature)).toBe(false);
+  expect(quietSparklineAllowed('missing', temperature)).toBe(false);
+  expect(quietSparklineAllowed('online', energy)).toBe(false);
+});
+
+test('ring percentage uses live Brightness values only and clamps to 0–100', () => {
   const brightness = (data: unknown) =>
     ({ name: 'brightness', type: 'numeric', data, attributes: { max: 254, min: 0 } }) as never;
   expect(quietRingPercent(brightness(184))).toBe(72);
   expect(quietRingPercent(brightness(127))).toBe(50);
   expect(quietRingPercent(brightness(0))).toBe(0);
   expect(quietRingPercent(brightness(400))).toBe(100);
-  expect(quietRingPercent({ name: 'humidity', type: 'numeric', data: 69.4 } as never)).toBe(69);
-  expect(quietRingPercent({ name: 'humidity', type: 'numeric', data: 150 } as never)).toBe(100);
-  expect(quietRingPercent({ name: 'humidity', type: 'numeric', data: -4 } as never)).toBe(0);
-  expect(quietRingPercent({ name: 'humidity', type: 'numeric', data: null } as never)).toBeNull();
-  expect(quietRingPercent({ name: 'humidity', type: 'numeric', data: Number.NaN } as never)).toBeNull();
+  expect(quietRingPercent({ name: 'humidity', type: 'numeric', data: 69.4 } as never)).toBeNull();
   expect(quietRingPercent({ name: 'temperature', type: 'numeric', data: 21 } as never)).toBeNull();
   expect(quietRingPercent({ name: 'brightness', type: 'binary', data: 1 } as never)).toBeNull();
   // Provider exposes can carry an opaque ID and classify Brightness through device_class.

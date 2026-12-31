@@ -744,7 +744,7 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   expect(focusCompactWidth).toBeLessThan(focusGridWidth * 0.6);
 });
 
-test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale chips and clickable headers', { tag: '@responsive' }, async ({
+test('Option 1 Quiet cards render live rings, selective hourly sparklines, footer ages and clickable headers', { tag: '@responsive' }, async ({
   page,
 }, info) => {
   await page.setViewportSize({ width: 1440, height: 950 });
@@ -926,34 +926,51 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
   await expect(living.locator('.q-card')).toHaveCount(10);
   await expect(attic.locator('.q-card')).toHaveCount(4);
 
-  // Only Power and Temperature request history, at hourly resolution for 24 hours.
+  // Power, Temperature, Humidity and CO₂ request hourly history; stale Power keeps its trend.
   const powerCard = living.locator('.q-card[data-home-quiet-card="quiet-power"]');
   const tempCard = attic.locator('.q-card[data-home-quiet-card="quiet-temp"]');
+  const humidityCard = attic.locator('.q-card[data-home-quiet-card="quiet-humidity"]');
+  const co2Card = attic.locator('.q-card[data-home-quiet-card="quiet-co2"]');
   await expect(powerCard.locator('.q-chart')).toBeVisible();
   await expect(tempCard.locator('.q-chart')).toBeVisible();
-  await expect.poll(() => historyRequests.length).toBe(2);
-  expect(historyRequests.map((request) => request.exposes[0]).sort()).toEqual(['power', 'temperature']);
+  await expect(humidityCard.locator('.q-chart')).toBeVisible();
+  await expect(co2Card.locator('.q-chart')).toBeVisible();
+  await expect.poll(() => historyRequests.length).toBe(5);
+  expect(
+    historyRequests
+      .map((request) => `${request.deviceIds[0]}:${request.exposes[0]}`)
+      .sort()
+  ).toEqual([
+    `${ids.socket}:power`,
+    `${ids.socket2}:power`,
+    `${ids.temp}:temperature`,
+    `${ids.temp}:humidity`,
+    `${ids.air}:co2`,
+  ].sort());
   for (const request of historyRequests) {
     expect(request.resolution).toBe('1h');
     expect(Date.parse(request.time.to) - Date.parse(request.time.from)).toBe(24 * 60 * 60 * 1000);
   }
-  for (const selector of [
-    '.q-card[data-expose="brightness"] .q-chart',
-    '.q-card[data-expose="humidity"] .q-chart',
-    '.q-card[data-expose="co2"] .q-chart',
-    '.q-card[data-expose="energy"] .q-chart',
-    '.q-card[data-expose="illuminance"] .q-chart',
+  for (const cardId of [
+    'quiet-brightness',
+    'quiet-tall-brightness',
+    'quiet-energy',
+    'quiet-illuminance',
+    'quiet-contact',
+    'quiet-alarm',
+    'quiet-water-leak',
+    'quiet-smoke',
+    'quiet-stale-brightness',
   ]) {
-    await expect(page.locator(selector)).toHaveCount(0);
+    await expect(living.locator(`[data-home-quiet-card="${cardId}"] .q-chart`)).toHaveCount(0);
   }
 
-  // Live rings replace history for Brightness (184/254 -> 72%) and Humidity (69.4 -> 69%).
+  // Live ring stays on Brightness (184/254 -> 72%); Humidity uses the plain icon + sparkline.
   const brightnessRing = living.locator('[data-home-quiet-card="quiet-brightness"] .q-ring');
-  const humidityRing = attic.locator('[data-home-quiet-card="quiet-humidity"] .q-ring');
   await expect(brightnessRing).toBeVisible();
-  await expect(humidityRing).toBeVisible();
   expect(await brightnessRing.evaluate((element) => (element as HTMLElement).style.getPropertyValue('--q-ring'))).toBe('72');
-  expect(await humidityRing.evaluate((element) => (element as HTMLElement).style.getPropertyValue('--q-ring'))).toBe('69');
+  await expect(humidityCard.locator('.q-ring')).toHaveCount(0);
+  await expect(humidityCard.locator('.q-icon-plain')).toBeVisible();
   await expect(living.locator('[data-home-quiet-card="quiet-brightness"] button.nh-tile-ic')).toBeVisible();
 
   // Binary readings are state-first with a semantic dot and keep the value text.
@@ -1014,8 +1031,9 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
   await expect(staleBrightness.locator('.q-ring')).toHaveCount(0);
   const stalePower = living.locator('.q-card[data-home-quiet-card="quiet-stale-power"]');
   await expect(stalePower).toHaveClass(/is-stale/);
-  await expect(stalePower.locator('.q-chart')).toHaveCount(0);
-  expect(historyRequests).toHaveLength(2);
+  await expect(stalePower.locator('.q-chart')).toBeVisible();
+  await expect(stalePower.locator('.q-foot')).toContainText('2 d');
+  expect(historyRequests).toHaveLength(5);
   await expect(page.locator('.nh-home .q-stale-badge, .nh-home .q-section-hint')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-quiet-option-1.png'), fullPage: true });
 
