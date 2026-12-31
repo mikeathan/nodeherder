@@ -5,7 +5,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -21,12 +20,27 @@ const (
 // DeviceGroupsError is the sanitized group-layout failure shape shared with the HTTP boundary.
 type DeviceGroupsError = HomeError
 
-// DeviceGroupEntry is one named, ordered device group. ID is stable across renames; Name is the
-// single display label used by Devices, Home and later views.
+// DeviceGroupEntry is one named, ordered Device group. ID is stable across renames; Name is the
+// display label used by Devices and Device group filters. Icon stays within the original room/group
+// token set; Home sections own their own independent presentation icon.
 type DeviceGroupEntry struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
 	Icon string `json:"icon,omitempty"`
+}
+
+// deviceGroupIconTokens are the original room/group presentation tokens supported by the Device
+// groups picker. Home-only section tokens must not leak into Device groups during bootstrap.
+var deviceGroupIconTokens = map[string]bool{
+	"home": true, "living": true, "kitchen": true, "bedroom": true, "bathroom": true, "garden": true,
+	"office": true, "garage": true, "attic": true, "utility": true, "security": true, "energy": true,
+}
+
+func deviceGroupBootstrapIcon(icon string) string {
+	if deviceGroupIconTokens[icon] {
+		return icon
+	}
+	return ""
 }
 
 // DeviceGroupsLayout is the private, revisioned allocation aggregate. Assignments maps each
@@ -100,9 +114,11 @@ func DeviceGroupsETag(layout DeviceGroupsLayout) string {
 	return `"` + hex.EncodeToString(hash[:]) + `"`
 }
 
-// DeviceGroupsFromHome derives the initial deterministic group allocation from existing Home
-// areas: one group per Home group block using its explicit binding or block ID, with devices
-// assigned only when they appear in exactly one area. Home cards remain untouched.
+// DeviceGroupsFromHome derives the initial deterministic device-group allocation from existing
+// Home sections. Only sections containing device references (device or presence cards) seed a
+// group, so integration-only or empty sections stay presentation-only. A device is assigned to
+// the seeded group only when it appears in exactly one section. Home cards remain untouched, and
+// the result is a one-time bootstrap: later Home edits never rewrite a saved DeviceGroups layout.
 func DeviceGroupsFromHome(layout HomeLayout) DeviceGroupsLayout {
 	groups := make([]DeviceGroupEntry, 0)
 	deviceAreas := map[string]map[string]bool{}
@@ -110,22 +126,23 @@ func DeviceGroupsFromHome(layout HomeLayout) DeviceGroupsLayout {
 		if block.Kind != "group" {
 			continue
 		}
-		groupID := block.GroupID
-		if groupID == "" {
-			groupID = block.ID
-		}
-		groups = append(groups, DeviceGroupEntry{ID: groupID, Name: block.Name, Icon: block.Icon})
+		seenDevices := map[string]bool{}
 		for _, card := range block.Cards {
-			if card.DeviceID == "" {
+			if card.DeviceID == "" || seenDevices[card.DeviceID] {
 				continue
 			}
+			seenDevices[card.DeviceID] = true
 			seen := deviceAreas[card.DeviceID]
 			if seen == nil {
 				seen = map[string]bool{}
 				deviceAreas[card.DeviceID] = seen
 			}
-			seen[groupID] = true
+			seen[block.ID] = true
 		}
+		if len(seenDevices) == 0 {
+			continue
+		}
+		groups = append(groups, DeviceGroupEntry{ID: block.ID, Name: block.Name, Icon: deviceGroupBootstrapIcon(block.Icon)})
 	}
 	assignments := make(map[string]string)
 	for deviceID, seen := range deviceAreas {
@@ -141,71 +158,6 @@ func DeviceGroupsFromHome(layout HomeLayout) DeviceGroupsLayout {
 		Groups:      groups,
 		Assignments: assignments,
 	}
-}
-
-// homeBlockGroupBinding resolves a Home group block's canonical group ID: an explicit binding
-// wins when that group exists; otherwise a legacy block ID matching a migrated group binds it.
-func homeBlockGroupBinding(block HomeBlock, groups DeviceGroupsLayout) string {
-	if block.Kind != "group" {
-		return ""
-	}
-	if block.GroupID != "" {
-		if slices.ContainsFunc(groups.Groups, func(group DeviceGroupEntry) bool { return group.ID == block.GroupID }) {
-			return block.GroupID
-		}
-		return ""
-	}
-	for _, group := range groups.Groups {
-		if group.ID == block.ID {
-			return block.ID
-		}
-	}
-	return ""
-}
-
-// syncHomeGroups updates Home blocks bound to groups (explicit group_id, or a legacy block ID
-// matching a migrated group): renames propagate, new bindings are recorded, and deleted groups
-// unbind without removing cards or the stored area name.
-func syncHomeGroups(home HomeLayout, groups DeviceGroupsLayout) (HomeLayout, bool) {
-	byID := make(map[string]DeviceGroupEntry, len(groups.Groups))
-	for _, group := range groups.Groups {
-		byID[group.ID] = group
-	}
-	changed := false
-	for index := range home.Blocks {
-		block := &home.Blocks[index]
-		if block.Kind != "group" {
-			continue
-		}
-		binding := block.GroupID
-		if binding == "" {
-			if _, ok := byID[block.ID]; ok {
-				binding = block.ID
-			}
-		}
-		if binding == "" {
-			continue
-		}
-		if group, ok := byID[binding]; ok {
-			if block.GroupID != binding {
-				block.GroupID = binding
-				changed = true
-			}
-			if block.Name != group.Name {
-				block.Name = group.Name
-				changed = true
-			}
-			if block.Icon != group.Icon {
-				block.Icon = group.Icon
-				changed = true
-			}
-		} else if block.GroupID != "" {
-			block.GroupID = ""
-			block.Icon = ""
-			changed = true
-		}
-	}
-	return home, changed
 }
 
 func groupSchemaError(version int) error {

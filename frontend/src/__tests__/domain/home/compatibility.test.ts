@@ -32,12 +32,12 @@ const layout = (): HomeLayout => ({
   ],
 });
 
-test('legacy import preserves matched area binding/icon and displaced integration placement', () => {
+test('legacy import preserves matched section icon and displaced integration placement', () => {
   const current = moveHomeCard(layout(), 'black', 'kitchen', false);
-  current.blocks[0].group_id = 'test-area-2';
-  current.blocks[0].icon = 'kitchen';
+  current.blocks[0].icon = 'services';
   const matched = importLegacyHome(current, { 'Test Area 2': { name: 'Test Area 2', deviceGroup: {} } });
-  expect(matched.blocks[0]).toMatchObject({ name: 'Test Area 2', group_id: 'test-area-2', icon: 'kitchen' });
+  expect(matched.blocks[0]).toMatchObject({ name: 'Test Area 2', icon: 'services' });
+  expect(matched.blocks[0]).not.toHaveProperty('group_id');
   expect(matched.blocks[0].cards.some((card) => card.id === 'black')).toBe(true);
   const result = importLegacyHome(current, { Lounge: { name: 'Lounge', deviceGroup: {} } });
   expect(result.blocks[0].name).toBe('Lounge');

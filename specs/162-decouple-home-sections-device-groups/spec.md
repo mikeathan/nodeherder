@@ -1,0 +1,88 @@
+# Spec: Decouple Home sections from Device groups
+
+ID: 162 | Status: Draft | Owner: agent draft for maintainer review | Updated: 2026-12-31
+Constitution: 1.0.0 (proposed) | Components: both
+
+## Problem and scope
+
+Home sections and Device groups are separate concepts but remain partially coupled: creating or
+renaming a Home section also creates or renames a Device group, saving Device groups mirrors
+name/icon onto Home, and group icons are editable only through the Device groups dialog. Home
+sections already own explicit card placements and can contain devices, integrations and other
+cards, so this coupling blocks mixed custom sections and creates surprising cross-screen edits.
+
+In scope:
+
+- Home sections are independent presentation groups owned by the Home layout: custom name, icon,
+  order, arbitrary cards; create/edit/delete happen only in Home edit.
+- Device groups remain the device assignment and All devices filtering concept; create/rename/
+  icon/delete/assign happen only in the Device groups settings dialog and never mutate Home.
+- Home section dialog gains an icon picker. Existing 12 room/group icons plus four general section
+  tokens: `services`, `climate`, `weather`, `alerts`; unknown/missing tokens fall back to `home`.
+- One-time migration keeps existing Home section names/icons unchanged and drops legacy Home
+  section `group_id` bindings; initial Device-group bootstrap from legacy Home sections only seeds
+  sections that contain devices.
+- User-facing wording: Home says **sections**; Device group surfaces say **device groups**;
+  Focus, Devices filter, Add tiles, delete confirms and Settings copy reflect the separation.
+
+Out of scope:
+
+- Integration card visual redesign, adaptive/wider Home sections, arbitrary section-sized layouts.
+- Changing device assignment/filter semantics, Device group storage, or removing legacy
+  DashboardGroup compatibility APIs.
+- Labels, floors, favorites or generated Summary sections.
+
+## Scenarios and acceptance
+
+### US-01 — Home owns its sections (priority P1)
+
+Independent verification: Go settings/API tests, Jest home/contracts/group tests, Playwright
+Home + DeviceGroupsDialog specs.
+
+- AC-01: Home → Edit layout exposes **New section**; creating a section saves only the Home layout
+  (no Device group is created). The dialog edits name and icon; section creation/reordering/deletion
+  and card add/move/drag continue to save through the Home layout revision fence.
+- AC-02: Home section edit headers show the section's own icon; the pencil opens **Edit section**
+  prefilled with name and icon; Save changes updates only Home. Delete confirm says **Delete
+  section** and states devices, integrations, saved results and device groups are kept.
+- AC-03: Home sections accept an optional bounded icon token with no group binding. Card blocks
+  still reject icons. Section names remain unique case-insensitively. Wire parsing ignores legacy
+  `group_id` on group blocks while preserving name/icon; card blocks reject one.
+- AC-04: Existing Home section names/icons survive loading old persisted/wire layouts that contain
+  `group_id`; subsequent Home saves omit `group_id`. Section icon picker offers the original 12
+  group icons plus `services`, `climate`, `weather`, `alerts`, with accessible names/pressed state
+  and default `home`.
+
+### US-02 — Device groups are independent (priority P1)
+
+Independent verification: Go settings/API tests, Jest domain/component tests, Playwright
+DeviceGroupsDialog + Settings + DevicesLens specs.
+
+- AC-05: Saving Device groups (name, icon, delete, assignments) never mutates Home sections or
+  their cards/names/icons; saving Home never requires or normalizes against a Device group.
+- AC-06: Device groups remain created/renamed/icon-changed/deleted only in the Device groups dialog;
+  icons remain limited to the original 12 group tokens. Device group delete confirm states devices
+  return to Ungrouped and Home sections/cards are kept.
+- AC-07: Settings › Devices tab/section is **Device groups** with copy explaining it filters All
+  devices and Home sections are separate, plus a pointer to Home → Edit layout. The All devices
+  filter label is **Device group**, its shortcut is **Manage device groups**, and the dialog title,
+  rail heading, help, footer and delete copy use Device groups terminology.
+- AC-08: On a fresh bootstrap with no saved Device groups, initial groups derive only from Home
+  sections that contain device references (devices assigned when present in exactly one such
+  section); integration-only or empty sections do not become Device groups. Once derived, later
+  Home edits never rewrite stored Device groups.
+
+### US-03 — Home wording and context (priority P2)
+
+- AC-09: Home subtitle says `N sections · M tiles`; edit hint/empty state use section wording;
+  Focus says **Section focus** and **Edit section**; Add tiles dialog title uses the section name.
+  Read-only Home card layout, Focus grid, Edit grid and drag behavior are visually unchanged.
+
+## Assumptions and resolved questions
+
+- **Resolved:** Approved review mocks define the exact visible UI copy and the 4 extra section icon
+  tokens (services, climate, weather, alerts) marked as new in the picker.
+- **Resolved:** Device groups keep their own icon picker and 12-token set; Home sections have their
+  own icon token and picker.
+- **Resolved:** Legacy `DashboardGroup` WS/API compatibility remains for old clients and export/
+  import; it continues to adapt Home placements but does not mutate canonical Device groups.

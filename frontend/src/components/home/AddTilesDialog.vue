@@ -19,12 +19,12 @@
 
   const props = defineProps<{
     open: boolean;
-    areaName: string;
+    sectionName: string;
     existing: readonly HomeCard[];
     sources: ReadonlyMap<string, HomeSourcePresentation>;
     busy: boolean;
     sourceError?: string | null;
-    /** Global presence overview is a standalone card, not an area tile. */
+    /** Global presence overview is a standalone card, not a section tile. */
     allowOverview?: boolean;
   }>();
   const emit = defineEmits<{ close: []; add: [cards: HomeCard[]] }>();
@@ -87,7 +87,7 @@
 </script>
 
 <template>
-  <UiDialog :open="open" :title="`Add tiles to ${areaName || 'Home'}`" wide @close="emit('close')">
+  <UiDialog :open="open" :title="`Add tiles to ${sectionName || 'Home'}`" wide @close="emit('close')">
     <label class="nh-label" for="home-tile-source">Device or integration</label>
     <UiSelect
       id="home-tile-source"

@@ -23,7 +23,7 @@ test('settings categories and section tabs keep the open section in the URL', as
   const devicesTabs = page.getByRole('navigation', { name: 'Devices settings' });
   await expect(devicesTabs.getByRole('link')).toHaveText([
     'Device defaults',
-    'Groups',
+    'Device groups',
     'ESPHome devices',
     'Zigbee network',
     'Firmware',
@@ -32,10 +32,10 @@ test('settings categories and section tabs keep the open section in the URL', as
   await expect(categories.getByRole('link', { name: 'Devices', exact: true })).toHaveAttribute('aria-current', 'true');
   await expect(page.getByRole('heading', { level: 2, name: 'Device defaults', exact: true })).toHaveCount(1);
 
-  await devicesTabs.getByRole('link', { name: 'Groups', exact: true }).click();
+  await devicesTabs.getByRole('link', { name: 'Device groups', exact: true }).click();
   await expect(page).toHaveURL(/section=groups$/);
-  await expect(devicesTabs.getByRole('link', { name: 'Groups', exact: true })).toHaveAttribute('aria-current', 'page');
-  await expect(page.getByRole('heading', { level: 2, name: 'Groups', exact: true })).toHaveCount(1);
+  await expect(devicesTabs.getByRole('link', { name: 'Device groups', exact: true })).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('heading', { level: 2, name: 'Device groups', exact: true })).toHaveCount(1);
 
   await categories.getByRole('link', { name: 'Hub', exact: true }).click();
   const hubTabs = page.getByRole('navigation', { name: 'Hub settings' });
@@ -74,7 +74,7 @@ test('each section is reachable by URL and exposes exactly one section heading',
     ['appearance', 'Appearance', 'This browser'],
     ['general', 'Hub & MQTT', 'Hub'],
     ['device-defaults', 'Device defaults', 'Devices'],
-    ['groups', 'Groups', 'Devices'],
+    ['groups', 'Device groups', 'Devices'],
     ['esphome', 'ESPHome devices', 'Devices'],
     ['zigbee-network', 'Zigbee network', 'Devices'],
     ['firmware', 'Firmware', 'Devices'],

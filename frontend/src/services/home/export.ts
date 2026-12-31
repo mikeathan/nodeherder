@@ -9,7 +9,7 @@ export async function readHomeExport(file: File, current: HomeLayout): Promise<H
   try {
     raw = JSON.parse(await file.text());
   } catch {
-    throw new Error('That file is not valid JSON. Choose a NodeHerder Home or areas export.');
+    throw new Error('That file is not valid JSON. Choose a NodeHerder Home or sections export.');
   }
   return parseHomeExport(raw, current);
 }

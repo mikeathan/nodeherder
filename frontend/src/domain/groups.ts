@@ -1,4 +1,3 @@
-import type { HomeBlock } from '@/types/home';
 import type { DeviceGroupsLayout, DeviceGroupEntry } from '@/types/groups';
 import { generateConversationId } from '@/utils/unique';
 
@@ -11,7 +10,7 @@ export const GROUPS_LIMITS = {
   iconBytes: 32,
 } as const;
 
-/** Selectable group presentation icons; tokens are shared with stored group/Home layouts. */
+/** Selectable Device group presentation icons; Home sections add general tokens separately. */
 export const GROUP_ICON_OPTIONS = [
   { value: 'home', label: 'Home' },
   { value: 'living', label: 'Living room' },
@@ -33,6 +32,21 @@ export const DEFAULT_GROUP_ICON: GroupIconName = 'home';
 const GROUP_ICON_VALUES = new Set<string>(GROUP_ICON_OPTIONS.map((option) => option.value));
 const GROUP_ICON_TOKEN = /^[a-z][a-z0-9-]{0,31}$/;
 
+/** Selectable Home section presentation icons: room/group icons plus general section tokens. */
+export const SECTION_ICON_OPTIONS = [
+  ...GROUP_ICON_OPTIONS,
+  { value: 'services', label: 'Services' },
+  { value: 'climate', label: 'Climate' },
+  { value: 'weather', label: 'Weather' },
+  { value: 'alerts', label: 'Alerts' },
+] as const;
+
+export type SectionIconName = (typeof SECTION_ICON_OPTIONS)[number]['value'];
+export const DEFAULT_SECTION_ICON: SectionIconName = 'home';
+
+const SECTION_ICON_VALUES = new Set<string>(SECTION_ICON_OPTIONS.map((option) => option.value));
+const NEW_SECTION_ICON_VALUES = new Set<string>(['services', 'climate', 'weather', 'alerts']);
+
 /** Whether a stored group icon token fits the bounded wire format. */
 export function isGroupIconToken(value: unknown): value is string {
   return typeof value === 'string' && GROUP_ICON_TOKEN.test(value);
@@ -46,6 +60,21 @@ export function isGroupIconToken(value: unknown): value is string {
  */
 export function groupIconName(value?: string): GroupIconName {
   return value && GROUP_ICON_VALUES.has(value) ? (value as GroupIconName) : DEFAULT_GROUP_ICON;
+}
+
+/**
+ * Resolve a stored Home section icon token to a supported section icon.
+ *
+ * @param value Persisted section icon token, if any.
+ * @returns A supported section icon name, falling back to `home` when missing or unknown.
+ */
+export function sectionIconName(value?: string): SectionIconName {
+  return value && SECTION_ICON_VALUES.has(value) ? (value as SectionIconName) : DEFAULT_SECTION_ICON;
+}
+
+/** Whether a section icon token is one of the four general tokens introduced with sections. */
+export function isNewSectionIcon(value: string): boolean {
+  return NEW_SECTION_ICON_VALUES.has(value);
 }
 
 /** Return an owned copy so proposal helpers never mutate accepted Vuex state. */
@@ -62,27 +91,6 @@ export function newGroupId(): string {
   return generateConversationId();
 }
 
-/** Look up the canonical group name for an ID; missing/deleted groups return undefined. */
-export function groupName(layout: DeviceGroupsLayout | null, groupId: string | undefined): string | undefined {
-  if (!layout || !groupId) return undefined;
-  return layout.groups.find((group) => group.id === groupId)?.name;
-}
-
-/**
- * Resolve which canonical group a Home area block displays. Explicit `group_id` wins;
- * legacy migrated blocks bind when a group carries the same stable ID as the block.
- */
-export function homeBlockGroupId(block: HomeBlock, layout: DeviceGroupsLayout | null): string | undefined {
-  if (block.kind !== 'group' || !layout) return undefined;
-  if (block.group_id) return layout.groups.some((group) => group.id === block.group_id) ? block.group_id : undefined;
-  return layout.groups.some((group) => group.id === block.id) ? block.id : undefined;
-}
-
-/** Display title for a Home area: canonical group name when bound, else its stored local name. */
-export function homeBlockTitle(block: HomeBlock, layout: DeviceGroupsLayout | null): string {
-  return groupName(layout, homeBlockGroupId(block, layout)) ?? block.name;
-}
-
 /** Validate a manual group name against the accepted layout, excluding one renamed group. */
 export function groupNameError(
   layout: DeviceGroupsLayout | null,
@@ -90,13 +98,13 @@ export function groupNameError(
   existingId?: string
 ): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return 'Enter a name for the group.';
+  if (!trimmed) return 'Enter a name for the device group.';
   if ([...trimmed].length > GROUPS_LIMITS.nameRunes) return 'Use 60 characters or fewer.';
-  if (/\p{Cc}/u.test(trimmed)) return 'Group names cannot contain control characters.';
+  if (/\p{Cc}/u.test(trimmed)) return 'Device group names cannot contain control characters.';
   const duplicate = layout?.groups.some(
     (group) => group.id !== existingId && group.name.toLowerCase() === trimmed.toLowerCase()
   );
-  return duplicate ? 'A group already has this name.' : null;
+  return duplicate ? 'A device group already has this name.' : null;
 }
 
 /** Create a new group proposal; an explicit ID lets Home/retry flows keep stable identity. */

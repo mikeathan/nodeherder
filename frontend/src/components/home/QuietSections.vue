@@ -1,6 +1,6 @@
 <script setup lang="ts">
   /*
-   * Read-only Rooms view: one open section per Home group on the shared measured block grid.
+   * Read-only Rooms view: one open section per Home section on the shared measured block grid.
    * Same DOM order, column rule and row spans as Edit layout so switching modes never moves a
    * block. No enclosing room panel; the heading and card grid are the section.
    */
@@ -10,7 +10,7 @@
   import type { HomeBlock } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
   import UiIcon from '@/components/ui/UiIcon.vue';
-  import { groupIconPath } from '@/components/ui/icons';
+  import { sectionIconPath } from '@/components/ui/icons';
   import QuietSectionCards from './QuietSectionCards.vue';
   import { useHomeGrid } from '@/composables/home/useHomeGrid';
 
@@ -43,7 +43,7 @@
             :aria-labelledby="block.name ? `quiet-${block.id}` : undefined"
             :aria-label="block.name ? undefined : homeCardTitle(block.cards[0], sources)">
             <header class="q-section-head nh-area-head">
-              <span class="q-section-mark" aria-hidden="true"><UiIcon :path="groupIconPath(block.icon)" /></span>
+              <span class="q-section-mark" aria-hidden="true"><UiIcon :path="sectionIconPath(block.icon)" /></span>
               <h2 v-if="block.name" :id="`quiet-${block.id}`">{{ block.name }}</h2>
               <span v-else class="q-standalone-title">{{ homeCardTitle(block.cards[0], sources) }}</span>
               <span class="q-count">{{ block.cards.length }} {{ block.cards.length === 1 ? 'reading' : 'readings' }}</span>

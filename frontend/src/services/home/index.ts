@@ -54,7 +54,7 @@ async function decodeLayoutResponse(response: Response): Promise<HomeLayout> {
   } catch {
     throw new HomeError({
       code: 'invalid_response',
-      message: 'Home returned an invalid layout. Existing areas are kept.',
+      message: 'Home returned an invalid layout. Existing sections are kept.',
     });
   }
 }

@@ -28,7 +28,7 @@ function requestOptions(signal: AbortSignal, proposal?: DeviceGroupsLayout): Fet
 }
 
 function failureFromEnvelope(envelope: unknown): DeviceGroupsFailure {
-  const fallback = { code: 'request_failed', message: 'Groups could not be loaded or saved.' };
+  const fallback = { code: 'request_failed', message: 'Device groups could not be loaded or saved.' };
   if (!isRecord(envelope) || !isRecord(envelope.error)) return fallback;
   const { code, message } = envelope.error;
   if (typeof code !== 'string' || typeof message !== 'string') return fallback;
@@ -41,20 +41,20 @@ async function decodeGroupsResponse(response: Response): Promise<DeviceGroupsLay
     envelope = await response.json();
   } catch {
     throw new GroupsError(
-      { code: 'invalid_response', message: 'Groups returned an unreadable response.' },
+      { code: 'invalid_response', message: 'Device groups returned an unreadable response.' },
       response.status
     );
   }
   if (!response.ok) throw new GroupsError(failureFromEnvelope(envelope), response.status);
   if (!isRecord(envelope) || envelope.error !== null) {
-    throw new GroupsError({ code: 'invalid_response', message: 'Groups returned an invalid response.' });
+    throw new GroupsError({ code: 'invalid_response', message: 'Device groups returned an invalid response.' });
   }
   try {
     return parseGroupsLayout(envelope.data);
   } catch {
     throw new GroupsError({
       code: 'invalid_response',
-      message: 'Groups returned an invalid layout. Existing groups are kept.',
+      message: 'Device groups returned an invalid layout. Existing device groups are kept.',
     });
   }
 }
@@ -65,7 +65,7 @@ async function requestGroups(signal: AbortSignal, proposal?: DeviceGroupsLayout)
     response = await fetchWithAuth('/groups', requestOptions(signal, proposal));
   } catch (cause) {
     if (signal.aborted || (isRecord(cause) && cause.name === 'AbortError')) throw cause;
-    throw new GroupsError({ code: 'offline', message: 'NodeHerder could not be reached. Existing groups are kept.' });
+    throw new GroupsError({ code: 'offline', message: 'NodeHerder could not be reached. Existing device groups are kept.' });
   }
   return decodeGroupsResponse(response);
 }

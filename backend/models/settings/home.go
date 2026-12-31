@@ -21,17 +21,37 @@ type HomeLayout struct {
 	Blocks   []HomeBlock `json:"blocks"`
 }
 
-// HomeBlock is an ordered group, or one standalone card. ID survives group renames; Name is
-// presentation only. GroupID optionally binds a group block to the canonical device group whose
-// name it mirrors; cards remain explicit curated placements regardless of membership. Card blocks
-// have an empty name, no GroupID and exactly one member.
+// HomeBlock is an ordered Home section, or one standalone card. ID survives section renames;
+// Name and optional Icon are presentation owned by the Home layout. Cards remain explicit curated
+// placements regardless of Device-group membership. GroupID is read/write compatibility for older
+// clients and layouts: it is validated and then cleared whenever Home is loaded or saved, and it
+// never binds a Device group. Card blocks have an empty name, no icon/group_id and exactly one
+// member.
 type HomeBlock struct {
-	ID      string     `json:"id"`
-	Kind    string     `json:"kind"`
-	Name    string     `json:"name"`
-	GroupID string     `json:"group_id,omitempty"`
-	Icon    string     `json:"icon,omitempty"`
-	Cards   []HomeCard `json:"cards"`
+	ID         string     `json:"id"`
+	Kind       string     `json:"kind"`
+	Name       string     `json:"name"`
+	GroupID    string     `json:"group_id,omitempty"`
+	Icon       string     `json:"icon,omitempty"`
+	Cards      []HomeCard `json:"cards"`
+	groupIDSet bool
+}
+
+// UnmarshalJSON records legacy group_id presence so card blocks reject even empty/null values while
+// group blocks can accept and strip the deprecated compatibility field.
+func (block *HomeBlock) UnmarshalJSON(data []byte) error {
+	type plain HomeBlock
+	var decoded plain
+	if err := json.Unmarshal(data, &decoded); err != nil {
+		return err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return err
+	}
+	*block = HomeBlock(decoded)
+	_, block.groupIDSet = fields["group_id"]
+	return nil
 }
 
 // Card sizes are placement-level presentation roles, never source state. An empty Size means
@@ -86,7 +106,8 @@ func homeIdentifier(value string) bool {
 	return value != "" && len(value) <= 256 && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
 }
 
-// validGroupIcon accepts an optional lowercase presentation token; empty means the Home default.
+// validGroupIcon validates an optional lowercase presentation icon token for Home sections and
+// Device groups; empty means the default icon.
 func validGroupIcon(value string) bool {
 	if value == "" {
 		return true
@@ -111,7 +132,7 @@ func (layout HomeLayout) Validate() error {
 	if layout.Version != 1 || layout.Blocks == nil || len(layout.Blocks) > 50 {
 		return invalidHome()
 	}
-	blocks, cards, names, groupBindings := map[string]bool{}, map[string]bool{}, map[string]bool{}, map[string]bool{}
+	blocks, cards, names := map[string]bool{}, map[string]bool{}, map[string]bool{}
 	for _, block := range layout.Blocks {
 		if !homeIdentifier(block.ID) || blocks[block.ID] || block.Cards == nil {
 			return invalidHome()
@@ -121,25 +142,12 @@ func (layout HomeLayout) Validate() error {
 		case "group":
 			name := strings.TrimSpace(block.Name)
 			key := strings.ToLower(name)
-			if name == "" || name != block.Name || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] || !validGroupIcon(block.Icon) || (block.Icon != "" && block.GroupID == "") {
+			if name == "" || name != block.Name || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] || !validGroupIcon(block.Icon) || (block.GroupID != "" && !homeIdentifier(block.GroupID)) {
 				return invalidHome()
 			}
 			names[key] = true
-			binding := block.ID
-			if block.GroupID != "" {
-				if !homeIdentifier(block.GroupID) {
-					return invalidHome()
-				}
-				binding = block.GroupID
-			}
-			// Derived canonical IDs (explicit binding or block ID fallback) must be unique so
-			// migration/group validation can never be bricked by a colliding Home layout.
-			if groupBindings[binding] {
-				return invalidHome()
-			}
-			groupBindings[binding] = true
 		case "card":
-			if block.Name != "" || block.GroupID != "" || block.Icon != "" || len(block.Cards) != 1 {
+			if block.Name != "" || block.GroupID != "" || block.groupIDSet || block.Icon != "" || len(block.Cards) != 1 {
 				return invalidHome()
 			}
 		default:
@@ -203,6 +211,18 @@ func (layout HomeLayout) Clone() HomeLayout {
 	layout.Blocks = slices.Clone(layout.Blocks)
 	for index := range layout.Blocks {
 		layout.Blocks[index].Cards = slices.Clone(layout.Blocks[index].Cards)
+	}
+	return layout
+}
+
+// stripGroupBindings returns a layout that no longer carries obsolete legacy Device-group bindings.
+// Names and icons already stored on the Home section stay untouched.
+func stripGroupBindings(layout HomeLayout) HomeLayout {
+	for index := range layout.Blocks {
+		if layout.Blocks[index].Kind == "group" {
+			layout.Blocks[index].GroupID = ""
+			layout.Blocks[index].groupIDSet = false
+		}
 	}
 	return layout
 }

@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"reflect"
 	"sync"
 	"testing"
 
@@ -32,7 +33,12 @@ func (r *homeCacheRepo) SaveAppConfig(config *settings.AppConfig) error {
 	}
 	encoded, _ := json.Marshal(config)
 	r.writes++
-	return json.Unmarshal(encoded, &r.config)
+	var stored settings.AppConfig
+	if err := json.Unmarshal(encoded, &stored); err != nil {
+		return err
+	}
+	r.config = &stored
+	return nil
 }
 
 func homeCache(t *testing.T) (*settings.AppConfigCache, *homeCacheRepo) {
@@ -175,23 +181,140 @@ func TestDeviceGroupsMigrationFreezesOnFirstHomeSave(t *testing.T) {
 	}
 }
 
-func TestLegacyRenameBoundHomeAreaRenamesCanonicalGroup(t *testing.T) {
-	cache, _ := homeCache(t)
-	group, err := cache.RenameDashboardGroup("Test Area 2", "Lounge")
-	if err != nil || group == nil || group.Name != "Lounge" {
-		t.Fatalf("bound legacy rename = %+v, %v", group, err)
+func TestLegacyHomeGroupBindingIsAcceptedThenCleared(t *testing.T) {
+	config := settings.NewAppConfig()
+	config.Bridge = settings.DefaultBridgeConfig()
+	config.Hub.DashboardGroups = map[string]*settings.DashboardGroup{"Living room": homeGroup("Living room")}
+	config.HomeLayout = &settings.HomeLayout{Version: 1, Revision: 3, Blocks: []settings.HomeBlock{{
+		ID: "living", Kind: "group", Name: "Living room", GroupID: "canonical-living", Icon: "living", Cards: []settings.HomeCard{},
+	}}}
+	repo := &homeCacheRepo{config: config}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
 	}
-	groups, err := cache.LoadDeviceGroups()
-	if err != nil || len(groups.Groups) != 1 || groups.Groups[0].Name != "Lounge" {
-		t.Fatalf("canonical group not renamed: %+v, %v", groups, err)
+	loaded, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
 	}
-	home, err := cache.LoadHomeLayout()
-	if err != nil || len(home.Blocks) != 1 || home.Blocks[0].Name != "Lounge" {
-		t.Fatalf("Home block not synchronised: %+v, %v", home, err)
+	if loaded.Blocks[0].GroupID != "" || loaded.Blocks[0].Name != "Living room" || loaded.Blocks[0].Icon != "living" {
+		t.Fatalf("legacy binding not migrated cleanly: %+v", loaded.Blocks[0])
+	}
+	saved, err := cache.SaveHomeLayout(loaded, loaded.ETag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if repo.config.HomeLayout == nil || repo.config.HomeLayout.Blocks[0].GroupID != "" ||
+		repo.config.HomeLayout.Blocks[0].Name != "Living room" || repo.config.HomeLayout.Blocks[0].Icon != "living" {
+		t.Fatalf("saved layout retained legacy binding: %+v (response %+v)", repo.config.HomeLayout, saved)
 	}
 }
 
-func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
+func TestHomeSaveIgnoresUnsupportedStoredDeviceGroups(t *testing.T) {
+	config := settings.NewAppConfig()
+	config.Bridge = settings.DefaultBridgeConfig()
+	config.Hub.DashboardGroups = map[string]*settings.DashboardGroup{"Living room": homeGroup("Living room")}
+	config.HomeLayout = &settings.HomeLayout{Version: 1, Revision: 1, Blocks: []settings.HomeBlock{{
+		ID: "living", Kind: "group", Name: "Living room", Icon: "services", Cards: []settings.HomeCard{},
+	}}}
+	config.DeviceGroups = &settings.DeviceGroupsLayout{Version: 2, Groups: []settings.DeviceGroupEntry{}, Assignments: map[string]string{}}
+	repo := &homeCacheRepo{config: config}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.LoadDeviceGroups(); err == nil {
+		t.Fatal("unsupported Device groups layout loaded")
+	}
+	loaded, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatalf("Home load depended on invalid Device groups: %v", err)
+	}
+	proposal := loaded.Clone()
+	proposal.Blocks[0].Name = "Services"
+	if _, err := cache.SaveHomeLayout(proposal, loaded.ETag); err != nil {
+		t.Fatalf("Home save depended on invalid Device groups: %v", err)
+	}
+}
+
+func TestHomeLoadRejectsStoredCardGroupID(t *testing.T) {
+	config := settings.NewAppConfig()
+	config.Bridge = settings.DefaultBridgeConfig()
+	config.Hub.DashboardGroups = map[string]*settings.DashboardGroup{"Living room": homeGroup("Living room")}
+	var layout settings.HomeLayout
+	raw := []byte(`{"version":1,"revision":1,"etag":"","blocks":[{"id":"card","kind":"card","name":"","group_id":"legacy","cards":[{"id":"one","kind":"device","panel":true,"device_id":"lamp","expose":"state"}]}]}`)
+	if err := json.Unmarshal(raw, &layout); err != nil {
+		t.Fatal(err)
+	}
+	config.HomeLayout = &layout
+	repo := &homeCacheRepo{config: config}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.LoadHomeLayout(); err == nil {
+		t.Fatal("stored card block group_id was accepted on load")
+	}
+}
+
+func TestDeviceGroupsBootstrapSkipsNonDeviceSectionsAndKeepsIconSet(t *testing.T) {
+	config := settings.NewAppConfig()
+	config.Bridge = settings.DefaultBridgeConfig()
+	config.Hub.DashboardGroups = map[string]*settings.DashboardGroup{"Living room": homeGroup("Living room")}
+	config.HomeLayout = &settings.HomeLayout{Version: 1, Revision: 1, Blocks: []settings.HomeBlock{
+		{ID: "outside", Kind: "group", Name: "Outside", Icon: "weather", Cards: []settings.HomeCard{
+			{ID: "o1", Kind: "device", DeviceID: "lamp", Expose: "state", Panel: true},
+		}},
+		{ID: "services", Kind: "group", Name: "Services", Icon: "services", Cards: []settings.HomeCard{
+			{ID: "bin", Kind: "waste_service", InstanceID: "bins", ResourceID: "calendar", ServiceID: "black", Panel: true},
+		}},
+		{ID: "empty", Kind: "group", Name: "Empty", Icon: "garden", Cards: []settings.HomeCard{}},
+	}}
+	repo := &homeCacheRepo{config: config}
+	cache, err := settings.NewAppConfigCache(repo, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groups, err := cache.LoadDeviceGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(groups.Groups) != 1 || groups.Groups[0].ID != "outside" || groups.Groups[0].Name != "Outside" || groups.Groups[0].Icon != "" {
+		t.Fatalf("bootstrap groups = %+v", groups.Groups)
+	}
+	if groups.Assignments["lamp"] != "outside" {
+		t.Fatalf("bootstrap assignments = %+v", groups.Assignments)
+	}
+}
+
+func TestDashboardGroupRenameLeavesIndependentDeviceGroupsUntouched(t *testing.T) {
+	cache, _ := homeCache(t)
+	home, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cache.SaveHomeLayout(home, home.ETag); err != nil {
+		t.Fatal(err)
+	}
+	groupsBefore, err := cache.LoadDeviceGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	group, err := cache.RenameDashboardGroup("Test Area 2", "Lounge")
+	if err != nil || group == nil || group.Name != "Lounge" {
+		t.Fatalf("legacy Home rename = %+v, %v", group, err)
+	}
+	renamed, err := cache.LoadHomeLayout()
+	if err != nil || len(renamed.Blocks) != 1 || renamed.Blocks[0].Name != "Lounge" {
+		t.Fatalf("Home section not renamed: %+v, %v", renamed, err)
+	}
+	groupsAfter, err := cache.LoadDeviceGroups()
+	if err != nil || !reflect.DeepEqual(groupsAfter.Groups, groupsBefore.Groups) || groupsAfter.ETag != groupsBefore.ETag {
+		t.Fatalf("renaming a Home section mutated Device groups: before=%+v after=%+v err=%v", groupsBefore, groupsAfter, err)
+	}
+}
+
+func TestDeviceGroupsCacheSaveIsIndependentFromHomeAndFailureFenced(t *testing.T) {
 	cache, repo := homeCache(t)
 	initial, err := cache.LoadDeviceGroups()
 	if err != nil || repo.writes != 0 {
@@ -199,6 +322,10 @@ func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
 	}
 	if len(initial.Groups) != 1 || initial.Groups[0].Name != "Test Area 2" || initial.Assignments["device"] != initial.Groups[0].ID {
 		t.Fatalf("migration = %+v", initial)
+	}
+	homeBefore, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
 	}
 
 	renamed := initial.Clone()
@@ -217,18 +344,32 @@ func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
 	if err != nil || saved.Revision != 1 || repo.config.DeviceGroups == nil {
 		t.Fatal(saved, err)
 	}
-	bound, err := cache.LoadHomeLayout()
+	homeAfterGroupSave, err := cache.LoadHomeLayout()
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bound.Blocks[0].Name != "Attic" || bound.Blocks[0].Icon != "attic" || bound.Blocks[0].GroupID != initial.Groups[0].ID || len(bound.Blocks[0].Cards) != 2 {
-		t.Fatalf("Home binding not synchronised: %+v", bound.Blocks[0])
+	if homeAfterGroupSave.ETag != homeBefore.ETag || homeAfterGroupSave.Blocks[0].Name != "Test Area 2" ||
+		homeAfterGroupSave.Blocks[0].Icon != "" || len(homeAfterGroupSave.Blocks[0].Cards) != 2 {
+		t.Fatalf("group save mutated Home sections: %+v", homeAfterGroupSave)
 	}
 	if _, err := cache.SaveDeviceGroups(initial, initial.ETag); err == nil {
 		t.Fatal("stale groups overwrote accepted state")
 	}
 	if _, err := cache.SaveDeviceGroups(initial, ""); err == nil {
 		t.Fatal("missing groups revision accepted")
+	}
+
+	homeProposal := homeAfterGroupSave.Clone()
+	homeProposal.Blocks[0].Name = "Services"
+	homeProposal.Blocks[0].Icon = "services"
+	homeSaved, err := cache.SaveHomeLayout(homeProposal, homeAfterGroupSave.ETag)
+	if err != nil {
+		t.Fatal(err)
+	}
+	groupsAfterHomeSave, err := cache.LoadDeviceGroups()
+	if err != nil || groupsAfterHomeSave.ETag != saved.ETag ||
+		groupsAfterHomeSave.Groups[0].Name != "Attic" || groupsAfterHomeSave.Groups[0].Icon != "attic" {
+		t.Fatalf("Home save mutated Device groups: %+v, %v", groupsAfterHomeSave, err)
 	}
 
 	deleted := settings.DeviceGroupsLayout{
@@ -240,9 +381,10 @@ func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
 	if _, err := cache.SaveDeviceGroups(deleted, saved.ETag); err != nil {
 		t.Fatal(err)
 	}
-	afterDelete, _ := cache.LoadHomeLayout()
-	if afterDelete.Blocks[0].GroupID != "" || afterDelete.Blocks[0].Name != "Attic" || afterDelete.Blocks[0].Icon != "" || len(afterDelete.Blocks[0].Cards) != 2 {
-		t.Fatalf("deleting group did not preserve Home cards: %+v", afterDelete.Blocks[0])
+	afterDelete, err := cache.LoadHomeLayout()
+	if err != nil || afterDelete.ETag != homeSaved.ETag || afterDelete.Blocks[0].Name != "Services" ||
+		afterDelete.Blocks[0].Icon != "services" || len(afterDelete.Blocks[0].Cards) != 2 {
+		t.Fatalf("deleting group changed Home section: %+v, %v", afterDelete, err)
 	}
 	public, err := cache.LoadAppConfig()
 	if err != nil {

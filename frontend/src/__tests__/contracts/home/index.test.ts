@@ -23,10 +23,20 @@ test('layout parsing owns references and preserves false panel choices and empty
   expect(parseHomeLayout({ version: 1, revision: 0, etag: '', blocks: [] }).blocks).toEqual([]);
 });
 
-test('group blocks accept an optional canonical group binding and card blocks reject one', () => {
+test('group blocks validate and drop legacy group_id while card blocks reject one', () => {
   const raw = valid();
   (raw.blocks[0] as Record<string, unknown>).group_id = 'attic';
-  expect(parseHomeLayout(raw).blocks[0].group_id).toBe('attic');
+  expect(parseHomeLayout(raw).blocks[0]).not.toHaveProperty('group_id');
+  for (const legacy of [null, '']) {
+    const accepted = valid();
+    (accepted.blocks[0] as Record<string, unknown>).group_id = legacy;
+    expect(parseHomeLayout(accepted).blocks[0]).not.toHaveProperty('group_id');
+  }
+  for (const legacy of [{}, 42, 'x'.repeat(300), 'Bad\u0000']) {
+    const malformed = valid();
+    (malformed.blocks[0] as Record<string, unknown>).group_id = legacy;
+    expect(() => parseHomeLayout(malformed)).toThrow();
+  }
   expect(() =>
     parseHomeLayout({
       version: 1,
@@ -37,17 +47,18 @@ test('group blocks accept an optional canonical group binding and card blocks re
   ).toThrow();
 });
 
-test('group blocks accept an icon only with a canonical binding while card blocks reject one', () => {
+test('group blocks own their section icon without a binding while card blocks reject one', () => {
   const raw = valid();
-  (raw.blocks[0] as Record<string, unknown>).group_id = 'kitchen';
-  (raw.blocks[0] as Record<string, unknown>).icon = 'kitchen';
-  expect(parseHomeLayout(raw).blocks[0]).toMatchObject({ group_id: 'kitchen', icon: 'kitchen' });
+  (raw.blocks[0] as Record<string, unknown>).icon = 'services';
+  expect(parseHomeLayout(raw).blocks[0]).toMatchObject({ icon: 'services' });
+  expect(parseHomeLayout(raw).blocks[0]).not.toHaveProperty('group_id');
+  const legacy = valid();
+  (legacy.blocks[0] as Record<string, unknown>).group_id = 'kitchen';
+  (legacy.blocks[0] as Record<string, unknown>).icon = 'kitchen';
+  expect(parseHomeLayout(legacy).blocks[0]).toMatchObject({ icon: 'kitchen' });
+  expect(parseHomeLayout(legacy).blocks[0]).not.toHaveProperty('group_id');
   expect(() => parseHomeLayout({ ...raw, blocks: [{ ...raw.blocks[0], icon: 'Bad Icon' }] })).toThrow();
-  const unbound = valid();
-  (unbound.blocks[0] as Record<string, unknown>).icon = 'kitchen';
-  expect(() => parseHomeLayout(unbound)).toThrow();
   const optional = valid();
-  (optional.blocks[0] as Record<string, unknown>).group_id = 'kitchen';
   const nullIcon = parseHomeLayout({ ...optional, blocks: [{ ...optional.blocks[0], icon: null }] });
   expect(nullIcon.blocks[0].icon).toBeUndefined();
   const card = parseHomeLayout({
@@ -67,14 +78,13 @@ test('group blocks accept an icon only with a canonical binding while card block
   ).toThrow();
 });
 
-test('two Home blocks cannot bind the same derived canonical group', () => {
+test('two Home sections still require distinct names and legacy bindings do not collide', () => {
   const raw = valid();
   raw.blocks.push({ id: 'second', kind: 'group', name: 'Second', group_id: 'kitchen', cards: [] } as never);
-  expect(() => parseHomeLayout(raw)).toThrow();
-  const explicit = valid();
-  (explicit.blocks[0] as Record<string, unknown>).group_id = 'attic';
-  explicit.blocks.push({ ...explicit.blocks[0], id: 'second', name: 'Second', group_id: 'attic' } as never);
-  expect(() => parseHomeLayout(explicit)).toThrow();
+  expect(parseHomeLayout(raw).blocks).toHaveLength(2);
+  const duplicate = valid();
+  duplicate.blocks.push({ id: 'second', kind: 'group', name: 'test area 2', cards: [] } as never);
+  expect(() => parseHomeLayout(duplicate)).toThrow();
 });
 
 test('presence cards decode with a device reference and no expose', () => {

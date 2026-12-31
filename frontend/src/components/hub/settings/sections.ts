@@ -75,7 +75,7 @@ export const SETTINGS_SECTIONS: readonly SettingsSection[] = [
   },
   {
     id: 'groups',
-    title: 'Groups',
+    title: 'Device groups',
     group: SETTINGS_GROUPS.devices,
     icon: 'settingsGroups',
     content: defineAsyncComponent(() => import('@/components/hub/settings/GroupsSection.vue')),

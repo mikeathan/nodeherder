@@ -863,7 +863,7 @@ paths:
     put:
       tags: [Hub]
       summary: Save the Home layout
-      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin. `If-Match` is required.'
+      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin. `If-Match` is required. Sections own their name and icon; legacy group_id values are accepted then stripped.'
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
         - $ref: '#/components/parameters/IfMatch'
@@ -896,7 +896,7 @@ paths:
   /api/groups:
     get:
       tags: [Hub]
-      summary: Load canonical device groups
+      summary: Load Device groups
       responses:
         '200':
           description: Device groups layout envelope
@@ -911,8 +911,8 @@ paths:
           $ref: '#/components/responses/Unauthorized'
     put:
       tags: [Hub]
-      summary: Save canonical device groups and one-group-per-device assignments
-      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin. `If-Match` is required.'
+      summary: Save Device groups and one-group-per-device assignments
+      description: 'Session-cookie mutations require `X-NodeHerder-Request: 1` and an allowed Origin. `If-Match` is required. Saving Device groups does not modify Home sections.'
       parameters:
         - $ref: '#/components/parameters/CsrfHeader'
         - $ref: '#/components/parameters/IfMatch'
@@ -941,7 +941,7 @@ paths:
         '428':
           description: Missing `If-Match`
         '503':
-          description: Groups storage unavailable
+          description: Device groups storage unavailable
   /ws:
     get:
       tags: [WebSocket]
@@ -3216,6 +3216,11 @@ components:
               name:
                 type: string
                 maxLength: 60
+              icon:
+                type: string
+                maxLength: 32
+                pattern: '^[a-z][a-z0-9-]{0,31}$'
+                description: Optional presentation token from the original 12-token Device group set.
         assignments:
           type: object
           description: Device ID to group ID; ungrouped devices are omitted.

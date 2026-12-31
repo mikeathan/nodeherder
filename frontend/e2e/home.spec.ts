@@ -295,7 +295,7 @@ test('standalone cards keep their section order without a separate heading', asy
   await page.evaluate(() => document.documentElement.setAttribute('data-density', 'compact'));
   await settleHomeView(page);
   await ui.home.editLayout(page);
-  await expect(page.getByRole('button', { name: 'Rename Garden', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit section Garden', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Delete Bin collections', exact: true })).toBeVisible();
   await page.screenshot({ path: info.outputPath('aligned-home-cards-edit.png'), fullPage: true });
   await ui.home.done(page);
@@ -525,12 +525,12 @@ test('individual integration cards move naturally between areas and Home with sh
   await expect(ui.panel.roomTabs(page).nth(1)).toHaveAttribute('aria-selected', 'true');
   await ui.panel.exit(page).click();
   await ui.home.editLayout(page);
-  await page.getByRole('button', { name: 'Rename Garden', exact: true }).click();
-  await page.getByRole('textbox', { name: 'Area name', exact: true }).fill('Outside');
-  await page.getByRole('button', { name: 'Rename', exact: true }).click();
+  await page.getByRole('button', { name: 'Edit section Garden', exact: true }).click();
+  await page.getByRole('textbox', { name: 'Section name', exact: true }).fill('Outside');
+  await page.getByRole('button', { name: 'Save changes', exact: true }).click();
   await expect(ui.home.groupTitles(page)).toHaveText(['Living room', 'Outside']);
   await page.getByRole('button', { name: 'Delete Outside', exact: true }).click();
-  await page.getByRole('button', { name: 'Delete area', exact: true }).click();
+  await page.getByRole('button', { name: 'Delete section', exact: true }).click();
   await expect(ui.home.groupTitles(page)).toHaveText(['Living room']);
   expect(errors).toEqual([]);
 });

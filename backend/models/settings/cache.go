@@ -865,27 +865,6 @@ func (s *AppConfigCache) RenameDashboardGroup(oldName string, newName string) (*
 		if index < 0 {
 			return nil, homeFailure("not_found", "That area no longer exists.")
 		}
-		groups, err := s.deviceGroupsLocked()
-		if err != nil {
-			return nil, err
-		}
-		if binding := homeBlockGroupBinding(layout.Blocks[index], groups); binding != "" {
-			proposal := groups.Clone()
-			for i := range proposal.Groups {
-				if proposal.Groups[i].ID == binding {
-					proposal.Groups[i].Name = newName
-					break
-				}
-			}
-			if _, err := s.commitDeviceGroupsLocked(proposal, groups.Revision); err != nil {
-				return nil, err
-			}
-			saved, err := s.homeLayoutLocked()
-			if err != nil {
-				return nil, err
-			}
-			return saved.DeviceGroups()[newName], nil
-		}
 		layout.Blocks[index].Name = newName
 		saved, err := s.commitHomeLocked(layout, layout.Revision)
 		if err != nil {
