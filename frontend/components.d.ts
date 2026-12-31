@@ -253,6 +253,7 @@ declare module 'vue' {
     UiPageHeader: typeof import('./src/components/ui/UiPageHeader.vue')['default']
     UiPager: typeof import('./src/components/ui/UiPager.vue')['default']
     UiRange: typeof import('./src/components/ui/UiRange.vue')['default']
+    UiSearchSelect: typeof import('./src/components/ui/UiSearchSelect.vue')['default']
     UiSegmented: typeof import('./src/components/ui/UiSegmented.vue')['default']
     UiSelect: typeof import('./src/components/ui/UiSelect.vue')['default']
     UiSettingRow: typeof import('./src/components/ui/UiSettingRow.vue')['default']

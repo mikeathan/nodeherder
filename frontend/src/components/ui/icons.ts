@@ -32,6 +32,7 @@ export const ICONS = {
   groups: mdiHomeGroup,
   devices: mdiDevices,
   presence: mdiMotionSensor,
+  observation: mdiRadar,
   list: mdiFormatListBulleted,
   cards: mdiViewGridOutline,
   flow: mdiViewAgendaOutline,

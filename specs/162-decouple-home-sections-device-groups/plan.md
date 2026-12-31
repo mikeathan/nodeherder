@@ -65,6 +65,17 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   **Manage device groups**.
 - `useDeviceGroups.save`: remove Home refresh side effect; groups save updates only groups state.
 
+## 5a. Home add-tile picker
+
+- `domain/home/picker.ts`: rename the special integration source label to **Integrations** and
+  update the integrations empty copy; keep choice identity/source keys unchanged.
+- New `components/ui/UiSearchSelect.vue` (`types/select.type.ts` `SearchSelectOption`): searchable
+  single-select combobox with inline listbox, source icons, filtering/no-match status, keyboard
+  navigation, outside-click/focusout close, focus-visible styling and `data-popup-open` Escape
+  handoff from `UiDialog` so Escape closes the list before the dialog.
+- `components/home/AddTilesDialog.vue`: use the searchable source combobox; convert integration
+  choice cards from radio to square checkboxes and allow multiple selections/cards in one add.
+
 ## 5. Mocks and tests
 
 - Update `frontend/tools/server/home.mjs` fixture API: allow unbound section icons, ignore

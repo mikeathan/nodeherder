@@ -30,7 +30,7 @@ export interface HomePickerChoice {
 
 /** List source selectors without changing devices or integration configuration. */
 export function homePickerOptions(devices: readonly Device[]): HomePickerOption[] {
-  const options = [{ value: 'integrations', label: 'Integration results' }];
+  const options = [{ value: 'integrations', label: 'Integrations' }];
   if (devices.some((device) => supportsSpatialMapping(device))) {
     options.push({ value: 'presence', label: 'Presence overview' });
   }
@@ -185,7 +185,7 @@ export function homePickerEmptyMessage(source: string | null): string {
   if (source === 'observation')
     return 'No observing sensors are enrolled yet. Add a device with Bluetooth proxy enabled, then add the wireless observation integration.';
   if (source === 'integrations')
-    return 'No saved integration results are available. Configure an integration on the Integrations page first.';
+    return 'No integration cards are available. Configure an integration on the Integrations page first.';
   if (source) return 'This device has no readings to show yet. Values appear here once the device has reported them.';
   return '';
 }

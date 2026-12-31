@@ -33,6 +33,7 @@ test('picker excludes configuration, write-only and unreported values, and disab
     'temperature',
   ]);
   expect(choices.map((item) => item.alreadyShown)).toEqual([true, false]);
+  expect(homePickerOptions([lamp])[0]).toEqual({ value: 'integrations', label: 'Integrations' });
   expect(homePickerOptions([lamp])[1]).toEqual({ value: 'device:lamp', label: 'Test Area 2 light' });
   expect(homePickerChoices('device:missing', [lamp], new Map(), [])).toEqual([]);
   const cards = selectedHomeCards(
@@ -67,6 +68,41 @@ test('summary and individual service remain distinct choices with independent pl
   expect(homeSourceKey(first)).toBe(homeSourceKey(second));
   expect(item.reference).not.toHaveProperty('id');
   expect(item.reference).not.toHaveProperty('panel');
+});
+
+test('multiple integration cards can be selected together without sharing placement IDs', () => {
+  const first: HomeSourcePresentation = {
+    reference: { kind: 'waste_summary', instance_id: 'bins', resource_id: 'calendar' },
+    title: 'Bins',
+    pickerLabel: 'Bins · complete schedule',
+    value: 'Schedule',
+    origin: 'Bins',
+    status: 'Saved schedule',
+    checked: '',
+    colour: null,
+    warning: false,
+    rows: [],
+  };
+  const second: HomeSourcePresentation = {
+    ...first,
+    reference: { kind: 'waste_summary', instance_id: 'garden', resource_id: 'calendar' },
+    title: 'Garden bins',
+    pickerLabel: 'Garden bins · complete schedule',
+    origin: 'Garden bins',
+  };
+  const sources = new Map([
+    [homeSourceKey(first.reference), first],
+    [homeSourceKey(second.reference), second],
+  ]);
+  const choices = homePickerChoices('integrations', [], sources, []);
+  const cards = selectedHomeCards(
+    choices,
+    choices.map((item) => item.key)
+  );
+  expect(cards).toHaveLength(2);
+  expect(cards.map((card) => card.kind)).toEqual(['waste_summary', 'waste_summary']);
+  expect(cards[0].id).not.toBe(cards[1].id);
+  expect(JSON.stringify(cards[0])).not.toBe(JSON.stringify(cards[1]));
 });
 
 test('opaque provider entity IDs show the discovered label, not the raw ID', () => {
@@ -188,4 +224,10 @@ describe('wireless observation shortcut', () => {
     const block = { id: 'b', kind: 'card' as const, name: '', cards: [{ id: 'c', kind: 'observation' as const, panel: true }] };
     expect(homePanelItems(block, { buttons: [] } as never)).toEqual([]);
   });
+});
+
+test('integration empty copy no longer calls cards integration results', () => {
+  const message = homePickerEmptyMessage('integrations');
+  expect(message).toContain('No integration cards are available');
+  expect(message).not.toContain('integration results');
 });

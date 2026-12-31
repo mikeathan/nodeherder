@@ -78,6 +78,20 @@ DeviceGroupsDialog + Settings + DevicesLens specs.
   Focus says **Section focus** and **Edit section**; Add tiles dialog title uses the section name.
   Read-only Home card layout, Focus grid, Edit grid and drag behavior are visually unchanged.
 
+### US-04 — Home add-tile picker improvements (priority P2)
+
+Independent verification: Jest picker domain tests, Playwright Home add-tile flow (desktop/mobile).
+
+- AC-10: The Add tiles source selector labels the integration source **Integrations** (not
+  “Integration results”); help/empty copy uses integration cards and never says “Integration
+  results” in the picker.
+- AC-11: Integration results are selectable with checkboxes (not radio buttons), and selecting
+  multiple results adds one independent card per selected result in one action.
+- AC-12: The source selector is a searchable combobox with a styled listbox, source icons, search
+  filtering/no-match feedback, keyboard navigation (Arrow/Home/End/Enter/Escape), outside-click
+  close and a focus-visible state; live device reports do not clear an open search/choice. Inside
+  a dialog, Escape closes the open source list first and only then the dialog.
+
 ## Assumptions and resolved questions
 
 - **Resolved:** Approved review mocks define the exact visible UI copy and the 4 extra section icon

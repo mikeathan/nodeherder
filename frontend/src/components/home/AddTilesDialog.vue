@@ -16,6 +16,9 @@
   import UiDialog from '@/components/ui/UiDialog.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiSelect from '@/components/ui/UiSelect.vue';
+  import UiSearchSelect from '@/components/ui/UiSearchSelect.vue';
+  import { ICONS, deviceIcon } from '@/components/ui/icons';
+  import type { SearchSelectOption } from '@/types/select.type';
 
   const props = defineProps<{
     open: boolean;
@@ -36,6 +39,9 @@
       (option) => props.allowOverview !== false || option.value !== 'presence'
     )
   );
+  const sourceOptions = computed<SearchSelectOption[]>(() =>
+    options.value.map((option) => ({ ...option, icon: sourceIcon(option.value) }))
+  );
   const filter = ref<string>(HOME_FILTER_MAIN);
   const allChoices = computed(() => homePickerChoices(source.value, devices.value, props.sources, props.existing));
   const filters = computed<HomePickerOption[]>((previous) => stableHomePickerFilters(previous, allChoices.value));
@@ -47,6 +53,18 @@
     if (picked.value.length === 1) return 'Add 1 tile';
     return `Add ${picked.value.length} tiles`;
   });
+
+  /** Pick a leading glyph for each source; devices get their semantic device icon. */
+  function sourceIcon(value: string): string {
+    if (value === 'integrations') return ICONS.integration;
+    if (value === 'presence') return ICONS.presence;
+    if (value === 'observation') return ICONS.observation;
+    if (value.startsWith('device:')) {
+      const device = devices.value.find((item) => item.id === value.slice('device:'.length));
+      return device ? deviceIcon(device) : ICONS.devices;
+    }
+    return ICONS.devices;
+  }
 
   function resetSelection() {
     source.value = null;
@@ -89,14 +107,16 @@
 <template>
   <UiDialog :open="open" :title="`Add tiles to ${sectionName || 'Home'}`" wide @close="emit('close')">
     <label class="nh-label" for="home-tile-source">Device or integration</label>
-    <UiSelect
+    <UiSearchSelect
       id="home-tile-source"
       v-model="source"
-      :options="options"
+      :options="sourceOptions"
+      label="Device or integration"
       placeholder="Choose a source"
+      search-placeholder="Search devices and integrations"
       :disabled="busy" />
     <p v-if="source === 'integrations' && sourceError" class="nh-alert is-warning" role="status">{{ sourceError }}</p>
-    <p v-if="source === 'integrations' && choices.length" class="nh-muted">Choose one result to add as a card.</p>
+    <p v-if="source === 'integrations' && choices.length" class="nh-muted">Select one or more integration cards to add.</p>
     <template v-if="showFilter">
       <label class="nh-label nh-filter-label" for="home-tile-filter">Show</label>
       <UiSelect id="home-tile-filter" v-model="filter" :options="filters" :disabled="busy" />
@@ -108,15 +128,8 @@
           v-for="choice in choices"
           :key="choice.key"
           class="nh-check"
-          :class="{ 'is-selected': source === 'integrations' && picked[0] === choice.key, 'is-disabled': busy || choice.alreadyShown }">
-          <input
-            v-if="source === 'integrations'"
-            type="radio"
-            name="integration-result"
-            :checked="picked[0] === choice.key"
-            :disabled="busy || choice.alreadyShown"
-            @change="picked = [choice.key]" />
-          <input v-else v-model="picked" type="checkbox" :value="choice.key" :disabled="busy || choice.alreadyShown" />
+          :class="{ 'is-selected': picked.includes(choice.key), 'is-disabled': busy || choice.alreadyShown }">
+          <input v-model="picked" type="checkbox" :value="choice.key" :disabled="busy || choice.alreadyShown" />
           <span>
             {{ choice.label }}
             <small>{{ choice.alreadyShown ? 'Already shown here' : choice.detail }}</small>
@@ -191,22 +204,26 @@
   .is-integration .nh-check input {
     appearance: none;
     display: grid;
-    place-content: center;
+    place-items: center;
     flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
     margin: 0;
     border: 2px solid var(--nh-border-strong);
-    border-radius: 50%;
+    border-radius: var(--nh-radius-s);
     background: var(--nh-surface);
   }
   .is-integration .nh-check input:checked {
     border-color: var(--nh-accent);
+    background: var(--nh-accent);
   }
   .is-integration .nh-check input:checked::before {
     content: '';
     width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    background: var(--nh-accent);
+    height: 0.28rem;
+    border-left: 2px solid var(--nh-accent-contrast);
+    border-bottom: 2px solid var(--nh-accent-contrast);
+    transform: translateY(-0.04rem) rotate(-45deg);
   }
   @media (forced-colors: active) {
     .is-integration .nh-check input {

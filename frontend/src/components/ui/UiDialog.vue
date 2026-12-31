@@ -67,6 +67,8 @@
 
   function onKeydown(e: KeyboardEvent) {
     if (e.key === 'Escape') {
+      // Open combobox popups consume the first Escape to close their own panel.
+      if ((e.target as HTMLElement | null)?.closest?.('[data-popup-open="true"]')) return;
       e.stopPropagation();
       close();
       return;
