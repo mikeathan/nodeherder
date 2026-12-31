@@ -43,16 +43,11 @@
   } from '@/domain/home/quietChart';
   import { useQuietSparkline } from '@/composables/home/useQuietSparkline';
 
-  const props = withDefaults(
-    defineProps<{
-      card: HomeCard & { kind: 'device' };
-      role: QuietCardRole;
-      footprint: QuietRoleFootprint;
-      /** False when the phone Home grid hides the featured chart; avoids invisible history loads. */
-      chartEnabled?: boolean;
-    }>(),
-    { chartEnabled: true }
-  );
+  const props = defineProps<{
+    card: HomeCard & { kind: 'device' };
+    role: QuietCardRole;
+    footprint: QuietRoleFootprint;
+  }>();
 
   const { send, isPending, canControl } = useDeviceCommand();
   const now = useNow();
@@ -81,7 +76,6 @@
   });
   const wantsSpark = computed(
     () =>
-      props.chartEnabled &&
       props.role !== 'wide' &&
       !!entity.value &&
       quietSparklineAllowed(presentation.value, entity.value)
@@ -545,5 +539,9 @@
     .q-card { padding-left: 0.95rem; padding-right: 0.95rem; padding-bottom: 0.85rem; }
     .q-icon-btn { position: relative; }
     .q-icon-btn::after { content: ''; position: absolute; inset: -8px; }
+  }
+  @media (max-width: 560px) and (pointer: coarse) {
+    /* Clear the toggle's 8px pseudo hit extension so taps near the sparkline open history. */
+    .q-card .q-chart { margin-top: 0.55rem; }
   }
 </style>

@@ -649,6 +649,14 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   const groupGrid = group.locator('.q-grid');
   const phoneGridWidth = await groupGrid.evaluate((element) => element.getBoundingClientRect().width);
   const halfWidth = (phoneGridWidth - 8) / 2;
+  const featured = group.locator('.q-card.q-role-featured');
+  const tall = group.locator('.q-card.q-role-tall');
+  const wide = group.locator('.q-card.q-role-wide');
+  await expect(featured).toBeVisible();
+  await expect(featured.locator('.q-chart')).toBeVisible();
+  await expect(tall.locator('.q-chart')).toBeVisible();
+  await expect(wide.locator('.q-chart')).toHaveCount(0);
+  await expect.poll(() => sparkRequests.length).toBeGreaterThan(0);
   const boxes = await group.locator('.q-grid > *').evaluateAll((nodes) =>
     nodes.map((node) => {
       const box = node.getBoundingClientRect();
@@ -664,16 +672,22 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   );
   const boxFor = (id: string) => boxes.find((box) => box.key === id)!;
   // Every section card (including featured/tall/wide roles) is a compact half-width tile;
-  // no phone card becomes a huge full-width Power card.
+  // no phone card becomes a huge full-width Power card. Chart rows grow only as needed.
   expect(boxes.every((box) => box.width <= Math.round(halfWidth) + 2)).toBe(true);
-  expect(new Set(boxes.map((box) => box.height)).size).toBe(1);
   expect(boxFor('compact-state').top).toBe(boxFor('weather-tile').top);
-  const featured = group.locator('.q-card.q-role-featured');
-  // The featured device is online and its history endpoint is available, but phone Home
-  // hides the chart and must not request the hidden sparkline series.
-  await expect(featured).toBeVisible();
-  await expect(featured.locator('.q-chart')).toHaveCount(0);
-  await expect.poll(() => sparkRequests.length).toBe(0);
+  expect(boxFor('compact-state').height).toBe(boxFor('weather-tile').height);
+  expect(boxFor('tall-power').height).toBe(boxFor('wide-power').height);
+  expect(boxFor('featured-power').height).toBe(boxFor('air-quality-long').height);
+  expect(boxFor('tall-power').height).toBeGreaterThan(boxFor('compact-state').height);
+  const tallChartBox = await tall.locator('.q-chart').boundingBox();
+  const tallCardBox = await tall.boundingBox();
+  expect(tallChartBox!.width).toBeGreaterThan(20);
+  expect(tallChartBox!.height).toBeGreaterThan(10);
+  expect(tallChartBox!.y + tallChartBox!.height).toBeLessThanOrEqual(tallCardBox!.y + tallCardBox!.height + 1);
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) {
+    const tallToggleBox = await tall.locator('button.nh-tile-ic').boundingBox();
+    expect(tallChartBox!.y - (tallToggleBox!.y + tallToggleBox!.height)).toBeGreaterThanOrEqual(8);
+  }
 
   const standaloneDevice = page.locator('[data-home-block="standalone-phone-device"] .q-card');
   const standaloneWeather = page.locator('[data-home-block="standalone-phone-weather"] .qi-card');
@@ -1119,7 +1133,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
   await expect(page.locator('.nh-home .q-stale-badge, .nh-home .q-section-hint')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-quiet-option-1.png'), fullPage: true });
 
-  // Phone Home shows the same live visuals but hides charts and sends no history requests.
+  // Phone Home keeps the two-column grid and now renders the same bounded sparklines.
   historyRequests.length = 0;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(ui.home.path);
@@ -1128,8 +1142,10 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
   expect(
     await living.locator('.q-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)
   ).toBe(2);
-  await expect(page.locator('.q-chart')).toHaveCount(0);
-  await expect.poll(() => historyRequests.length).toBe(0);
+  await expect(page.locator('.q-chart')).toHaveCount(7);
+  await expect.poll(() => historyRequests.length).toBe(7);
+  await expect(living.locator('[data-home-quiet-card="quiet-power"] .q-chart')).toBeVisible();
+  await expect(living.locator('[data-home-quiet-card="quiet-offline-power"] .q-chart')).toHaveCount(0);
   await expect(living.locator('[data-home-quiet-card="quiet-brightness"] .q-ring')).toBeVisible();
   await expect(living.locator('[data-home-quiet-card="quiet-stale-brightness"] .q-ring')).toHaveCount(0);
   await expect(living.locator('.q-card[data-home-quiet-card="quiet-illuminance"] .q-foot')).toContainText('2 d');
