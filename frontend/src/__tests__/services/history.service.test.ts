@@ -78,14 +78,33 @@ test('timeouts abort the request and HTTP failures are useful', async () => {
   jest.advanceTimersByTime(10000);
   await rejected;
   await flush();
-  for (const status of [429, 500]) {
-    mockedPost.mockResolvedValueOnce({ ok: false, status } as Response);
-    const h = acquireHistory(request);
-    await expect(h.promise).rejects.toThrow(status === 429 ? 'busy' : 'Could not');
-    await flush();
-  }
+  mockedPost.mockResolvedValueOnce({ ok: false, status: 500 } as Response);
+  await expect(acquireHistory(request).promise).rejects.toThrow('Could not');
+  mockedPost
+    .mockResolvedValueOnce({ ok: false, status: 429 } as Response)
+    .mockResolvedValueOnce({ ok: false, status: 429 } as Response);
+  const busy = acquireHistory(request);
+  const busyRejected = expect(busy.promise).rejects.toThrow('busy');
+  await flush();
+  jest.advanceTimersByTime(1100);
+  await busyRejected;
+  await flush();
   mockedPost.mockRejectedValueOnce('bad transport');
   await expect(acquireHistory(request).promise).rejects.toThrow('Could not');
+});
+
+test('retries a rate-limited history query once after the one-second limiter window', async () => {
+  mockedPost
+    .mockResolvedValueOnce({ ok: false, status: 429 } as Response)
+    .mockResolvedValueOnce(response());
+  const handle = acquireHistory(request);
+  await flush();
+  expect(mockedPost).toHaveBeenCalledTimes(1);
+  jest.advanceTimersByTime(1100);
+  await handle.promise;
+  expect(mockedPost).toHaveBeenCalledTimes(2);
+  handle.release();
+  expect(jest.getTimerCount()).toBe(0);
 });
 
 test('last subscriber cancellation aborts active network work', async () => {

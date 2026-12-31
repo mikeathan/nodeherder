@@ -6,6 +6,7 @@ import {
   quietRingPercent,
   quietSparklineAllowed,
   quietSparklineEligible,
+  quietSparklineRecent,
   quietValueParts,
 } from '@/domain/home/quietReading';
 
@@ -77,6 +78,16 @@ test('sparkline history allows fresh and last-known numeric cards but not missin
   expect(quietSparklineAllowed('unknown', temperature)).toBe(false);
   expect(quietSparklineAllowed('missing', temperature)).toBe(false);
   expect(quietSparklineAllowed('online', energy)).toBe(false);
+});
+
+test('sparkline recency skips history older than the 24-hour window', () => {
+  const now = 10 * 24 * 60 * 60 * 1000;
+  const ago = (ms: number) => new Date(now - ms).toISOString();
+  expect(quietSparklineRecent(ago(39 * 60 * 1000), now)).toBe(true);
+  expect(quietSparklineRecent(ago(24 * 60 * 60 * 1000), now)).toBe(true);
+  expect(quietSparklineRecent(ago(25 * 60 * 60 * 1000), now)).toBe(false);
+  expect(quietSparklineRecent(null, now)).toBe(true);
+  expect(quietSparklineRecent('not-a-date', now)).toBe(true);
 });
 
 test('ring percentage uses live Brightness values only and clamps to 0–100', () => {

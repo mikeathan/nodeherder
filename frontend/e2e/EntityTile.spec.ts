@@ -153,7 +153,21 @@ test('restored device past the grace is not reporting, not live', async ({ page 
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%, Stale$/);
   await expect(tile.locator('.sr-only')).toHaveText('Stale');
   expect(await isOneLine(value)).toBe(true);
-  await expectContrast(age, tile, 3);
+  await expect(age).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const footerBox = await tile.evaluate((element) => {
+    const card = element.getBoundingClientRect();
+    const foot = element.querySelector('.q-foot')!.getBoundingClientRect();
+    const row = element.querySelector('.q-row')!.getBoundingClientRect();
+    return {
+      left: foot.left - card.left,
+      bottom: card.bottom - foot.bottom,
+      belowRow: foot.top >= row.bottom - 1,
+    };
+  });
+  expect(footerBox.left).toBeLessThanOrEqual(20);
+  expect(footerBox.bottom).toBeLessThanOrEqual(20);
+  expect(footerBox.belowRow).toBe(true);
+  await expectContrast(age, tile, 4.5);
   await expectContrast(value, tile, 4.5);
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
 });
@@ -311,7 +325,7 @@ test('tile status stays readable in dark mode', async ({ page }) => {
       const age = tile.locator('.q-foot');
       await expect(age).toBeVisible();
       await expect(age).toContainText(/22 min/);
-      await expectContrast(age, tile, 3);
+      await expectContrast(age, tile, 4.5);
     } else {
       const cue = tile.locator('.q-cue');
       await expect(cue).toBeVisible();
@@ -402,7 +416,7 @@ test('long home tile labels truncate without hiding the state', { tag: '@respons
   await expect(tile).toHaveAttribute('aria-label', new RegExp(longLabel));
   expect(await tile.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   expect(await isOneLine(value)).toBe(true);
-  await expectContrast(age, tile, 3);
+  await expectContrast(age, tile, 4.5);
 
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });

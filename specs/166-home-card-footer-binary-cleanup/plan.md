@@ -36,8 +36,9 @@ Constitutions: parent 1.0.0; frontend 1.0.0
 
 ## Contracts, data, rollout
 
-None. Frontend-only display/copy cleanup; rollback is revert. Version left to normal post-merge
-patch increment (no new capability).
+None. Frontend-only display/copy cleanup; rollback is revert. This cleanup alone would use the
+normal patch increment, while the bundled spec 167 user-visible Humidity/CO₂ sparklines require
+the branch MINOR bump (`3.41.0`).
 
 ## Traceability and verification
 

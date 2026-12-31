@@ -18,17 +18,41 @@ let active: Task | null = null;
 // One app-owned queue protects the existing rate-limited endpoint. Shared views
 // release their own reference; only the final subscriber cancels the request.
 
+const retryWindowMs = 1100;
+function waitForRetry(signal: AbortSignal): Promise<void> {
+  return new Promise((resolve, reject) => {
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new Error('aborted'));
+    };
+    const timer = setTimeout(() => {
+      signal.removeEventListener('abort', onAbort);
+      resolve();
+    }, retryWindowMs);
+    if (signal.aborted) onAbort();
+    else signal.addEventListener('abort', onAbort, { once: true });
+  });
+}
+
 async function fetchHistory(task: Task) {
   const timer = setTimeout(() => task.controller.abort(), 10000);
   try {
-    const response = await post('metrics/query', historyBody(task.request), { signal: task.controller.signal });
-    if (!response.ok)
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const response = await post('metrics/query', historyBody(task.request), { signal: task.controller.signal });
+      if (response.ok) return decodeHistory(await response.json(), task.request);
+      // The backend allows four history queries per fixed one-second window. A burst of Home
+      // sparklines can hit 429; wait past that window once instead of losing the chart for 15m.
+      if (response.status === 429 && attempt === 0) {
+        await waitForRetry(task.controller.signal);
+        continue;
+      }
       throw new Error(
         response.status === 429
           ? 'History is busy. Try again shortly.'
           : 'Could not load history. Try again or choose a shorter period.'
       );
-    return decodeHistory(await response.json(), task.request);
+    }
+    throw new Error('Could not load history. Try again or choose a shorter period.');
   } catch (error) {
     if (task.controller.signal.aborted) throw new Error('History request was cancelled or timed out.');
     throw error;

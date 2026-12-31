@@ -37,8 +37,10 @@ Constitutions: parent 1.0.0; frontend 1.0.0
 
 ## Contracts, data, rollout
 
-None. Frontend-only; rollback is revert. Existing backend supports `resolution: '1h'` for all
-numeric exposes.
+Frontend-only; rollback is revert. Existing backend supports `resolution: '1h'` for all numeric
+exposes; one retry after a 429 waits past the one-second four-request limiter window, and cards
+whose last report is older than 24 h skip the empty trend request. Version bumps MINOR
+`3.40.0` → `3.41.0` for the user-visible Humidity/CO₂ sparklines.
 
 ## Traceability and verification
 

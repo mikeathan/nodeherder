@@ -14,6 +14,7 @@ import {
   formatExposeValue,
   formatExposeCommandValue,
   isBinaryOn,
+  SAFETY_BINARY_SEMANTICS,
   stateExposeOf,
 } from '@/domain/exposes';
 import { device, expose, hubDevices } from '../helpers/devices';
@@ -160,6 +161,7 @@ describe('expose presentation', () => {
       expect(formatExposeValue(binary(name, offValue, values))).toBe(offLabel);
     }
     expect(formatExposeValue(binary('smoke', 'unexpected'))).toBe('Unknown');
+    for (const name of ['smoke', 'water_leak', 'gas', 'water_leak_alarm']) expect(SAFETY_BINARY_SEMANTICS.has(name)).toBe(true);
   });
   test('colour temperature names describe the reading, not a device capability', () => {
     expect(colourTemperatureName(2700)).toBe('Warm white');

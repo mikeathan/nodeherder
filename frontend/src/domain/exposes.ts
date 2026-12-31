@@ -125,6 +125,17 @@ const BINARY_WORDS: Record<string, [string, string]> = {
   test: ['Testing', 'Idle'],
 };
 
+/** Binary semantic names that represent life-safety conditions and may escalate visually. */
+export const SAFETY_BINARY_SEMANTICS: ReadonlySet<string> = new Set([
+  'smoke',
+  'alarm',
+  'water_leak',
+  'tamper',
+  'device_fault',
+  'gas',
+  'water_leak_alarm',
+]);
+
 const humanise = (s: string) => s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
 export const isWritable = (e: Expose): boolean =>

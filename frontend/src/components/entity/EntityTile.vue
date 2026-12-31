@@ -10,9 +10,11 @@
   import {
     binaryOffValue,
     binaryOnValue,
+    SAFETY_BINARY_SEMANTICS,
     exposeDisplayLabel,
     exposeKind,
     exposeLabel,
+    exposeSemanticName,
     formatExposeValue,
     isBinaryOn,
     stateExposeOf,
@@ -75,9 +77,8 @@
     if (e.type === 'binary') return isBinaryOn(e);
     return switchExpose.value ? isBinaryOn(switchExpose.value) : false;
   });
-  const isAlert = computed(
-    () => ['smoke', 'alarm', 'water_leak', 'tamper', 'device_fault'].includes(props.expose) && isOn.value
-  );
+  const semanticName = computed(() => (entity.value ? exposeSemanticName(entity.value) : props.expose));
+  const isAlert = computed(() => SAFETY_BINARY_SEMANTICS.has(semanticName.value) && isOn.value);
   const pending = computed(() => !!switchExpose.value && isPending(props.deviceId, switchExpose.value.name));
   const toggleable = computed(() => !!switchExpose.value && canControl(device.value) && !props.editing);
 

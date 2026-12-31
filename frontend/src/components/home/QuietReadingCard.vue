@@ -16,6 +16,7 @@
     exposeDisplayLabel,
     exposeKind,
     exposeLabel,
+    SAFETY_BINARY_SEMANTICS,
     exposeSemanticName,
     formatExposeValue,
     isBinaryOn,
@@ -29,12 +30,12 @@
   import { emitOpenEntityViewDialog } from '@/contracts/dialog-events';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import {
-    QUIET_SAFETY_EXPOSES,
     quietAgeLabel,
     quietBinaryStateTone,
     quietIsStale,
     quietRingPercent,
     quietSparklineAllowed,
+    quietSparklineRecent,
     quietValueParts,
   } from '@/domain/home/quietReading';
   import {
@@ -65,7 +66,7 @@
   const label = computed(() => (entity.value ? exposeDisplayLabel(entity.value) : exposeLabel(props.card.expose)));
   const isBinary = computed(() => entity.value?.type === 'binary');
   const semanticName = computed(() => (entity.value ? exposeSemanticName(entity.value) : props.card.expose));
-  const isSafety = computed(() => QUIET_SAFETY_EXPOSES.has(semanticName.value));
+  const isSafety = computed(() => SAFETY_BINARY_SEMANTICS.has(semanticName.value));
   const missingExpose = computed(() => !!device.value && !entity.value);
   const freshness = computed(() =>
     device.value ? reportFreshness(device.value.last_seen, now.value, freshnessPolicy(device.value)) : 'unknown'
@@ -84,6 +85,7 @@
       props.chartEnabled &&
       props.role !== 'wide' &&
       !!entity.value &&
+      quietSparklineRecent(device.value?.last_seen, now.value) &&
       quietSparklineAllowed(presentation.value, entity.value)
   );
   const { points: sparkPoints, ready: sparkReady } = useQuietSparkline(() =>
@@ -196,7 +198,7 @@
 <template>
   <article
     class="q-card nh-tile nh-home-card"
-    :class="[`q-role-${role}`, `is-tone-${tone}`, { 'is-binary': isBinary, 'is-stale': statusKind === 'stale' }]"
+    :class="[`q-role-${role}`, `is-tone-${tone}`, { 'is-binary': isBinary, 'is-stale': statusKind === 'stale', 'has-footer': showAge }]"
     :style="{
       '--kind': `var(--nh-kind-${kind})`,
       gridColumn: `span ${footprint.columns}`,
@@ -334,6 +336,8 @@
     letter-spacing: -0.01em;
   }
   .q-card.q-role-wide { flex-direction: row; align-items: center; gap: 0.75rem; }
+  .q-card.q-role-wide.has-footer { flex-wrap: wrap; align-content: space-between; row-gap: 0.15rem; }
+  .q-card.q-role-wide.has-footer .q-foot { flex-basis: 100%; margin-top: 0; }
 
   .q-chart {
     flex: 1;
