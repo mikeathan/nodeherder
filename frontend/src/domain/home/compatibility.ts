@@ -60,6 +60,8 @@ export function importLegacyHome(layout: HomeLayout, groups: DashboardGroups): H
   for (const area of imported.blocks) {
     const previous = previousAreas.get(area.name);
     area.id = previous?.id ?? newHomeId();
+    if (previous?.group_id) area.group_id = previous.group_id;
+    if (previous?.icon) area.icon = previous.icon;
     const previousCards = new Map(previous?.cards.map((card) => [homeSourceKey(card), card]));
     for (const card of area.cards) {
       const accepted = previousCards.get(homeSourceKey(card));

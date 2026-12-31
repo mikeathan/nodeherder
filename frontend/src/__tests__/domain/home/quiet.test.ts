@@ -4,7 +4,6 @@ import {
   quietCardRole,
   quietRoleFootprint,
   quietSafetyCount,
-  quietSectionBadge,
   type QuietReadingFacts,
 } from '@/domain/home/quiet';
 
@@ -114,35 +113,5 @@ test('shared block classes keep spans identical between view and edit', () => {
     'is-area': false,
     'is-overview': false,
     'is-integration': false,
-  });
-});
-
-test('section badge prioritises safety alerts, device state, open and stale readings', () => {
-  const none = { total: 0, alerts: 0, offline: 0, unavailable: 0, open: 0, stale: 0 };
-  expect(quietSectionBadge(none)).toBeNull();
-  expect(quietSectionBadge({ ...none, total: 4 })).toEqual({ tone: 'ok', label: 'All good' });
-  expect(quietSectionBadge({ total: 4, alerts: 1, offline: 1, unavailable: 1, open: 1, stale: 1 })).toEqual({
-    tone: 'danger',
-    label: 'Safety alert',
-  });
-  expect(quietSectionBadge({ total: 4, alerts: 2, offline: 1, unavailable: 0, open: 0, stale: 0 })).toEqual({
-    tone: 'danger',
-    label: '2 safety alerts',
-  });
-  expect(quietSectionBadge({ total: 4, alerts: 0, offline: 1, unavailable: 1, open: 1, stale: 1 })).toEqual({
-    tone: 'danger',
-    label: '1 offline',
-  });
-  expect(quietSectionBadge({ total: 4, alerts: 0, offline: 0, unavailable: 1, open: 1, stale: 1 })).toEqual({
-    tone: 'warn',
-    label: '1 unavailable',
-  });
-  expect(quietSectionBadge({ total: 4, alerts: 0, offline: 0, unavailable: 0, open: 1, stale: 1 })).toEqual({
-    tone: 'warn',
-    label: '1 open',
-  });
-  expect(quietSectionBadge({ total: 4, alerts: 0, offline: 0, unavailable: 0, open: 0, stale: 1 })).toEqual({
-    tone: 'warn',
-    label: '1 stale',
   });
 });

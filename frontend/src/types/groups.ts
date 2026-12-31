@@ -2,6 +2,8 @@
 export interface DeviceGroupEntry {
   id: string;
   name: string;
+  /** Optional bounded presentation icon token; omitted means the Home default. */
+  icon?: string;
 }
 
 /** Sanitized server failure shown by the Groups dialog. */

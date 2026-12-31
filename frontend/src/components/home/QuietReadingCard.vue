@@ -20,7 +20,7 @@
     isBinaryOn,
     stateExposeOf,
   } from '@/domain/exposes';
-  import { exposeIcon } from '@/components/ui/icons';
+  import { exposeIcon, type IconName } from '@/components/ui/icons';
   import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
   import { findDevice, presentationStatusOf } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
@@ -80,22 +80,37 @@
     if (presentation.value === 'not-reporting' || freshness.value === 'stale') return 'stale';
     return 'none';
   });
-  const statusNote = computed(() => {
+  const cueIcon = computed<IconName | null>(() => {
+    if (isAlert.value || isOpen.value) return 'warn';
     switch (statusKind.value) {
-      case 'unavailable': return presentation.value === 'missing' ? '' : 'Reading unavailable';
-      case 'unknown': return 'No updates yet';
-      case 'starting': return 'Starting · Waiting for first report';
-      case 'stale': return 'Stale · Last known reading';
+      case 'offline': return 'offline';
+      case 'disabled': return 'disabled';
+      case 'unknown': return 'unknown';
+      case 'unavailable': return 'warn';
+      case 'starting':
+      case 'stale': return 'clock';
+      default: return null;
+    }
+  });
+  const statusAria = computed(() => {
+    if (isAlert.value) return 'Alert active';
+    switch (statusKind.value) {
+      case 'stale': return 'Stale';
+      case 'starting': return 'Starting';
+      case 'unknown': return 'No updates';
       default: return '';
     }
   });
+  const cardLabel = computed(() =>
+    statusAria.value ? `${label.value}: ${displayValue.value}, ${statusAria.value}` : `${label.value}: ${displayValue.value}`
+  );
   const tone = computed(() => {
+    if (isAlert.value) return 'danger';
+    if (isOpen.value) return 'warn';
+    if (statusKind.value === 'stale' || statusKind.value === 'starting') return 'warn';
     if (statusKind.value === 'offline' || statusKind.value === 'unavailable' || statusKind.value === 'disabled' || statusKind.value === 'unknown') {
       return 'muted';
     }
-    if (isAlert.value) return 'danger';
-    if (isOpen.value) return 'warn';
-    if (statusKind.value === 'stale') return 'warn';
     if (isSafety.value && isBinary.value && !isActive.value) return 'ok';
     return 'neutral';
   });
@@ -140,13 +155,14 @@
     :data-expose="card.expose"
     :data-presentation="presentation"
     :data-tone="tone"
-    :aria-label="`${label}: ${displayValue}`">
+    :aria-label="cardLabel"
+    @click="openHistory">
+    <span v-if="statusAria" class="sr-only">{{ statusAria }}</span>
     <header class="q-head">
       <span class="q-label">
-        <UiIcon v-if="entity" :path="exposeIcon(card.expose, isActive)" class="q-label-icon" />
         <span class="nh-tile-label" :title="label">{{ label }}</span>
       </span>
-      <span v-if="isAlert" class="q-chip is-danger"><span class="dot"></span>Active</span>
+      <UiIcon v-if="cueIcon" :name="cueIcon" class="q-cue" :class="`is-${tone}`" />
     </header>
 
     <div class="q-row">
@@ -165,8 +181,20 @@
       <span v-else class="q-icon-plain" aria-hidden="true">
         <UiIcon v-if="entity" :path="exposeIcon(card.expose, isActive)" />
       </span>
-      <button type="button" class="q-main nh-tile-body" @click="openHistory">
+      <button
+        type="button"
+        class="q-main nh-tile-body"
+        :aria-label="`${label}: ${displayValue}, open details`"
+        @click.stop="openHistory">
         <span class="q-value nh-tile-value"><span class="nh-tile-value-text">{{ displayValue }}</span></span>
+      </button>
+      <button
+        v-if="isAlert"
+        type="button"
+        class="q-alert-action"
+        :aria-label="`Open ${label} sensor`"
+        @click.stop="openHistory">
+        Open
       </button>
     </div>
 
@@ -182,25 +210,6 @@
           vector-effect="non-scaling-stroke" />
       </svg>
     </div>
-
-    <div class="q-foot">
-      <span v-if="statusNote" class="q-note" :class="{ 'is-stale': statusKind === 'stale' }">
-        <UiIcon v-if="statusKind === 'stale'" name="clock" class="q-note-icon" aria-hidden="true" />
-        <span class="q-note-text">{{ statusNote }}</span>
-      </span>
-      <span v-else-if="isSafety && isBinary && !isActive" class="q-note"><span class="q-note-text">No alert</span></span>
-      <button
-        v-if="isAlert"
-        type="button"
-        class="q-alert-action"
-        :aria-label="`Open ${label} sensor`"
-        @click="openHistory">
-        Open
-      </button>
-      <button v-else type="button" class="q-more" :aria-label="`Open ${label} history`" @click="openHistory">
-        <UiIcon name="chevronRight" />
-      </button>
-    </div>
   </article>
 </template>
 
@@ -212,31 +221,34 @@
     flex-direction: column;
     justify-content: space-between;
     min-width: 0;
-    min-height: 0;
-    padding: 0.62rem 0.75rem 0.56rem;
+    min-height: 86px;
+    padding: 13px 14px 14px;
     border-radius: var(--nh-radius-l);
     border: var(--nh-border-w) solid transparent;
     background: var(--nh-surface);
     box-shadow: var(--nh-shadow-1);
     overflow: hidden;
     color: var(--nh-text);
+    cursor: pointer;
   }
   [data-mode='dark'] .q-card { border-color: var(--nh-border); }
   .q-card.is-tone-warn {
     background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
   }
   .q-card.is-tone-danger {
-    border-color: color-mix(in srgb, var(--nh-danger) 52%, var(--nh-border));
-    background: color-mix(in srgb, var(--nh-danger) 6%, var(--nh-surface));
+    background: color-mix(in srgb, var(--nh-danger) 5%, var(--nh-surface));
   }
-  .q-card.is-tone-muted { color: var(--nh-text-muted); }
+  .q-card.is-tone-muted {
+    background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
+    color: var(--nh-text-muted);
+  }
   .q-card.q-role-featured {
-    padding: 0.8rem 0.9rem 0.7rem;
+    padding: 0.85rem 0.95rem 0.8rem;
   }
   .q-card.q-role-tall {
     align-items: center;
     text-align: center;
-    padding: 0.75rem 0.4rem 0.65rem;
+    padding: 0.8rem 0.4rem 0.75rem;
   }
   .q-card.q-role-safety .q-value {
     font-family: var(--nh-font-ui);
@@ -257,14 +269,14 @@
   .q-head {
     display: flex;
     align-items: center;
-    gap: 0.3rem;
+    gap: 0.35rem;
     min-width: 0;
+    margin-bottom: 11px;
     flex: none;
   }
   .q-label {
     display: inline-flex;
     align-items: center;
-    gap: 0.3rem;
     min-width: 0;
     color: var(--nh-text-muted);
     font-size: 0.6rem;
@@ -276,21 +288,17 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .q-label-icon { width: 0.8rem; height: 0.8rem; color: color-mix(in srgb, var(--kind) 78%, var(--nh-text)); }
   .q-label .nh-tile-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .q-chip {
+  .q-cue {
     margin-left: auto;
-    display: inline-flex;
-    align-items: center;
-    gap: 0.2rem;
-    padding: 1px 5px;
-    border-radius: var(--nh-radius-s);
-    font-size: 0.58rem;
-    font-weight: 650;
-    white-space: nowrap;
+    width: 0.72rem;
+    height: 0.72rem;
+    flex: none;
+    color: var(--nh-text-muted);
   }
-  .q-chip.is-danger { background: var(--nh-danger-soft); color: var(--nh-danger-strong); }
-  .q-chip .dot { width: 0.3rem; height: 0.3rem; border-radius: 50%; background: var(--nh-danger); }
+  .q-cue.is-warn { color: color-mix(in srgb, var(--nh-warn-strong) 70%, var(--nh-text)); }
+  .q-cue.is-danger { color: var(--nh-danger-strong); }
+  .q-cue.is-muted { color: var(--nh-text-muted); }
 
   .q-row {
     display: flex;
@@ -314,7 +322,7 @@
   .q-role-tall .q-row { flex-direction: column; align-items: center; gap: 0.4rem; margin-top: auto; }
   .q-role-tall .q-main { align-items: center; text-align: center; }
   .q-role-wide .q-row { margin-top: 0; }
-  .q-role-wide .q-head { flex: 1; }
+  .q-role-wide .q-head { flex: 1; margin-bottom: 0; }
   .q-icon-btn,
   .q-icon-plain {
     display: inline-grid;
@@ -353,44 +361,9 @@
   .q-card.is-tone-muted .q-value { color: var(--nh-text-muted); font-family: var(--nh-font-ui); font-size: 1.05rem; }
   .q-role-wide .q-value { font-size: 1.25rem; }
 
-  .q-foot {
-    display: flex;
-    align-items: center;
-    gap: 0.3rem;
-    min-height: 1rem;
-    margin-top: 0.15rem;
-    flex: none;
-  }
-  .q-role-tall .q-foot { justify-content: center; margin-top: 0.35rem; }
-  .q-note {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.22rem;
-    min-width: 0;
-    overflow: hidden;
-    font-size: 0.62rem;
-    font-weight: 500;
-    color: var(--nh-text-muted);
-  }
-  .q-note.is-stale { color: color-mix(in srgb, var(--nh-warn-strong) 65%, var(--nh-text)); }
-  .q-note-icon { width: 0.68rem; height: 0.68rem; flex: none; }
-  .q-note-text { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .q-more {
-    margin-left: auto;
-    display: inline-grid;
-    place-items: center;
-    width: 1.15rem;
-    height: 1.15rem;
-    padding: 0;
-    border: 0;
-    border-radius: var(--nh-radius-s);
-    background: none;
-    color: var(--nh-text-muted);
-    cursor: pointer;
-  }
-
   .q-alert-action {
     margin-left: auto;
+    align-self: center;
     height: 1.4rem;
     padding: 0 0.45rem;
     border: var(--nh-border-w) solid color-mix(in srgb, var(--nh-danger) 40%, var(--nh-border));
@@ -402,20 +375,14 @@
     cursor: pointer;
   }
   .q-role-tall .q-alert-action { margin-left: 0; }
-  .q-more:hover { color: var(--nh-accent-strong); }
-  .q-more :deep(.nh-ic) { width: 0.8rem; height: 0.8rem; }
-  .q-role-tall .q-more { margin-left: 0; }
-  .q-role-wide .q-foot { margin-top: 0; margin-left: auto; }
 
   @media (pointer: coarse) {
     /* Padded card frame keeps a full 44px pseudo hit area inside overflow:hidden while visual
        controls stay compact; QuietSectionCards gives coarse pointers a taller grid row. */
     .q-card { padding-left: 0.95rem; padding-right: 0.95rem; padding-bottom: 0.85rem; }
     .q-icon-btn,
-    .q-more,
     .q-alert-action { position: relative; }
     .q-icon-btn::after { content: ''; position: absolute; inset: -8px; }
-    .q-more::after { content: ''; position: absolute; inset: -13px; }
     .q-alert-action::after { content: ''; position: absolute; inset: -11px -8px; }
   }
 </style>

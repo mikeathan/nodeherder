@@ -26,6 +26,7 @@ type DeviceGroupsError = HomeError
 type DeviceGroupEntry struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
+	Icon string `json:"icon,omitempty"`
 }
 
 // DeviceGroupsLayout is the private, revisioned allocation aggregate. Assignments maps each
@@ -60,7 +61,7 @@ func (layout DeviceGroupsLayout) Validate() error {
 		name := strings.TrimSpace(group.Name)
 		key := strings.ToLower(name)
 		if name == "" || name != group.Name || !utf8.ValidString(name) ||
-			utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] {
+			utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] || !validGroupIcon(group.Icon) {
 			return invalidDeviceGroups()
 		}
 		names[key] = true
@@ -113,7 +114,7 @@ func DeviceGroupsFromHome(layout HomeLayout) DeviceGroupsLayout {
 		if groupID == "" {
 			groupID = block.ID
 		}
-		groups = append(groups, DeviceGroupEntry{ID: groupID, Name: block.Name})
+		groups = append(groups, DeviceGroupEntry{ID: groupID, Name: block.Name, Icon: block.Icon})
 		for _, card := range block.Cards {
 			if card.DeviceID == "" {
 				continue
@@ -194,8 +195,13 @@ func syncHomeGroups(home HomeLayout, groups DeviceGroupsLayout) (HomeLayout, boo
 				block.Name = group.Name
 				changed = true
 			}
+			if block.Icon != group.Icon {
+				block.Icon = group.Icon
+				changed = true
+			}
 		} else if block.GroupID != "" {
 			block.GroupID = ""
+			block.Icon = ""
 			changed = true
 		}
 	}

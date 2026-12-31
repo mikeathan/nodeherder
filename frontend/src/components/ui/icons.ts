@@ -6,15 +6,15 @@
  */
 import {
   mdiAccessPointNetwork, mdiAccountCircleOutline, mdiAccountGroupOutline, mdiAirFilter, mdiAlarmLight, mdiAlertCircleOutline, mdiAlertOutline,
-  mdiApi, mdiArrowDown, mdiArrowLeft, mdiArrowRight, mdiArrowUp, mdiBattery, mdiBatteryAlertVariantOutline, mdiBellOutline, mdiBlur, mdiBrightness6, mdiCalendarClock,
+  mdiApi, mdiArrowDown, mdiArrowLeft, mdiArrowRight, mdiArrowUp, mdiBathtubOutline, mdiBattery, mdiBatteryAlertVariantOutline, mdiBedOutline, mdiBellOutline, mdiBlur, mdiBrightness6, mdiCalendarClock,
   mdiCancel, mdiChartLine, mdiCheck, mdiChip, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiChevronUp, mdiClockOutline,
   mdiClose, mdiCodeJson, mdiCogOutline, mdiCompassOutline, mdiConsoleLine, mdiContentCopy, mdiCreationOutline, mdiCubeOutline, mdiDevices, mdiDownload,
-  mdiDatabaseClock, mdiDoorOpen, mdiDotsVertical, mdiDragVertical, mdiExportVariant, mdiEyeOffOutline, mdiEyeOutline, mdiFlashOutline, mdiFlower, mdiFormatAlignJustify, mdiFormatListBulleted, mdiGasStation, mdiGauge, mdiGestureTapButton,
-  mdiGoogle, mdiHarddisk, mdiHeartPulse, mdiHelpCircleOutline, mdiHistory, mdiHomeGroup, mdiHomeOutline, mdiImageFilterCenterFocus, mdiImport, mdiInformationOutline, mdiLanConnect, mdiLanDisconnect, mdiLeaf,
+  mdiDatabaseClock, mdiDesk, mdiDoorOpen, mdiDotsVertical, mdiDragVertical, mdiExportVariant, mdiEyeOffOutline, mdiEyeOutline, mdiFlashOutline, mdiFlower, mdiFormatAlignJustify, mdiFormatListBulleted, mdiGarage, mdiGasStation, mdiGauge, mdiGestureTapButton,
+  mdiGoogle, mdiHarddisk, mdiHeartPulse, mdiHelpCircleOutline, mdiHistory, mdiHomeGroup, mdiHomeOutline, mdiHomeRoof, mdiImageFilterCenterFocus, mdiImport, mdiInformationOutline, mdiLanConnect, mdiLanDisconnect, mdiLeaf,
   mdiLinkVariant, mdiLightbulbOnOutline, mdiLightbulbOutline, mdiLightningBolt, mdiLockOutline, mdiLogout, mdiMagnify, mdiMagnifyMinusOutline, mdiMagnifyPlusOutline, mdiMenu, mdiMinus,
   mdiMotionSensor, mdiPaletteOutline, mdiPause, mdiPencilOutline, mdiPlay, mdiPlus, mdiPowerPlugOutline, mdiRadar, mdiRefresh,
-  mdiPin, mdiPinOutline, mdiPower, mdiPuzzleOutline, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiSignal, mdiSmokeDetectorVariant, mdiSync, mdiTabletDashboard,
-  mdiTextBoxOutline, mdiThermometer, mdiTimerOutline, mdiToggleSwitchVariant, mdiTrashCanOutline, mdiTune, mdiUpdate, mdiViewAgendaOutline, mdiViewDashboardOutline, mdiViewGridOutline, mdiVolumeHigh, mdiWater,
+  mdiPin, mdiPinOutline, mdiPower, mdiPuzzleOutline, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiShieldHomeOutline, mdiSignal, mdiSilverwareForkKnife, mdiSmokeDetectorVariant, mdiSofaOutline, mdiSync, mdiTabletDashboard,
+  mdiTextBoxOutline, mdiThermometer, mdiTimerOutline, mdiToggleSwitchVariant, mdiTrashCanOutline, mdiTreeOutline, mdiTune, mdiUpdate, mdiViewAgendaOutline, mdiViewDashboardOutline, mdiViewGridOutline, mdiVolumeHigh, mdiWashingMachine, mdiWater,
   mdiWaterPercent, mdiWeatherNight, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSunny, mdiWeatherSunsetDown,
   mdiWeatherSunsetUp, mdiWeatherWindy, mdiWeatherWindyVariant, mdiWhiteBalanceSunny, mdiWifi, mdiZigbee,
 } from '@mdi/js';
@@ -23,6 +23,7 @@ import { ConnectionTypes } from '@/types/device.type';
 import { DERIVED_CONNECTION_TYPE } from '@/domain/devices';
 import { exposeKind } from '@/domain/exposes';
 import { DeviceIconKinds, deviceIconKind, type DeviceIconKind } from '@/domain/devices/icon';
+import { groupIconName, type GroupIconName } from '@/domain/groups';
 
 export const ICONS = {
   // navigation
@@ -149,6 +150,26 @@ export const ICONS = {
 } as const;
 
 export type IconName = keyof typeof ICONS;
+
+const GROUP_ICON_PATHS: Record<GroupIconName, string> = {
+  home: mdiHomeOutline,
+  living: mdiSofaOutline,
+  kitchen: mdiSilverwareForkKnife,
+  bedroom: mdiBedOutline,
+  bathroom: mdiBathtubOutline,
+  garden: mdiTreeOutline,
+  office: mdiDesk,
+  garage: mdiGarage,
+  attic: mdiHomeRoof,
+  utility: mdiWashingMachine,
+  security: mdiShieldHomeOutline,
+  energy: mdiLightningBolt,
+};
+
+/** Glyph for a persisted group icon token; missing/unknown values fall back to Home. */
+export function groupIconPath(icon?: string): string {
+  return GROUP_ICON_PATHS[groupIconName(icon)];
+}
 
 const EXPOSE_ICONS: Record<string, string> = {
   temperature: mdiThermometer, local_temperature: mdiThermometer, device_temperature: mdiThermometer,

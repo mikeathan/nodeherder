@@ -114,42 +114,6 @@ export function quietRoleFootprint(role: QuietCardRole, safetyTrio = false): Qui
   return FOOTPRINTS[role];
 }
 
-/** Counts used by a section heading badge; derived from card state, never persisted. */
-export interface QuietSectionCounts {
-  total: number;
-  alerts: number;
-  offline: number;
-  unavailable: number;
-  open: number;
-  stale: number;
-}
-
-/** Non-colour-plus-text summary badge for a Quiet Grid section heading. */
-export interface QuietSectionBadge {
-  tone: 'ok' | 'warn' | 'danger';
-  label: string;
-}
-
-/**
- * Summarize one section from its card counts. Priority: safety alert, offline device, other
- * unavailable state (starting/unknown/disabled/removed), open door, stale, then all good. Empty
- * sections have no badge.
- *
- * @param counts Card counts for one group block.
- * @returns Badge text/tone, or null when the section has no readings.
- */
-export function quietSectionBadge(counts: QuietSectionCounts): QuietSectionBadge | null {
-  if (counts.total === 0) return null;
-  if (counts.alerts > 0) {
-    return { tone: 'danger', label: counts.alerts === 1 ? 'Safety alert' : `${counts.alerts} safety alerts` };
-  }
-  if (counts.offline > 0) return { tone: 'danger', label: `${counts.offline} offline` };
-  if (counts.unavailable > 0) return { tone: 'warn', label: `${counts.unavailable} unavailable` };
-  if (counts.open > 0) return { tone: 'warn', label: `${counts.open} open` };
-  if (counts.stale > 0) return { tone: 'warn', label: `${counts.stale} stale` };
-  return { tone: 'ok', label: 'All good' };
-}
-
 /**
  * Count safety readings in one block from caller-supplied facts, ignoring placements without facts.
  *

@@ -203,6 +203,7 @@ func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
 
 	renamed := initial.Clone()
 	renamed.Groups[0].Name = "Attic"
+	renamed.Groups[0].Icon = "attic"
 	repo.fail = true
 	if _, err := cache.SaveDeviceGroups(renamed, initial.ETag); err == nil {
 		t.Fatal("failed group save accepted")
@@ -220,7 +221,7 @@ func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if bound.Blocks[0].Name != "Attic" || bound.Blocks[0].GroupID != initial.Groups[0].ID || len(bound.Blocks[0].Cards) != 2 {
+	if bound.Blocks[0].Name != "Attic" || bound.Blocks[0].Icon != "attic" || bound.Blocks[0].GroupID != initial.Groups[0].ID || len(bound.Blocks[0].Cards) != 2 {
 		t.Fatalf("Home binding not synchronised: %+v", bound.Blocks[0])
 	}
 	if _, err := cache.SaveDeviceGroups(initial, initial.ETag); err == nil {
@@ -240,7 +241,7 @@ func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterDelete, _ := cache.LoadHomeLayout()
-	if afterDelete.Blocks[0].GroupID != "" || afterDelete.Blocks[0].Name != "Attic" || len(afterDelete.Blocks[0].Cards) != 2 {
+	if afterDelete.Blocks[0].GroupID != "" || afterDelete.Blocks[0].Name != "Attic" || afterDelete.Blocks[0].Icon != "" || len(afterDelete.Blocks[0].Cards) != 2 {
 		t.Fatalf("deleting group did not preserve Home cards: %+v", afterDelete.Blocks[0])
 	}
 	public, err := cache.LoadAppConfig()

@@ -8,7 +8,45 @@ export const GROUPS_LIMITS = {
   assignments: 2000,
   nameRunes: 60,
   referenceBytes: 256,
+  iconBytes: 32,
 } as const;
+
+/** Selectable group presentation icons; tokens are shared with stored group/Home layouts. */
+export const GROUP_ICON_OPTIONS = [
+  { value: 'home', label: 'Home' },
+  { value: 'living', label: 'Living room' },
+  { value: 'kitchen', label: 'Kitchen' },
+  { value: 'bedroom', label: 'Bedroom' },
+  { value: 'bathroom', label: 'Bathroom' },
+  { value: 'garden', label: 'Garden' },
+  { value: 'office', label: 'Office' },
+  { value: 'garage', label: 'Garage' },
+  { value: 'attic', label: 'Attic' },
+  { value: 'utility', label: 'Utility' },
+  { value: 'security', label: 'Security' },
+  { value: 'energy', label: 'Energy' },
+] as const;
+
+export type GroupIconName = (typeof GROUP_ICON_OPTIONS)[number]['value'];
+export const DEFAULT_GROUP_ICON: GroupIconName = 'home';
+
+const GROUP_ICON_VALUES = new Set<string>(GROUP_ICON_OPTIONS.map((option) => option.value));
+const GROUP_ICON_TOKEN = /^[a-z][a-z0-9-]{0,31}$/;
+
+/** Whether a stored group icon token fits the bounded wire format. */
+export function isGroupIconToken(value: unknown): value is string {
+  return typeof value === 'string' && GROUP_ICON_TOKEN.test(value);
+}
+
+/**
+ * Resolve a stored icon token to a supported icon; missing/unknown values fall back to Home.
+ *
+ * @param value Persisted icon token, if any.
+ * @returns A supported group icon name.
+ */
+export function groupIconName(value?: string): GroupIconName {
+  return value && GROUP_ICON_VALUES.has(value) ? (value as GroupIconName) : DEFAULT_GROUP_ICON;
+}
 
 /** Return an owned copy so proposal helpers never mutate accepted Vuex state. */
 export function cloneGroups(layout: DeviceGroupsLayout): DeviceGroupsLayout {
@@ -77,6 +115,17 @@ export function renameGroup(layout: DeviceGroupsLayout, id: string, name: string
   const next = cloneGroups(layout);
   const group = next.groups.find((entry) => entry.id === id);
   if (group) group.name = name.trim();
+  return next;
+}
+
+/** Set or clear one group's presentation icon; the Home default is stored as omitted. */
+export function setGroupIcon(layout: DeviceGroupsLayout, id: string, icon: GroupIconName): DeviceGroupsLayout {
+  const next = cloneGroups(layout);
+  const group = next.groups.find((entry) => entry.id === id);
+  if (!group) return next;
+  const normalized = groupIconName(icon);
+  if (normalized === DEFAULT_GROUP_ICON) delete group.icon;
+  else group.icon = normalized;
   return next;
 }
 

@@ -8,6 +8,27 @@ const valid = () => ({
   assignments: { lamp: 'attic' },
 });
 
+test('group icon tokens round-trip and reject invalid wire values', () => {
+  const withIcon = {
+    ...valid(),
+    groups: [{ id: 'attic', name: 'Attic', icon: 'garden' }],
+  };
+  expect(parseGroupsLayout(withIcon).groups[0]).toEqual({ id: 'attic', name: 'Attic', icon: 'garden' });
+  expect(parseGroupsLayout({ ...valid(), groups: [{ id: 'attic', name: 'Attic', icon: '' }] }).groups[0]).toEqual({
+    id: 'attic',
+    name: 'Attic',
+  });
+  expect(parseGroupsLayout({ ...valid(), groups: [{ id: 'attic', name: 'Attic', icon: null }] }).groups[0]).toEqual({
+    id: 'attic',
+    name: 'Attic',
+  });
+  for (const icon of ['Attic', 'has space', 'a'.repeat(33), '1st', 'bad_icon']) {
+    expect(() =>
+      parseGroupsLayout({ ...valid(), groups: [{ id: 'attic', name: 'Attic', icon }] })
+    ).toThrow();
+  }
+});
+
 test('groups parser owns assignments and rejects invalid group state', () => {
   const raw = valid();
   const parsed = parseGroupsLayout(raw);

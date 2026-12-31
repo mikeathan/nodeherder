@@ -30,6 +30,7 @@ type HomeBlock struct {
 	Kind    string     `json:"kind"`
 	Name    string     `json:"name"`
 	GroupID string     `json:"group_id,omitempty"`
+	Icon    string     `json:"icon,omitempty"`
 	Cards   []HomeCard `json:"cards"`
 }
 
@@ -85,6 +86,25 @@ func homeIdentifier(value string) bool {
 	return value != "" && len(value) <= 256 && utf8.ValidString(value) && !strings.ContainsFunc(value, unicode.IsControl)
 }
 
+// validGroupIcon accepts an optional lowercase presentation token; empty means the Home default.
+func validGroupIcon(value string) bool {
+	if value == "" {
+		return true
+	}
+	if len(value) > 32 {
+		return false
+	}
+	for index, r := range value {
+		switch {
+		case index == 0 && r >= 'a' && r <= 'z':
+		case index > 0 && ((r >= 'a' && r <= 'z') || (r >= '0' && r <= '9') || r == '-'):
+		default:
+			return false
+		}
+	}
+	return true
+}
+
 // Validate checks bounded structure and reference kinds without performing source/provider I/O.
 // Missing accepted sources remain representable; API admission separately validates new sources.
 func (layout HomeLayout) Validate() error {
@@ -101,7 +121,7 @@ func (layout HomeLayout) Validate() error {
 		case "group":
 			name := strings.TrimSpace(block.Name)
 			key := strings.ToLower(name)
-			if name == "" || name != block.Name || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] {
+			if name == "" || name != block.Name || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] || !validGroupIcon(block.Icon) || (block.Icon != "" && block.GroupID == "") {
 				return invalidHome()
 			}
 			names[key] = true
@@ -119,7 +139,7 @@ func (layout HomeLayout) Validate() error {
 			}
 			groupBindings[binding] = true
 		case "card":
-			if block.Name != "" || block.GroupID != "" || len(block.Cards) != 1 {
+			if block.Name != "" || block.GroupID != "" || block.Icon != "" || len(block.Cards) != 1 {
 				return invalidHome()
 			}
 		default:

@@ -88,6 +88,7 @@ func (s *AppConfigCache) commitHomeLocked(layout HomeLayout, revision uint64) (H
 			return HomeLayout{}, homeFailure("invalid_input", "That device group no longer exists. Reload Home and try again.")
 		}
 		block.Name = group.Name
+		block.Icon = group.Icon
 	}
 	layout.Revision = revision + 1
 	layout.ETag = HomeETag(layout)

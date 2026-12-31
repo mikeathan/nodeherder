@@ -1,4 +1,5 @@
 import { test, expect, signIn, waitForContentReady, HUB_API } from './support/fixtures';
+import { ui } from './support/ui';
 import { APP_ORIGIN } from './support/ports';
 import { MOCK } from './support/mock';
 
@@ -169,6 +170,70 @@ test('Groups dialog creates, assigns, renames and deletes groups without auto-ad
   await expect(reopened.getByRole('button', { name: /Loft/ })).toHaveCount(0);
   await reopened.getByRole('button', { name: /Ungrouped/ }).click();
   await expect(reopened.locator(`.nh-groups-device[data-device="${MOCK.smokeAlarm.id}"]`)).toBeVisible();
+});
+
+test('Groups dialog icon picker updates the group and bound Home area', { tag: '@responsive' }, async ({ page }) => {
+  await signIn(page, ui.home.path);
+  const section = ui.home.area(page, 'Test Area 1');
+  const before = await section.locator('.q-section-mark path').getAttribute('d');
+  await page.getByRole('tab', { name: /All devices/ }).click();
+  const dialog = await openGroups(page);
+  await dialog.getByRole('button', { name: /Test Area 1/ }).click();
+  await dialog.getByRole('button', { name: 'Change icon', exact: true }).click();
+  const picker = dialog.getByRole('group', { name: 'Choose icon for Test Area 1' });
+  await expect(picker).toBeVisible();
+  const garden = picker.getByRole('button', { name: 'Garden', exact: true });
+  await garden.click();
+  await expect(garden).toHaveAttribute('aria-pressed', 'true');
+  const gardenPath = await garden.locator('path').getAttribute('d');
+  expect(gardenPath).toBeTruthy();
+  await expect(dialog.locator('.nh-groups-title-icon path')).toHaveAttribute('d', gardenPath!);
+  await dialog.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rooms' }).click();
+  await expect.poll(() => section.locator('.q-section-mark path').getAttribute('d')).not.toBe(before);
+  const after = await section.locator('.q-section-mark path').getAttribute('d');
+  await page.reload();
+  await expect(ui.home.area(page, 'Test Area 1').locator('.q-section-mark path')).toHaveAttribute('d', after!);
+
+  await page.getByRole('tab', { name: /All devices/ }).click();
+  const reopened = await openGroups(page);
+  await reopened.getByRole('button', { name: /Test Area 1/ }).click();
+  await reopened.getByRole('button', { name: 'Change icon', exact: true }).click();
+  const reopenPicker = reopened.getByRole('group', { name: 'Choose icon for Test Area 1' });
+  const home = reopenPicker.getByRole('button', { name: 'Home', exact: true });
+  await home.click();
+  await expect(home).toHaveAttribute('aria-pressed', 'true');
+  await reopened.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rooms' }).click();
+  await expect.poll(() => ui.home.area(page, 'Test Area 1').locator('.q-section-mark path').getAttribute('d')).toBe(before);
+  await page.reload();
+  await expect(ui.home.area(page, 'Test Area 1').locator('.q-section-mark path')).toHaveAttribute('d', before!);
+});
+
+test('Groups dialog resets an unknown stored icon token to Home', async ({ page }) => {
+  await signIn(page, '/groupdashboard?lens=devices');
+  const current = (await (await page.request.get(`${HUB_API}/groups`)).json()).data;
+  const groups = current.groups.map((group: { id: string; name: string; icon?: string }) =>
+    group.name === 'Test Area 1' ? { ...group, icon: 'future-token' } : group
+  );
+  const saved = await page.request.put(`${HUB_API}/groups`, {
+    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': current.etag },
+    data: { ...current, groups },
+  });
+  expect(saved.status()).toBe(200);
+  const dialog = await openGroups(page);
+  await dialog.getByRole('button', { name: /Test Area 1/ }).click();
+  await dialog.getByRole('button', { name: 'Change icon', exact: true }).click();
+  const picker = dialog.getByRole('group', { name: 'Choose icon for Test Area 1' });
+  const home = picker.getByRole('button', { name: 'Home', exact: true });
+  await expect(home).toHaveAttribute('aria-pressed', 'true');
+  await home.click();
+  await expect
+    .poll(async () => {
+      const latest = (await (await page.request.get(`${HUB_API}/groups`)).json()).data;
+      return latest.groups.find((group: { name: string }) => group.name === 'Test Area 1')?.icon ?? '';
+    })
+    .toBe('');
 });
 
 test('Home area create, rename and delete stay unified with canonical groups', async ({ page }) => {

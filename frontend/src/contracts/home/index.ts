@@ -2,6 +2,7 @@ import { parseIntegrationReference } from '@/integrations/registry';
 import type { HomeBlock, HomeCard, HomeCardSize, HomeLayout } from '@/types/home';
 import type { DashboardGroup, DashboardGroups } from '@/types/settings.type';
 import { HOME_LAYOUT_LIMITS } from '@/domain/home/layout';
+import { GROUPS_LIMITS, isGroupIconToken } from '@/domain/groups';
 
 const encoder = new TextEncoder();
 
@@ -20,6 +21,13 @@ function readBoundedText(value: unknown, maxBytes: number, allowEmpty = false): 
 
 function readReference(value: unknown): string {
   return readBoundedText(value, HOME_LAYOUT_LIMITS.referenceBytes);
+}
+
+function readGroupIcon(value: unknown): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (!isGroupIconToken(value)) throw new Error('Invalid Home group icon');
+  if (encoder.encode(value).length > GROUPS_LIMITS.iconBytes) throw new Error('Home group icon exceeds its limit');
+  return value;
 }
 
 function readAreaName(value: unknown): string {
@@ -108,11 +116,13 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
     membership.cardIds.add(card.id);
     cards.push(card);
   }
+  const icon = readGroupIcon(raw.icon);
   if (
     raw.kind === 'card' &&
     cards.length === 1 &&
     raw.name === '' &&
     raw.group_id === undefined &&
+    icon === undefined &&
     cards[0].size === undefined
   )
     return { id, kind: 'card', name: '', cards };
@@ -125,10 +135,11 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
   if (membership.areaNames.has(key)) throw new Error('Duplicate Home group name');
   membership.areaNames.add(key);
   const groupId = raw.group_id === undefined ? undefined : readReference(raw.group_id);
+  if (icon && !groupId) throw new Error('Home group icon requires a group binding');
   const derivedGroupId = groupId || id;
   if (membership.groupIds.has(derivedGroupId)) throw new Error('Duplicate Home group binding');
   membership.groupIds.add(derivedGroupId);
-  return { id, kind: 'group', name, ...(groupId ? { group_id: groupId } : {}), cards };
+  return { id, kind: 'group', name, ...(groupId ? { group_id: groupId } : {}), ...(icon ? { icon } : {}), cards };
 }
 
 /** Decode an owned layout at ingress. Reject malformed/duplicate/oversized membership before it

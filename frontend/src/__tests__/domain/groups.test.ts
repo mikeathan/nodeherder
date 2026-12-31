@@ -4,11 +4,13 @@ import {
   cloneGroups,
   deleteGroup,
   groupCounts,
+  groupIconName,
   groupNameError,
   homeBlockGroupId,
   homeBlockTitle,
   moveGroup,
   renameGroup,
+  setGroupIcon,
 } from '@/domain/groups';
 import type { DeviceGroupsLayout } from '@/types/groups';
 import type { HomeBlock } from '@/types/home';
@@ -42,6 +44,19 @@ test('group proposals are immutable and enforce one group per device', () => {
   expect(current).toEqual(before);
   expect(cloneGroups(current).assignments).not.toBe(current.assignments);
   expect(groupCounts(current)).toEqual(new Map([['living', 1], ['attic', 1]]));
+});
+
+test('group icons validate, round-trip immutably and fall back to Home', () => {
+  const current = layout();
+  const before = structuredClone(current);
+  expect(setGroupIcon(current, 'attic', 'garden').groups[0]).toEqual({ id: 'attic', name: 'Attic', icon: 'garden' });
+  expect(setGroupIcon(current, 'missing', 'garden')).toEqual(current);
+  const withIcon = setGroupIcon(current, 'attic', 'garden');
+  expect(setGroupIcon(withIcon, 'attic', 'home').groups[0]).toEqual({ id: 'attic', name: 'Attic' });
+  expect(groupIconName('garden')).toBe('garden');
+  expect(groupIconName('unknown')).toBe('home');
+  expect(groupIconName(undefined)).toBe('home');
+  expect(current).toEqual(before);
 });
 
 test('group names validate case-insensitively and exclude the renamed identity', () => {
