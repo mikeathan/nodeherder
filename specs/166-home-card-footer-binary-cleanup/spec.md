@@ -70,3 +70,6 @@ Independent verification: `frontend/src/__tests__/domain/exposes.test.ts`,
 
 - **Resolved (maintainer):** Footer option C selected; fresh cards legitimately have no age; only
   the three listed changes are requested; no broader layout/positioning changes.
+- **Accepted layout effect:** the footer adds one compact line to stale cards, so auto-sized grid
+  rows can grow to fit it; card spans, relative content positions and all other cards are
+  unchanged. Geometry tests cover compact and wide-role footer placement.

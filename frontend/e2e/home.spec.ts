@@ -882,7 +882,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
         expose,
         values: [{
           device_id: request.deviceIds[0],
-          unit: expose === 'power' ? 'W' : '°C',
+          unit: expose === 'power' ? 'W' : expose === 'co2' ? 'ppm' : expose === 'humidity' ? '%' : '°C',
           value: {
             name: expose,
             type: 'numeric',
@@ -974,7 +974,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
   await expect(startingHumidityCard.locator('.q-chart')).toBeVisible();
   await expect(startingHumidityCard.locator('.q-cue')).toBeVisible();
   await expect(disabledTempCard.locator('.nh-tile-value')).toHaveText('Disabled');
-  await expect.poll(() => historyRequests.length).toBe(6);
+  await expect.poll(() => historyRequests.length).toBe(7);
   expect(
     historyRequests
       .map((request) => `${request.deviceIds[0]}:${request.exposes[0]}`)
@@ -982,6 +982,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
   ).toEqual([
     `${ids.socket}:power`,
     `${ids.socket2}:power`,
+    `${oldStaleId}:power`,
     `${ids.temp}:temperature`,
     `${ids.temp}:humidity`,
     `${ids.air}:co2`,
@@ -1001,7 +1002,6 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
     'quiet-water-leak',
     'quiet-smoke',
     'quiet-stale-brightness',
-    'quiet-old-stale-power',
     'quiet-offline-power',
     'quiet-disabled-temp',
   ]) {
@@ -1096,13 +1096,26 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
   await expect(stalePower).toHaveClass(/is-stale/);
   await expect(stalePower.locator('.q-chart')).toBeVisible();
   await expect(stalePower.locator('.q-foot')).toContainText('8 h');
+  const chartFooterBox = await stalePower.evaluate((element) => {
+    const card = element.getBoundingClientRect();
+    const foot = element.querySelector('.q-foot')!.getBoundingClientRect();
+    const chart = element.querySelector('.q-chart')!.getBoundingClientRect();
+    return {
+      left: foot.left - card.left,
+      bottom: card.bottom - foot.bottom,
+      belowChart: foot.top >= chart.bottom - 1,
+    };
+  });
+  expect(chartFooterBox.left).toBeLessThanOrEqual(20);
+  expect(chartFooterBox.bottom).toBeLessThanOrEqual(20);
+  expect(chartFooterBox.belowChart).toBe(true);
   const oldStalePower = living.locator('.q-card[data-home-quiet-card="quiet-old-stale-power"]');
   await expect(oldStalePower.locator('.q-foot')).toContainText('2 d');
-  await expect(oldStalePower.locator('.q-chart')).toHaveCount(0);
+  await expect(oldStalePower.locator('.q-chart')).toBeVisible();
   const offlinePower = living.locator('.q-card[data-home-quiet-card="quiet-offline-power"]');
   await expect(offlinePower.locator('.nh-tile-value')).toHaveText('Offline');
   await expect(offlinePower.locator('.q-chart')).toHaveCount(0);
-  expect(historyRequests).toHaveLength(6);
+  expect(historyRequests).toHaveLength(7);
   await expect(page.locator('.nh-home .q-stale-badge, .nh-home .q-section-hint')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-quiet-option-1.png'), fullPage: true });
 
@@ -1123,6 +1136,9 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, foote
   await expect(living.locator('.q-card[data-home-quiet-card="quiet-power"] .q-foot')).toHaveCount(0);
   await expect(living.locator('[data-home-quiet-card="quiet-stale-brightness"] .q-foot')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await living.locator('.q-section-head').click();
+  await expect(page.locator('.q-focus [data-home-quiet-card="quiet-stale-brightness"] .q-foot')).toBeVisible();
+  await page.getByRole('button', { name: 'All rooms', exact: true }).click();
   await page.setViewportSize({ width: 1440, height: 950 });
   await page.goto(ui.home.path);
   await expect(living.locator('.q-card')).toHaveCount(12);

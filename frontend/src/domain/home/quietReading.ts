@@ -18,8 +18,6 @@ export const QUIET_SPARKLINE_EXPOSES: ReadonlySet<string> = new Set([
 /** Live percentage reading that renders a ring gauge; Humidity uses the standard icon + chart. */
 export const QUIET_RING_EXPOSES: ReadonlySet<string> = new Set(['brightness']);
 
-/** Sparkline history window; longer-stale cards cannot have data in the requested 24 h range. */
-export const QUIET_TREND_WINDOW_MS = 24 * 60 * 60 * 1000;
 
 /** Semantic state tone for a live binary reading's status dot and tint. */
 export type QuietBinaryStateTone = 'ok' | 'warn' | 'danger' | 'muted';
@@ -77,20 +75,6 @@ export function quietSparklineAllowed(
     return false;
   }
   return quietSparklineEligible(expose);
-}
-
-/**
- * Whether a device reported recently enough for a 24-hour history request to contain its trend.
- * Missing/invalid timestamps stay eligible; known reports older than the window are skipped so
- * long-stale cards do not repeat an empty read every 15 minutes.
- *
- * @param lastSeen Device last-report timestamp.
- * @param now Current epoch milliseconds.
- * @returns True when a 24-hour trend request can contain the last-known reading.
- */
-export function quietSparklineRecent(lastSeen: string | null | undefined, now: number): boolean {
-  const age = reportAgeMs(lastSeen, now);
-  return age === null || age <= QUIET_TREND_WINDOW_MS;
 }
 
 /**

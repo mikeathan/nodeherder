@@ -35,7 +35,6 @@
     quietIsStale,
     quietRingPercent,
     quietSparklineAllowed,
-    quietSparklineRecent,
     quietValueParts,
   } from '@/domain/home/quietReading';
   import {
@@ -85,7 +84,6 @@
       props.chartEnabled &&
       props.role !== 'wide' &&
       !!entity.value &&
-      quietSparklineRecent(device.value?.last_seen, now.value) &&
       quietSparklineAllowed(presentation.value, entity.value)
   );
   const { points: sparkPoints, ready: sparkReady } = useQuietSparkline(() =>

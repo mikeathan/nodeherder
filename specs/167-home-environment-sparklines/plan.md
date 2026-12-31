@@ -38,9 +38,9 @@ Constitutions: parent 1.0.0; frontend 1.0.0
 ## Contracts, data, rollout
 
 Frontend-only; rollback is revert. Existing backend supports `resolution: '1h'` for all numeric
-exposes; one retry after a 429 waits past the one-second four-request limiter window, and cards
-whose last report is older than 24 h skip the empty trend request. Version bumps MINOR
-`3.40.0` → `3.41.0` for the user-visible Humidity/CO₂ sparklines.
+exposes; the shared frontend history queue retries at most once after a 429, waiting past the
+one-second four-request limiter window. Version bumps MINOR `3.40.0` → `3.41.0` for the
+user-visible Humidity/CO₂ sparklines.
 
 ## Traceability and verification
 
@@ -53,4 +53,5 @@ whose last report is older than 24 h skip the empty trend request. Version bumps
 ## Debt, risks, exceptions
 
 - Additional visible stale/starting humidity/CO₂ cards consume the same bounded hourly request
-  budget; only eligible readings are requested and hidden/phone tabs stay off. No exceptions.
+  budget; only eligible readings are requested and hidden/phone tabs stay off. Batching multiple
+  exposes per device remains an optional future optimization; no approved exceptions.

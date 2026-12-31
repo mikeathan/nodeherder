@@ -20,9 +20,9 @@ measured results.
   visibility changes when the browser grants it.
 - **Quiet Grid/Focus** cards request hourly 24 h sparklines for visible Power, Temperature,
   Humidity and CO₂ readings (except horizontal `wide` cards) through the shared bounded history
-  queue; starting/not-reporting cards keep a last-known trend within the 24 h window, while
-  offline/disabled/unknown/missing cards do not fetch. Rings, state dots and footer ages use live
-  store values; one 429 retry absorbs the four-per-second history limit. While a card is visible,
+  queue; starting/not-reporting cards keep a last-known trend, while offline/disabled/unknown/
+  missing cards do not fetch. Rings, state dots and footer ages use live store values; one
+  bounded 429 retry absorbs the four-per-second history limit. While a card is visible,
   its 24 h window refreshes every 15 minutes using one shared `useNow` clock per interval; hidden
   tabs skip the refresh and fetch when visible again. No per-card interval exists, and refresh
   failures keep the previous chart.

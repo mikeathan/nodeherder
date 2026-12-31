@@ -52,6 +52,7 @@ the branch MINOR bump (`3.41.0`).
 ## Debt, risks, exceptions
 
 - Existing card footer adds one compact line to stale cards only; fresh cards and row spans are
-  unchanged. No approved exceptions.
+  unchanged, while auto grid rows can grow to fit the footer (accepted and covered by geometry
+  assertions). No approved exceptions.
 - `Open` removal drops a visible button but preserves whole-card click and `aria-label` details;
   update tests/accessibility checks accordingly.

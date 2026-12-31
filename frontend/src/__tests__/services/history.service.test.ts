@@ -107,6 +107,19 @@ test('retries a rate-limited history query once after the one-second limiter win
   expect(jest.getTimerCount()).toBe(0);
 });
 
+test('cancelling during a 429 backoff does not send a retry', async () => {
+  mockedPost.mockResolvedValueOnce({ ok: false, status: 429 } as Response);
+  const handle = acquireHistory(request);
+  const rejected = expect(handle.promise).rejects.toThrow('cancelled or timed out');
+  await flush();
+  expect(mockedPost).toHaveBeenCalledTimes(1);
+  handle.release();
+  await rejected;
+  await flush();
+  expect(mockedPost).toHaveBeenCalledTimes(1);
+  expect(jest.getTimerCount()).toBe(0);
+});
+
 test('last subscriber cancellation aborts active network work', async () => {
   mockedPost.mockImplementationOnce(
     (_url, _body, options) =>

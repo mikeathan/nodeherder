@@ -22,6 +22,9 @@ In scope:
   offline/disabled/unknown/missing cards make no history request and show no sparkline.
 - Keep the existing 24 h hourly (`resolution: '1h'`) request, visible 15-minute refresh, shared
   queue/abort behavior, hidden-tab/phone suppression and existing card layout/positions.
+- Add at most one bounded retry in the shared frontend history queue after an HTTP 429, waiting
+  past the backend's one-second four-request limiter window, so a Home sparkline burst does not
+  leave cards chart-less until the next 15-minute refresh.
 
 Out of scope: new backend/API/cache/persistence, charts for Energy/Pressure/Illuminance/Battery,
 new thresholds, or layout redesign beyond replacing the Humidity ring with the normal icon and
@@ -35,7 +38,8 @@ sparkline area.
   and draw their historical sparkline (while keeping their existing status cue/footer age); live
   ring stays absent on stale/starting cards; offline/disabled/unknown/missing cards do not fetch.
 - AC-03: No new backend/API/write/storage path; each added visible chart follows the existing
-  bounded hourly request/15-minute visible refresh budget.
+  bounded hourly request/15-minute visible refresh budget, with at most one retry only after a
+  429 response.
 
 ## Requirements and success
 
@@ -44,8 +48,8 @@ sparkline area.
 - FR-02: Historical sparkline eligibility covers online, starting and not-reporting/stale numeric
   readings; excludes offline/disabled/unknown/missing and non-allowed readings. Acceptance: AC-02.
 - NFR-01: No layout redesign or extra backend reads beyond one bounded request per visible
-  eligible card per 15-minute visible bucket; light/dark, desktop/mobile and axe checks stay green.
-  Acceptance: AC-01–AC-03.
+  eligible card per 15-minute visible bucket (plus at most one 429 retry); light/dark,
+  desktop/mobile and axe checks stay green. Acceptance: AC-01–AC-03.
 
 ## Questions and assumptions
 
