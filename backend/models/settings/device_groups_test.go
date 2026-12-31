@@ -63,6 +63,19 @@ func TestDeviceGroupsValidationRejectsAmbiguityAndOversize(t *testing.T) {
 	}
 }
 
+func TestGroupIconChangesDeviceGroupsETag(t *testing.T) {
+	layout := settings.DeviceGroupsLayout{
+		Version:     1,
+		Groups:      []settings.DeviceGroupEntry{{ID: "attic", Name: "Attic"}},
+		Assignments: map[string]string{},
+	}
+	before := settings.DeviceGroupsETag(layout)
+	layout.Groups[0].Icon = "attic"
+	if settings.DeviceGroupsETag(layout) == before {
+		t.Fatal("group icon did not participate in the groups ETag")
+	}
+}
+
 func TestDeviceGroupsFromHomeMigrationIsDeterministicAndPreservesCards(t *testing.T) {
 	layout := settings.HomeLayout{Version: 1, Blocks: []settings.HomeBlock{
 		{ID: "attic", Kind: "group", Name: "Attic", Cards: []settings.HomeCard{

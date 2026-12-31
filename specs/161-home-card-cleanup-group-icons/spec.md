@@ -37,12 +37,15 @@ Out of scope:
 Independent verification: Playwright Home/EntityTile/panel suites + Jest domain/home.
 
 - AC-01: Quiet cards render only the sensor label in the header (no `q-label-icon`), and exactly
-  one icon beside the value. No chevron/arrow button is rendered on any card.
+  one icon beside the value. No chevron/arrow button is rendered on any card, and clicking any
+  non-control part of the card opens the reading detail dialog.
 - AC-02: Section headings render the group mark, name/title, count and Focus action only; no
   "All good" or issue status pill is rendered. Card footer status notes are removed.
-- AC-03: Non-neutral readings get a faint surface tint (4% warn; 5% danger for active alarm) and a
-  small clock/alert-style glyph in the header as a non-colour cue. Active alerts keep the inline
-  Open action. Normal cards keep the neutral surface.
+- AC-03: Non-neutral readings get a faint 4% amber surface tint (including muted
+  offline/unavailable/disabled/unknown states) or 5% danger tint for an active alarm, plus a small
+  clock/alert/offline-style glyph in the header as a non-colour cue. Active alerts keep the inline
+  Open action. Normal cards keep the neutral surface. Screen readers receive the status through
+  the card accessible name and hidden status text.
 - AC-04: Cards have a minimum height of 86px with at least 11px spacing below the header before
   the value row, and compact cards still fit without overflow at 360/390/1440 widths.
 

@@ -135,6 +135,7 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
   membership.areaNames.add(key);
   const groupId = raw.group_id === undefined ? undefined : readReference(raw.group_id);
   const icon = readGroupIcon(raw.icon);
+  if (icon && !groupId) throw new Error('Home group icon requires a group binding');
   const derivedGroupId = groupId || id;
   if (membership.groupIds.has(derivedGroupId)) throw new Error('Duplicate Home group binding');
   membership.groupIds.add(derivedGroupId);

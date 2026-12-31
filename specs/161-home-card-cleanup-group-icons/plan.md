@@ -5,11 +5,13 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
 ## 1. Clean Quiet Reading Cards
 
 - `QuietReadingCard.vue`: remove header `q-label-icon`, `statusNote`/footer block, `.q-chip`,
-  `.q-note`, `.q-more` and chevron; move active-alarm `Open` into `.q-row`. Add `cueIcon` computed
+  `.q-note`, `.q-more` and chevron; move active-alarm `Open` into `.q-row`. Card click (outside
+  its toggle/Open controls) opens the reading detail dialog. Add `cueIcon` computed
   from status (clock for stale/starting, alert/offline/disabled/unknown glyphs for other issues)
   rendered as a small `.q-cue`; active alarm uses `warn`, stale/starting/open/offline/unavailable/
-  unknown/disabled use faint warn tint (muted statuses 3%, warn 4%, danger 5%); no danger border
-  or pill.
+  unknown/disabled use faint 4% warn tint (danger 5%); no danger border or pill. Expose status in
+  the card accessible label plus hidden status text, and label the value button `Open <label>
+  details`.
 - Card layout: min-height 86px, padding 13px 14px 14px, header margin-bottom 11px; grid rows
   `minmax(86px, auto)` in `QuietSectionCards.vue` (focus grid same row height); adjust mobile /
   coarse rows to keep 44px hit areas.

@@ -201,6 +201,7 @@ func syncHomeGroups(home HomeLayout, groups DeviceGroupsLayout) (HomeLayout, boo
 			}
 		} else if block.GroupID != "" {
 			block.GroupID = ""
+			block.Icon = ""
 			changed = true
 		}
 	}

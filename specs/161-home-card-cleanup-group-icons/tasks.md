@@ -13,12 +13,25 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md)
       badges, faint issue tints + tiny cue glyph, 86px spacing); update tests.
 - [x] T006 Verification: Go + Jest + lint + build + type-check + desktop/mobile Playwright.
 
-Verification evidence:
-- Backend: `gofmt` on touched Go files; `go test ./models/settings/... ./internal/api/...` pass.
+Review follow-up fixed:
+- **Accessibility:** card accessible label now includes Stale / Starting / Alert active / No updates
+  status, with hidden status text for screen readers; the value button is labelled
+  `Open <label> details`.
+- **Icon lifecycle:** unbound Home group blocks reject icons, deleting a group clears its icon from
+  bound Home areas, legacy Home import preserves `group_id`/`icon`, empty icon tokens are coerced
+  consistently, and an unknown stored token can be reset to Home in the picker.
+- **Layout/touch:** header gap raised to 0.7rem (11.2px), muted issue tint aligned to 4%, coarse
+  pointer picker buttons use `--nh-touch-h` (44px).
+- **Coverage:** added Go API icon round-trip/validation/Home sync/clear test, DeviceGroups ETag icon
+  test, legacy import icon test, icon-clear e2e step, and full-card click test.
+
+Final verification:
+- Backend: `go test ./models/settings/... ./internal/api/...` pass.
 - Frontend: `npm run build` pass; `npm run lint` 0 errors (113 pre-existing warnings);
-  `npm run type-check:e2e` pass; affected Jest 13 suites / 80 tests pass.
-- `npm run build:e2e` pass; desktop `home.spec.ts` + `EntityTile.spec.ts` +
-  `DeviceGroupsDialog.spec.ts` 37/37 pass; mobile `home.spec.ts` + `DeviceGroupsDialog.spec.ts` +
-  `EntityTile.spec.ts` 10/10 pass.
+  `npm run type-check:e2e` pass; 13 Jest suites / 80 tests pass.
+- `npm run build:e2e` pass; desktop `home.spec.ts`, `EntityTile.spec.ts`,
+  `DeviceGroupsDialog.spec.ts`, `DevicesLens.spec.ts`, `PanelDeviceSheet.spec.ts`, `panel.spec.ts`
+  — 77/77 pass; mobile `home.spec.ts`, `EntityTile.spec.ts`, `DeviceGroupsDialog.spec.ts`,
+  `PanelDeviceSheet.spec.ts` — 14/14 pass.
 - Not run: full `npm test` under the local Node 18 runtime (pre-existing unrelated
   `useHomeLayoutFiles.test.ts` `File is not defined`); physical tablet soak.

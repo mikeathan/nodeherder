@@ -92,6 +92,18 @@
       default: return null;
     }
   });
+  const statusAria = computed(() => {
+    if (isAlert.value) return 'Alert active';
+    switch (statusKind.value) {
+      case 'stale': return 'Stale';
+      case 'starting': return 'Starting';
+      case 'unknown': return 'No updates';
+      default: return '';
+    }
+  });
+  const cardLabel = computed(() =>
+    statusAria.value ? `${label.value}: ${displayValue.value}, ${statusAria.value}` : `${label.value}: ${displayValue.value}`
+  );
   const tone = computed(() => {
     if (isAlert.value) return 'danger';
     if (isOpen.value) return 'warn';
@@ -143,7 +155,9 @@
     :data-expose="card.expose"
     :data-presentation="presentation"
     :data-tone="tone"
-    :aria-label="`${label}: ${displayValue}`">
+    :aria-label="cardLabel"
+    @click="openHistory">
+    <span v-if="statusAria" class="sr-only">{{ statusAria }}</span>
     <header class="q-head">
       <span class="q-label">
         <span class="nh-tile-label" :title="label">{{ label }}</span>
@@ -167,7 +181,11 @@
       <span v-else class="q-icon-plain" aria-hidden="true">
         <UiIcon v-if="entity" :path="exposeIcon(card.expose, isActive)" />
       </span>
-      <button type="button" class="q-main nh-tile-body" @click="openHistory">
+      <button
+        type="button"
+        class="q-main nh-tile-body"
+        :aria-label="`Open ${label} details`"
+        @click.stop="openHistory">
         <span class="q-value nh-tile-value"><span class="nh-tile-value-text">{{ displayValue }}</span></span>
       </button>
       <button
@@ -175,7 +193,7 @@
         type="button"
         class="q-alert-action"
         :aria-label="`Open ${label} sensor`"
-        @click="openHistory">
+        @click.stop="openHistory">
         Open
       </button>
     </div>
@@ -211,6 +229,7 @@
     box-shadow: var(--nh-shadow-1);
     overflow: hidden;
     color: var(--nh-text);
+    cursor: pointer;
   }
   [data-mode='dark'] .q-card { border-color: var(--nh-border); }
   .q-card.is-tone-warn {
@@ -220,7 +239,7 @@
     background: color-mix(in srgb, var(--nh-danger) 5%, var(--nh-surface));
   }
   .q-card.is-tone-muted {
-    background: color-mix(in srgb, var(--nh-warn) 3%, var(--nh-surface));
+    background: color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface));
     color: var(--nh-text-muted);
   }
   .q-card.q-role-featured {
@@ -252,7 +271,7 @@
     align-items: center;
     gap: 0.35rem;
     min-width: 0;
-    margin-bottom: 0.68rem;
+    margin-bottom: 0.7rem;
     flex: none;
   }
   .q-label {

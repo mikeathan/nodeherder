@@ -194,6 +194,20 @@ test('Groups dialog icon picker updates the group and bound Home area', { tag: '
   const after = await section.locator('.q-section-mark path').getAttribute('d');
   await page.reload();
   await expect(ui.home.area(page, 'Test Area 1').locator('.q-section-mark path')).toHaveAttribute('d', after!);
+
+  await page.getByRole('tab', { name: /All devices/ }).click();
+  const reopened = await openGroups(page);
+  await reopened.getByRole('button', { name: /Test Area 1/ }).click();
+  await reopened.getByRole('button', { name: 'Change icon', exact: true }).click();
+  const reopenPicker = reopened.getByRole('group', { name: 'Choose icon for Test Area 1' });
+  const home = reopenPicker.getByRole('button', { name: 'Home', exact: true });
+  await home.click();
+  await expect(home).toHaveAttribute('aria-pressed', 'true');
+  await reopened.getByRole('button', { name: 'Done', exact: true }).click();
+  await page.getByRole('tab', { name: 'Rooms' }).click();
+  await expect.poll(() => ui.home.area(page, 'Test Area 1').locator('.q-section-mark path').getAttribute('d')).toBe(before);
+  await page.reload();
+  await expect(ui.home.area(page, 'Test Area 1').locator('.q-section-mark path')).toHaveAttribute('d', before!);
 });
 
 test('Home area create, rename and delete stay unified with canonical groups', async ({ page }) => {

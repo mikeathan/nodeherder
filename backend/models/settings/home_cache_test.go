@@ -241,7 +241,7 @@ func TestDeviceGroupsCacheMigrationSyncFailureAndPublicBoundary(t *testing.T) {
 		t.Fatal(err)
 	}
 	afterDelete, _ := cache.LoadHomeLayout()
-	if afterDelete.Blocks[0].GroupID != "" || afterDelete.Blocks[0].Name != "Attic" || afterDelete.Blocks[0].Icon != "attic" || len(afterDelete.Blocks[0].Cards) != 2 {
+	if afterDelete.Blocks[0].GroupID != "" || afterDelete.Blocks[0].Name != "Attic" || afterDelete.Blocks[0].Icon != "" || len(afterDelete.Blocks[0].Cards) != 2 {
 		t.Fatalf("deleting group did not preserve Home cards: %+v", afterDelete.Blocks[0])
 	}
 	public, err := cache.LoadAppConfig()

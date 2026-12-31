@@ -121,7 +121,7 @@ func (layout HomeLayout) Validate() error {
 		case "group":
 			name := strings.TrimSpace(block.Name)
 			key := strings.ToLower(name)
-			if name == "" || name != block.Name || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] || !validGroupIcon(block.Icon) {
+			if name == "" || name != block.Name || !utf8.ValidString(name) || utf8.RuneCountInString(name) > 60 || strings.ContainsFunc(name, unicode.IsControl) || names[key] || !validGroupIcon(block.Icon) || (block.Icon != "" && block.GroupID == "") {
 				return invalidHome()
 			}
 			names[key] = true

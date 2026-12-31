@@ -62,6 +62,7 @@ function validFixtureLayout(layout) {
       return false;
     if (block.kind === 'group' && block.group_id !== undefined && !validIdentifier(block.group_id)) return false;
     if (block.kind === 'group' && !validGroupIcon(block.icon)) return false;
+    if (block.kind === 'group' && block.icon && !block.group_id) return false;
     if (block.kind === 'group') {
       const derivedGroupId = block.group_id || block.id;
       if (groupIds.has(derivedGroupId)) return false;
@@ -177,6 +178,7 @@ function syncHomeGroups(home, groups) {
       changed = true;
       const unbound = { ...block };
       delete unbound.group_id;
+      delete unbound.icon;
       return unbound;
     }
     return block;

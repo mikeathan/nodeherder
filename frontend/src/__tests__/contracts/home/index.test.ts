@@ -37,11 +37,15 @@ test('group blocks accept an optional canonical group binding and card blocks re
   ).toThrow();
 });
 
-test('group blocks accept an optional icon token while card blocks reject one', () => {
+test('group blocks accept an icon only with a canonical binding while card blocks reject one', () => {
   const raw = valid();
+  (raw.blocks[0] as Record<string, unknown>).group_id = 'kitchen';
   (raw.blocks[0] as Record<string, unknown>).icon = 'kitchen';
-  expect(parseHomeLayout(raw).blocks[0].icon).toBe('kitchen');
+  expect(parseHomeLayout(raw).blocks[0]).toMatchObject({ group_id: 'kitchen', icon: 'kitchen' });
   expect(() => parseHomeLayout({ ...raw, blocks: [{ ...raw.blocks[0], icon: 'Bad Icon' }] })).toThrow();
+  const unbound = valid();
+  (unbound.blocks[0] as Record<string, unknown>).icon = 'kitchen';
+  expect(() => parseHomeLayout(unbound)).toThrow();
   expect(() =>
     parseHomeLayout({
       version: 1,

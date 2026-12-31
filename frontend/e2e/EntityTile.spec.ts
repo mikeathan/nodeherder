@@ -28,12 +28,20 @@ test('Home tile shows a quiet online reading without a timestamp', async ({ page
   await expect(tile.locator('.q-cue')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
   await expect(tile.locator('.q-label svg')).toHaveCount(0);
+  await expect(tile.locator('.nh-tile-body')).toHaveAttribute('aria-label', 'Open Brightness details');
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
   await expect(tile.getByText(/Report age|min ago/)).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%$/);
   await page.setViewportSize({ width: 360, height: 800 });
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
   expect(await isOneLine(tile.locator('.nh-tile-value'))).toBe(true);
+});
+
+test('clicking anywhere on a Home tile opens the reading detail dialog', async ({ page }) => {
+  await signIn(page, ui.home.path);
+  const tile = ui.home.tile(page, 'Test Area 1', 'Brightness');
+  await tile.locator('.q-label').click();
+  await expect(page.getByRole('dialog', { name: 'Brightness', exact: true })).toBeVisible();
 });
 
 test('online device with no last_seen keeps its normal icon and quiet surface', async ({ page }) => {
@@ -136,7 +144,8 @@ test('restored device past the grace is not reporting, not live', async ({ page 
   await expect(cue).toBeVisible();
   await expect(cue).toHaveClass(/is-warn/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
-  await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%$/);
+  await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%, Stale$/);
+  await expect(tile.locator('.sr-only')).toHaveText('Stale');
   expect(await isOneLine(value)).toBe(true);
   await expectContrast(cue, tile, 3);
   await expectContrast(value, tile, 4.5);
@@ -172,7 +181,7 @@ test('restored, unknown and offline home tiles stay compact and explicit', { tag
   await expect(tile.locator('.q-cue')).toHaveClass(/is-warn/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
-  await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%$/);
+  await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%, Starting$/);
   expect(await isOneLine(value)).toBe(true);
   await expectContrast(tile.locator('.q-cue'), tile, 3);
   await expectContrast(value, tile, 4.5);
@@ -190,7 +199,7 @@ test('restored, unknown and offline home tiles stay compact and explicit', { tag
   await expect(tile.locator('.q-cue')).toBeVisible();
   await expect(tile.locator('.q-cue')).toHaveClass(/is-muted/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
-  await expect(tile).toHaveAttribute('aria-label', 'Brightness: —');
+  await expect(tile).toHaveAttribute('aria-label', 'Brightness: —, No updates');
   expect(await isOneLine(value)).toBe(true);
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
   await expectContrast(tile.locator('.q-cue'), tile, 3);

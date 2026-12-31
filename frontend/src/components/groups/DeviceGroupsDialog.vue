@@ -20,6 +20,7 @@
     renameGroup,
     setGroupIcon,
     GROUP_ICON_OPTIONS,
+    DEFAULT_GROUP_ICON,
     groupIconName,
     type GroupIconName,
   } from '@/domain/groups';
@@ -159,7 +160,9 @@
 
   async function chooseGroupIcon(icon: GroupIconName) {
     if (!layout.value || !selectedGroup.value || busy.value) return;
-    if (groupIconName(selectedGroup.value.icon) === icon) return;
+    const currentToken = selectedGroup.value.icon ?? '';
+    const nextToken = icon === DEFAULT_GROUP_ICON ? '' : icon;
+    if (currentToken === nextToken) return;
     if (await save(setGroupIcon(layout.value, selectedGroup.value.id, icon))) {
       statusMessage.value = `Icon updated for ${selectedGroup.value.name}`;
     }
@@ -606,6 +609,10 @@
   .nh-groups-icon-choice .nh-ic {
     width: 1.15rem;
     height: 1.15rem;
+  }
+  @media (pointer: coarse) {
+    .nh-groups-icon-picker { grid-template-columns: repeat(auto-fill, minmax(var(--nh-touch-h), 1fr)); }
+    .nh-groups-icon-choice { width: var(--nh-touch-h); height: var(--nh-touch-h); }
   }
   .nh-groups-actions {
     display: flex;

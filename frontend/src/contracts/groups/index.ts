@@ -24,7 +24,7 @@ function readGroupName(value: unknown): string {
 
 function readGroup(value: unknown): DeviceGroupEntry {
   const raw = readRecord(value);
-  const icon = raw.icon === undefined ? undefined : readBoundedText(raw.icon, GROUPS_LIMITS.iconBytes);
+  const icon = raw.icon === undefined || raw.icon === '' ? undefined : readBoundedText(raw.icon, GROUPS_LIMITS.iconBytes);
   if (icon !== undefined && !isGroupIconToken(icon)) throw new Error('Invalid group icon');
   return {
     id: readBoundedText(raw.id, GROUPS_LIMITS.referenceBytes),

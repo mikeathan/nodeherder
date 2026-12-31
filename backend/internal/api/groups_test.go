@@ -89,6 +89,62 @@ func TestGroupsAPIAuthCSRFAdmissionAndConflicts(t *testing.T) {
 	}
 }
 
+func TestGroupsAPIIconRoundTripValidationAndHomeSync(t *testing.T) {
+	router, cache, token := groupsAPIFixture(t)
+	home, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	homeProposal := home.Clone()
+	homeProposal.Blocks = []settings.HomeBlock{{ID: "attic", Kind: "group", Name: "Attic", Cards: []settings.HomeCard{}}}
+	if _, err := cache.SaveHomeLayout(homeProposal, home.ETag); err != nil {
+		t.Fatal(err)
+	}
+	initial, err := cache.LoadDeviceGroups()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposal := initial.Clone()
+	proposal.Groups = []settings.DeviceGroupEntry{{ID: "attic", Name: "Attic", Icon: "garden"}}
+	body, _ := json.Marshal(proposal)
+	saved := integrationRequest(router, "PUT", "/api/groups", token, false, string(body), map[string]string{"If-Match": initial.ETag})
+	if saved.Code != 200 {
+		t.Fatalf("valid icon save = %d %s", saved.Code, saved.Body.String())
+	}
+	current, err := cache.LoadDeviceGroups()
+	if err != nil || len(current.Groups) != 1 || current.Groups[0].Icon != "garden" || current.ETag == initial.ETag {
+		t.Fatalf("saved group icon = %+v, %v", current, err)
+	}
+	home, err = cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(home.Blocks) != 1 || home.Blocks[0].GroupID != "attic" || home.Blocks[0].Icon != "garden" {
+		t.Fatalf("group icon did not sync to Home: %+v", home.Blocks)
+	}
+	invalid := current.Clone()
+	invalid.Groups[0].Icon = "Bad Icon!"
+	body, _ = json.Marshal(invalid)
+	if got := integrationRequest(router, "PUT", "/api/groups", token, false, string(body), map[string]string{"If-Match": current.ETag}); got.Code != 400 {
+		t.Fatalf("invalid group icon accepted: %d %s", got.Code, got.Body.String())
+	}
+	cleared := current.Clone()
+	cleared.Groups[0].Icon = ""
+	body, _ = json.Marshal(cleared)
+	if got := integrationRequest(router, "PUT", "/api/groups", token, false, string(body), map[string]string{"If-Match": current.ETag}); got.Code != 200 {
+		t.Fatalf("clear group icon = %d %s", got.Code, got.Body.String())
+	}
+	home, err = cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, block := range home.Blocks {
+		if block.Kind == "group" && block.Icon != "" {
+			t.Fatalf("cleared group icon remained on Home block: %+v", block)
+		}
+	}
+}
+
 func TestGroupsAPIMalformedBodiesAndAcceptedStaleAssignments(t *testing.T) {
 	router, cache, token := groupsAPIFixture(t)
 	initial, _ := cache.LoadDeviceGroups()
