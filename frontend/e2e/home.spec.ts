@@ -15,7 +15,7 @@ import { MOCK } from './support/mock';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { resolve } from 'node:path';
-import type { ConnectionInstance } from '../src/types/integrations';
+import type { ConnectionInstance, IntegrationResource } from '../src/types/integrations';
 
 /** Seed only the isolated Go fixture; production persistence and source admission remain real. */
 async function mixedHomeFixture(page: Page) {
@@ -85,6 +85,13 @@ async function showThreeServiceSchedule(page: Page) {
     }
     await route.fulfill({ response, json: payload });
   });
+}
+
+/** Load a reviewed integration resource fixture for browser-only synthetic placements. */
+async function integrationFixture(name: string): Promise<IntegrationResource> {
+  return JSON.parse(
+    await readFile(resolve(process.cwd(), `src/__tests__/fixtures/integrations/${name}.json`), 'utf8')
+  ) as IntegrationResource;
 }
 
 /** Let responsive sidebar/theme transitions finish before measuring or capturing the view. */
@@ -447,6 +454,163 @@ test('group focus shows only curated Home cards in a bounded compact grid', { ta
   expect(gridWidth).toBeLessThanOrEqual(65 * 16 + 1);
 });
 
+test('Home keeps a compact two-column card grid on phones', { tag: '@responsive' }, async ({ page }, info) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await signIn(page, ui.home.path);
+  const area = ui.home.area(page, 'Test Area 1');
+  await expect(area.locator('.q-card').first()).toBeVisible();
+  const grid = area.locator('.q-grid');
+  expect(await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  const gridWidth = await grid.evaluate((element) => element.getBoundingClientRect().width);
+  const cards = await area
+    .locator('.q-card:not(.q-role-featured):not(.q-role-wide)')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const box = node.getBoundingClientRect();
+        return { top: Math.round(box.top), width: Math.round(box.width) };
+      })
+    );
+  expect(cards.length).toBeGreaterThan(1);
+  expect(cards.every((card) => card.width <= Math.round((gridWidth - 8) / 2) + 1)).toBe(true);
+  expect(new Set(cards.map((card) => card.top)).size).toBeLessThan(cards.length);
+  await page.screenshot({ path: info.outputPath('home-mobile-two-column.png'), fullPage: true });
+
+  // Edit layout stays a full-width row list because EntityTiles do not fit half-width edit cells.
+  await ui.home.editLayout(page);
+  const editGrid = area.locator('.q-edit-grid');
+  const editGridWidth = await editGrid.evaluate((element) => element.getBoundingClientRect().width);
+  const editWidths = await editGrid.locator(':scope > .nh-home-card').evaluateAll((nodes) =>
+    nodes.map((node) => node.getBoundingClientRect().width)
+  );
+  expect(editWidths.length).toBeGreaterThan(0);
+  expect(editWidths.every((width) => width >= editGridWidth - 2)).toBe(true);
+  await ui.home.done(page);
+
+  // Synthetic layout exercises every mobile span branch: compact, integration, tall, wide,
+  // featured, standalone device and standalone integration.
+  const socket = MOCK.atticSocket.id;
+  const deviceCard = (id: string, expose: string, size?: 'featured' | 'tall' | 'wide') => ({
+    id,
+    kind: 'device',
+    panel: true,
+    device_id: socket,
+    expose,
+    ...(size ? { size } : {}),
+  });
+  const weatherInstance = {
+    id: 'weather-phone',
+    name: 'Weather phone',
+    provider_key: 'weather/open_meteo',
+    revision: 1,
+    etag: '"synthetic-1"',
+    enabled: true,
+    status: 'ready',
+    postcode: '',
+    credential_slots: [],
+    runs: [],
+    credential_configured: false,
+    resources: [{ ...(await integrationFixture('weather')), instance_id: 'weather-phone' }],
+    schedule: null,
+    last_error: null,
+    updated_at: '2026-10-29T14:05:00Z',
+  };
+  const weatherCard = (id: string) => ({
+    id,
+    kind: 'weather',
+    panel: true,
+    instance_id: weatherInstance.id,
+    resource_id: 'weather-resource',
+  });
+  const layout = {
+    version: 1,
+    revision: 1,
+    etag: '"synthetic-phone"',
+    blocks: [
+      {
+        id: 'phone-group',
+        kind: 'group',
+        name: 'Phone group',
+        cards: [
+          deviceCard('compact-state', 'state'),
+          weatherCard('weather-tile'),
+          deviceCard('tall-power', 'power', 'tall'),
+          deviceCard('wide-power', 'power', 'wide'),
+          deviceCard('featured-power', 'power', 'featured'),
+        ],
+      },
+      { id: 'standalone-phone-device', kind: 'card', name: '', cards: [deviceCard('standalone-device', 'state')] },
+      { id: 'standalone-phone-weather', kind: 'card', name: '', cards: [weatherCard('standalone-weather')] },
+    ],
+  };
+  await page.route('**/api/home/layout', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: layout, error: null }) });
+  });
+  await page.route('**/api/integrations/instances', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [weatherInstance], error: null }) });
+  });
+  await page.reload();
+
+  const group = ui.home.area(page, 'Phone group');
+  const groupGrid = group.locator('.q-grid');
+  const phoneGridWidth = await groupGrid.evaluate((element) => element.getBoundingClientRect().width);
+  const halfWidth = (phoneGridWidth - 8) / 2;
+  const boxes = await group.locator('.q-grid > *').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const box = node.getBoundingClientRect();
+      const card = node.querySelector<HTMLElement>('.q-card, .qi-card') ?? node;
+      return {
+        key: card.getAttribute('data-home-card') ?? card.getAttribute('data-card-id') ?? '',
+        role: card.className,
+        top: Math.round(box.top),
+        width: Math.round(card.getBoundingClientRect().width),
+        height: Math.round(card.getBoundingClientRect().height),
+      };
+    })
+  );
+  const boxFor = (id: string) => boxes.find((box) => box.key === id)!;
+  // Every section card (including featured/tall/wide roles) is a compact half-width tile;
+  // no phone card becomes a huge full-width Power card.
+  expect(boxes.every((box) => box.width <= Math.round(halfWidth) + 2)).toBe(true);
+  expect(new Set(boxes.map((box) => box.height)).size).toBe(1);
+  expect(boxFor('compact-state').top).toBe(boxFor('weather-tile').top);
+  const featured = group.locator('.q-card.q-role-featured');
+  expect(
+    await featured.evaluate((element) => {
+      const chart = element.querySelector<HTMLElement>('.q-chart');
+      return chart ? getComputedStyle(chart).display : 'none';
+    })
+  ).toBe('none');
+  const standaloneDevice = page.locator('[data-home-block="standalone-phone-device"] .q-card');
+  const standaloneWeather = page.locator('[data-home-block="standalone-phone-weather"] .qi-card');
+  const standaloneDeviceGridWidth = await page
+    .locator('[data-home-block="standalone-phone-device"] .q-grid')
+    .evaluate((element) => element.getBoundingClientRect().width);
+  const standaloneWeatherGridWidth = await page
+    .locator('[data-home-block="standalone-phone-weather"] .q-grid')
+    .evaluate((element) => element.getBoundingClientRect().width);
+  expect(Math.abs((await standaloneDevice.boundingBox())!.width - standaloneDeviceGridWidth)).toBeLessThanOrEqual(2);
+  expect(Math.abs((await standaloneWeather.boundingBox())!.width - standaloneWeatherGridWidth)).toBeLessThanOrEqual(2);
+  await page.screenshot({ path: info.outputPath('home-mobile-two-column-spans.png'), fullPage: true });
+
+  // Tablet/desktop media stays on the 12-column grid (featured is half-width, not full).
+  await page.setViewportSize({ width: 1024, height: 900 });
+  await expect
+    .poll(() => groupGrid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length))
+    .toBe(12);
+  const desktopFeatured = await group.locator('.q-card.q-role-featured').evaluate((element) => element.getBoundingClientRect().width);
+  const desktopGridWidth = await groupGrid.evaluate((element) => element.getBoundingClientRect().width);
+  expect(desktopFeatured).toBeLessThan(desktopGridWidth * 0.6);
+
+  // Focus keeps its existing two-column phone grid.
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.getByRole('button', { name: 'Focus Phone group', exact: true }).click();
+  const focusGrid = page.locator('.q-focus .q-grid');
+  await expect(focusGrid.locator('.qi-card')).toHaveCount(1);
+  expect(await focusGrid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+});
+
 test('individual integration cards move naturally between areas and Home with shared panel visibility', { tag: '@responsive' }, async ({
   page,
 }, info) => {
@@ -668,8 +832,6 @@ test('split integration readings are compact linked tiles in sections and Focus'
 });
 
 test('legacy and status integration references render compact tiles with alert footer', { tag: '@responsive' }, async ({ page }) => {
-  const fixture = async (name: string) =>
-    JSON.parse(await readFile(resolve(process.cwd(), `src/__tests__/fixtures/integrations/${name}.json`), 'utf8'));
   const instances: ConnectionInstance[] = await Promise.all(
     [
       ['weather-legacy', 'Weather legacy', 'weather/open_meteo', 'weather'],
@@ -688,7 +850,7 @@ test('legacy and status integration references render compact tiles with alert f
       credential_slots: [],
       runs: [],
       credential_configured: false,
-      resources: [{ ...(await fixture(fixtureName)), instance_id: id }],
+      resources: [{ ...(await integrationFixture(fixtureName)), instance_id: id }],
       schedule: null,
       last_error: null,
       updated_at: '2026-10-29T14:05:00Z',

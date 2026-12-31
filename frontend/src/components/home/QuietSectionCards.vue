@@ -94,7 +94,7 @@
 </script>
 
 <template>
-  <div class="q-grid" :class="{ 'is-focus': focus }">
+  <div class="q-grid" :class="{ 'is-focus': focus, 'is-standalone': block.kind !== 'group' }">
     <template v-for="item in items" :key="item.card.id">
       <QuietReadingCard
         v-if="item.deviceCard && item.footprint"
@@ -137,17 +137,57 @@
     grid-column: span 2;
   }
   @media (max-width: 560px) {
-    .q-grid:not(.is-focus) > :deep(.q-card) {
-      grid-column: span 12 !important;
-      grid-row: span 1 !important;
-    }
+    /* Phones keep two compact tiles per row. Every section card uses the compact 1×1 form
+       (featured/tall/wide roles are normalised here; Focus still shows their full form), and
+       standalone cards keep their single-block full width. */
+    .q-grid:not(.is-focus) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .q-grid:not(.is-focus) > :deep(.q-card),
     .q-grid:not(.is-focus) > :deep(.nh-home-card.is-integration) {
-      grid-column: span 12 !important;
+      grid-column: span 1 !important;
       grid-row: span 1 !important;
     }
-    .q-grid:not(.is-focus) > :deep(.q-card.q-role-featured),
-    .q-grid:not(.is-focus) > :deep(.q-card.q-role-tall) {
-      grid-row: span 2 !important;
+    .q-grid:not(.is-focus) > :deep(.q-card) {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 0;
+      padding: 13px 14px 14px;
+      text-align: left;
+    }
+    .q-grid:not(.is-focus) > :deep(.q-card .q-chart) { display: none; }
+    .q-grid:not(.is-focus) > :deep(.q-card .q-head) {
+      flex: none;
+      margin-bottom: 11px;
+    }
+    .q-grid:not(.is-focus) > :deep(.q-card .q-row) {
+      flex-direction: row;
+      align-items: flex-end;
+      justify-content: flex-start;
+      gap: 0.35rem;
+      margin-top: auto;
+    }
+    .q-grid:not(.is-focus) > :deep(.q-card .q-main) {
+      align-items: flex-end;
+      text-align: left;
+    }
+    .q-grid:not(.is-focus) > :deep(.q-card .q-value) {
+      margin-top: 0;
+      font-size: 1.4rem;
+      letter-spacing: -0.025em;
+      line-height: 1.05;
+    }
+    .q-grid:not(.is-focus) > :deep(.q-card.is-tone-muted .q-value) {
+      font-family: var(--nh-font-ui);
+      font-size: 1.05rem;
+      letter-spacing: 0;
+    }
+    .q-grid:not(.is-focus) > :deep(.q-card .q-icon-btn),
+    .q-grid:not(.is-focus) > :deep(.q-card .q-icon-plain) {
+      width: 1.75rem;
+      height: 1.75rem;
+    }
+    .q-grid:not(.is-focus).is-standalone > :deep(.q-card),
+    .q-grid:not(.is-focus).is-standalone > :deep(.nh-home-card.is-integration) {
+      grid-column: 1 / -1 !important;
     }
     .q-grid.is-focus { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     .q-grid.is-focus > :deep(.q-card) { grid-column: span 1 !important; }
