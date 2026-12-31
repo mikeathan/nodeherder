@@ -229,7 +229,7 @@ func TestDetectorErrorClearsAfterSuccess(t *testing.T) {
 	}
 }
 
-func TestStreamIsOpenOnlyWhenNeeded(t *testing.T) {
+func TestStreamStaysOpenAlongsideCameraSignals(t *testing.T) {
 	now := time.Now()
 	detector := newTestMotionDetector(Config{CameraHost: "127.0.0.1", RTSPPort: 1, MotionStreamPath: "/x"})
 	loop := &motionLoop{detector: detector, cfg: detector.cfg, sampler: newMotionSampler(detector, detector.cfg)}
@@ -246,8 +246,8 @@ func TestStreamIsOpenOnlyWhenNeeded(t *testing.T) {
 	loop.frame(sceneJPEG(t, -1), now)
 	now = now.Add(time.Second)
 	loop.tick(now)
-	if loop.frames != nil {
-		t.Fatal("the stream stayed open while the camera watches")
+	if loop.frames == nil {
+		t.Fatal("local detection must stay on while camera signals are also used")
 	}
 	quietLater := now.Add(nativeActivityValid - time.Second)
 	if detector.activity.Observe(now.Add(-time.Minute), true, 0); !detector.activity.Quiet(now, 0) {

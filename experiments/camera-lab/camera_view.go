@@ -51,6 +51,18 @@ type cameraView struct {
 	// never reports a new position must not look as if it had stayed in place.
 	expectMove bool
 	target     *viewPosition // where the camera was sent, when known
+	revision   int           // counts confirmations of the normal view
+}
+
+// Revision changes whenever a normal view is confirmed, so that what was learned
+// from the earlier picture can be dropped. It is 0 for a nil view.
+func (v *cameraView) Revision() int {
+	if v == nil {
+		return 0
+	}
+	v.mu.Lock()
+	defer v.mu.Unlock()
+	return v.revision
 }
 
 func newCameraView(path string, guarded, tracking func() bool) *cameraView {
@@ -181,5 +193,6 @@ func (v *cameraView) Confirm(position viewPosition, now time.Time) error {
 	}
 	v.normal, v.last, v.readAt = &position, &position, now
 	v.expectMove, v.target = false, nil
+	v.revision++
 	return nil
 }

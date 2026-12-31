@@ -794,6 +794,8 @@ type poseResponse struct {
 	ImageHeight  int            `json:"imageHeight"`
 	PoseDetected bool           `json:"poseDetected"`
 	Landmarks    []poseLandmark `json:"landmarks"`
+	ROI          []float64      `json:"roi,omitempty"`
+	Cropped      bool           `json:"cropped,omitempty"`
 }
 
 func (def exerciseDefinition) isPeak(angle, extra float64) bool {

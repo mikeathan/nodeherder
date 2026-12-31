@@ -39,10 +39,10 @@ const (
 	// poseStillAfter is how long landmarks must hold still before slowing down.
 	poseStillAfter = 3 * time.Second
 	// poseMoveDistance is the normalized landmark travel that counts as movement.
-	poseMoveDistance = 0.02
+	poseMoveDistance = 0.015
 	// Empty-scene rechecks: slow while motion detection vouches for the room.
 	poseEmptyInterval      = time.Second
-	poseEmptyQuietInterval = 5 * time.Second
+	poseEmptyQuietInterval = 2 * time.Second
 	sceneQuietAfter        = 5 * time.Second
 	// A damaged frame fails alone; only a lasting failure concerns subscribers.
 	poseRetryInterval = 100 * time.Millisecond
@@ -134,6 +134,19 @@ func (p *posePace) interval(demand poseDemand, now time.Time, sceneQuiet bool) t
 		return max(active, poseEmptyInterval)
 	case p.misses == 0 && !demand.Always && now.Sub(p.lastMovedAt) >= poseStillAfter:
 		return max(active, perSecond(demand.QuietFPS))
+	}
+	return active
+}
+
+// wakeInterval is the longest wait that new motion allows: the active pace for
+// a person, but still the empty-scene limit while nobody has been found.
+func (p *posePace) wakeInterval(demand poseDemand) time.Duration {
+	active := time.Duration(float64(time.Second) / max(demand.ActiveFPS, 0.1))
+	switch {
+	case p.misses >= 2 && demand.Always:
+		return max(active, 500*time.Millisecond)
+	case p.misses >= 2:
+		return max(active, poseEmptyInterval)
 	}
 	return active
 }
@@ -237,9 +250,15 @@ func (g *poseGateway) run(ctx context.Context, done chan struct{}, path string) 
 			lastFrameAt = time.Now()
 			continue
 		case <-wake:
-			// Motion ends a slow recheck early; faster pacing is left alone.
-			if interval > poseEmptyInterval {
-				interval = poseEmptyInterval
+			// Motion ends a slow recheck early, without exceeding the pace limits.
+			// A failing analyzer or a lost picture keeps its backoff.
+			demand := g.demand()
+			if !failingSince.IsZero() || time.Since(lastFrameAt) > 10*time.Second || demand.ActiveFPS <= 0 {
+				continue
+			}
+			if next := pace.wakeInterval(demand); interval > next {
+				interval = next
+				latest = nil // do not spend the next look on a frame from before the motion
 				g.live.setInterval(path, frames, poseFrameInterval(interval), time.Now())
 				timer.Reset(max(0, time.Until(sampledAt.Add(interval))))
 			}

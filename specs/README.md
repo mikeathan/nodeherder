@@ -164,6 +164,7 @@ Generated from 148 spec directories on 2026-12-26.
 | 157 | [Zigbee firmware update install and abort](157-zigbee-firmware-install-abort/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 158 | [Authoritative permit-join countdown and placement](158-permit-join-state-and-placement/spec.md) | Draft — implemented locally; checks recorded; maintainer review pending |
 | 159 | [Replace public ntfy.sh notifications with free providers (Telegram and similar)](159-replace-ntfy-notifications/spec.md) | Draft — handover/planning only (not implemented) |
+| 162 | [Camera lab detection quality follow-up](162-camera-lab-detection-quality/spec.md) | Implemented in the lab; live checks pending |
 
 ## Notes
 

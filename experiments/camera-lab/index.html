@@ -348,7 +348,7 @@
         <button id="postureSaveStanding" disabled>Save standing</button>
         <button id="postureReset" disabled>Reset</button>
         <span id="postureSaveStatus" role="status"></span>
-        <span class="insight-calibrate-note">Shows the app your good posture, so it can tell upright from slouching. Press, get into position within 5 seconds, then hold still for 3. Do it once per direction your chair faces.</span>
+        <span class="insight-calibrate-note">Good posture is learned automatically while you sit and stand normally — no measuring needed. Saving a posture is optional; Reset forgets both learned and saved references.</span>
       </div>
       <div class="bar">
         <label for="insightActual">Wrong? I was</label>
@@ -463,7 +463,7 @@
         <label>Camera signals <select id="signalsMode">
           <option value="pixel">Off: the lab detects everything</option>
           <option value="shadow">Compare: show both, change nothing</option>
-          <option value="onvif">Use: the camera starts events</option>
+          <option value="onvif">Use: camera signals start events too</option>
         </select></label>
         <span id="signalsState" class="pill muted">—</span>
         <span id="signalsReason" class="muted"></span>
@@ -1045,7 +1045,7 @@
         card.label.textContent = feature.label || '—';
         card.verdict.hidden = !feature.verdict;
         card.verdict.textContent = feature.verdict || '';
-        card.verdict.className = `insight-verdict ${feature.state === 'good' ? 'ok' : 'warn'}`;
+        card.verdict.className = `insight-verdict ${feature.verdict === 'Upright' ? 'ok' : feature.verdict ? 'warn' : ''}`;
         card.detail.textContent = feature.detail || '';
         card.detail.title = feature.detail || '';
       }
@@ -1059,7 +1059,7 @@
       $('postureSaveStatus').textContent = calibration.state === 'countdown' ? `${pose}… ${calibration.secondsLeft}`
         : calibration.state === 'recording' ? `Hold still… ${calibration.secondsLeft}` : calibration.message || '';
       $('postureSaveStatus').className = calibration.state === 'failed' ? 'bad' : '';
-      $('postureReset').disabled = !data.postureBaseline || recording;
+      $('postureReset').disabled = !postureEnabled || !data.running || recording;
       const poseEnabled = postureEnabled || !!(data.gesture && data.gesture.enabled) || !!(data.rest && data.rest.enabled);
       const meta = $('insightPoseMeta');
       if (!poseEnabled) {
