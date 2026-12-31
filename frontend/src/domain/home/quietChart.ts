@@ -1,5 +1,10 @@
 import type { HistorySeries } from '@/domain/history/types';
 
+/** Shared viewBox size for Quiet card sparklines (SVG user units). */
+export const QUIET_SPARKLINE_WIDTH = 160;
+/** Shared viewBox height for Quiet card sparklines (SVG user units). */
+export const QUIET_SPARKLINE_HEIGHT = 48;
+
 /**
  * Convert an accepted numeric history series into SVG polyline coordinates for a compact
  * sparkline. Missing/non-numeric points are skipped; fewer than two numeric points yields empty
@@ -11,7 +16,12 @@ import type { HistorySeries } from '@/domain/history/types';
  * @param pad Inner padding in user units.
  * @returns Space-separated `x,y` points, or an empty string when no line can be drawn.
  */
-export function quietSparklinePoints(series: HistorySeries | undefined, width = 160, height = 48, pad = 3): string {
+export function quietSparklinePoints(
+  series: HistorySeries | undefined,
+  width = QUIET_SPARKLINE_WIDTH,
+  height = QUIET_SPARKLINE_HEIGHT,
+  pad = 3
+): string {
   if (!series || series.type !== 'numeric') return '';
   const values = series.data.flatMap((point) =>
     typeof point.value === 'number' && Number.isFinite(point.value) && Number.isFinite(point.timestamp)

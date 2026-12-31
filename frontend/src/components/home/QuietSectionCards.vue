@@ -53,7 +53,8 @@
   function focusFootprint(role: QuietCardRole): QuietRoleFootprint {
     switch (role) {
       case 'featured': return { columns: 2, rows: 2, chart: true };
-      case 'tall': return { columns: 1, rows: 2, chart: false };
+      case 'tall': return { columns: 1, rows: 2, chart: true };
+      case 'compact': return { columns: 1, rows: 1, chart: true };
       case 'wide': return { columns: 2, rows: 1, chart: false };
       case 'integration': return { columns: 1, rows: 1, chart: false };
       default: return { columns: 1, rows: 1, chart: false };
@@ -183,8 +184,14 @@
       font-size: 1.05rem;
       letter-spacing: 0;
     }
+    .q-grid:not(.is-focus) > :deep(.q-card.is-binary .q-value) {
+      font-family: var(--nh-font-ui);
+      font-size: 1.05rem;
+      letter-spacing: -0.012em;
+    }
     .q-grid:not(.is-focus) > :deep(.q-card .q-icon-btn),
-    .q-grid:not(.is-focus) > :deep(.q-card .q-icon-plain) {
+    .q-grid:not(.is-focus) > :deep(.q-card .q-icon-plain),
+    .q-grid:not(.is-focus) > :deep(.q-card .q-ring) {
       width: 1.75rem;
       height: 1.75rem;
     }
