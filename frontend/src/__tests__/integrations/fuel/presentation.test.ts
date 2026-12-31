@@ -47,6 +47,17 @@ test('the compact card reports empty and stale states', () => {
   const emptySource = fuelPresenter.sources(instance(), empty)[0];
   expect(emptySource.value).toBe('No nearby stations');
   expect(emptySource.rows).toEqual([]);
+  expect(emptySource.tile).toMatchObject({ label: 'Fuel prices', value: 'No stations', accent: 'power' });
   empty.freshness = 'stale';
   expect(fuelPresenter.sources(instance(), empty)[0].status).toBe('Needs refreshing');
+});
+
+test('the fuel tile shows the cheapest supplied price and grade', () => {
+  const source = fuelPresenter.sources(instance(), example)[0];
+  expect(source.tile).toEqual({
+    label: 'Fuel prices',
+    value: '143p/l',
+    note: 'E10',
+    accent: 'power',
+  });
 });

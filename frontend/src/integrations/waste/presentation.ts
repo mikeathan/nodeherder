@@ -7,6 +7,7 @@ import type {
   IntegrationPresenter,
   IntegrationSourcePresentation as HomeSourcePresentation,
   IntegrationResource,
+  IntegrationTilePresentation,
   SourceRow,
 } from '../types';
 import type { ConnectionInstance } from '@/types/integrations';
@@ -39,6 +40,29 @@ function collectionRow(service: WasteServiceCard): SourceRow {
   };
 }
 
+/** Compact summary tile for old/existing summary placements: next collection only. */
+function summaryTile(label: string, schedule: WasteSchedulePresentation): IntegrationTilePresentation {
+  const next = schedule.cards[0];
+  if (!next)
+    return { label, value: 'No dates', accent: 'info' };
+  return {
+    label,
+    value: wasteServiceDateLabel(next),
+    note: next.title,
+    accent: 'info',
+  };
+}
+
+/** Compact tile for one bin service; the earliest upcoming collection gets the Next chip. */
+function serviceTile(service: WasteServiceCard, next: boolean): IntegrationTilePresentation {
+  return {
+    label: service.title,
+    value: wasteServiceDateLabel(service),
+    accent: 'info',
+    ...(next ? { tag: { label: 'Next', tone: 'accent' as const } } : {}),
+  };
+}
+
 function summaryPresentation(
   instanceId: string,
   postcode: string,
@@ -49,11 +73,13 @@ function summaryPresentation(
     ...context,
     reference: { kind: 'waste_summary', instance_id: instanceId, resource_id: schedule.resource_id },
     title: context.origin,
+    selectable: false,
     value: 'Collection schedule',
     origin: postcode || 'Collection schedule',
     pickerLabel: context.origin + ' · complete schedule',
     colour: null,
     rows: schedule.cards.map(collectionRow),
+    tile: summaryTile(context.origin, schedule),
   };
 }
 
@@ -62,7 +88,8 @@ function servicePresentation(
   postcode: string,
   resourceId: string,
   service: WasteServiceCard,
-  context: ResourceContext
+  context: ResourceContext,
+  next: boolean
 ): HomeSourcePresentation {
   return {
     ...context,
@@ -73,11 +100,11 @@ function servicePresentation(
       service_id: service.service_id,
     },
     title: service.title,
-    selectable: false,
     value: wasteServiceDateLabel(service),
     origin: postcode || 'Collection schedule',
     colour: service.bin_colour,
     rows: [],
+    tile: serviceTile(service, next),
   };
 }
 
@@ -85,10 +112,11 @@ function sources(instance: ConnectionInstance, resource: IntegrationResource): H
   if (resource.contract_version !== 'waste_schedule/v1') return [];
   const schedule = presentWasteSchedule(resource),
     context = resourceContext(instance, schedule);
+  const nextId = schedule.cards.find((service) => service.nextDateISO != null)?.service_id;
   return [
     summaryPresentation(instance.id, instance.postcode, schedule, context),
     ...schedule.cards.map((service) =>
-      servicePresentation(instance.id, instance.postcode, schedule.resource_id, service, context)
+      servicePresentation(instance.id, instance.postcode, schedule.resource_id, service, context, service.service_id === nextId)
     ),
   ];
 }

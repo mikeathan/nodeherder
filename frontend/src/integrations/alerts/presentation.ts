@@ -6,6 +6,8 @@ import type {
   IntegrationPresenter,
   IntegrationResource,
   IntegrationSourcePresentation,
+  IntegrationTilePresentation,
+  IntegrationTileTag,
   SourceIcon as SourceIconModel,
   SourceRow,
 } from '../types';
@@ -20,6 +22,7 @@ import {
 } from '@/domain/integrations/weather-alerts';
 import { serviceHomeURL } from '@/domain/integrations/service-links';
 import { formatLocalDateTime } from '@/utils/date.utils';
+import { displayFormatter } from '@/utils/display-time';
 
 function metricIcon(name: IconName): SourceIconModel {
   return { component: MetricIcon, props: { name } };
@@ -54,6 +57,41 @@ function metricRows(alerts: WeatherAlerts): SourceRow[] {
   ];
 }
 
+/** Short weekday + 24-hour time for the compact alert tile footer. */
+function alertUntilLabel(instant: string): string {
+  return displayFormatter(
+    { weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' },
+    'en-GB'
+  ).format(new Date(instant));
+}
+
+/** Compact status tile: active count + severity chip + one short warning-type/expiry fact. */
+function alertTile(
+  warnings: WeatherAlerts['warnings'],
+  statusTag: IntegrationTileTag | null
+): IntegrationTilePresentation {
+  const first = warnings[0];
+  const tag = statusTag ?? (first
+    ? { label: `${alertSeverityLabel(first.severity)} · ${alertLevelLabel(first.level)}`, tone: 'warn' as const }
+    : { label: 'Clear', tone: 'ok' as const });
+  if (first)
+    return {
+      label: 'Alerts',
+      value: `${warnings.length} active`,
+      tag,
+      foot: `${first.type || 'Warning'} · until ${alertUntilLabel(first.valid_to)}`,
+      accent: 'warn',
+      tone: 'warn',
+    };
+  return {
+    label: 'Alerts',
+    value: statusTag ? '—' : 'No warnings',
+    tag,
+    accent: statusTag ? 'warn' : 'ok',
+    ...(statusTag ? { tone: 'warn' as const } : {}),
+  };
+}
+
 function sources(instance: ConnectionInstance, resource: IntegrationResource): IntegrationSourcePresentation[] {
   if (resource.contract_version !== 'weather_alerts/v1') return [];
   const first = resource.warnings[0];
@@ -61,6 +99,13 @@ function sources(instance: ConnectionInstance, resource: IntegrationResource): I
   if (resource.freshness === 'stale') status = 'Needs refreshing';
   if (!instance.enabled) status = 'Disabled';
   if (instance.last_error) status = instance.last_error.message;
+  const statusTag: IntegrationTileTag | null = !instance.enabled
+    ? { label: 'Disabled', tone: 'warn' }
+    : instance.last_error
+      ? { label: 'Error', tone: 'warn' }
+      : resource.freshness === 'stale'
+        ? { label: 'Stale', tone: 'warn' }
+        : null;
   return [
     {
       reference: { kind: 'weather_alerts', instance_id: instance.id, resource_id: resource.resource_id },
@@ -77,6 +122,7 @@ function sources(instance: ConnectionInstance, resource: IntegrationResource): I
       warning: !instance.enabled || !!instance.last_error || resource.freshness === 'stale' || !!first,
       error: !!instance.last_error,
       rows: metricRows(resource),
+      tile: alertTile(resource.warnings, statusTag),
     },
   ];
 }

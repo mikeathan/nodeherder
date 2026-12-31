@@ -76,6 +76,42 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
 - `components/home/AddTilesDialog.vue`: use the searchable source combobox; convert integration
   choice cards from radio to square checkboxes and allow multiple selections/cards in one add.
 
+## 5b. Home integration reading tiles (Option 3 mock direction)
+
+- `frontend/src/integrations/types.ts`: add an optional capability-owned
+  `IntegrationTilePresentation` (`label`, `value`, optional `unit`/`note`/`tag`/`foot`/`accent`/`tone`)
+  to `IntegrationSourcePresentation`. Keep existing fields/rows for Panel mode and legacy cards.
+  Home tiles render only this compact view model — no descriptions, origin paragraphs or status
+  prose; warning/error/status state is conveyed by the card tone, cue icon, aria label and title.
+- `integrations/weather/reference.ts` + `presentation.ts` + backend weather `Sources()`: keep
+  `weather` (current conditions) and add `weather_high_low`, `weather_rain`, `weather_uv` sources
+  with capability-owned labels/icons/tiles and picker labels. `weather` retains rows for Panel.
+- `integrations/air-quality/reference.ts` + `presentation.ts` + backend airquality `Sources()`:
+  keep `air_quality` and add `air_quality_pm25`, `air_quality_pm10`, `air_quality_pollen`.
+  `air_quality` retains rows for Panel.
+- `integrations/waste/presentation.ts`: summary remains readable (tile = next collection) but
+  `selectable: false`; each `waste_service` tile becomes individually selectable, labelled with
+  the bin name + date (and `Next` tag when applicable). Backend waste `Sources()` already emits
+  both summary and services; no new field is needed.
+- `integrations/alerts/presentation.ts` and `fuel/presentation.ts`: add compact tiles for their
+  existing single source kinds (`Alerts` status tile with severity chip + short title/until foot;
+  `Fuel prices` headline price tile). Keep rows/status for Panel and detail views.
+- `domain/home/cards.ts`: add `isHomeIntegrationCard`; fallback presentation supplies a compact
+  unavailable tile. `domain/home/quiet.ts`: integration footprint becomes 6×1 (Focus card handler
+  maps it to 1×1); `quietBlockClasses` shares the same integration classification.
+- New `components/home/QuietIntegrationCard.vue`: Quiet Grid card frame (6×1), header label + tag +
+  warning cue, icon circle + large value/unit/note, optional one-line foot, whole-card link via
+  overlay in read-only mode and non-navigating edit mode with remove button. Mirrors
+  QuietReadingCard's tokens/tone/accessibility and coarse-pointer sizing.
+- `HomeCardItem.vue` renders QuietIntegrationCard for integration kinds (no longer full-width
+  `.is-integration` grid span). `QuietSectionCards.vue` places integration cards as grid items
+  (6 columns in sections, 12 for standalone blocks, 1×1 in Focus) using `quietRoleFootprint`;
+  `QuietEditSection.vue.columnsFor` gives integrations the same 6-column section span (12 for
+  standalone). Panel mode keeps `IntegrationTile.vue` unchanged.
+- Add-tile picker needs no structural change: `integrationChoices` already offers every source
+  without `selectable: false`, so individual bins/weather/air readings appear as checkboxes and
+  multi-select creates independent placements.
+
 ## 5. Mocks and tests
 
 - Update `frontend/tools/server/home.mjs` fixture API: allow unbound section icons, ignore
@@ -85,6 +121,11 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   Home/DeviceGroupsDialog/Settings/DevicesLens/GlobalSearch specs with decoupling regressions
   (group rename/icon does not touch Home; Home edit does not create groups; section icon picker
   and create/edit flow; legacy group_id compatibility; delete copy).
+- Integration reading follow-up tests: backend capability source lists (weather 4 kinds, air
+  quality 4 kinds, waste summary + services); Jest presenters for compact tile values/tags and
+  missing-value states; registry parse for new kinds; picker offers individual bins/readings;
+  quiet footprint 6×1; Playwright add/select multiple individual readings, compact Home tile
+  geometry and link click, edit/move/remove, Focus 1×1, and Panel rich tile regression.
 
 ## Constitutional checks
 
@@ -99,7 +140,12 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   refetch.
 - FE-04: dialog/picker keyboard/accessible names/pressed states; destructive confirms explain
   scope; desktop/mobile layout retained (no new layout dimensions).
-- FE-05: only bounded presentation icon tokens stored; no secrets/persistence changes.
+- FE-05: only bounded presentation icon tokens stored; no secrets/persistence changes. Integration
+  tiles expose only capability-owned display fields; no provider payload or raw reference values
+  are rendered.
+- NH-04/NH-06 (integration tiles): new source kinds are additive capability declarations; legacy
+  persisted references remain readable through `homeIntegrationCard` fallback/current presenters,
+  no migration is required, and API admission accepts only kinds emitted by the owning capability.
 
 ## Verification
 

@@ -54,8 +54,33 @@ test('the compact card reports stale data and omits missing values', () => {
     olive: null,
     ragweed: null,
   };
-  const source = airQualityPresenter.sources(instance(), stale)[0];
+  const sources = airQualityPresenter.sources(instance(), stale);
+  const source = sources[0];
   expect(source.status).toBe('Needs refreshing');
   expect(source.warning).toBe(true);
   expect(source.rows).toEqual([]);
+  expect(sources[1].tile).toMatchObject({ label: 'PM2.5', value: '—' });
+  expect(sources[2].tile).toMatchObject({ label: 'PM10', value: '—' });
+  expect(sources[3].tile).toMatchObject({ label: 'Pollen', value: '—' });
+});
+
+test('individual air-quality readings expose compact tiles', () => {
+  const sources = airQualityPresenter.sources(instance(), example);
+  expect(sources.map((source) => source.reference.kind)).toEqual([
+    'air_quality',
+    'air_quality_pm25',
+    'air_quality_pm10',
+    'air_quality_pollen',
+  ]);
+  expect(sources[0].tile).toMatchObject({
+    label: 'Air quality',
+    value: '25',
+    unit: 'European AQI',
+    tag: { label: 'Fair', tone: 'info' },
+    accent: 'air',
+  });
+  expect(sources[1].tile).toMatchObject({ label: 'PM2.5', value: '12 µg/m³', accent: 'air' });
+  expect(sources[2].tile).toMatchObject({ label: 'PM10', value: '20 µg/m³', accent: 'air' });
+  expect(sources[3].tile).toMatchObject({ label: 'Pollen', value: 'Grass', unit: '3 grains/m³', accent: 'energy' });
+  for (const source of sources.slice(1)) expect(source.rows).toEqual([]);
 });

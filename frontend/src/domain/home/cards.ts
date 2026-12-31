@@ -4,6 +4,13 @@ import type { IntegrationSourcePresentation } from '@/integrations/types';
 import { integrationSources, integrationSourceTitle, integrationSourceIcon } from '@/integrations/registry';
 import { homeSourceKey } from './layout';
 import { exposeLabel } from '../exposes';
+
+const NON_INTEGRATION_KINDS = new Set(['device', 'presence', 'presence_overview', 'observation']);
+
+/** Whether a Home placement resolves through an integration source (and therefore renders a compact integration tile). */
+export function isHomeIntegrationCard(card: HomeCard): card is HomeIntegrationCard {
+  return !NON_INTEGRATION_KINDS.has(card.kind);
+}
 /** Shared source presentation is supplied by the owning integration capability. */
 export type HomeSourcePresentation = IntegrationSourcePresentation;
 /** Index accepted capability sources without decoding their resources or owning transport. */
@@ -33,6 +40,12 @@ export function homeIntegrationCard(
     colour: null,
     warning: true,
     rows: [],
+    tile: {
+      label: integrationSourceTitle(card.kind),
+      value: 'Unavailable',
+      accent: 'misc',
+      tone: 'warn',
+    },
   };
 }
 

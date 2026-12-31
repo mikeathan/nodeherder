@@ -48,6 +48,33 @@ test('the compact card reports a confirmed clear state and stale data', () => {
   expect(source.value).toBe('No active warnings');
   expect(source.rows).toEqual([]);
   expect(source.warning).toBe(false);
+  expect(source.tile).toMatchObject({
+    label: 'Alerts',
+    value: 'No warnings',
+    tag: { label: 'Clear', tone: 'ok' },
+    accent: 'ok',
+  });
   clear.freshness = 'stale';
-  expect(alertsPresenter.sources(instance(), clear)[0].status).toBe('Needs refreshing');
+  const stale = alertsPresenter.sources(instance(), clear)[0];
+  expect(stale.status).toBe('Needs refreshing');
+  expect(stale.tile).toMatchObject({
+    label: 'Alerts',
+    value: '—',
+    tag: { label: 'Stale', tone: 'warn' },
+    tone: 'warn',
+  });
+});
+
+test('the alert tile shows active count, severity chip and one short expiry fact', () => {
+  const source = alertsPresenter.sources(instance(), example)[0];
+  expect(source.tile).toMatchObject({
+    label: 'Alerts',
+    value: '1 active',
+    tag: { label: 'Severe · Amber', tone: 'warn' },
+    accent: 'warn',
+    tone: 'warn',
+  });
+  expect(source.tile?.foot).toContain('Wind · until');
+  expect(source.tile?.foot).not.toContain('Strong winds may cause disruption');
+  expect(source.tile?.foot).not.toContain('A deep area of low pressure');
 });

@@ -69,8 +69,14 @@ func TestOpenMeteoAirQualityNormalization(t *testing.T) {
 		t.Fatalf("freshness = %q", forecast.Freshness)
 	}
 	sources, err := Adapter{}.Sources(result.Resource)
-	if err != nil || len(sources) != 1 || sources[0].Kind != "air_quality" || sources[0].ResourceID != "resource" {
+	if err != nil || len(sources) != 4 {
 		t.Fatalf("unexpected sources: %+v, %v", sources, err)
+	}
+	wantKinds := []string{"air_quality", "air_quality_pm25", "air_quality_pm10", "air_quality_pollen"}
+	for index, want := range wantKinds {
+		if sources[index].Kind != want || sources[index].ResourceID != "resource" || sources[index].ServiceID != "" {
+			t.Fatalf("unexpected source %d: %+v, %v", index, sources[index], err)
+		}
 	}
 	projected, err := (Adapter{}).Project(result.Resource, now.Add(6*time.Hour))
 	if err != nil {

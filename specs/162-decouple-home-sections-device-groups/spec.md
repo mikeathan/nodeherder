@@ -24,10 +24,15 @@ In scope:
   sections that contain devices.
 - User-facing wording: Home says **sections**; Device group surfaces say **device groups**;
   Focus, Devices filter, Add tiles, delete confirms and Settings copy reflect the separation.
+- Home integration placements become compact 6×1 device-style tiles: separate readings for weather
+  current, High / Low, Rain chance and UV max; each bin collection; Air quality, PM2.5, PM10 and
+  Pollen; Alerts and Fuel prices remain single compact status/headline tiles. Cards show short
+  labels and values only (no descriptions or origin paragraphs); clicking opens the full result.
 
 Out of scope:
 
-- Integration card visual redesign, adaptive/wider Home sections, arbitrary section-sized layouts.
+- Adaptive/wider Home sections, arbitrary section-sized layouts, or integration card size controls.
+- Changing Panel mode's detailed integration tile, which keeps its existing layout.
 - Changing device assignment/filter semantics, Device group storage, or removing legacy
   DashboardGroup compatibility APIs.
 - Labels, floors, favorites or generated Summary sections.
@@ -76,7 +81,8 @@ DeviceGroupsDialog + Settings + DevicesLens specs.
 
 - AC-09: Home subtitle says `N sections · M tiles`; edit hint/empty state use section wording;
   Focus says **Section focus** and **Edit section**; Add tiles dialog title uses the section name.
-  Read-only Home card layout, Focus grid, Edit grid and drag behavior are visually unchanged.
+  Device-card layout, Focus grid, Edit grid and drag behavior remain visually unchanged; integration
+  cards follow US-05.
 
 ### US-04 — Home add-tile picker improvements (priority P2)
 
@@ -92,6 +98,30 @@ Independent verification: Jest picker domain tests, Playwright Home add-tile flo
   close and a focus-visible state; live device reports do not clear an open search/choice. Inside
   a dialog, Escape closes the open source list first and only then the dialog.
 
+### US-05 — Split integration readings into device-style Home tiles (priority P1)
+
+Independent verification: Jest integration presenter / home domain tests, Playwright Home
+add-tile + edit + Focus flows on the isolated Go hub.
+
+- AC-13: Integration cards inside Home sections and Focus render as compact 6×1 (Focus 1×1)
+  device-style tiles using the Quiet Grid card frame, label/value hierarchy and semantic tones.
+  They show only short labels and values/units/tags (no description, prose, origin paragraph or
+  status paragraph). The whole non-editing card is one link to the integration result; edit mode
+  shows the same tile without navigation and keeps remove/move/drag controls.
+- AC-14: One integration placement represents one reading: Weather current, High / Low, Rain
+  chance and UV max are independent cards; each saved bin service is its own card; Air quality,
+  PM2.5, PM10 and Pollen are independent cards; Alerts and Fuel prices stay one compact
+  status/headline tile. Missing values render an explicit unavailable/missing state, never zero.
+- AC-15: Add tiles → Integrations offers each eligible reading with its own checkbox and adds one
+  independent placement per selected reading. Existing persisted integration references (`weather`,
+  `air_quality`, `weather_alerts`, `fuel_prices`, `waste_summary`, `waste_service`) remain readable
+  and render as compact tiles without migration; `waste_summary` is retained for old layouts but is
+  no longer offered as a new picker choice. Backend capability source admission and frontend
+  reference parsing accept the new reading kinds.
+- AC-16: Panel mode keeps its existing detailed integration card and row layout. Standalone
+  integration blocks still span their existing masonry block width, with the compact tile inset in
+  the section grid; existing card move/transfer/remove and export/import behavior stays intact.
+
 ## Assumptions and resolved questions
 
 - **Resolved:** Approved review mocks define the exact visible UI copy and the 4 extra section icon
@@ -100,3 +130,10 @@ Independent verification: Jest picker domain tests, Playwright Home add-tile flo
   own icon token and picker.
 - **Resolved:** Legacy `DashboardGroup` WS/API compatibility remains for old clients and export/
   import; it continues to adapt Home placements but does not mutate canonical Device groups.
+- **Resolved (2026-12-31):** Option 3 — split integration readings as compact device tiles — from
+  the theme-aware mocks under `designs/home-redesign/integrations/`. Card descriptions were
+  explicitly rejected: cards remain small, show only available labels/values, and full detail is
+  reached by clicking the card.
+- **Resolved:** New reading references use distinct capability-owned kinds (for example
+  `weather_rain`, `air_quality_pm25`); bin services continue to use `waste_service` with
+  `service_id`. No new persisted reference field is introduced.

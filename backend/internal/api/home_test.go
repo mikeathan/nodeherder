@@ -29,7 +29,21 @@ type homeIntegrationFixture struct {
 
 func (f *homeIntegrationFixture) Instances() ([]integrations.InstanceDTO, error) {
 	f.reads++
-	return []integrations.InstanceDTO{{ID: "bins", Sources: []model.SourceReference{{Kind: "waste_summary", ResourceID: "calendar"}, {Kind: "waste_service", ResourceID: "calendar", ServiceID: "black"}}}}, nil
+	return []integrations.InstanceDTO{
+		{ID: "bins", Sources: []model.SourceReference{{Kind: "waste_summary", ResourceID: "calendar"}, {Kind: "waste_service", ResourceID: "calendar", ServiceID: "black"}}},
+		{ID: "weather", Sources: []model.SourceReference{
+			{Kind: "weather", ResourceID: "forecast"},
+			{Kind: "weather_high_low", ResourceID: "forecast"},
+			{Kind: "weather_rain", ResourceID: "forecast"},
+			{Kind: "weather_uv", ResourceID: "forecast"},
+		}},
+		{ID: "air", Sources: []model.SourceReference{
+			{Kind: "air_quality", ResourceID: "air-resource"},
+			{Kind: "air_quality_pm25", ResourceID: "air-resource"},
+			{Kind: "air_quality_pm10", ResourceID: "air-resource"},
+			{Kind: "air_quality_pollen", ResourceID: "air-resource"},
+		}},
+	}, nil
 }
 
 func homeAPIFixture(t *testing.T) (*Router, *settings.AppConfigCache, string, *homeIntegrationFixture) {
@@ -187,6 +201,37 @@ func TestHomeAPISectionsOwnNameAndIconIndependentlyOfGroups(t *testing.T) {
 	afterGroupSave, err := cache.LoadHomeLayout()
 	if err != nil || afterGroupSave.Blocks[0].Name != "Services" || afterGroupSave.Blocks[0].Icon != "services" {
 		t.Fatalf("group save changed Home section: %+v, %v", afterGroupSave, err)
+	}
+}
+
+func TestHomeAPIAdmitsSplitIntegrationReadings(t *testing.T) {
+	router, cache, token, _ := homeAPIFixture(t)
+	current, err := cache.LoadHomeLayout()
+	if err != nil {
+		t.Fatal(err)
+	}
+	proposal := current.Clone()
+	proposal.Blocks = []settings.HomeBlock{{
+		ID:   "garden",
+		Kind: "group",
+		Name: "Garden",
+		Cards: []settings.HomeCard{
+			{ID: "high-low", Kind: "weather_high_low", InstanceID: "weather", ResourceID: "forecast", Panel: true},
+			{ID: "rain", Kind: "weather_rain", InstanceID: "weather", ResourceID: "forecast", Panel: true},
+			{ID: "uv", Kind: "weather_uv", InstanceID: "weather", ResourceID: "forecast", Panel: true},
+			{ID: "pm25", Kind: "air_quality_pm25", InstanceID: "air", ResourceID: "air-resource", Panel: true},
+			{ID: "pm10", Kind: "air_quality_pm10", InstanceID: "air", ResourceID: "air-resource", Panel: true},
+			{ID: "pollen", Kind: "air_quality_pollen", InstanceID: "air", ResourceID: "air-resource", Panel: true},
+		},
+	}}
+	body, _ := json.Marshal(proposal)
+	saved := integrationRequest(router, "PUT", "/api/home/layout", token, false, string(body), map[string]string{"If-Match": current.ETag})
+	if saved.Code != 200 {
+		t.Fatalf("split integration reading rejected: %d %s", saved.Code, saved.Body.String())
+	}
+	accepted, err := cache.LoadHomeLayout()
+	if err != nil || len(accepted.Blocks) != 1 || len(accepted.Blocks[0].Cards) != 6 {
+		t.Fatalf("split integration readings not persisted: %+v, %v", accepted, err)
 	}
 }
 

@@ -141,3 +141,68 @@ test('the compact card omits metrics the provider did not return', () => {
   resource.daily[0].uv_max = null;
   expect(weatherPresenter.sources(instance(), resource)[0].rows).toEqual([]);
 });
+
+test('individual Home readings expose compact tiles without descriptions', () => {
+  const resource = forecast();
+  resource.daily[0].uv_max = 4;
+  const sources = weatherPresenter.sources(instance(), resource);
+  expect(sources.map((source) => source.reference.kind)).toEqual([
+    'weather',
+    'weather_high_low',
+    'weather_rain',
+    'weather_uv',
+  ]);
+  expect(sources[0].tile).toMatchObject({ label: 'Weather', value: '14°', note: 'Partly cloudy', accent: 'info' });
+  expect(sources[0].tile).not.toHaveProperty('foot');
+  expect(sources[1].tile).toMatchObject({ label: 'High / Low', value: '16°', unit: '/ 9°', accent: 'temp' });
+  expect(sources[2].tile).toMatchObject({ label: 'Rain chance', value: '20%', accent: 'humidity' });
+  expect(sources[3].tile).toMatchObject({ label: 'UV max', value: '4', accent: 'light' });
+  for (const [index, source] of sources.entries()) {
+    expect(source.tile?.label).toBe(source.title);
+    expect(source.reference).toMatchObject({ instance_id: 'instance', resource_id: 'resource' });
+    if (index > 0) expect(source.rows).toEqual([]);
+  }
+});
+
+test('split weather tiles keep missing and stale values explicit', () => {
+  const stale = forecast({
+    freshness: 'stale',
+    current: null,
+    hourly: [],
+    daily: [day('2026-10-28')],
+  });
+  stale.daily[0].high = null;
+  stale.daily[0].low = null;
+  const staleSources = weatherPresenter.sources(instance(), stale);
+  expect(staleSources[0].tile).toMatchObject({ label: 'Weather', value: 'Partly cloudy', accent: 'info' });
+  expect(staleSources[1].tile).toMatchObject({ label: 'High / Low', value: '—' });
+  expect(staleSources[2].tile).toMatchObject({ label: 'Rain chance', value: '—' });
+  expect(staleSources[3].tile).toMatchObject({ label: 'UV max', value: '—' });
+  expect(staleSources.every((source) => source.warning)).toBe(true);
+
+  const empty = forecast({ current: null, hourly: [], daily: [] });
+  const emptySources = weatherPresenter.sources(instance(), empty);
+  expect(emptySources[0].tile).toMatchObject({
+    label: 'Weather',
+    value: '—',
+    tag: { label: 'No forecast', tone: 'warn' },
+    tone: 'warn',
+  });
+  expect(emptySources[0].warning).toBe(true);
+});
+
+test('one-sided high/low data names the available bound instead of looking like a pair', () => {
+  const highOnly = forecast();
+  highOnly.daily[0].low = null;
+  const highTile = weatherPresenter.sources(instance(), highOnly)[1].tile;
+  expect(highTile).toMatchObject({ label: 'High / Low', value: '16°', note: 'High' });
+  expect(highTile).not.toHaveProperty('unit');
+  expect(weatherPresenter.sources(instance(), highOnly)[1].value).toBe('H 16°');
+
+  const lowOnly = forecast();
+  lowOnly.daily[0].high = null;
+  const lowTile = weatherPresenter.sources(instance(), lowOnly)[1].tile;
+  expect(lowTile).toMatchObject({ label: 'High / Low', value: '9°', note: 'Low' });
+  expect(lowTile).not.toHaveProperty('unit');
+  expect(weatherPresenter.sources(instance(), lowOnly)[1].value).toBe('L 9°');
+});

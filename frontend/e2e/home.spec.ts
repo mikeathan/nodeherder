@@ -14,6 +14,7 @@ import { ui } from './support/ui';
 import { MOCK } from './support/mock';
 import type { Page } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
+import { resolve } from 'node:path';
 import type { ConnectionInstance } from '../src/types/integrations';
 
 /** Seed only the isolated Go fixture; production persistence and source admission remain real. */
@@ -55,7 +56,7 @@ async function selectHomeSource(page: Page, label: string) {
   await page.getByRole('option', { name: label, exact: true }).click();
 }
 
-/** Supply three local services to exercise summary readability without provider traffic. */
+/** Supply three local services to exercise Panel's detailed summary rows without provider traffic. */
 async function showThreeServiceSchedule(page: Page) {
   await page.route(`${HUB_API}/integrations/instances`, async (route) => {
     const response = await route.fetch({ url: route.request().url().replace(HUB_API, AUTOMATION_HUB_API) });
@@ -160,14 +161,17 @@ async function checkHomeGeometry(page: Page, panel = false) {
         .toEqual({ overflow: [], clipped: [] });
       if (panel) {
         const summary = page.locator('.nh-integration-tile.is-summary');
+        await expect(summary).toBeVisible();
         const bounds = await summary.evaluate((element) => ({
           width: element.getBoundingClientRect().width,
           available: element.parentElement!.clientWidth,
           rem: parseFloat(getComputedStyle(document.documentElement).fontSize),
+          rowCount: element.querySelectorAll('.nh-integration-rows li').length,
           rowFont: parseFloat(getComputedStyle(element.querySelector('.nh-integration-rows')!).fontSize),
         }));
         expect(bounds.width).toBeLessThanOrEqual(24 * bounds.rem + 1);
         expect(bounds.width).toBeGreaterThanOrEqual(Math.min(bounds.available, 24 * bounds.rem) - 1);
+        expect(bounds.rowCount).toBe(3);
         expect(bounds.rowFont).toBeGreaterThanOrEqual(bounds.rem);
       }
       if (!panel)
@@ -358,7 +362,7 @@ test('read-only sections share the edit block grid and neutral card surfaces', a
         bottomGap: content.getBoundingClientRect().bottom - card.getBoundingClientRect().bottom,
       };
     }, { blockId, cardSelector });
-  const binsFit = await cardFits('bins-block', '.nh-integration-tile');
+  const binsFit = await cardFits('bins-block', '.qi-card');
   expect(binsFit.widthDelta).toBeLessThan(1);
   expect(binsFit.bottomGap).toBeLessThan(40);
   const standaloneFit = await cardFits('standalone-light', '.q-card');
@@ -461,10 +465,11 @@ test('individual integration cards move naturally between areas and Home with sh
   await ui.home.area(page, 'Living room').getByRole('button', { name: 'Add tiles' }).click();
   await selectHomeSource(page, 'Integrations');
   await expect(page.getByRole('radio')).toHaveCount(0);
-  await expect(page.getByRole('checkbox', { name: /^Blue bin/ })).toHaveCount(0);
-  await page.getByRole('checkbox', { name: /complete schedule/ }).check();
+  await expect(page.getByRole('checkbox', { name: /^Blue bin/ })).toHaveCount(1);
+  await expect(page.getByRole('checkbox', { name: /complete schedule/ })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /^Blue bin/ }).check();
   await page.getByRole('button', { name: 'Add 1 tile', exact: true }).click();
-  const tile = page.locator('.nh-integration-tile').filter({ hasText: 'Blue bin' });
+  const tile = page.locator('.qi-card[data-source-kind="waste_service"]').filter({ hasText: 'Blue bin' });
   await expect(tile).toHaveCount(1);
   const id = await tile.getAttribute('data-home-card');
   const placement = page.locator(`[data-card-id="${id}"]`);
@@ -481,7 +486,7 @@ test('individual integration cards move naturally between areas and Home with sh
   await expect(page.locator('.nh-home-block:not(.is-area)').locator(`[data-card-id="${id}"]`)).toBeVisible();
   await page.getByRole('button', { name: 'Add cards to Home' }).click();
   await selectHomeSource(page, 'Integrations');
-  await page.getByRole('checkbox', { name: /complete schedule/ }).check();
+  await page.getByRole('checkbox', { name: /^Blue bin/ }).check();
   await page.getByRole('button', { name: 'Add 1 tile', exact: true }).click();
   await expect(page.locator('.nh-home-block:not(.is-area)')).toHaveCount(2);
   const downloading = page.waitForEvent('download');
@@ -506,7 +511,29 @@ test('individual integration cards move naturally between areas and Home with sh
   await expect(page.locator(`[data-card-id="${id}"]`)).toBeVisible();
   await checkHomeGeometry(page);
   await page.screenshot({ path: info.outputPath('home-mixed.png'), fullPage: true });
+  // Legacy summary placement (accepted earlier, but no longer offered by the picker) still opens
+  // Panel's detailed integration card with all three rows.
   await showThreeServiceSchedule(page);
+  const panelLayout = (await (await page.request.get(`${AUTOMATION_HUB_API}/home/layout`)).json()).data;
+  const binInstance = ((await (await page.request.get(`${AUTOMATION_HUB_API}/integrations/instances`)).json()).data as ConnectionInstance[]).find(
+    (instance) => instance.resources[0]?.contract_version === 'waste_schedule/v1'
+  )!;
+  const standaloneBlocks = panelLayout.blocks.filter((block: { kind: string }) => block.kind === 'card');
+  const panelBlock = standaloneBlocks[standaloneBlocks.length - 1];
+  panelBlock.cards = [{
+    id: panelBlock.cards[0].id,
+    kind: 'waste_summary',
+    panel: true,
+    instance_id: binInstance.id,
+    resource_id: binInstance.resources[0].resource_id,
+  }];
+  const panelSaved = await page.request.put(`${AUTOMATION_HUB_API}/home/layout`, {
+    headers: { Origin: APP_ORIGIN, 'X-NodeHerder-Request': '1', 'If-Match': panelLayout.etag },
+    data: panelLayout,
+  });
+  expect(panelSaved.status()).toBe(200);
+  await page.reload();
+  await expect(page.locator('.qi-card[data-source-kind="waste_summary"]')).toBeVisible();
   await page.getByRole('main').getByRole('link', { name: 'Panel mode', exact: true }).click();
   await expect(ui.panel.roomTabs(page)).toHaveCount(2);
   await expect(ui.panel.roomTabs(page)).toHaveText(['Living room', 'Bin collections']);
@@ -554,12 +581,176 @@ test('integration picker allows selecting multiple integration cards with checkb
   await page.getByRole('button', { name: 'Add tiles', exact: true }).first().click();
   await selectHomeSource(page, 'Integrations');
   const checks = page.getByRole('checkbox');
-  await expect(checks).toHaveCount(2);
-  await checks.nth(0).check();
-  await checks.nth(1).check();
-  await expect(page.getByRole('button', { name: 'Add 2 tiles', exact: true })).toBeEnabled();
-  await page.getByRole('button', { name: 'Add 2 tiles', exact: true }).click();
-  await expect(page.locator('.nh-integration-tile')).toHaveCount(2);
+  await expect(checks).toHaveCount(5);
+  await expect(page.getByRole('checkbox', { name: /^Blue bin/ })).toHaveCount(1);
+  await expect(page.getByRole('checkbox', { name: /^Rain chance/ })).toHaveCount(1);
+  await page.getByRole('checkbox', { name: /^Blue bin/ }).check();
+  await page.getByRole('checkbox', { name: /^Weather/ }).check();
+  await page.getByRole('checkbox', { name: /^Rain chance/ }).check();
+  await expect(page.getByRole('button', { name: 'Add 3 tiles', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Add 3 tiles', exact: true }).click();
+  const tiles = page.locator('.qi-card');
+  await expect(tiles).toHaveCount(3);
+  await expect(page.locator('.qi-card[data-source-kind="weather"] .qi-value')).toHaveText(/14°/);
+  await expect(page.locator('.qi-card[data-source-kind="weather_rain"] .qi-value')).toHaveText(/\d+%/);
+  await expect(page.locator('.qi-card[data-source-kind="waste_service"] .qi-value')).toHaveText(/\S/);
+  await expect(page.locator('.qi-card .qi-foot')).toHaveCount(0);
+});
+
+test('split integration readings are compact linked tiles in sections and Focus', { tag: '@responsive' }, async ({ page }, info) => {
+  await mixedHomeFixture(page);
+  await page.goto('/integrations');
+  await ui.integrations.setup(page, 'Weather', 'Open-Meteo');
+  await page.getByRole('textbox', { name: 'Town or postcode' }).fill('Bristol');
+  await page.getByRole('button', { name: 'Find location' }).click();
+  await page.getByRole('combobox', { name: 'Choose your location' }).selectOption({ label: 'Bristol' });
+  await page.getByRole('button', { name: 'Save integration', exact: true }).click();
+  await page.goto(ui.home.path);
+  await ui.home.editLayout(page);
+  await page.getByRole('button', { name: 'Add tiles', exact: true }).first().click();
+  await selectHomeSource(page, 'Integrations');
+  await page.getByRole('checkbox', { name: /^Blue bin/ }).check();
+  await page.getByRole('checkbox', { name: /^Weather/ }).check();
+  await page.getByRole('checkbox', { name: /^High \/ Low/ }).check();
+  await page.getByRole('checkbox', { name: /^Rain chance/ }).check();
+  await page.getByRole('checkbox', { name: /^UV max/ }).check();
+  await page.getByRole('button', { name: 'Add 5 tiles', exact: true }).click();
+  await ui.home.done(page);
+
+  const living = ui.home.area(page, 'Living room');
+  const tiles = living.locator('.qi-card');
+  await expect(tiles).toHaveCount(5);
+  await expect(living.locator('.qi-card[data-source-kind="weather"]')).toContainText('Weather');
+  await expect(living.locator('.qi-card[data-source-kind="weather"]')).toContainText('14°');
+  await expect(living.locator('.qi-card[data-source-kind="weather_high_low"]')).toContainText('High / Low');
+  await expect(living.locator('.qi-card[data-source-kind="weather_rain"]')).toContainText('Rain chance');
+  await expect(living.locator('.qi-card[data-source-kind="weather_uv"]')).toContainText('UV max');
+  await expect(living.locator('.qi-card[data-source-kind="waste_service"]')).toContainText('Blue bin');
+  await page.screenshot({ path: info.outputPath('home-integration-tiles.png'), fullPage: true });
+  // Compact tiles: four data tiles share the row; only alert tiles may carry a one-line footer.
+  const geometry = await living.locator('.qi-card').evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      height: Math.round(node.getBoundingClientRect().height),
+      width: Math.round(node.getBoundingClientRect().width),
+      text: node.textContent ?? '',
+      foot: node.querySelectorAll('.qi-foot').length,
+    }))
+  );
+  expect(new Set(geometry.map((tile) => tile.height)).size).toBe(1);
+  expect(geometry.every((tile) => tile.height >= 86 && tile.height <= 92)).toBe(true);
+  expect(new Set(geometry.map((tile) => tile.width)).size).toBe(1);
+  expect(geometry.every((tile) => tile.foot === 0)).toBe(true);
+  expect(geometry.every((tile) => !tile.text.includes('Bristol') && !tile.text.includes('Forecast'))).toBe(true);
+  await living.locator('.qi-card[data-source-kind="weather"] .qi-link').click();
+  await expect(page).toHaveURL(/\/integrations\/[^/?#]+.*#results/);
+  await expect(page.getByRole('heading', { name: 'Weather', exact: true })).toBeVisible();
+
+  await page.goto(ui.home.path);
+  await page.getByRole('button', { name: 'Focus Living room', exact: true }).click();
+  const focusTiles = page.locator('.q-focus .qi-card');
+  await expect(focusTiles).toHaveCount(5);
+  const focusWidths = await focusTiles.evaluateAll((nodes) => nodes.map((node) => Math.round(node.getBoundingClientRect().width)));
+  expect(new Set(focusWidths).size).toBe(1);
+  const gridWidth = await page.locator('.q-focus .q-grid').evaluate((element) => element.getBoundingClientRect().width);
+  expect(focusWidths[0]).toBeLessThan(Math.round(gridWidth / 2));
+
+  await page.goto(ui.home.path);
+  await ui.home.editLayout(page);
+  await living.locator('.qi-card[data-source-kind="weather"]').click();
+  await expect(page).toHaveURL(/\/groupdashboard$/);
+  await expect(living.locator('.qi-card')).toHaveCount(5);
+  await page.getByRole('button', { name: 'Remove UV max from Home', exact: true }).click();
+  await expect(living.locator('.qi-card[data-source-kind="weather_uv"]')).toHaveCount(0);
+  await expect(living.locator('.qi-card')).toHaveCount(4);
+  await ui.home.done(page);
+  await page.reload();
+  await expect(ui.home.area(page, 'Living room').locator('.qi-card')).toHaveCount(4);
+});
+
+test('legacy and status integration references render compact tiles with alert footer', { tag: '@responsive' }, async ({ page }) => {
+  const fixture = async (name: string) =>
+    JSON.parse(await readFile(resolve(process.cwd(), `src/__tests__/fixtures/integrations/${name}.json`), 'utf8'));
+  const instances: ConnectionInstance[] = await Promise.all(
+    [
+      ['weather-legacy', 'Weather legacy', 'weather/open_meteo', 'weather'],
+      ['air-legacy', 'Air legacy', 'air_quality/open_meteo', 'airquality'],
+      ['alerts-legacy', 'Alerts legacy', 'alerts/met_office', 'alerts'],
+      ['fuel-legacy', 'Fuel legacy', 'fuel_prices/fuel_finder', 'fuel'],
+    ].map(async ([id, name, provider, fixtureName]) => ({
+      id,
+      name,
+      provider_key: provider,
+      revision: 1,
+      etag: '"synthetic-1"',
+      enabled: true,
+      status: 'ready',
+      postcode: '',
+      credential_slots: [],
+      runs: [],
+      credential_configured: false,
+      resources: [{ ...(await fixture(fixtureName)), instance_id: id }],
+      schedule: null,
+      last_error: null,
+      updated_at: '2026-10-29T14:05:00Z',
+    }))
+  );
+  const layout = {
+    version: 1,
+    revision: 1,
+    etag: '"synthetic-home"',
+    blocks: [
+      {
+        id: 'services',
+        kind: 'group',
+        name: 'Services',
+        cards: [
+          { id: 'weather', kind: 'weather', panel: true, instance_id: 'weather-legacy', resource_id: 'weather-resource' },
+          { id: 'air', kind: 'air_quality', panel: true, instance_id: 'air-legacy', resource_id: 'air-quality-resource' },
+          { id: 'pm25', kind: 'air_quality_pm25', panel: true, instance_id: 'air-legacy', resource_id: 'air-quality-resource' },
+          { id: 'alerts', kind: 'weather_alerts', panel: true, instance_id: 'alerts-legacy', resource_id: 'alerts-resource' },
+          { id: 'fuel', kind: 'fuel_prices', panel: true, instance_id: 'fuel-legacy', resource_id: 'fuel-resource' },
+        ],
+      },
+    ],
+  };
+  await signIn(page, ui.home.path);
+  await page.route('**/api/home/layout', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: layout, error: null }) });
+  });
+  await page.route('**/api/integrations/instances', async (route) => {
+    if (route.request().method() !== 'GET') return route.continue();
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: instances, error: null }) });
+  });
+  await page.reload();
+
+  const services = ui.home.area(page, 'Services');
+  const tiles = services.locator('.qi-card');
+  await expect(tiles).toHaveCount(5);
+  await expect(services.locator('.qi-card[data-source-kind="weather"]')).toContainText('14°');
+  await expect(services.locator('.qi-card[data-source-kind="weather"]')).toContainText('Partly cloudy');
+  await expect(services.locator('.qi-card[data-source-kind="air_quality"]')).toContainText('25');
+  await expect(services.locator('.qi-card[data-source-kind="air_quality"] .qi-tag')).toHaveText('Fair');
+  await expect(services.locator('.qi-card[data-source-kind="air_quality_pm25"]')).toContainText('12 µg/m³');
+  await expect(services.locator('.qi-card[data-source-kind="weather_alerts"]')).toContainText('1 active');
+  await expect(services.locator('.qi-card[data-source-kind="weather_alerts"] .qi-tag')).toHaveText('Severe · Amber');
+  await expect(services.locator('.qi-card[data-source-kind="weather_alerts"] .qi-foot')).toContainText('Wind · until');
+  await expect(services.locator('.qi-card[data-source-kind="fuel_prices"]')).toContainText('143p/l');
+  await expect(services.locator('.qi-card[data-source-kind="fuel_prices"]')).toContainText('E10');
+  // Only the alert tile uses the footer path; all tiles remain one compact row height.
+  await expect(services.locator('.qi-card.has-foot')).toHaveCount(1);
+  const geometry = await tiles.evaluateAll((nodes) =>
+    nodes.map((node) => ({
+      height: Math.round(node.getBoundingClientRect().height),
+      text: node.textContent ?? '',
+    }))
+  );
+  expect(new Set(geometry.map((tile) => tile.height)).size).toBe(1);
+  expect(geometry.every((tile) => !tile.text.includes('Strong winds') && !tile.text.includes('A deep area'))).toBe(true);
+  await expect(services.locator('.qi-card[data-source-kind="weather"] .qi-link')).toHaveAttribute(
+    'aria-label',
+    /Weather · 14° · Partly cloudy/
+  );
 });
 
 test('a failed area reorder restores accepted order and exposes recovery without automatic retry', async ({ page }) => {

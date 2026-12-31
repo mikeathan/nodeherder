@@ -58,6 +58,16 @@ func TestShippedProviderNormalization(t *testing.T) {
 				if f.Hourly[0].UV == nil || *f.Hourly[0].UV != 3 || day.UVMax == nil || *day.UVMax != 4 || day.Sunrise == nil || *day.Sunrise != "07:12" || day.Sunset == nil || *day.Sunset != "17:48" {
 					t.Fatalf("missing daily signals: %+v", day)
 				}
+				sources, e := (Adapter{}).Sources(result.Resource)
+				if e != nil || len(sources) != 4 {
+					t.Fatalf("unexpected weather sources: %+v, %v", sources, e)
+				}
+				wantKinds := []string{"weather", "weather_high_low", "weather_rain", "weather_uv"}
+				for index, want := range wantKinds {
+					if sources[index].Kind != want || sources[index].ResourceID != "resource" || sources[index].ServiceID != "" {
+						t.Fatalf("unexpected weather source %d: %+v", index, sources[index])
+					}
+				}
 				for _, mutation := range []struct{ old, replacement string }{
 					{`"sunrise":[1793171520]`, `"sunrise":["7:12"]`},
 					{`"uv_index_max":[4]`, `"uv_index_max":[21]`},
