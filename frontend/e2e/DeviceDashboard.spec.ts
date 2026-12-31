@@ -74,7 +74,7 @@ test('mixed online and offline cards pack at natural heights with compact footer
       expect(geometry.every((card) => card.overflow <= 1)).toBe(true);
       const air = geometry.find((card) => card.title === 'Test Air Sensor')!;
       const alarm = geometry.find((card) => card.title === 'Test Alarm 1')!;
-      expect(air.footerHeight).toBeLessThan(56);
+      expect(air.footerHeight).toBeLessThan(40);
       expect(air.height - alarm.height).toBeGreaterThan(100);
       expect(geometry.every((card) => card.fragments === 1)).toBe(true);
       const gap = await page.locator('.nh-dcards').evaluate((grid) => parseFloat(getComputedStyle(grid).columnGap));
@@ -101,6 +101,42 @@ test('mixed online and offline cards pack at natural heights with compact footer
         await page.screenshot({ path: info.outputPath(`cards-${mode}-${width}.png`), fullPage: true });
       }
     }
+  }
+});
+
+test('dense device cards keep every reading and control while tightening chrome', { tag: '@responsive' }, async ({ page }) => {
+  await cardFixture(page);
+  await signIn(page, '/devicedashboard');
+  const cards = page.locator('.nh-dcard');
+  await expect(cards).toHaveCount(MOCK.deviceCount);
+  const air = cards.filter({ has: page.locator('.nh-dcard-t b', { hasText: 'Test Air Sensor' }) });
+  const light = page.locator(`.nh-dcard[data-device="${MOCK.livingRoomLight.id}"]`);
+
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect(air.locator('.nh-row.is-card')).toHaveCount(6);
+    await expect(air.locator('.nh-row.is-card.is-card-control')).toHaveCount(0);
+    const readOnlyHeights = await air
+      .locator('.nh-row.is-card:not(.is-card-control)')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+    expect(readOnlyHeights.every((height) => height <= 40)).toBe(true);
+
+    const footer = air.locator('.nh-dcard-foot');
+    expect(await footer.evaluate((element) => element.getBoundingClientRect().height)).toBeLessThan(38);
+    await expect(footer.locator('.nh-chipline')).toBeVisible();
+    await expect(footer.locator('.nh-chip')).toHaveCount(0);
+    for (const text of ['Zigbee', 'Mains']) await expect(footer).toContainText(text);
+    expect(await footer.locator('.nh-chipline-item').count()).toBeGreaterThanOrEqual(2);
+
+    // All three light controls remain full, comfortable control rows.
+    await expect(light.locator('.nh-row.is-card.is-card-control')).toHaveCount(3);
+    const controlHeights = await light
+      .locator('.nh-row.is-card.is-card-control')
+      .evaluateAll((nodes) => nodes.map((node) => node.getBoundingClientRect().height));
+    expect(controlHeights.every((height) => height >= 44)).toBe(true);
+    const ranges = light.locator('.nh-row.is-card.is-card-control input[type="range"]');
+    for (const range of await ranges.all()) expect((await range.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   }
 });
 

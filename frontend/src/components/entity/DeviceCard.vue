@@ -59,7 +59,7 @@
     </div>
     <p v-else class="nh-dcard-none">No live values. Open the device for details.</p>
     <footer class="nh-dcard-foot">
-      <DeviceChips :device="device" :readings="presentation !== 'unknown'" />
+      <DeviceChips :device="device" :readings="presentation !== 'unknown'" inline />
       <FreshnessLabel :device="device" :mode="freshnessMode(presentation)" class="nh-dcard-seen" />
     </footer>
   </article>
@@ -82,8 +82,8 @@
   .nh-dcard-head {
     display: flex;
     align-items: center;
-    gap: 0.7rem;
-    padding: 0.8rem var(--nh-space);
+    gap: 0.55rem;
+    padding: 0.56rem 0.75rem;
     text-decoration: none;
     border-bottom: var(--nh-border-w) solid var(--nh-border);
   }
@@ -97,13 +97,15 @@
   .nh-dcard-ic {
     display: grid;
     place-items: center;
-    width: 2.3rem;
-    height: 2.3rem;
+    width: 2rem;
+    height: 2rem;
     border-radius: var(--nh-radius-m);
     background: var(--nh-accent-soft);
     color: var(--nh-accent);
     flex: none;
   }
+  .nh-dcard-ic :deep(.nh-ic) { width: 1.05rem; height: 1.05rem; }
+  .nh-dcard-head > .nh-ic { width: 15px; height: 15px; }
   /* The name owns a full row; the status chip shares only the description row so it
      never reduces the title to a few truncated characters. */
   .nh-dcard-t {
@@ -117,6 +119,7 @@
   }
   .nh-dcard-t b {
     grid-column: 1 / -1;
+    font-size: 0.9rem;
   }
   .nh-dcard-t b,
   .nh-dcard-t small {
@@ -127,6 +130,7 @@
   }
   .nh-dcard-t small {
     color: var(--nh-text-muted);
+    font-size: 0.68rem;
   }
   .nh-dcard-t :deep(.nh-dcard-status) {
     grid-column: 2;
@@ -183,14 +187,14 @@
     display: flex;
     flex-wrap: wrap;
     align-items: center;
-    gap: 0.35rem;
-    padding: 0.6rem var(--nh-space);
+    gap: 0.25rem 0.5rem;
+    padding: 0.4rem 0.75rem 0.5rem;
     border-top: var(--nh-border-w) solid var(--nh-border);
     margin-top: auto;
   }
   .nh-dcard-seen {
     margin-left: auto;
-    font-size: 0.75rem;
+    font-size: 0.68rem;
     color: var(--nh-text-muted);
   }
 </style>
