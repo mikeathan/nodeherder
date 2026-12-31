@@ -684,6 +684,10 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   expect(tallChartBox!.width).toBeGreaterThan(20);
   expect(tallChartBox!.height).toBeGreaterThan(10);
   expect(tallChartBox!.y + tallChartBox!.height).toBeLessThanOrEqual(tallCardBox!.y + tallCardBox!.height + 1);
+  if (await page.evaluate(() => matchMedia('(pointer: coarse)').matches)) {
+    const tallToggleBox = await tall.locator('button.nh-tile-ic').boundingBox();
+    expect(tallChartBox!.y - (tallToggleBox!.y + tallToggleBox!.height)).toBeGreaterThanOrEqual(8);
+  }
 
   const standaloneDevice = page.locator('[data-home-block="standalone-phone-device"] .q-card');
   const standaloneWeather = page.locator('[data-home-block="standalone-phone-weather"] .qi-card');
