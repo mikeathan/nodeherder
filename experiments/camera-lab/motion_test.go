@@ -229,7 +229,7 @@ func TestDetectorErrorClearsAfterSuccess(t *testing.T) {
 	}
 }
 
-func TestStreamIsOpenOnlyWhenNeeded(t *testing.T) {
+func TestStreamStaysOpenAlongsideCameraSignals(t *testing.T) {
 	now := time.Now()
 	detector := newTestMotionDetector(Config{CameraHost: "127.0.0.1", RTSPPort: 1, MotionStreamPath: "/x"})
 	loop := &motionLoop{detector: detector, cfg: detector.cfg, sampler: newMotionSampler(detector, detector.cfg)}

@@ -59,9 +59,13 @@ func (s *postureSession) update(landmarks []poseLandmark, width, height int, sav
 		s.shown = ""
 		s.autoFrom = now
 	}
-	var autoBaseline *postureBaseline
+	// What is already learned applies at once; learning waits until the new
+	// position or view has settled.
+	autoBaseline := s.auto.baselineFor(s.position.current, s.view.current)
 	if now.Sub(s.autoFrom) >= 700*time.Millisecond {
-		autoBaseline = s.auto.observe(s.position.current, s.view.current, result.reading, now)
+		if learned := s.auto.observe(s.position.current, s.view.current, result.reading, now); learned != nil {
+			autoBaseline = learned
+		}
 	}
 	result.baseline = baselineFor(saved, s.position.current, s.view.current)
 	if result.baseline == nil {
@@ -110,7 +114,7 @@ func (s *postureSession) describe(result postureUpdate) string {
 func (s *postureSession) lost(now, lastPoseAt time.Time) insightFeature {
 	s.evaluator.Reset()
 	if now.Sub(lastPoseAt) > positionMemory {
-		s.position, s.view = positionTracker{}, viewTracker{}
+		s.position, s.view = positionTracker{refs: s.position.refs}, viewTracker{}
 	}
 	feature, _ := s.hold.apply(poseLostFeature(now, "Pose lost — keep your upper body visible in frame."), now, positionConfirm)
 	return feature

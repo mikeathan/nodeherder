@@ -146,14 +146,15 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
   back, facing left or right) from normal use, so no measuring is required; **Save sitting**
   and **Save standing** remain as an optional manual override. Slouching shows after a
   sustained deviation, so reaching for something does not count. Pose runs on a padded crop
-  around the detected person, which makes far/small subjects substantially more accurate.
-  The pose sidecar finds the person, crops a padded square around them, runs pose
+  around the detected person, which helps with far/small subjects that move.
+  The pose sidecar finds the person, crops a padded box around them, runs pose
   on that crop and maps the landmarks back; posture and gestures use the automatic
   person crop/tracking.
   - **Presence**: person detection once a second while something moves (every
     4–5 s in a still scene) with 2-sample confirmation, 30 s absence hysteresis and
-    configured-zone label (`Present` / `Absent` / `Checking…`). A camera person
-    signal also counts as evidence even when pets/zones need the local detector.
+    configured-zone label (`Present` / `Absent` / `Checking…`). In **Use** mode a camera
+    person signal you trust also counts as evidence, even when pets/zones need the local
+    detector.
     A **Pets** card does the same for cats and dogs when the detector looks for them; it
     reuses the same inference.
   - **Posture & ergonomics**: MediaPipe upper-body measurements over a short rolling
@@ -166,7 +167,13 @@ Pillow and the checksum-verified `yolox_nano.onnx` model). Later starts are fast
     detected person for better accuracy at a distance. **Save sitting** and **Save
     standing** remain as an optional manual override (5 s countdown, 3 s recording of
     medians); moving or turning while recording is refused. Without a manual or learned
-    reference only the position is shown.
+    reference only the position is shown. Learning needs a few seconds of a held, roughly
+    upright posture and follows only small drift; a clearly more upright posture held for
+    30 s replaces it. It cannot recognise every slouch, so a slouched first impression
+    stays until you sit up, press **Reset** or save a posture. Replacing only works towards
+    upright, so looking up or leaning back for 30 s can make your normal posture read as
+    slouching; **Reset** fixes that. Learned references are kept
+    in memory only and start over for another stream or a newly confirmed normal view.
   - **Gesture**: one merged Gesture card combines body-level pose gestures (hand
     raised, both hands up, wave, one arm out, both arms out) with static hand signs
     from the MediaPipe Gesture Recognizer (fist, open palm, pointing up, thumbs
@@ -235,7 +242,7 @@ variables take precedence.
 | `PERSON_THRESHOLD` | `0.45` | Sidecar default when a request names no threshold |
 | `DETECTOR_CLASSES` | `person,cat,dog` | COCO-80 class allowlist requested per detection (editable in Settings) |
 | `EXERCISE_FPS` | `8` | Pose sampling rate during an exercise session (1–10) |
-| `INSIGHT_FPS` | `6` | Pose rate for gestures while the person moves (1–10); posture/rest alone use at most 2 fps |
+| `INSIGHT_FPS` | `6` | Pose rate for gestures while the person moves (1–10); posture/rest alone use at most 4 fps |
 | `EXERCISE_MAX_SECONDS` | `600` | Maximum exercise session duration |
 | `EXERCISE_RETENTION_DAYS` | `365` | How long session summaries are kept, at most 1000; `0` keeps them until that limit |
 | `INSIGHT_PRESENCE_ENABLED` | `false` | Enable presence insight on stack start (also editable in UI) |
@@ -246,6 +253,7 @@ variables take precedence.
 | `POSE_CROP` | `1` | Crop around the detected person before pose inference |
 | `POSE_PERSON_THRESHOLD` | `0.25` | Person confidence for the pose crop |
 | `POSE_CROP_MARGIN` | `0.18` | Padding around the person box for pose |
+| `POSE_ROI_HOLD_SECONDS` | `1.5` | How long the last crop is kept when the person is briefly not found |
 | `GESTURE_MIN_CONFIDENCE` | `0.45` | MediaPipe static hand gesture detection/score threshold |
 | `GESTURE_NUM_HANDS` | `1` | Static hand recognizer max hands (1 keeps CPU low) |
 | `MAX_CONCURRENT_INFERENCE` | `2` | Bounded sidecar inference concurrency |
@@ -430,6 +438,8 @@ on the wire; use a trusted network, TLS proxy, SSH tunnel, or set `TLS_CERT_FILE
 cd experiments/camera-lab
 gofmt -w .
 go test ./...
+# Pose sidecar (needs the built detector image):
+docker run --rm --network none -v "$PWD/vision/person-detector:/src:ro" -w /src --entrypoint python nodeherder-camera-lab-person-detector:local-3 -B -m unittest app_test
 go vet ./...
 go build -o /tmp/camera-lab .   # avoid leaving a binary in the repo
 ```

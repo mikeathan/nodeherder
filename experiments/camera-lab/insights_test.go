@@ -321,28 +321,70 @@ func TestHandGestureMappingAndDebounce(t *testing.T) {
 	}
 }
 
-func TestRaisedHandRegion(t *testing.T) {
+func TestVisibleHandRegion(t *testing.T) {
 	arm := func(elbowY, wristY float64) []poseLandmark {
 		landmarks := postureLandmarks()
 		landmarks[13] = poseLandmark{X: 0.35, Y: elbowY, Visibility: 0.9}
 		landmarks[15] = poseLandmark{X: 0.33, Y: wristY, Visibility: 0.9}
+		landmarks[16].Visibility = 0
 		return landmarks
 	}
-	region, raised := raisedHandRegion(arm(0.45, 0.25), 640, 360)
-	if !raised || region == nil {
+	region, visible := visibleHandRegion(arm(0.45, 0.25), 640, 360)
+	if !visible || region == nil {
 		t.Fatal("expected raised hand")
 	}
 	if region[0] > 0.33 || region[2] < 0.33 || region[1] > 0.22 || region[3] < 0.22 {
 		t.Fatalf("region misses the hand: %v", *region)
 	}
-	if _, raised := raisedHandRegion(arm(0.45, 0.47), 640, 360); raised {
-		t.Fatal("typing at a desk must not run the hand model")
+	hipY := postureLandmarks()[23].Y
+	if _, visible := visibleHandRegion(arm(hipY+0.2, hipY+0.1), 640, 360); !visible {
+		t.Fatal("a forearm folded up below the hips counts")
 	}
-	if _, raised := raisedHandRegion(arm(0.45, 0.9), 640, 360); raised {
-		t.Fatal("hand below hips should be ignored")
+	if _, visible := visibleHandRegion(arm(0.45, 0.95), 640, 360); visible {
+		t.Fatal("a hanging hand must be ignored")
 	}
-	if _, raised := raisedHandRegion(nil, 640, 360); raised {
+	if _, visible := visibleHandRegion(nil, 640, 360); visible {
 		t.Fatal("no pose means no hand")
+	}
+}
+
+func TestHandGestureSurvivesOneMissAtLowRate(t *testing.T) {
+	evaluator, now := &handGestureEvaluator{}, time.Now()
+	names := []string{"Thumb_Up", "Thumb_Up", "Thumb_Up", "None", "None"}
+	want := []string{"none", "hand_thumb_up", "hand_thumb_up", "hand_thumb_up", "none"}
+	for i, name := range names {
+		at := now.Add(time.Duration(i) * 500 * time.Millisecond)
+		if got := evaluator.Update(handGestureObservation{Name: name, Score: 0.9}, at); got.State != want[i] {
+			t.Fatalf("sample %d: got %s, want %s", i, got.State, want[i])
+		}
+	}
+}
+
+func TestCameraSeesPersonOnlyWhenTrusted(t *testing.T) {
+	now := time.Now()
+	tests := []struct {
+		name  string
+		mode  string
+		setup func(*cameraSignals)
+		want  bool
+	}{
+		{"compare only", modeShadow, func(s *cameraSignals) { s.settings.Trusted = []signalKind{signalPerson} }, false},
+		{"untrusted", modeONVIF, func(*cameraSignals) {}, false},
+		{"set to local", modeONVIF, func(s *cameraSignals) {
+			s.settings.Trusted, s.settings.Local = []signalKind{signalPerson}, []signalKind{signalPerson}
+		}, false},
+		{"trusted", modeONVIF, func(s *cameraSignals) { s.settings.Trusted = []signalKind{signalPerson} }, true},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			signals := connectedSignals(test.mode, now)
+			signals.classes = func() []string { return []string{"person", "cat"} }
+			test.setup(signals)
+			report(signals, now, signalPerson)
+			if got := cameraSeesPerson(signals, now); got != test.want {
+				t.Fatalf("got %v, want %v", got, test.want)
+			}
+		})
 	}
 }
 

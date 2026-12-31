@@ -33,6 +33,28 @@ func TestPosePaceInterval(t *testing.T) {
 	}
 }
 
+func TestPosePaceWakeInterval(t *testing.T) {
+	gestures := poseDemand{ActiveFPS: 5, QuietFPS: 2}
+	exercise := poseDemand{ActiveFPS: 10, QuietFPS: 2, Always: true}
+	tests := []struct {
+		name   string
+		pace   posePace
+		demand poseDemand
+		want   time.Duration
+	}{
+		{"still person", posePace{}, gestures, 200 * time.Millisecond},
+		{"empty scene keeps its limit", posePace{misses: 2}, gestures, poseEmptyInterval},
+		{"exercise waits for person", posePace{misses: 2}, exercise, 500 * time.Millisecond},
+	}
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			if got := test.pace.wakeInterval(test.demand); got != test.want {
+				t.Fatalf("got %s want %s", got, test.want)
+			}
+		})
+	}
+}
+
 func TestPosePaceAccumulatesSlowMovement(t *testing.T) {
 	pace := &posePace{}
 	start := time.Now()

@@ -506,7 +506,7 @@ func (m *insightManager) runPresence(ctx context.Context, cfg Config) {
 				m.setPresence(noFrames, noFrames)
 				continue
 			}
-			cameraPerson := m.signals.Active(signalPerson, now)
+			cameraPerson := cameraSeesPerson(m.signals, now)
 			if cameraPerson {
 				// Only seeing someone counts: silence may be a person sitting still.
 				evaluator.SeenByCamera(now)
@@ -728,61 +728,10 @@ func (m *insightManager) setHandGesture(feature insightFeature) {
 	m.mu.Unlock()
 }
 
-// raisedHandRegion returns a normalized square around the higher raised hand. A
-// hand at rest or on a keyboard is level with or below its elbow, so it does not
-// count. Cropping matters: across a room a hand is only a few pixels of the full
-// frame, too small for the palm detector.
-func raisedHandRegion(landmarks []poseLandmark, width, height int) (*[4]float64, bool) {
-	if len(landmarks) < 33 {
-		return nil, false
-	}
-	hipY := (landmarks[23].Y + landmarks[24].Y) / 2
-	torso := math.Abs(hipY - (landmarks[11].Y+landmarks[12].Y)/2)
-	best := -1
-	for side := 0; side < 2; side++ {
-		elbow, wrist := landmarks[13+side], landmarks[15+side]
-		if wrist.Visibility < 0.5 || wrist.Y >= hipY {
-			continue
-		}
-		if elbow.Visibility >= 0.5 && wrist.Y > elbow.Y-0.1*torso {
-			continue
-		}
-		if best < 0 || wrist.Y < landmarks[15+best].Y {
-			best = side
-		}
-	}
-	if best < 0 {
-		return nil, false
-	}
-	if width <= 0 || height <= 0 {
-		return nil, true
-	}
-	scaled := scaleLandmarks(landmarks, width, height)
-	elbow, wrist := scaled[13+best], scaled[15+best]
-	centerX, centerY := wrist.X, wrist.Y
-	forearm := 0.0
-	if elbow.Visibility >= 0.5 {
-		// The hand continues past the wrist along the forearm.
-		forearm = math.Hypot(wrist.X-elbow.X, wrist.Y-elbow.Y)
-		centerX += 0.35 * (wrist.X - elbow.X)
-		centerY += 0.35 * (wrist.Y - elbow.Y)
-	}
-	// A tight crop: the palm detector misses hands that fill little of it.
-	half := max(0.9*forearm, 0.45*torso*float64(height), 20)
-	w, h := float64(width), float64(height)
-	region := [4]float64{
-		max(0, (centerX-half)/w), max(0, (centerY-half)/h),
-		min(1, (centerX+half)/w), min(1, (centerY+half)/h),
-	}
-	if region[2]-region[0] < 0.02 || region[3]-region[1] < 0.02 {
-		return nil, false
-	}
-	return &region, true
-}
-
-// visibleHandRegion finds a hand that is held up where a sign could be shown:
-// above the hips, or raised above its elbow. Unlike raisedHandRegion it does not
-// demand an overhead wrist, so chest- and face-level signs reach the model.
+// visibleHandRegion returns a normalized square around a hand held where a sign
+// could be shown: above the hips, or raised above its elbow. It does not demand
+// an overhead wrist, so chest- and face-level signs reach the model. The region
+// is nil when the picture size is unknown.
 func visibleHandRegion(landmarks []poseLandmark, width, height int) (*[4]float64, bool) {
 	if len(landmarks) < 33 {
 		return nil, false
@@ -802,9 +751,9 @@ func visibleHandRegion(landmarks []poseLandmark, width, height int) (*[4]float64
 		if wrist.Visibility < 0.3 {
 			continue
 		}
-		aboveHip := wrist.Y < hipY+0.05*torso
+		aboveHip := wrist.Y <= hipY-0.05*torso
 		foldedUp := elbow.Visibility >= 0.3 && wrist.Y < elbow.Y-0.02*torso
-		if !aboveHip || !foldedUp && wrist.Y > hipY-0.05*torso {
+		if !aboveHip && !foldedUp {
 			continue
 		}
 		if best < 0 || wrist.Y < landmarks[15+best].Y-0.02*torso ||
@@ -869,7 +818,11 @@ type handGestureEvaluator struct {
 	history   []handGestureVote
 	active    string // "" until a sign is confirmed, "none" when cleared
 	activeObs handGestureObservation
+	updatedAt time.Time
 }
+
+// handSignHold is how long a sign outlasts its last detection at least.
+const handSignHold = 450 * time.Millisecond
 
 func (e *handGestureEvaluator) Reset() {
 	*e = handGestureEvaluator{}
@@ -877,6 +830,12 @@ func (e *handGestureEvaluator) Reset() {
 
 func (e *handGestureEvaluator) Update(obs handGestureObservation, now time.Time) insightFeature {
 	rawState, _ := mapHandGesture(obs.Name)
+	// At low sample rates one missed frame must not clear a sign.
+	hold := handSignHold
+	if !e.updatedAt.IsZero() {
+		hold = max(hold, min(now.Sub(e.updatedAt), time.Second)*3/2)
+	}
+	e.updatedAt = now
 	e.history = append(e.history, handGestureVote{rawState, obs, now})
 	kept := e.history[:0]
 	for _, vote := range e.history {
@@ -914,7 +873,7 @@ func (e *handGestureEvaluator) Update(obs handGestureObservation, now time.Time)
 	if bestCount >= 2 && (e.active == "" || best == e.active || votes[e.active] < bestCount) {
 		e.active, e.activeObs = best, latest[best]
 	}
-	if e.active == "" || lastSignAt.IsZero() || now.Sub(lastSignAt) > 450*time.Millisecond {
+	if e.active == "" || lastSignAt.IsZero() || now.Sub(lastSignAt) > hold {
 		e.active, e.activeObs = "none", handGestureObservation{}
 	}
 	if e.active == "none" || e.active == "" {
@@ -1018,6 +977,19 @@ func callHandGesture(ctx context.Context, client *http.Client, detectorURL strin
 	return parsed, nil
 }
 
+// learnFrom gives the session the learned references only while the camera shows
+// its normal view. Another stream or a newly confirmed view starts over.
+func (m *insightManager) learnFrom(posture *postureSession, stream string, normalView bool) {
+	if !normalView {
+		posture.auto, posture.position.refs = nil, nil
+		return
+	}
+	scope := fmt.Sprintf("%s#%d", stream, m.view.Revision())
+	m.autoPosture.use(scope)
+	m.positionRefs.use(scope)
+	posture.auto, posture.position.refs = m.autoPosture, m.positionRefs
+}
+
 // insightPoseDemand keeps slow-changing insights cheap; only gestures need the
 // full rate, and a quiet rate high enough to notice at once that a hand starts to move.
 func insightPoseDemand(cfg Config) poseDemand {
@@ -1031,9 +1003,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 	samples, unsubscribe := m.pose.subscribe(insightPoseDemand(cfg))
 	defer unsubscribe()
 	posture := newPostureSession()
-	posture.auto = m.autoPosture
 	posture.position, posture.view = m.recallPosition(cfg.MotionStreamPath, time.Now())
-	posture.position.refs = m.positionRefs
 	gestureEvaluator := &gestureEvaluator{}
 	restEvaluator := &restEvaluator{}
 	var gestureHold, restHold featureHold
@@ -1087,6 +1057,7 @@ func (m *insightManager) runPoseInsights(ctx context.Context, cfg Config) {
 			if !normalView {
 				baseline = nil
 			}
+			m.learnFrom(posture, cfg.MotionStreamPath, normalView)
 			update := posture.update(result.Landmarks, result.ImageWidth, result.ImageHeight, baseline, m.takeDeclared(), now)
 			m.rememberPosition(rememberedPosition{posture.position, posture.view, cfg.MotionStreamPath, now})
 			m.setPostureTrace(posture.trace)
@@ -1205,6 +1176,12 @@ func (p *presenceEvaluator) SeenByCamera(now time.Time) {
 	p.known, p.present, p.lastSeen = true, true, now
 	p.streak = 2
 	p.confidence, p.zone = 0, ""
+}
+
+// cameraSeesPerson reports a person signal that presence may rely on: camera
+// signals are in use, the person label is trusted and not forced to local.
+func cameraSeesPerson(signals *cameraSignals, now time.Time) bool {
+	return signals.Route(signalPerson, now).Source == sourceCamera && signals.Active(signalPerson, now)
 }
 
 // cameraAnswersPresence reports whether a person report is all that presence
