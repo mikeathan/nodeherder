@@ -179,7 +179,7 @@
     border: var(--nh-border-w) solid color-mix(in srgb, var(--nh-warn) 34%, var(--nh-border));
     border-radius: 999px;
     background: var(--nh-warn-soft);
-    color: var(--nh-warn-strong);
+    color: color-mix(in srgb, var(--nh-warn) 50%, var(--nh-text));
     font-size: 0.62rem;
     font-weight: 600;
     line-height: 1;

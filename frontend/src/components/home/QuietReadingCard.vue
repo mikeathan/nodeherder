@@ -403,7 +403,7 @@
     padding: 0 5px;
     border-radius: var(--nh-radius-s);
     background: var(--nh-warn-soft);
-    color: var(--nh-warn-strong);
+    color: color-mix(in srgb, var(--nh-warn) 50%, var(--nh-text));
     font-size: 0.58rem;
     font-weight: 650;
     line-height: 1;
