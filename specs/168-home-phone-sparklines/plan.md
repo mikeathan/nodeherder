@@ -23,7 +23,7 @@ Constitutions: parent 1.0.0; frontend 1.0.0
 | NH-02 | Presentation/history only; commands/state semantics unchanged. | PASS | PASS |
 | NH-03 | No new network/auth/persistence; existing bounded history reads. | PASS | PASS |
 | NH-04 | No contracts/storage changes. | PASS | PASS |
-| NH-05 | Update browser tests + run focused Jest/lint/build/type-check/e2e/axe. | PASS | PASS |
+| NH-05 | Browser tests + focused Jest/lint/build/type-check/e2e/axe executed and recorded in tasks.md. | PASS | PASS |
 | NH-06 | Existing empty/failed history value-only behavior; no fake charts. | PASS | PASS |
 | FE-01..05 | Existing composable/component patterns, hidden-tab gates and accessibles remain. | PASS | PASS |
 

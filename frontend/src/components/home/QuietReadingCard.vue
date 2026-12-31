@@ -537,6 +537,8 @@
     /* Padded card frame keeps a full 44px pseudo hit area inside overflow:hidden while visual
        controls stay compact; QuietSectionCards gives coarse pointers a taller grid row. */
     .q-card { padding-left: 0.95rem; padding-right: 0.95rem; padding-bottom: 0.85rem; }
+    /* Clear the toggle's 8px pseudo hit extension so taps on the sparkline open history. */
+    .q-card .q-chart { margin-top: 0.55rem; }
     .q-icon-btn { position: relative; }
     .q-icon-btn::after { content: ''; position: absolute; inset: -8px; }
   }

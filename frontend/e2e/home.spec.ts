@@ -649,6 +649,14 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   const groupGrid = group.locator('.q-grid');
   const phoneGridWidth = await groupGrid.evaluate((element) => element.getBoundingClientRect().width);
   const halfWidth = (phoneGridWidth - 8) / 2;
+  const featured = group.locator('.q-card.q-role-featured');
+  const tall = group.locator('.q-card.q-role-tall');
+  const wide = group.locator('.q-card.q-role-wide');
+  await expect(featured).toBeVisible();
+  await expect(featured.locator('.q-chart')).toBeVisible();
+  await expect(tall.locator('.q-chart')).toBeVisible();
+  await expect(wide.locator('.q-chart')).toHaveCount(0);
+  await expect.poll(() => sparkRequests.length).toBeGreaterThan(0);
   const boxes = await group.locator('.q-grid > *').evaluateAll((nodes) =>
     nodes.map((node) => {
       const box = node.getBoundingClientRect();
@@ -670,15 +678,12 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   expect(boxFor('compact-state').height).toBe(boxFor('weather-tile').height);
   expect(boxFor('tall-power').height).toBe(boxFor('wide-power').height);
   expect(boxFor('featured-power').height).toBe(boxFor('air-quality-long').height);
-  expect(boxFor('featured-power').height).toBeGreaterThanOrEqual(boxFor('compact-state').height);
-  const featured = group.locator('.q-card.q-role-featured');
-  const tall = group.locator('.q-card.q-role-tall');
-  const wide = group.locator('.q-card.q-role-wide');
-  await expect(featured).toBeVisible();
-  await expect(featured.locator('.q-chart')).toBeVisible();
-  await expect(tall.locator('.q-chart')).toBeVisible();
-  await expect(wide.locator('.q-chart')).toHaveCount(0);
-  await expect.poll(() => sparkRequests.length).toBeGreaterThan(0);
+  expect(boxFor('tall-power').height).toBeGreaterThan(boxFor('compact-state').height);
+  const tallChartBox = await tall.locator('.q-chart').boundingBox();
+  const tallCardBox = await tall.boundingBox();
+  expect(tallChartBox!.width).toBeGreaterThan(20);
+  expect(tallChartBox!.height).toBeGreaterThan(10);
+  expect(tallChartBox!.y + tallChartBox!.height).toBeLessThanOrEqual(tallCardBox!.y + tallCardBox!.height + 1);
 
   const standaloneDevice = page.locator('[data-home-block="standalone-phone-device"] .q-card');
   const standaloneWeather = page.locator('[data-home-block="standalone-phone-weather"] .qi-card');
