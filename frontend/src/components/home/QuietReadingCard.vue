@@ -16,6 +16,7 @@
     exposeDisplayLabel,
     exposeKind,
     exposeLabel,
+    SAFETY_BINARY_SEMANTICS,
     exposeSemanticName,
     formatExposeValue,
     isBinaryOn,
@@ -29,12 +30,11 @@
   import { emitOpenEntityViewDialog } from '@/contracts/dialog-events';
   import UiIcon from '@/components/ui/UiIcon.vue';
   import {
-    QUIET_SAFETY_EXPOSES,
     quietAgeLabel,
     quietBinaryStateTone,
     quietIsStale,
     quietRingPercent,
-    quietSparklineEligible,
+    quietSparklineAllowed,
     quietValueParts,
   } from '@/domain/home/quietReading';
   import {
@@ -65,7 +65,7 @@
   const label = computed(() => (entity.value ? exposeDisplayLabel(entity.value) : exposeLabel(props.card.expose)));
   const isBinary = computed(() => entity.value?.type === 'binary');
   const semanticName = computed(() => (entity.value ? exposeSemanticName(entity.value) : props.card.expose));
-  const isSafety = computed(() => QUIET_SAFETY_EXPOSES.has(semanticName.value));
+  const isSafety = computed(() => SAFETY_BINARY_SEMANTICS.has(semanticName.value));
   const missingExpose = computed(() => !!device.value && !entity.value);
   const freshness = computed(() =>
     device.value ? reportFreshness(device.value.last_seen, now.value, freshnessPolicy(device.value)) : 'unknown'
@@ -79,20 +79,12 @@
     if (quietIsStale(presentation.value, freshness.value)) return 'stale';
     return 'none';
   });
-  /** Only fresh online numeric readings may draw live rings or request sparkline history. */
-  const liveNumeric = computed(
-    () =>
-      presentation.value === 'online' &&
-      statusKind.value === 'none' &&
-      entity.value?.type === 'numeric'
-  );
   const wantsSpark = computed(
     () =>
       props.chartEnabled &&
-      liveNumeric.value &&
       props.role !== 'wide' &&
       !!entity.value &&
-      quietSparklineEligible(entity.value)
+      quietSparklineAllowed(presentation.value, entity.value)
   );
   const { points: sparkPoints, ready: sparkReady } = useQuietSparkline(() =>
     wantsSpark.value ? { deviceId: props.card.device_id, expose: props.card.expose } : null
@@ -103,8 +95,13 @@
       : ''
   );
   const isActive = computed(() => !!entity.value && presentation.value === 'online' && isBinaryOn(entity.value));
+  /** A live ring only represents a fresh online percentage; stale/starting cards stay flat. */
   const ringPercent = computed(() =>
-    liveNumeric.value && entity.value ? quietRingPercent(entity.value) : null
+    presentation.value === 'online' &&
+    statusKind.value === 'none' &&
+    entity.value?.type === 'numeric'
+      ? quietRingPercent(entity.value)
+      : null
   );
   const ringStyle = computed(() => ({ '--q-ring': String(ringPercent.value ?? 0) }));
   const isAlert = computed(() => isSafety.value && isActive.value);
@@ -199,7 +196,7 @@
 <template>
   <article
     class="q-card nh-tile nh-home-card"
-    :class="[`q-role-${role}`, `is-tone-${tone}`, { 'is-binary': isBinary, 'is-stale': statusKind === 'stale' }]"
+    :class="[`q-role-${role}`, `is-tone-${tone}`, { 'is-binary': isBinary, 'is-stale': statusKind === 'stale', 'has-footer': showAge }]"
     :style="{
       '--kind': `var(--nh-kind-${kind})`,
       gridColumn: `span ${footprint.columns}`,
@@ -217,9 +214,6 @@
     <header class="q-head">
       <span class="q-label">
         <span class="nh-tile-label" :title="label">{{ label }}</span>
-      </span>
-      <span v-if="showAge" class="q-age" :title="`Stale · ${ageLabel} ago`">
-        <UiIcon name="clock" />{{ ageLabel }}
       </span>
       <UiIcon v-if="cueIcon" :name="cueIcon" class="q-cue" :class="`is-${tone}`" />
     </header>
@@ -258,14 +252,6 @@
       <span v-if="ringPercent !== null" class="q-ring" :style="ringStyle" aria-hidden="true">
         <UiIcon v-if="entity" :path="exposeIcon(card.expose, isActive)" />
       </span>
-      <button
-        v-if="isAlert"
-        type="button"
-        class="q-alert-action"
-        :aria-label="`Open ${label} sensor`"
-        @click.stop="openHistory">
-        Open
-      </button>
     </div>
 
     <div v-if="sparkReady" class="q-chart" aria-hidden="true">
@@ -282,6 +268,9 @@
           stroke-linejoin="round"
           vector-effect="non-scaling-stroke" />
       </svg>
+    </div>
+    <div v-if="showAge" class="q-foot" :title="`Stale · ${ageLabel} ago`">
+      <UiIcon name="clock" />{{ ageLabel }}
     </div>
   </article>
 </template>
@@ -345,6 +334,8 @@
     letter-spacing: -0.01em;
   }
   .q-card.q-role-wide { flex-direction: row; align-items: center; gap: 0.75rem; }
+  .q-card.q-role-wide.has-footer { flex-wrap: wrap; align-content: space-between; row-gap: 0.15rem; }
+  .q-card.q-role-wide.has-footer .q-foot { flex-basis: 100%; margin-top: 0; }
 
   .q-chart {
     flex: 1;
@@ -394,22 +385,20 @@
     text-overflow: ellipsis;
   }
   .q-label .nh-tile-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .q-age {
-    display: inline-flex;
+  .q-foot {
+    display: flex;
     align-items: center;
-    gap: 3px;
-    height: 18px;
+    align-self: flex-start;
+    gap: 4px;
+    margin-top: 0.35rem;
     flex: none;
-    padding: 0 5px;
-    border-radius: var(--nh-radius-s);
-    background: var(--nh-warn-soft);
-    color: color-mix(in srgb, var(--nh-warn) 50%, var(--nh-text));
-    font-size: 0.58rem;
-    font-weight: 650;
+    color: var(--nh-text-muted);
+    font-size: 0.62rem;
+    font-weight: 500;
     line-height: 1;
     white-space: nowrap;
   }
-  .q-age :deep(.nh-ic) { width: 0.62rem; height: 0.62rem; }
+  .q-foot :deep(.nh-ic) { width: 0.62rem; height: 0.62rem; }
   .q-cue {
     width: 0.72rem;
     height: 0.72rem;
@@ -549,28 +538,12 @@
   .q-card.is-tone-muted .q-value { color: var(--nh-text-muted); font-family: var(--nh-font-ui); font-size: 1.05rem; }
   .q-role-wide .q-value { font-size: 1.25rem; }
 
-  .q-alert-action {
-    margin-left: auto;
-    align-self: center;
-    height: 1.4rem;
-    padding: 0 0.45rem;
-    border: var(--nh-border-w) solid color-mix(in srgb, var(--nh-danger) 40%, var(--nh-border));
-    border-radius: var(--nh-radius-s);
-    background: var(--nh-danger-soft);
-    color: var(--nh-danger-strong);
-    font: 650 0.62rem/1 var(--nh-font-ui);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .q-role-tall .q-alert-action { margin-left: 0; }
 
   @media (pointer: coarse) {
     /* Padded card frame keeps a full 44px pseudo hit area inside overflow:hidden while visual
        controls stay compact; QuietSectionCards gives coarse pointers a taller grid row. */
     .q-card { padding-left: 0.95rem; padding-right: 0.95rem; padding-bottom: 0.85rem; }
-    .q-icon-btn,
-    .q-alert-action { position: relative; }
+    .q-icon-btn { position: relative; }
     .q-icon-btn::after { content: ''; position: absolute; inset: -8px; }
-    .q-alert-action::after { content: ''; position: absolute; inset: -11px -8px; }
   }
 </style>

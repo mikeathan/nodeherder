@@ -2,19 +2,8 @@ import type { Expose } from '@/types/device';
 import { exposeRange, rangePercent } from '@/domain/controls';
 import { reportAgeMs, type ReportFreshness } from '@/domain/devices/freshness';
 import type { DevicePresentationStatus } from '@/domain/devices/presentation';
-import { exposeSemanticName, formatExposeValue } from '@/domain/exposes';
+import { SAFETY_BINARY_SEMANTICS, exposeSemanticName, formatExposeValue } from '@/domain/exposes';
 import type { QuietReadingFacts } from './quiet';
-
-/** Binary exposes that represent life-safety conditions and may escalate visually. */
-export const QUIET_SAFETY_EXPOSES: ReadonlySet<string> = new Set([
-  'smoke',
-  'alarm',
-  'water_leak',
-  'tamper',
-  'device_fault',
-  'gas',
-  'water_leak_alarm',
-]);
 
 /** Numeric readings that earn a compact 24-hour sparkline; other readings stay live-only. */
 export const QUIET_SPARKLINE_EXPOSES: ReadonlySet<string> = new Set([
@@ -22,10 +11,13 @@ export const QUIET_SPARKLINE_EXPOSES: ReadonlySet<string> = new Set([
   'temperature',
   'local_temperature',
   'device_temperature',
+  'humidity',
+  'co2',
 ]);
 
-/** Live percentage readings that render a ring gauge instead of a history chart. */
-export const QUIET_RING_EXPOSES: ReadonlySet<string> = new Set(['brightness', 'humidity']);
+/** Live percentage reading that renders a ring gauge; Humidity uses the standard icon + chart. */
+export const QUIET_RING_EXPOSES: ReadonlySet<string> = new Set(['brightness']);
+
 
 /** Semantic state tone for a live binary reading's status dot and tint. */
 export type QuietBinaryStateTone = 'ok' | 'warn' | 'danger' | 'muted';
@@ -47,7 +39,7 @@ export function quietReadingFacts(expose: Expose): QuietReadingFacts {
   const semantic = exposeSemanticName(expose);
   return {
     binary: expose.type === 'binary',
-    safety: QUIET_SAFETY_EXPOSES.has(semantic),
+    safety: SAFETY_BINARY_SEMANTICS.has(semantic),
     // Tall is a short numeric tile (e.g. `83 %`, `179 lx`, `16.6 °C`); enum/text/binary and the
     // missing placeholder never qualify.
     shortValue: expose.type === 'numeric' && value !== '—' && value.length <= 7,
@@ -55,8 +47,9 @@ export function quietReadingFacts(expose: Expose): QuietReadingFacts {
 }
 
 /**
- * Whether a reading warrants the bounded 24-hour sparkline request. Only numeric Power and
- * Temperature readings qualify so a Home visit makes a small, predictable number of queries.
+ * Whether a reading warrants the bounded 24-hour sparkline request. Numeric Power, Temperature
+ * (including local/device temperature), Humidity and CO₂ readings qualify so a Home visit makes a
+ * small, predictable number of queries.
  *
  * @param expose Accepted device expose.
  * @returns True when the card may request and draw a sparkline.
@@ -66,8 +59,27 @@ export function quietSparklineEligible(expose: Expose): boolean {
 }
 
 /**
- * Map a live Brightness/Humidity reading to a 0–100 ring percentage. Returns null for other
- * readings or missing/non-finite values so no ring is drawn from unknown data.
+ * Whether a card's presentation still has a meaningful historical trend to request. Fresh online
+ * cards and last-known starting/not-reporting cards may chart; offline/disabled/unknown/missing
+ * cards stay value-only and make no history request.
+ *
+ * @param presentation Device presentation state, or `missing` when the device is removed.
+ * @param expose Accepted numeric expose.
+ * @returns True when the card can request and draw its bounded sparkline.
+ */
+export function quietSparklineAllowed(
+  presentation: DevicePresentationStatus | 'missing',
+  expose: Expose
+): boolean {
+  if (presentation !== 'online' && presentation !== 'starting' && presentation !== 'not-reporting') {
+    return false;
+  }
+  return quietSparklineEligible(expose);
+}
+
+/**
+ * Map a live Brightness reading to a 0–100 ring percentage. Returns null for other readings or
+ * missing/non-finite values so no ring is drawn from unknown data.
  *
  * @param expose Accepted device expose with its current live data.
  * @returns Rounded integer 0–100, or null when this reading has no live ring.
@@ -79,7 +91,7 @@ export function quietRingPercent(expose: Expose): number | null {
   if (typeof raw !== 'number' || !Number.isFinite(raw)) return null;
   // Provider exposes may be mapped to Brightness by device_class while keeping an opaque name;
   // convert using the native range just like the canonical Brightness formatter.
-  const percent = semantic === 'brightness' ? (raw / (exposeRange(expose)?.max || 254)) * 100 : raw;
+  const percent = (raw / (exposeRange(expose)?.max || 254)) * 100;
   return Math.round(rangePercent(percent, 0, 100));
 }
 
@@ -99,7 +111,7 @@ export function quietValueParts(displayValue: string, numeric: boolean): QuietVa
 }
 
 /**
- * Compact age label for a stale card chip: minutes under an hour, hours under a day, days after.
+ * Compact age label for a stale card footer: minutes under an hour, hours under a day, days after.
  * Unknown or malformed timestamps return an empty string so no fake age is shown.
  *
  * @param lastSeen Accepted device last-report timestamp.
@@ -144,7 +156,7 @@ export function quietIsStale(
  * @returns Token-tone name for the state dot and surface emphasis.
  */
 export function quietBinaryStateTone(semantic: string, active: boolean): QuietBinaryStateTone {
-  if (QUIET_SAFETY_EXPOSES.has(semantic)) return active ? 'danger' : 'ok';
+  if (SAFETY_BINARY_SEMANTICS.has(semantic)) return active ? 'danger' : 'ok';
   if (semantic === 'contact') return active ? 'warn' : 'ok';
   return active ? 'ok' : 'muted';
 }

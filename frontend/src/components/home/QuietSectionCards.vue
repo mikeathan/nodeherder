@@ -195,6 +195,8 @@
       width: 1.75rem;
       height: 1.75rem;
     }
+    .q-grid:not(.is-focus) > :deep(.q-card.q-role-wide.has-footer) { flex-wrap: nowrap; }
+    .q-grid:not(.is-focus) > :deep(.q-card.q-role-wide .q-foot) { flex-basis: auto; }
     .q-grid:not(.is-focus).is-standalone > :deep(.q-card),
     .q-grid:not(.is-focus).is-standalone > :deep(.nh-home-card.is-integration) {
       grid-column: 1 / -1 !important;

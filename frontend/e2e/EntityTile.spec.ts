@@ -27,6 +27,7 @@ test('Home tile shows a quiet online reading without a timestamp', async ({ page
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-cue')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
+  await expect(tile.locator('.q-foot')).toHaveCount(0);
   await expect(tile.locator('.q-label svg')).toHaveCount(0);
   await expect(tile.locator('.nh-tile-body')).toHaveAttribute('aria-label', /^Brightness: 72\s*%, open details$/);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
@@ -141,17 +142,32 @@ test('restored device past the grace is not reporting, not live', async ({ page 
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-note')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
-  const age = tile.locator('.q-age');
+  const age = tile.locator('.q-foot');
   await expect(age).toBeVisible();
   await expect(age).toContainText(/22 min/);
   await expect(age.locator('svg')).toHaveCount(1);
+  await expect(tile.locator('.q-head .q-foot, .q-head .q-age')).toHaveCount(0);
   await expect(tile.locator('.q-cue')).toHaveCount(0);
   await expect(tile.locator('.q-ring')).toHaveCount(0);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', /^Brightness: 72\s*%, Stale$/);
   await expect(tile.locator('.sr-only')).toHaveText('Stale');
   expect(await isOneLine(value)).toBe(true);
-  await expectContrast(age, tile, 3);
+  await expect(age).toHaveCSS('background-color', 'rgba(0, 0, 0, 0)');
+  const footerBox = await tile.evaluate((element) => {
+    const card = element.getBoundingClientRect();
+    const foot = element.querySelector('.q-foot')!.getBoundingClientRect();
+    const row = element.querySelector('.q-row')!.getBoundingClientRect();
+    return {
+      left: foot.left - card.left,
+      bottom: card.bottom - foot.bottom,
+      belowRow: foot.top >= row.bottom - 1,
+    };
+  });
+  expect(footerBox.left).toBeLessThanOrEqual(20);
+  expect(footerBox.bottom).toBeLessThanOrEqual(20);
+  expect(footerBox.belowRow).toBe(true);
+  await expectContrast(age, tile, 4.5);
   await expectContrast(value, tile, 4.5);
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
 });
@@ -306,10 +322,10 @@ test('tile status stays readable in dark mode', async ({ page }) => {
     if ('stale' in expected[next]) {
       await expect(tile).toHaveClass(/is-stale/);
       await expect(tile.locator('.q-cue')).toHaveCount(0);
-      const age = tile.locator('.q-age');
+      const age = tile.locator('.q-foot');
       await expect(age).toBeVisible();
       await expect(age).toContainText(/22 min/);
-      await expectContrast(age, tile, 3);
+      await expectContrast(age, tile, 4.5);
     } else {
       const cue = tile.locator('.q-cue');
       await expect(cue).toBeVisible();
@@ -387,7 +403,7 @@ test('long home tile labels truncate without hiding the state', { tag: '@respons
   const tile = page.locator('section[data-area="Test Area 1"] .nh-tile[data-expose="brightness"]').first();
   const label = tile.locator('.nh-tile-label');
   const value = tile.locator('.nh-tile-value');
-  const age = tile.locator('.q-age');
+  const age = tile.locator('.q-foot');
   await expect(label).toHaveAttribute('title', longLabel);
   await expect(label).toHaveCSS('text-overflow', 'ellipsis');
   await expect(label).toHaveCSS('white-space', 'nowrap');
@@ -400,7 +416,7 @@ test('long home tile labels truncate without hiding the state', { tag: '@respons
   await expect(tile).toHaveAttribute('aria-label', new RegExp(longLabel));
   expect(await tile.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
   expect(await isOneLine(value)).toBe(true);
-  await expectContrast(age, tile, 3);
+  await expectContrast(age, tile, 4.5);
 
   for (const width of [360, 390, 1280]) {
     await page.setViewportSize({ width, height: 800 });

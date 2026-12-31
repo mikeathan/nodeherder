@@ -7,10 +7,6 @@
   import { computed } from 'vue';
   import { homeCardTitle } from '@/domain/home/cards';
   import { quietBlockClasses } from '@/domain/home/quiet';
-  import { quietIsStale } from '@/domain/home/quietReading';
-  import { freshnessPolicy, reportFreshness } from '@/domain/devices/freshness';
-  import { findDevice, presentationStatusOf } from '@/composables/useHub';
-  import { useNow } from '@/composables/useClock';
   import type { HomeBlock } from '@/types/home';
   import type { HomeSourcePresentation } from '@/domain/home/cards';
   import UiIcon from '@/components/ui/UiIcon.vue';
@@ -24,29 +20,11 @@
     sourceError?: string | null;
   }>();
   defineEmits<{ focus: [blockId: string] }>();
-  const now = useNow();
   const gridChanges = computed(() =>
     props.blocks.map((block) => `${block.id}:${block.cards.map((card) => card.id).join(',')}`).join('|')
   );
   const gridRoot = useHomeGrid(gridChanges);
 
-  /** Count each section's stale/not-reporting device readings with the card's own classification. */
-  const staleCounts = computed(() => {
-    const counts = new Map<string, number>();
-    for (const block of props.blocks) {
-      let stale = 0;
-      for (const card of block.cards) {
-        if (card.kind !== 'device') continue;
-        const device = findDevice(card.device_id);
-        if (!device || !device.exposes[card.expose]) continue;
-        const presentation = presentationStatusOf(device, now.value);
-        const freshness = reportFreshness(device.last_seen, now.value, freshnessPolicy(device));
-        if (quietIsStale(presentation, freshness)) stale++;
-      }
-      counts.set(block.id, stale);
-    }
-    return counts;
-  });
 </script>
 
 <template>
@@ -76,12 +54,6 @@
               <h2 v-if="block.name" :id="`quiet-${block.id}`">{{ block.name }}</h2>
               <span v-else class="q-standalone-title">{{ homeCardTitle(block.cards[0], sources) }}</span>
               <span class="q-count">{{ block.cards.length }} {{ block.cards.length === 1 ? 'reading' : 'readings' }}</span>
-              <span class="q-section-right">
-                <span v-if="staleCounts.get(block.id)" class="q-stale-badge">
-                  <span class="q-stale-dot" aria-hidden="true"></span>{{ staleCounts.get(block.id) }} stale
-                </span>
-                <span class="q-section-hint" aria-hidden="true"><UiIcon name="chevronRight" /></span>
-              </span>
             </header>
             <p v-if="!block.cards.length" class="q-empty">No readings yet. Use Edit layout to add some.</p>
             <QuietSectionCards v-else :block="block" :sources="sources" :source-error="sourceError" />
@@ -169,39 +141,6 @@
     white-space: nowrap;
   }
 
-  .q-section-right { margin-left: auto; display: flex; align-items: center; gap: 0.35rem; flex: none; }
-  .q-stale-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.25rem;
-    height: 1.3rem;
-    padding: 0 0.45rem;
-    border: var(--nh-border-w) solid color-mix(in srgb, var(--nh-warn) 34%, var(--nh-border));
-    border-radius: 999px;
-    background: var(--nh-warn-soft);
-    color: color-mix(in srgb, var(--nh-warn) 50%, var(--nh-text));
-    font-size: 0.62rem;
-    font-weight: 600;
-    line-height: 1;
-    white-space: nowrap;
-  }
-  .q-stale-dot {
-    width: 5px;
-    height: 5px;
-    border-radius: 50%;
-    background: currentColor;
-    flex: none;
-  }
-  .q-section-hint {
-    display: inline-grid;
-    place-items: center;
-    width: 1.35rem;
-    height: 1.35rem;
-    color: var(--nh-text-muted);
-  }
-  .q-section-hint :deep(.nh-ic) { width: 0.85rem; height: 0.85rem; }
-  .q-section-head:hover .q-section-hint { color: var(--nh-accent-strong); }
-  .q-section-head:has(.q-section-trigger:focus-visible) .q-section-hint { color: var(--nh-accent-strong); }
   @media (pointer: coarse) {
     .q-section-head { min-height: var(--nh-touch-h); }
   }

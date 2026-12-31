@@ -114,14 +114,27 @@ const BINARY_WORDS: Record<string, [string, string]> = {
   contact: ['Open', 'Closed'],
   presence: ['Detected', 'Clear'],
   occupancy: ['Detected', 'Clear'],
-  smoke: ['Smoke detected', 'Clear'],
+  smoke: ['Detected', 'Clear'],
+  gas: ['Detected', 'Clear'],
   alarm: ['Sounding', 'Silent'],
   device_fault: ['Fault', 'OK'],
   tamper: ['Tampered', 'OK'],
   water_leak: ['Leak', 'Dry'],
+  water_leak_alarm: ['Leak', 'Dry'],
   battery_low: ['Low', 'OK'],
   test: ['Testing', 'Idle'],
 };
+
+/** Binary semantic names that represent life-safety conditions and may escalate visually. */
+export const SAFETY_BINARY_SEMANTICS: ReadonlySet<string> = new Set([
+  'smoke',
+  'alarm',
+  'water_leak',
+  'tamper',
+  'device_fault',
+  'gas',
+  'water_leak_alarm',
+]);
 
 const humanise = (s: string) => s.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
 
