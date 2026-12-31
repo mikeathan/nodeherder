@@ -19,7 +19,6 @@
   } from '@/domain/home/quiet';
   import { quietReadingFacts } from '@/domain/home/quietReading';
   import { findDevice } from '@/composables/useHub';
-  import { useMediaQuery } from '@/composables/useMediaQuery';
   import QuietReadingCard from './QuietReadingCard.vue';
   import HomeCardItem from './HomeCardItem.vue';
 
@@ -47,7 +46,6 @@
   }
 
   const safetyTrio = computed(() => quietSafetyCount(props.block, factsFor) >= 3);
-  const phone = useMediaQuery('(max-width: 560px)');
 
   /** Focus keeps the same roles on a bounded 4-column grid: featured 2×2, tall 1×2, wide 2×1. */
   function focusFootprint(role: QuietCardRole): QuietRoleFootprint {
@@ -103,8 +101,7 @@
         v-if="item.deviceCard && item.footprint"
         :card="item.deviceCard"
         :role="item.role"
-        :footprint="item.footprint"
-        :chart-enabled="focus || !phone" />
+        :footprint="item.footprint" />
       <HomeCardItem
         v-else-if="item.integration && item.footprint"
         :card="item.card"
@@ -157,7 +154,6 @@
       padding: 13px 14px 14px;
       text-align: left;
     }
-    .q-grid:not(.is-focus) > :deep(.q-card .q-chart) { display: none; }
     .q-grid:not(.is-focus) > :deep(.q-card .q-head) {
       flex: none;
       margin-bottom: 11px;

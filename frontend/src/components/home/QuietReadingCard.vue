@@ -43,16 +43,11 @@
   } from '@/domain/home/quietChart';
   import { useQuietSparkline } from '@/composables/home/useQuietSparkline';
 
-  const props = withDefaults(
-    defineProps<{
-      card: HomeCard & { kind: 'device' };
-      role: QuietCardRole;
-      footprint: QuietRoleFootprint;
-      /** False when the phone Home grid hides the featured chart; avoids invisible history loads. */
-      chartEnabled?: boolean;
-    }>(),
-    { chartEnabled: true }
-  );
+  const props = defineProps<{
+    card: HomeCard & { kind: 'device' };
+    role: QuietCardRole;
+    footprint: QuietRoleFootprint;
+  }>();
 
   const { send, isPending, canControl } = useDeviceCommand();
   const now = useNow();
@@ -81,7 +76,6 @@
   });
   const wantsSpark = computed(
     () =>
-      props.chartEnabled &&
       props.role !== 'wide' &&
       !!entity.value &&
       quietSparklineAllowed(presentation.value, entity.value)
