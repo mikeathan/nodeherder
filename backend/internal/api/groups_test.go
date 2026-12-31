@@ -92,22 +92,18 @@ func TestGroupsAPIAuthCSRFAdmissionAndConflicts(t *testing.T) {
 	}
 }
 
-func TestGroupsAPIIconRoundTripValidationAndHomeSync(t *testing.T) {
+func TestGroupsAPIIconRoundTripValidationAndHomeIndependence(t *testing.T) {
 	router, cache, token := groupsAPIFixture(t)
 	home, err := cache.LoadHomeLayout()
 	if err != nil {
 		t.Fatal(err)
 	}
 	homeProposal := home.Clone()
-	homeProposal.Blocks = []settings.HomeBlock{{ID: "attic", Kind: "group", Name: "Attic", Cards: []settings.HomeCard{}}}
-	if _, err := cache.SaveHomeLayout(homeProposal, home.ETag); err != nil {
+	homeProposal.Blocks = []settings.HomeBlock{{ID: "home-services", Kind: "group", Name: "Services", Icon: "services", Cards: []settings.HomeCard{}}}
+	homeSaved, err := cache.SaveHomeLayout(homeProposal, home.ETag)
+	if err != nil {
 		t.Fatal(err)
 	}
-	homeBefore := integrationRequest(router, "GET", "/api/home/layout", token, false, "", nil)
-	if homeBefore.Code != 200 {
-		t.Fatalf("home GET before icon = %d %s", homeBefore.Code, homeBefore.Body.String())
-	}
-	homeBeforeETag := homeBefore.Header().Get("ETag")
 	initial, err := cache.LoadDeviceGroups()
 	if err != nil {
 		t.Fatal(err)
@@ -123,32 +119,12 @@ func TestGroupsAPIIconRoundTripValidationAndHomeSync(t *testing.T) {
 	if err != nil || len(current.Groups) != 1 || current.Groups[0].Icon != "garden" || current.ETag == initial.ETag {
 		t.Fatalf("saved group icon = %+v, %v", current, err)
 	}
-	home, err = cache.LoadHomeLayout()
-	if err != nil {
-		t.Fatal(err)
+	afterGroupSave, err := cache.LoadHomeLayout()
+	if err != nil || afterGroupSave.ETag != homeSaved.ETag || afterGroupSave.Blocks[0].Name != "Services" ||
+		afterGroupSave.Blocks[0].Icon != "services" || afterGroupSave.Blocks[0].GroupID != "" {
+		t.Fatalf("group save changed Home section: %+v, %v", afterGroupSave, err)
 	}
-	if len(home.Blocks) != 1 || home.Blocks[0].GroupID != "attic" || home.Blocks[0].Icon != "garden" {
-		t.Fatalf("group icon did not sync to Home: %+v", home.Blocks)
-	}
-	homeAfter := integrationRequest(router, "GET", "/api/home/layout", token, false, "", nil)
-	if homeAfter.Code != 200 || homeAfter.Header().Get("ETag") == homeBeforeETag {
-		t.Fatalf("home GET icon sync/ETag = %d %s", homeAfter.Code, homeAfter.Body.String())
-	}
-	homeAfterETag := homeAfter.Header().Get("ETag")
-	var homeEnvelope struct {
-		Data settings.HomeLayout `json:"data"`
-	}
-	if err := json.Unmarshal(homeAfter.Body.Bytes(), &homeEnvelope); err != nil || homeEnvelope.Data.Blocks[0].Icon != "garden" {
-		t.Fatalf("home GET icon payload = %+v, %v", homeEnvelope.Data, err)
-	}
-	roundTripBody, _ := json.Marshal(homeEnvelope.Data)
-	roundTrip := integrationRequest(router, "PUT", "/api/home/layout", token, false, string(roundTripBody), map[string]string{
-		"If-Match": homeAfterETag, "Origin": "https://ui.example.test", "X-NodeHerder-Request": "1",
-	})
-	if roundTrip.Code != 200 || !strings.Contains(roundTrip.Body.String(), `"icon":"garden"`) {
-		t.Fatalf("home icon round-trip = %d %s", roundTrip.Code, roundTrip.Body.String())
-	}
-	homeAfterETag = roundTrip.Header().Get("ETag")
+
 	invalid := current.Clone()
 	invalid.Groups[0].Icon = "Bad Icon!"
 	body, _ = json.Marshal(invalid)
@@ -162,17 +138,27 @@ func TestGroupsAPIIconRoundTripValidationAndHomeSync(t *testing.T) {
 		t.Fatalf("clear group icon = %d %s", got.Code, got.Body.String())
 	}
 	home, err = cache.LoadHomeLayout()
+	if err != nil || home.ETag != homeSaved.ETag || home.Blocks[0].Icon != "services" {
+		t.Fatalf("clearing group icon changed Home section: %+v, %v", home, err)
+	}
+
+	groupsBefore, err := cache.LoadDeviceGroups()
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, block := range home.Blocks {
-		if block.Kind == "group" && block.Icon != "" {
-			t.Fatalf("cleared group icon remained on Home block: %+v", block)
-		}
+	homeProposal = home.Clone()
+	homeProposal.Blocks[0].Name = "Home services"
+	homeProposal.Blocks[0].Icon = "climate"
+	body, _ = json.Marshal(homeProposal)
+	homeSave := integrationRequest(router, "PUT", "/api/home/layout", token, false, string(body), map[string]string{
+		"If-Match": home.ETag, "Origin": "https://ui.example.test", "X-NodeHerder-Request": "1",
+	})
+	if homeSave.Code != 200 || !strings.Contains(homeSave.Body.String(), `"icon":"climate"`) {
+		t.Fatalf("home section icon save = %d %s", homeSave.Code, homeSave.Body.String())
 	}
-	homeCleared := integrationRequest(router, "GET", "/api/home/layout", token, false, "", nil)
-	if homeCleared.Code != 200 || homeCleared.Header().Get("ETag") == homeAfterETag || strings.Contains(homeCleared.Body.String(), `"icon"`) {
-		t.Fatalf("home icon clear/ETag = %d %s", homeCleared.Code, homeCleared.Body.String())
+	groupsAfter, err := cache.LoadDeviceGroups()
+	if err != nil || groupsAfter.ETag != groupsBefore.ETag || len(groupsAfter.Groups) != 1 || groupsAfter.Groups[0].Name != "Attic" {
+		t.Fatalf("Home save changed Device groups: before=%+v after=%+v err=%v", groupsBefore, groupsAfter, err)
 	}
 }
 

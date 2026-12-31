@@ -71,12 +71,17 @@ test('area/card commands own proposals and reject transient reorder membership',
   const card = current.blocks[0].cards[0];
   expect(addHomeCards(current, 'garden', [card, card]).blocks[2].cards).toHaveLength(1);
   expect(nameHomeArea(current, 'Lounge', 'kitchen').blocks[0]).toMatchObject({ id: 'kitchen', name: 'Lounge' });
+  const created = nameHomeArea(current, 'Services', undefined, 'services');
+  expect(created.blocks.at(-1)).toMatchObject({ kind: 'group', name: 'Services', icon: 'services' });
+  const createdId = created.blocks.at(-1)!.id;
+  expect(nameHomeArea(created, 'Services', createdId, 'home').blocks.at(-1)).not.toHaveProperty('icon');
+  expect(nameHomeArea(created, 'Home services', createdId).blocks.at(-1)).toMatchObject({ name: 'Home services', icon: 'services' });
   expect(reorderHomeBlocks(current, ['garden', 'standalone', 'kitchen']).blocks[0].id).toBe('garden');
   expect(reorderHomeBlocks(current, ['kitchen'])).toEqual(current);
   expect(reorderHomeBlocks(current, ['garden', 'garden', 'kitchen'])).toEqual(current);
   expect(reorderHomeCards(current, 'kitchen', ['unknown'])).toEqual(current);
   expect(withoutHomeBlock(current, 'kitchen').blocks.map((block) => block.id)).toEqual(['standalone', 'garden']);
-  expect(homeAreaNameError(current, 'Garden')).toBe('An area already has this name.');
+  expect(homeAreaNameError(current, 'Garden')).toBe('A section already has this name.');
   expect(homeAreaNameError(current, 'Test Area 2', 'kitchen')).toBeNull();
   expect(current).toEqual(before);
 });

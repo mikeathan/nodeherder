@@ -23,6 +23,12 @@ function readReference(value: unknown): string {
   return readBoundedText(value, HOME_LAYOUT_LIMITS.referenceBytes);
 }
 
+/** Validate a legacy group_id compatibility value without retaining it on the section. */
+function validateLegacyGroupID(value: unknown): void {
+  if (value === undefined || value === null || value === '') return;
+  readReference(value);
+}
+
 function readGroupIcon(value: unknown): string | undefined {
   if (value === undefined || value === null || value === '') return undefined;
   if (!isGroupIconToken(value)) throw new Error('Invalid Home group icon');
@@ -96,8 +102,7 @@ function readHomeCard(value: unknown): HomeCard {
 interface LayoutMembership {
   blockIds: Set<string>;
   cardIds: Set<string>;
-  areaNames: Set<string>;
-  groupIds: Set<string>;
+  sectionNames: Set<string>;
 }
 
 function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock {
@@ -132,14 +137,11 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
   }
   const name = readAreaName(raw.name);
   const key = name.toLowerCase();
-  if (membership.areaNames.has(key)) throw new Error('Duplicate Home group name');
-  membership.areaNames.add(key);
-  const groupId = raw.group_id === undefined ? undefined : readReference(raw.group_id);
-  if (icon && !groupId) throw new Error('Home group icon requires a group binding');
-  const derivedGroupId = groupId || id;
-  if (membership.groupIds.has(derivedGroupId)) throw new Error('Duplicate Home group binding');
-  membership.groupIds.add(derivedGroupId);
-  return { id, kind: 'group', name, ...(groupId ? { group_id: groupId } : {}), ...(icon ? { icon } : {}), cards };
+  if (membership.sectionNames.has(key)) throw new Error('Duplicate Home section name');
+  membership.sectionNames.add(key);
+  // Legacy group_id is validated as compatibility input and dropped: sections own their identity.
+  validateLegacyGroupID(raw.group_id);
+  return { id, kind: 'group', name, ...(icon ? { icon } : {}), cards };
 }
 
 /** Decode an owned layout at ingress. Reject malformed/duplicate/oversized membership before it
@@ -151,7 +153,7 @@ export function parseHomeLayout(value: unknown): HomeLayout {
   }
   if (!Array.isArray(raw.blocks) || raw.blocks.length > HOME_LAYOUT_LIMITS.blocks)
     throw new Error('Invalid Home blocks');
-  const membership: LayoutMembership = { blockIds: new Set(), cardIds: new Set(), areaNames: new Set(), groupIds: new Set() };
+  const membership: LayoutMembership = { blockIds: new Set(), cardIds: new Set(), sectionNames: new Set() };
   const blocks = raw.blocks.map((value) => readHomeBlock(value, membership));
   const etag = readBoundedText(raw.etag, HOME_LAYOUT_LIMITS.referenceBytes, true);
   return { version: 1, revision: Number(raw.revision), etag, blocks };

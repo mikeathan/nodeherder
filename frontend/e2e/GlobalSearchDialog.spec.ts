@@ -60,18 +60,18 @@ test('search by a settings category label opens its category and section tab', a
   const dialog = page.getByRole('dialog', { name: 'Search' });
   const input = dialog.getByRole('combobox', { name: INPUT_NAME });
   await input.fill('Devices');
-  const settingOption = dialog.getByRole('option', { name: /Groups/ });
+  const settingOption = dialog.getByRole('option', { name: /Device groups/ });
   await expect(settingOption).toBeVisible();
   await expect(settingOption).toContainText('Devices settings');
   await settingOption.click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/settings\?section=groups$/);
-  await expect(page.getByRole('heading', { level: 2, name: 'Groups', exact: true })).toBeVisible();
+  await expect(page.getByRole('heading', { level: 2, name: 'Device groups', exact: true })).toBeVisible();
   await expect(
     page.getByRole('navigation', { name: 'Settings categories' }).getByRole('link', { name: 'Devices', exact: true })
   ).toHaveAttribute('aria-current', 'true');
   await expect(
-    page.getByRole('navigation', { name: 'Devices settings' }).getByRole('link', { name: 'Groups', exact: true })
+    page.getByRole('navigation', { name: 'Devices settings' }).getByRole('link', { name: 'Device groups', exact: true })
   ).toHaveAttribute('aria-current', 'page');
 });
 

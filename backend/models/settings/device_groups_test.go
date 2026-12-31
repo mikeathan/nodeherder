@@ -82,10 +82,17 @@ func TestDeviceGroupsFromHomeMigrationIsDeterministicAndPreservesCards(t *testin
 			{ID: "a1", Kind: "device", DeviceID: "one", Expose: "state", Panel: true},
 			{ID: "a2", Kind: "device", DeviceID: "shared", Expose: "state", Panel: true},
 		}},
-		{ID: "bound-block", GroupID: "living", Kind: "group", Name: "Living room", Icon: "living", Cards: []settings.HomeCard{
+		{ID: "living", Kind: "group", Name: "Living room", Icon: "living", Cards: []settings.HomeCard{
 			{ID: "l1", Kind: "device", DeviceID: "two", Expose: "brightness", Panel: true},
 			{ID: "l2", Kind: "presence", DeviceID: "shared", Panel: true},
 		}},
+		{ID: "services", Kind: "group", Name: "Services", Icon: "services", Cards: []settings.HomeCard{
+			{ID: "bin", Kind: "waste_service", InstanceID: "bins", ResourceID: "calendar", ServiceID: "black", Panel: true},
+		}},
+		{ID: "outside", Kind: "group", Name: "Outside", Icon: "weather", Cards: []settings.HomeCard{
+			{ID: "o1", Kind: "device", DeviceID: "three", Expose: "temperature", Panel: true},
+		}},
+		{ID: "empty", Kind: "group", Name: "Empty", Icon: "garden", Cards: []settings.HomeCard{}},
 		{ID: "standalone", Kind: "card", Name: "", Cards: []settings.HomeCard{
 			{ID: "s1", Kind: "device", DeviceID: "unplaced", Expose: "state", Panel: true},
 		}},
@@ -100,16 +107,17 @@ func TestDeviceGroupsFromHomeMigrationIsDeterministicAndPreservesCards(t *testin
 	if !reflect.DeepEqual(groups.Groups, []settings.DeviceGroupEntry{
 		{ID: "attic", Name: "Attic"},
 		{ID: "living", Name: "Living room", Icon: "living"},
+		{ID: "outside", Name: "Outside"},
 	}) {
 		t.Fatalf("groups = %+v", groups.Groups)
 	}
-	if !reflect.DeepEqual(groups.Assignments, map[string]string{"one": "attic", "two": "living"}) {
+	if !reflect.DeepEqual(groups.Assignments, map[string]string{"one": "attic", "two": "living", "three": "outside"}) {
 		t.Fatalf("assignments = %+v", groups.Assignments)
 	}
 	if !reflect.DeepEqual(groups, settings.DeviceGroupsFromHome(layout)) {
 		t.Fatal("migration must be deterministic")
 	}
-	if len(layout.Blocks[0].Cards) != 2 || len(layout.Blocks[1].Cards) != 2 {
+	if len(layout.Blocks[0].Cards) != 2 || len(layout.Blocks[1].Cards) != 2 || len(layout.Blocks[2].Cards) != 1 || len(layout.Blocks[3].Cards) != 1 || len(layout.Blocks[4].Cards) != 0 || len(layout.Blocks[5].Cards) != 1 {
 		t.Fatal("migration mutated Home cards")
 	}
 }

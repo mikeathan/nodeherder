@@ -10,7 +10,6 @@
   import { quietBlockClasses } from '@/domain/home/quiet';
   import { useHomeLayoutFiles } from '@/composables/home/useHomeLayoutFiles';
   import { useHomeGrid } from '@/composables/home/useHomeGrid';
-  import { useDeviceGroups } from '@/composables/useDeviceGroups';
   import { useHub } from '@/composables/useHub';
   import { useNow } from '@/composables/useClock';
   import { useHubTimezone } from '@/composables/useHubTimezone';
@@ -46,12 +45,10 @@
   const router = useRouter();
   const editing = ref(false);
   const home = useHomeLayout({ pauseRefresh: editing });
-  const deviceGroups = useDeviceGroups();
-  const editor = useHomeEditor(home, editing, deviceGroups);
+  const editor = useHomeEditor(home, editing);
   const files = useHomeLayoutFiles(home);
   const groupsOpen = ref(false);
   const { layout, sources, busy, loading, writable, error, sourceError } = home;
-  const editorBusy = computed(() => busy.value || deviceGroups.busy.value);
   const { areaDialogOpen, areaError, areaToRename, addDialog, addDestination, cardToMove } = editor;
   const { initialized, devices, isDeviceDisabled } = useHub();
   const now = useNow();
@@ -88,7 +85,7 @@
   /** Read-only sections keep accepted block order and kinds so view and edit share the same grid. */
   const quietBlocks = computed<HomeBlock[]>(() => blocks.value);
   const focusId = computed(() => (typeof route.query.focus === 'string' ? route.query.focus : ''));
-  /** Focus is a read-only panel for one group; entering edit mode returns to the all-rooms view. */
+  /** Focus is a read-only panel for one section; entering edit mode returns to the all-rooms view. */
   const focusBlock = computed<HomeBlock | null>(() =>
     lens.value === 'rooms' && !editing.value ? quietBlocks.value.find((block) => block.id === focusId.value) ?? null : null
   );
@@ -117,7 +114,7 @@
     if (lens.value === 'attention') {
       return issues.value.length ? `${issues.value.length} open · ranked by consequence` : `Everything looks fine · ${snapshot.value}`;
     }
-    return `${areaCount.value} areas · ${tileCount.value} tiles`;
+    return `${areaCount.value} sections · ${tileCount.value} tiles`;
   });
   const panelLink = computed(() => ({ name: RouteName.Panel, query: { returnTo: route.fullPath } }));
 
@@ -204,7 +201,7 @@
         <UiButton v-if="!editing" icon="panel" :to="panelLink">Panel mode</UiButton>
         <template v-if="lens === 'rooms'">
           <template v-if="editing">
-            <UiButton icon="add" :disabled="editorBusy" @click="editor.createArea">New area</UiButton>
+            <UiButton icon="add" :disabled="busy" @click="editor.createArea">New section</UiButton>
             <UiButton icon="export" :disabled="busy" @click="files.exportLayout">Export</UiButton>
             <UiButton icon="import" :disabled="busy || files.importing.value" @click="chooseImportFile">Import</UiButton>
             <UiButton variant="primary" icon="check" :disabled="busy" @click="editor.finish">Done</UiButton>
@@ -245,11 +242,11 @@
         <UiButton size="sm" :disabled="busy || loading" @click="home.load">Reload layout</UiButton>
       </div>
       <p v-if="sourceError" class="nh-alert is-warning" role="status">
-        Integration results could not be updated. Device areas remain available.
+        Integration results could not be updated. Device sections remain available.
       </p>
       <p v-if="editing" class="nh-alert is-info nh-home-hint" role="status">
-        Drag an area by its handle, or use the arrows, to change the order. Drag a card or use Move card to place it in
-        another area or directly on Home. Changes save as you go.
+        Drag a section by its handle, or use the arrows, to change the order. Drag a card or use Move card to place it in
+        another section or directly on Home. Changes save as you go.
       </p>
       <p v-if="busy" class="sr-only" role="status">Saving Home layout</p>
       <p v-else-if="files.importing.value" class="sr-only" role="status">Importing Home layout</p>
@@ -257,9 +254,9 @@
       <UiEmpty
         v-else-if="!blocks.length"
         icon="home"
-        title="No areas yet"
-        text="Create an area or add individual cards to Home.">
-        <UiButton :disabled="!writable || busy" @click="editor.createArea">Create your first area</UiButton>
+        title="No sections yet"
+        text="Create a section or add individual cards to Home.">
+        <UiButton :disabled="!writable || busy" @click="editor.createArea">Create your first section</UiButton>
       </UiEmpty>
       <QuietSections
         v-if="!editing && blocks.length"
@@ -335,14 +332,15 @@
     <AreaNameDialog
       :open="areaDialogOpen"
       :current="areaToRename?.name"
-      :busy="editorBusy"
+      :current-icon="areaToRename?.icon"
+      :busy="busy"
       :server-error="areaError"
       :validate="editor.validateAreaName"
       @close="editor.closeArea"
       @save="editor.saveAreaName" />
     <AddTilesDialog
       :open="!!addDialog"
-      :area-name="addDestination?.name ?? 'Home'"
+      :section-name="addDestination?.name ?? 'Home'"
       :allow-overview="!addDestination || addDestination.kind === 'card'"
       :existing="addDestination?.cards ?? []"
       :sources="sources"

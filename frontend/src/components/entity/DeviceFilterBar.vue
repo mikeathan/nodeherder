@@ -42,7 +42,7 @@
     { value: 'mains', label: 'Mains' },
   ];
   const groupOptions = computed(() => [
-    { value: 'all', label: 'All groups' },
+    { value: 'all', label: 'All device groups' },
     { value: 'ungrouped', label: 'Ungrouped' },
     ...props.groups.map((group) => ({ value: group.id, label: group.name })),
   ]);
@@ -51,10 +51,10 @@
 <template>
   <div class="nh-filterbar" role="group" aria-label="Device filters">
     <UiSelect :model-value="modelValue.status" :options="statuses" label="Status" @update:model-value="set('status', $event as DeviceFilters['status'])" />
-    <UiSelect :model-value="modelValue.group" :options="groupOptions" label="Group" @update:model-value="set('group', $event as string)" />
+    <UiSelect :model-value="modelValue.group" :options="groupOptions" label="Device group" @update:model-value="set('group', $event as string)" />
     <UiSelect v-if="protocols.length > 2" :model-value="modelValue.protocol" :options="protocols" label="Protocol" @update:model-value="set('protocol', $event as string)" />
     <UiSelect :model-value="modelValue.power" :options="powers" label="Power source" @update:model-value="set('power', $event as DeviceFilters['power'])" />
-    <UiButton size="sm" variant="ghost" icon="groups" @click="emit('manage-groups')">Manage groups</UiButton>
+    <UiButton size="sm" variant="ghost" icon="groups" @click="emit('manage-groups')">Manage device groups</UiButton>
   </div>
 </template>
 

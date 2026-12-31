@@ -45,14 +45,12 @@ export type HomeIntegrationCard = IntegrationSourceReference & HomeCardPlacement
 export type HomePresenceCard = HomePresenceSource & HomeCardPlacement;
 export type HomePresenceOverviewCard = HomePresenceOverviewSource & HomeCardPlacement;
 
-/** Ordered named area, or a standalone block containing exactly one placement. */
+/** Ordered named Home section, or a standalone block containing exactly one placement. */
 export interface HomeBlock {
   id: string;
   kind: HomeBlockKind;
   name: string;
-  /** Optional canonical group binding for group blocks; cards stay explicit placements. */
-  group_id?: string;
-  /** Optional presentation icon token, synced from the canonical group. */
+  /** Optional presentation icon owned by this Home section; missing/unknown falls back to Home. */
   icon?: string;
   cards: HomeCard[];
 }

@@ -172,7 +172,7 @@
       <span aria-hidden="true">|</span>
       <RouterLink :to="{ name: RouteName.Viewer }">{{ enabledRules }} of {{ automations.length }} automations on</RouterLink>
       <span aria-hidden="true">|</span>
-      <RouterLink :to="{ name: RouteName.GroupDashboard }">{{ groups.length }} areas</RouterLink>
+      <RouterLink :to="{ name: RouteName.GroupDashboard }">{{ groups.length }} sections</RouterLink>
       <span aria-hidden="true">|</span>
       <RouterLink :to="{ name: RouteName.Settings }">MCP {{ mcp?.running ? 'on' : 'off' }}</RouterLink>
     </div>

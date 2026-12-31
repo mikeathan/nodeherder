@@ -1,6 +1,6 @@
 <script setup lang="ts">
   /*
-   * Renders one Home group's cards on the shared 12-column Quiet Grid.
+   * Renders one Home section's cards on the shared 12-column Quiet Grid.
    * Device readings use QuietReadingCard (role resolved by domain/home/quiet); other placements
    * keep their existing HomeCardItem surfaces and span the full width.
    */

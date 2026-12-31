@@ -22,11 +22,11 @@ test('All devices keeps filters collapsed until requested and shows one compact 
   await expect(page.getByRole('search').getByRole('searchbox')).toBeVisible();
   await expect(page.locator('.nh-dcards .nh-dcard').first()).toBeVisible();
 
-  await expect(toolbar.getByRole('button', { name: 'Groups', exact: true })).toHaveCount(0);
+  await expect(toolbar.getByRole('button', { name: 'Device groups', exact: true })).toHaveCount(0);
   await expect(toolbar.getByRole('button', { name: 'Add ESPHome device' })).toHaveCount(0);
   await expect(toolbar.getByRole('button', { name: 'Manage ESPHome' })).toHaveCount(0);
   await expect(toolbar.getByRole('button', { name: 'Mesh map' })).toHaveCount(0);
-  await expect(page.getByRole('button', { name: /New area|Edit layout|Add cards to Home/ })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: /New section|Edit layout|Add cards to Home/ })).toHaveCount(0);
   const layout = toolbar.getByRole('group', { name: 'Device layout' });
   await expect(layout.getByRole('button')).toHaveCount(2);
   await expect(layout.getByRole('button', { name: 'Cards', exact: true })).toHaveAttribute('aria-pressed', 'true');
@@ -36,7 +36,7 @@ test('All devices keeps filters collapsed until requested and shows one compact 
   await expect(toggle).toHaveAttribute('aria-expanded', 'true');
   await expect(page.locator('#nh-device-filters')).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Status' })).toBeVisible();
-  await expect(page.locator('#nh-device-filters').getByRole('button', { name: 'Manage groups' })).toBeVisible();
+  await expect(page.locator('#nh-device-filters').getByRole('button', { name: 'Manage device groups' })).toBeVisible();
 
   await toggle.click();
   await expect(toggle).toHaveAttribute('aria-expanded', 'false');

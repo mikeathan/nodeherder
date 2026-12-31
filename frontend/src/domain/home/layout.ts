@@ -1,6 +1,7 @@
 import type { HomeBlock, HomeCard, HomeCardSize, HomeCardSource, HomeLayout } from '@/types/home';
 import type { QuietReadingFacts } from './quiet';
 import { moveItem } from '../dashboard';
+import { DEFAULT_SECTION_ICON, sectionIconName } from '../groups';
 import { generateConversationId } from '@/utils/unique';
 
 /** Frontend bounds mirror the versioned server contract and are shared by editor/file ingress. */
@@ -181,37 +182,38 @@ export function moveHomeBlock(layout: HomeLayout, from: number, to: number): Hom
   return next;
 }
 
-/** Validate a proposed area label against accepted groups; renaming excludes its own stable ID. */
+/** Validate a proposed Home section name; renaming excludes its own stable ID. */
 export function homeAreaNameError(layout: HomeLayout, name: string, existingId?: string): string | null {
   const trimmed = name.trim();
-  if (!trimmed) return 'Enter a name for the area.';
+  if (!trimmed) return 'Enter a name for the section.';
   if ([...trimmed].length > HOME_LAYOUT_LIMITS.groupNameRunes) return 'Use 60 characters or fewer.';
-  if (/\p{Cc}/u.test(trimmed)) return 'Area names cannot contain control characters.';
+  if (/\p{Cc}/u.test(trimmed)) return 'Section names cannot contain control characters.';
   const duplicate = layout.blocks.some(
     (block) => block.kind === 'group' && block.id !== existingId && block.name.toLowerCase() === trimmed.toLowerCase()
   );
-  return duplicate ? 'An area already has this name.' : null;
+  return duplicate ? 'A section already has this name.' : null;
 }
 
-/** Create or rename an area on an owned proposal. Existing placement IDs remain unchanged. */
-export function nameHomeArea(layout: HomeLayout, name: string, id?: string): HomeLayout {
+/**
+ * Create or rename a Home section on an owned proposal, optionally replacing its icon.
+ * Existing placement IDs remain unchanged; omitting `icon` preserves an existing icon.
+ */
+export function nameHomeArea(layout: HomeLayout, name: string, id?: string, icon?: string): HomeLayout {
   const next = cloneHome(layout);
-  const group = next.blocks.find((block) => block.kind === 'group' && block.id === id);
-  if (group) group.name = name.trim();
-  else if (!id) next.blocks.push({ id: newHomeId(), kind: 'group', name: name.trim(), cards: [] });
-  return next;
-}
-
-/** Create one group-bound Home area with explicit stable identity, preserving curated cards. */
-export function addHomeGroupArea(
-  layout: HomeLayout,
-  id: string,
-  name: string,
-  groupId: string = id
-): HomeLayout {
-  const next = cloneHome(layout);
-  if (!next.blocks.some((block) => block.id === id)) {
-    next.blocks.push({ id, kind: 'group', name: name.trim(), group_id: groupId, cards: [] });
+  const applyIcon = (block: HomeBlock) => {
+    if (icon === undefined) return;
+    const resolved = sectionIconName(icon);
+    if (resolved === DEFAULT_SECTION_ICON) delete block.icon;
+    else block.icon = resolved;
+  };
+  const section = next.blocks.find((block) => block.kind === 'group' && block.id === id);
+  if (section) {
+    section.name = name.trim();
+    applyIcon(section);
+  } else if (!id) {
+    const block: HomeBlock = { id: newHomeId(), kind: 'group', name: name.trim(), cards: [] };
+    applyIcon(block);
+    next.blocks.push(block);
   }
   return next;
 }

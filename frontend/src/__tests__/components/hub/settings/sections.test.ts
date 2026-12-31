@@ -32,7 +32,7 @@ test('every section names its own icon so navigation never reuses a nav or integ
   expect(icons).not.toEqual(expect.arrayContaining(['schedule', 'chart', 'console', 'secure', 'assistant', 'connections']));
 });
 
-test('sections are grouped by purpose with Groups under Devices', () => {
+test('sections are grouped by purpose with Device groups under Devices', () => {
   const groups = groupSettingsSections();
   expect(groups.map((group) => group.label)).toEqual([
     'This browser',

@@ -180,7 +180,7 @@
       type="button"
       class="nh-tile-del"
       :disabled="busy"
-      :aria-label="`Remove ${label} from this area`"
+      :aria-label="`Remove ${label} from this section`"
       @click="emit('remove')">
       <UiIcon name="close" />
     </button>

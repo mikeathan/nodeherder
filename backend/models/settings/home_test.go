@@ -1,6 +1,7 @@
 package settings_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"reflect"
 	"testing"
@@ -63,17 +64,15 @@ func TestHomeValidationRejectsAmbiguityAndAliasing(t *testing.T) {
 		"case duplicate names": func(l *settings.HomeLayout) {
 			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "second", Kind: "group", Name: "test area 2", Cards: []settings.HomeCard{}})
 		},
-		"derived group id collision": func(l *settings.HomeLayout) {
-			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "second", Kind: "group", Name: "Second", GroupID: l.Blocks[0].ID, Cards: []settings.HomeCard{}})
-		},
-		"invalid group icon": func(l *settings.HomeLayout) { l.Blocks[0].GroupID = "bound"; l.Blocks[0].Icon = "Bad Icon!" },
+		"invalid group icon": func(l *settings.HomeLayout) { l.Blocks[0].Icon = "Bad Icon!" },
 		"long group icon": func(l *settings.HomeLayout) {
-			l.Blocks[0].GroupID = "bound"
 			l.Blocks[0].Icon = "a123456789012345678901234567890123"
 		},
-		"unbound group icon": func(l *settings.HomeLayout) { l.Blocks[0].Icon = "garden" },
 		"icon on card block": func(l *settings.HomeLayout) {
 			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "standalone", Kind: "card", Icon: "garden", Cards: []settings.HomeCard{{ID: "solo", Kind: "device", DeviceID: "device", Expose: "state", Panel: true}}})
+		},
+		"group id on card block": func(l *settings.HomeLayout) {
+			l.Blocks = append(l.Blocks, settings.HomeBlock{ID: "standalone", Kind: "card", GroupID: "legacy", Cards: []settings.HomeCard{{ID: "solo", Kind: "device", DeviceID: "device", Expose: "state", Panel: true}}})
 		},
 	}
 	for name, mutate := range cases {
@@ -95,6 +94,57 @@ func TestHomeValidationRejectsAmbiguityAndAliasing(t *testing.T) {
 	other.Panel = false
 	if other.SourceKey() != card.SourceKey() {
 		t.Fatal("presentation choices changed source identity")
+	}
+}
+
+func TestHomeSectionIconsAreIndependentOfDeviceGroups(t *testing.T) {
+	layout := settings.HomeLayout{Version: 1, Blocks: []settings.HomeBlock{
+		{ID: "services", Kind: "group", Name: "Services", Icon: "services", Cards: []settings.HomeCard{}},
+		{ID: "garden", Kind: "group", Name: "Garden", Icon: "garden", Cards: []settings.HomeCard{}},
+	}}
+	if err := layout.Validate(); err != nil {
+		t.Fatalf("independent section icons rejected: %v", err)
+	}
+	clone := layout.Clone()
+	clone.Blocks[0].Icon = "climate"
+	if settings.HomeETag(clone) == settings.HomeETag(layout) {
+		t.Fatal("section icon must participate in the Home ETag")
+	}
+}
+
+func TestLegacyBoundHomeJSONDecodesForMigration(t *testing.T) {
+	// Old stored layouts carried a group_id binding. Decoding keeps it readable so the cache can
+	// accept and strip it on load/save; the cache migration test asserts saved output omits it.
+	var layout settings.HomeLayout
+	raw := []byte(`{"version":1,"revision":2,"etag":"old","blocks":[{"id":"living","kind":"group","name":"Living room","group_id":"canonical-living","icon":"living","cards":[{"id":"lamp","kind":"device","panel":true,"device_id":"lamp","expose":"state"}]}]}`)
+	if err := json.Unmarshal(raw, &layout); err != nil {
+		t.Fatal(err)
+	}
+	if err := layout.Validate(); err != nil {
+		t.Fatalf("legacy layout rejected: %v", err)
+	}
+	if got := layout.Blocks[0]; got.ID != "living" || got.Name != "Living room" || got.Icon != "living" || got.GroupID != "canonical-living" || len(got.Cards) != 1 {
+		t.Fatalf("legacy section fields changed: %+v", got)
+	}
+	encoded, err := json.Marshal(layout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(encoded, []byte(`"group_id":"canonical-living"`)) {
+		t.Fatalf("legacy fixture did not decode the obsolete field: %s", encoded)
+	}
+}
+
+func TestCardBlockGroupIDPresenceIsRejectedEvenWhenEmptyOrNull(t *testing.T) {
+	for _, groupID := range []string{`"group_id":"legacy"`, `"group_id":""`, `"group_id":null`} {
+		var layout settings.HomeLayout
+		raw := []byte(`{"version":1,"revision":0,"etag":"","blocks":[{"id":"card","kind":"card","name":"",` + groupID + `,"cards":[{"id":"one","kind":"device","panel":true,"device_id":"lamp","expose":"state"}]}]}`)
+		if err := json.Unmarshal(raw, &layout); err != nil {
+			t.Fatal(err)
+		}
+		if err := layout.Validate(); err == nil {
+			t.Fatalf("card block with %s accepted", groupID)
+		}
 	}
 }
 

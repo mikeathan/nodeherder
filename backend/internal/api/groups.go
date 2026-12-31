@@ -35,7 +35,7 @@ func groupsJSON(w http.ResponseWriter, status int, layout *settings.DeviceGroups
 func groupsError(w http.ResponseWriter, err error) {
 	var failure *settings.HomeError
 	if !errors.As(err, &failure) {
-		failure = &settings.HomeError{Code: "storage_error", Message: "Groups could not be loaded or saved. Try again shortly."}
+		failure = &settings.HomeError{Code: "storage_error", Message: "Device groups could not be loaded or saved. Try again shortly."}
 	}
 	status := http.StatusBadRequest
 	switch failure.Code {
@@ -53,15 +53,15 @@ func groupsError(w http.ResponseWriter, err error) {
 	groupsJSON(w, status, nil, failure)
 }
 
-// NewDeviceGroupsHandler protects local device-group configuration with the same session,
+// NewDeviceGroupsHandler protects local Device-group configuration with the same session,
 // CSRF marker, bounded-body and If-Match revision semantics as Home. GET is read-only; PUT
-// admits newly assigned device IDs and persists groups atomically with bound Home names.
+// admits newly assigned device IDs and persists Device groups atomically without touching Home sections.
 func NewDeviceGroupsHandler(layouts DeviceGroupsLayouts, devices HomeDevices) http.Handler {
 	allowed := allowedOriginsMap()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Cache-Control", "private, no-store")
 		if _, ok := auth.GetUserFromContext(r); !ok {
-			groupsError(w, &settings.HomeError{Code: "unauthorized", Message: "Sign in to use Groups."})
+			groupsError(w, &settings.HomeError{Code: "unauthorized", Message: "Sign in to use Device groups."})
 			return
 		}
 		if r.Method != http.MethodGet && r.Method != http.MethodPut {
@@ -73,7 +73,7 @@ func NewDeviceGroupsHandler(layouts DeviceGroupsLayouts, devices HomeDevices) ht
 			if cookie, err := r.Cookie(auth.CookieNameSession); err == nil && cookie.Value != "" {
 				origin := r.Header.Get("Origin")
 				if origin == "" || origin == "null" || !allowed[origin] || r.Header.Get("X-NodeHerder-Request") != "1" {
-					groupsError(w, &settings.HomeError{Code: "csrf_rejected", Message: "Reload Groups from the configured NodeHerder address before editing."})
+					groupsError(w, &settings.HomeError{Code: "csrf_rejected", Message: "Reload Device groups from the configured NodeHerder address before editing."})
 					return
 				}
 			}
@@ -89,11 +89,11 @@ func NewDeviceGroupsHandler(layouts DeviceGroupsLayouts, devices HomeDevices) ht
 		}
 		expected := r.Header.Get("If-Match")
 		if expected == "" {
-			groupsError(w, &settings.HomeError{Code: "precondition_required", Message: "Reload Groups before saving them."})
+			groupsError(w, &settings.HomeError{Code: "precondition_required", Message: "Reload Device groups before saving them."})
 			return
 		}
 		if expected != current.ETag {
-			groupsError(w, &settings.HomeError{Code: "revision_conflict", Message: "Groups changed in another session. Reload and try again."})
+			groupsError(w, &settings.HomeError{Code: "revision_conflict", Message: "Device groups changed in another session. Reload and try again."})
 			return
 		}
 		var proposal settings.DeviceGroupsLayout

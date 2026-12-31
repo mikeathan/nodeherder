@@ -6,14 +6,14 @@ import {
   groupCounts,
   groupIconName,
   groupNameError,
-  homeBlockGroupId,
-  homeBlockTitle,
+  isNewSectionIcon,
   moveGroup,
   renameGroup,
+  sectionIconName,
   setGroupIcon,
+  SECTION_ICON_OPTIONS,
 } from '@/domain/groups';
 import type { DeviceGroupsLayout } from '@/types/groups';
-import type { HomeBlock } from '@/types/home';
 
 const layout = (): DeviceGroupsLayout => ({
   version: 1,
@@ -61,25 +61,28 @@ test('group icons validate, round-trip immutably and fall back to Home', () => {
 
 test('group names validate case-insensitively and exclude the renamed identity', () => {
   const current = layout();
-  expect(groupNameError(current, '')).toBe('Enter a name for the group.');
-  expect(groupNameError(current, 'attic')).toBe('A group already has this name.');
+  expect(groupNameError(current, '')).toBe('Enter a name for the device group.');
+  expect(groupNameError(current, 'attic')).toBe('A device group already has this name.');
   expect(groupNameError(current, 'attic', 'attic')).toBeNull();
   expect(groupNameError(current, 'x'.repeat(61))).toBe('Use 60 characters or fewer.');
-  expect(groupNameError(current, 'Bad\u0007')).toBe('Group names cannot contain control characters.');
+  expect(groupNameError(current, 'Bad\u0007')).toBe('Device group names cannot contain control characters.');
 });
 
-test('Home blocks resolve explicit and migrated canonical bindings without changing cards', () => {
-  const current = layout();
-  const explicit: HomeBlock = { id: 'home-block', kind: 'group', name: 'Local', group_id: 'attic', cards: [] };
-  expect(homeBlockGroupId(explicit, current)).toBe('attic');
-  expect(homeBlockTitle(explicit, current)).toBe('Attic');
-  const migrated: HomeBlock = { id: 'living', kind: 'group', name: 'Old name', cards: [] };
-  expect(homeBlockGroupId(migrated, current)).toBe('living');
-  expect(homeBlockTitle(migrated, current)).toBe('Living room');
-  const unbound: HomeBlock = { id: 'local', kind: 'group', name: 'Local only', cards: [] };
-  expect(homeBlockGroupId(unbound, current)).toBeUndefined();
-  expect(homeBlockTitle(unbound, current)).toBe('Local only');
-  const deleted: HomeBlock = { id: 'other', kind: 'group', name: 'Kept', group_id: 'removed', cards: [] };
-  expect(homeBlockGroupId(deleted, current)).toBeUndefined();
-  expect(homeBlockTitle(deleted, current)).toBe('Kept');
+test('Home section icons add general tokens while Device groups keep the original room set', () => {
+  expect(SECTION_ICON_OPTIONS.map((option) => option.value)).toEqual([
+    'home', 'living', 'kitchen', 'bedroom', 'bathroom', 'garden', 'office', 'garage', 'attic', 'utility', 'security', 'energy',
+    'services', 'climate', 'weather', 'alerts',
+  ]);
+  expect(sectionIconName('services')).toBe('services');
+  expect(sectionIconName('climate')).toBe('climate');
+  expect(sectionIconName('weather')).toBe('weather');
+  expect(sectionIconName('alerts')).toBe('alerts');
+  expect(sectionIconName('unknown')).toBe('home');
+  expect(sectionIconName(undefined)).toBe('home');
+  expect(groupIconName('services')).toBe('home');
+  expect(isNewSectionIcon('services')).toBe(true);
+  expect(isNewSectionIcon('climate')).toBe(true);
+  expect(isNewSectionIcon('weather')).toBe(true);
+  expect(isNewSectionIcon('alerts')).toBe(true);
+  expect(isNewSectionIcon('home')).toBe(false);
 });

@@ -36,7 +36,7 @@ export function useDeviceGroups() {
       await store.dispatch('groups/read', signal);
       return true;
     } catch (cause) {
-      await handleFailure(cause, 'Groups could not be loaded.', signal);
+      await handleFailure(cause, 'Device groups could not be loaded.', signal);
       return false;
     } finally {
       loading.value = false;
@@ -44,8 +44,8 @@ export function useDeviceGroups() {
   }
 
   /**
-   * Save one revision-fenced proposal. Accepted state stays untouched on failure; after a
-   * successful save, refresh Home so bound headings/bindings reflect group rename/delete.
+   * Save one revision-fenced proposal. Accepted state stays untouched on failure; Device groups
+   * are independent of the Home layout, so a successful save does not refresh Home.
    */
   async function save(proposal: DeviceGroupsLayout): Promise<boolean> {
     if (busy.value || loading.value) return false;
@@ -54,14 +54,9 @@ export function useDeviceGroups() {
     const controller = new AbortController();
     try {
       await store.dispatch('groups/save', { proposal, signal: controller.signal });
-      try {
-        await store.dispatch('home/read', new AbortController().signal);
-      } catch {
-        // Groups are saved; Home's next load/focus refresh will converge its binding.
-      }
       return true;
     } catch (cause) {
-      await handleFailure(cause, 'Groups could not be saved.', controller.signal);
+      await handleFailure(cause, 'Device groups could not be saved.', controller.signal);
       return false;
     } finally {
       busy.value = false;

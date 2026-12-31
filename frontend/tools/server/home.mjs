@@ -51,11 +51,19 @@ function validGroupIcon(value) {
   return !hasGroupIcon(value) || (typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value));
 }
 
+const GROUP_ICON_TOKENS = new Set([
+  'home', 'living', 'kitchen', 'bedroom', 'bathroom', 'garden',
+  'office', 'garage', 'attic', 'utility', 'security', 'energy',
+]);
+
+function bootstrapGroupIcon(icon) {
+  return GROUP_ICON_TOKENS.has(icon) ? icon : '';
+}
+
 function validFixtureLayout(layout) {
   if (layout?.version !== 1 || !Array.isArray(layout.blocks) || layout.blocks.length > 50) return false;
   const blockIds = new Set();
   const cardIds = new Set();
-  const groupIds = new Set();
   for (const block of layout.blocks) {
     if (!validIdentifier(block?.id) || blockIds.has(block.id) || !['group', 'card'].includes(block.kind) || !Array.isArray(block.cards))
       return false;
@@ -64,14 +72,8 @@ function validFixtureLayout(layout) {
       (block.cards.length !== 1 || block.group_id !== undefined || hasGroupIcon(block.icon))
     )
       return false;
-    if (block.kind === 'group' && block.group_id !== undefined && !validIdentifier(block.group_id)) return false;
+    if (block.kind === 'group' && block.group_id !== undefined && block.group_id !== null && block.group_id !== '' && !validIdentifier(block.group_id)) return false;
     if (block.kind === 'group' && !validGroupIcon(block.icon)) return false;
-    if (block.kind === 'group' && hasGroupIcon(block.icon) && !block.group_id) return false;
-    if (block.kind === 'group') {
-      const derivedGroupId = block.group_id || block.id;
-      if (groupIds.has(derivedGroupId)) return false;
-      groupIds.add(derivedGroupId);
-    }
     blockIds.add(block.id);
     for (const card of block.cards) {
       if (!card?.id || cardIds.has(card.id)) return false;
@@ -113,14 +115,17 @@ function deriveGroups(home) {
   const deviceAreas = new Map();
   for (const block of home.blocks) {
     if (block.kind !== 'group') continue;
-    const id = block.group_id || block.id;
-    groups.push({ id, name: block.name, ...(block.icon ? { icon: block.icon } : {}) });
+    const sectionDevices = new Set();
     for (const card of block.cards) {
-      if (!card.device_id) continue;
+      if (!card.device_id || sectionDevices.has(card.device_id)) continue;
+      sectionDevices.add(card.device_id);
       const set = deviceAreas.get(card.device_id) ?? new Set();
-      set.add(id);
+      set.add(block.id);
       deviceAreas.set(card.device_id, set);
     }
+    if (!sectionDevices.size) continue;
+    const icon = bootstrapGroupIcon(block.icon);
+    groups.push({ id: block.id, name: block.name, ...(icon ? { icon } : {}) });
   }
   const assignments = Object.create(null);
   for (const [deviceId, set] of deviceAreas) {
@@ -159,37 +164,6 @@ function validGroups(groups) {
   return true;
 }
 
-function syncHomeGroups(home, groups) {
-  const byId = new Map(groups.groups.map((group) => [group.id, group]));
-  let changed = false;
-  const blocks = home.blocks.map((block) => {
-    if (block.kind !== 'group') return block;
-    let binding = block.group_id || '';
-    if (!binding && byId.has(block.id)) binding = block.id;
-    if (!binding) return block;
-    const group = byId.get(binding);
-    if (group) {
-      if (block.group_id !== binding || block.name !== group.name || (block.icon ?? '') !== (group.icon ?? '')) {
-        changed = true;
-        const synced = { ...block, group_id: binding, name: group.name };
-        if (group.icon) synced.icon = group.icon;
-        else delete synced.icon;
-        return synced;
-      }
-      return block;
-    }
-    if (block.group_id) {
-      changed = true;
-      const unbound = { ...block };
-      delete unbound.group_id;
-      delete unbound.icon;
-      return unbound;
-    }
-    return block;
-  });
-  return { layout: changed ? { ...home, blocks } : home, changed };
-}
-
 function fail(response, status, code, message) {
   return response.status(status).json({ data: null, error: { code, message } });
 }
@@ -197,6 +171,7 @@ function fail(response, status, code, message) {
 /** Minimal device-only fixture endpoint. Integration/source/transaction acceptance is tested
  * against the real isolated Go hub, so this mock never becomes a second production owner. */
 export function registerHomeRoutes(app, state) {
+  const fixtureGroups = clone(state().config.hub.dashboardGroups);
   let accepted = null;
   let acceptedGroups = null;
   function current() {
@@ -220,6 +195,7 @@ export function registerHomeRoutes(app, state) {
   app.post('/api/__test/home/reset', (_request, response) => {
     accepted = null;
     acceptedGroups = null;
+    state().config.hub.dashboardGroups = clone(fixtureGroups);
     const data = current();
     return response.set('ETag', data.etag).json({ data, error: null });
   });
@@ -242,23 +218,12 @@ export function registerHomeRoutes(app, state) {
     if (!expected) return fail(response, 428, 'precondition_required', 'Reload Home.');
     if (expected !== previous.etag) return fail(response, 409, 'revision_conflict', 'Home changed. Reload the layout.');
     if (!validFixtureLayout(request.body)) return fail(response, 400, 'invalid_input', 'Invalid fixture layout.');
-    const groups = currentGroups();
-    const groupsById = new Map(groups.groups.map((group) => [group.id, group]));
-    if (
-      request.body.blocks.some(
-        (block) => block.kind === 'group' && block.group_id !== undefined && !groupsById.has(block.group_id)
-      )
-    ) {
-      return fail(response, 400, 'invalid_input', 'That device group no longer exists.');
-    }
+    // Mirror the backend: the first Home save materializes the Device-group bootstrap from the
+    // pre-save Home layout so later Home curation cannot rewrite stored Device groups.
+    if (!acceptedGroups) acceptedGroups = clone(deriveGroups(previous));
     const normalized = clone(request.body);
     for (const block of normalized.blocks) {
-      if (block.kind === 'group' && block.group_id) {
-        const group = groupsById.get(block.group_id);
-        block.name = group.name;
-        if (group.icon) block.icon = group.icon;
-        else delete block.icon;
-      }
+      if (block.kind === 'group') delete block.group_id;
     }
     accepted = clone({ ...normalized, revision: previous.revision + 1, etag: '' });
     accepted.etag = layoutETag(accepted);
@@ -288,13 +253,6 @@ export function registerHomeRoutes(app, state) {
     if (!validGroups(request.body)) return fail(response, 400, 'invalid_input', 'Invalid fixture groups.');
     const next = clone({ ...request.body, revision: previous.revision + 1, etag: '' });
     next.etag = layoutETag(next);
-    const home = current();
-    const synced = syncHomeGroups(home, next);
-    if (synced.changed) {
-      accepted = clone({ ...synced.layout, revision: home.revision + 1, etag: '' });
-      accepted.etag = layoutETag(accepted);
-      state().config.hub.dashboardGroups = deviceAreaProjection(accepted);
-    }
     acceptedGroups = next;
     return response.set('ETag', next.etag).json({ data: clone(next), error: null });
   });

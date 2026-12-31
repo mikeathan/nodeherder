@@ -6,7 +6,7 @@
  */
 import {
   mdiAccessPointNetwork, mdiAccountCircleOutline, mdiAccountGroupOutline, mdiAirFilter, mdiAlarmLight, mdiAlertCircleOutline, mdiAlertOutline,
-  mdiApi, mdiArrowDown, mdiArrowLeft, mdiArrowRight, mdiArrowUp, mdiBathtubOutline, mdiBattery, mdiBatteryAlertVariantOutline, mdiBedOutline, mdiBellOutline, mdiBlur, mdiBrightness6, mdiCalendarClock,
+  mdiApi, mdiArrowDown, mdiArrowLeft, mdiArrowRight, mdiArrowUp, mdiBathtubOutline, mdiBattery, mdiBatteryAlertVariantOutline, mdiBedOutline, mdiBellAlertOutline, mdiBellOutline, mdiBlur, mdiBrightness6, mdiCalendarClock,
   mdiCancel, mdiChartLine, mdiCheck, mdiChip, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiChevronUp, mdiClockOutline,
   mdiClose, mdiCodeJson, mdiCogOutline, mdiCompassOutline, mdiConsoleLine, mdiContentCopy, mdiCreationOutline, mdiCubeOutline, mdiDevices, mdiDownload,
   mdiDatabaseClock, mdiDesk, mdiDoorOpen, mdiDotsVertical, mdiDragVertical, mdiExportVariant, mdiEyeOffOutline, mdiEyeOutline, mdiFlashOutline, mdiFlower, mdiFormatAlignJustify, mdiFormatListBulleted, mdiGarage, mdiGasStation, mdiGauge, mdiGestureTapButton,
@@ -14,7 +14,7 @@ import {
   mdiLinkVariant, mdiLightbulbOnOutline, mdiLightbulbOutline, mdiLightningBolt, mdiLockOutline, mdiLogout, mdiMagnify, mdiMagnifyMinusOutline, mdiMagnifyPlusOutline, mdiMenu, mdiMinus,
   mdiMotionSensor, mdiPaletteOutline, mdiPause, mdiPencilOutline, mdiPlay, mdiPlus, mdiPowerPlugOutline, mdiRadar, mdiRefresh,
   mdiPin, mdiPinOutline, mdiPower, mdiPuzzleOutline, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiShieldHomeOutline, mdiSignal, mdiSilverwareForkKnife, mdiSmokeDetectorVariant, mdiSofaOutline, mdiSync, mdiTabletDashboard,
-  mdiTextBoxOutline, mdiThermometer, mdiTimerOutline, mdiToggleSwitchVariant, mdiTrashCanOutline, mdiTreeOutline, mdiTune, mdiUpdate, mdiViewAgendaOutline, mdiViewDashboardOutline, mdiViewGridOutline, mdiVolumeHigh, mdiWashingMachine, mdiWater,
+  mdiTextBoxOutline, mdiThermometer, mdiThermostat, mdiTimerOutline, mdiToggleSwitchVariant, mdiTrashCanOutline, mdiTreeOutline, mdiTune, mdiUpdate, mdiViewAgendaOutline, mdiViewDashboardOutline, mdiViewGridOutline, mdiVolumeHigh, mdiWashingMachine, mdiWater, mdiWeatherCloudy,
   mdiWaterPercent, mdiWeatherNight, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSunny, mdiWeatherSunsetDown,
   mdiWeatherSunsetUp, mdiWeatherWindy, mdiWeatherWindyVariant, mdiWhiteBalanceSunny, mdiWifi, mdiZigbee,
 } from '@mdi/js';
@@ -23,7 +23,7 @@ import { ConnectionTypes } from '@/types/device.type';
 import { DERIVED_CONNECTION_TYPE } from '@/domain/devices';
 import { exposeKind } from '@/domain/exposes';
 import { DeviceIconKinds, deviceIconKind, type DeviceIconKind } from '@/domain/devices/icon';
-import { groupIconName, type GroupIconName } from '@/domain/groups';
+import { groupIconName, sectionIconName, type GroupIconName, type SectionIconName } from '@/domain/groups';
 
 export const ICONS = {
   // navigation
@@ -166,9 +166,22 @@ const GROUP_ICON_PATHS: Record<GroupIconName, string> = {
   energy: mdiLightningBolt,
 };
 
+const SECTION_ICON_PATHS: Record<SectionIconName, string> = {
+  ...GROUP_ICON_PATHS,
+  services: mdiViewGridOutline,
+  climate: mdiThermostat,
+  weather: mdiWeatherCloudy,
+  alerts: mdiBellAlertOutline,
+};
+
 /** Glyph for a persisted group icon token; missing/unknown values fall back to Home. */
 export function groupIconPath(icon?: string): string {
   return GROUP_ICON_PATHS[groupIconName(icon)];
+}
+
+/** Glyph for a persisted Home section icon token; missing/unknown values fall back to Home. */
+export function sectionIconPath(icon?: string): string {
+  return SECTION_ICON_PATHS[sectionIconName(icon)];
 }
 
 const EXPOSE_ICONS: Record<string, string> = {

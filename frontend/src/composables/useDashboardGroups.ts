@@ -1,5 +1,5 @@
 /*
- * Home areas (dashboard groups) for screens (spec 007 US-02, US-06 / FR-09). Wraps
+ * Home sections (legacy dashboard group projection) for screens (spec 007 US-02, US-06 / FR-09). Wraps
  * domain/dashboard.ts and the hub store actions; every change is sent to the hub with the
  * existing WebSocket commands.
  */

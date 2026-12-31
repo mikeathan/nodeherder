@@ -1,6 +1,6 @@
 <script setup lang="ts">
   /*
-   * Group Focus: one group's readings only, on a panel-like page using the same Quiet card
+   * Section focus: one section's readings only, on a panel-like page using the same Quiet card
    * typography and tokens as Home. Navigation state stays in the route query owned by Home.
    */
   import { computed } from 'vue';
@@ -11,7 +11,7 @@
   import type { HomeSourcePresentation } from '@/domain/home/cards';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
-  import { groupIconPath } from '@/components/ui/icons';
+  import { sectionIconPath } from '@/components/ui/icons';
   import QuietSectionCards from './QuietSectionCards.vue';
 
   const props = defineProps<{
@@ -38,9 +38,9 @@
         <button type="button" class="nh-btn is-sm" @click="$emit('close')">
           <UiIcon name="chevronLeft" />All rooms
         </button>
-        <span class="q-focus-tag"><UiIcon name="centre" />Group focus</span>
+        <span class="q-focus-tag"><UiIcon name="centre" />Section focus</span>
       </div>
-      <nav class="q-switch" aria-label="Focus a group">
+      <nav class="q-switch" aria-label="Focus a section">
         <button
           v-for="option in blocks"
           :key="option.id"
@@ -49,7 +49,7 @@
           :class="{ 'is-active': option.id === block.id }"
           :aria-current="option.id === block.id ? 'page' : undefined"
           @click="option.id !== block.id && $emit('switch', option.id)">
-          <UiIcon :path="groupIconPath(option.icon)" />{{ option.name || homeCardTitle(option.cards[0], sources) || 'Home' }}
+          <UiIcon :path="sectionIconPath(option.icon)" />{{ option.name || homeCardTitle(option.cards[0], sources) || 'Home' }}
         </button>
       </nav>
       <div class="q-focus-right">
@@ -60,7 +60,7 @@
     </header>
 
     <div class="q-focus-head">
-      <span class="q-focus-mark" aria-hidden="true"><UiIcon :path="groupIconPath(block.icon)" /></span>
+      <span class="q-focus-mark" aria-hidden="true"><UiIcon :path="sectionIconPath(block.icon)" /></span>
       <div class="q-focus-title">
         <div class="q-focus-title-row">
           <h1>{{ pageTitle }}</h1>
@@ -68,12 +68,12 @@
         <p>{{ countLabel }} · only cards placed on Home</p>
       </div>
       <div class="q-focus-actions">
-        <UiButton size="sm" icon="edit" @click="$emit('edit', block)">Edit group</UiButton>
+        <UiButton size="sm" icon="edit" @click="$emit('edit', block)">Edit section</UiButton>
       </div>
     </div>
 
     <p v-if="!block.cards.length" class="q-focus-empty">
-      No readings are placed in this group yet. Choose <b>Edit group</b> to add some.
+      No readings are placed in this section yet. Choose <b>Edit section</b> to add some.
     </p>
     <QuietSectionCards v-else :block="block" :sources="sources" :source-error="sourceError" focus />
   </div>

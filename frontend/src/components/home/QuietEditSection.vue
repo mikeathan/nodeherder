@@ -1,6 +1,6 @@
 <script setup lang="ts">
   /*
-   * Quiet Grid edit surface for one Home block (named area or standalone card).
+   * Quiet Grid edit surface for one Home block (named section or standalone card).
    * Keeps the existing placement transaction: block drag/move comes from the parent draggable;
    * cards use HomeCardItem's existing remove/move/drag tools; cross-group drops and reorders emit
    * the same intents as the replaced HomeCardList/AreaCard editor.
@@ -16,6 +16,7 @@
   import HomeCardItem from './HomeCardItem.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiIcon from '@/components/ui/UiIcon.vue';
+  import { sectionIconPath } from '@/components/ui/icons';
 
   const props = defineProps<{
     block: HomeBlock;
@@ -86,9 +87,10 @@
         size="sm"
         variant="ghost"
         icon="drag"
-        :label="`Drag ${title} ${isArea ? 'area' : 'card'}`"
+        :label="`Drag ${title} ${isArea ? 'section' : 'card'}`"
         class="nh-area-handle"
         :disabled="busy" />
+      <span v-if="isArea" class="q-edit-mark" aria-hidden="true"><UiIcon :path="sectionIconPath(block.icon)" /></span>
       <h2 :id="headingId">{{ title }}</h2>
       <div class="q-edit-tools">
         <UiButton
@@ -110,7 +112,7 @@
             size="sm"
             variant="ghost"
             icon="edit"
-            :label="`Rename ${title}`"
+            :label="`Edit section ${title}`"
             :disabled="busy"
             @click="emit('rename')" />
           <UiButton
@@ -178,6 +180,17 @@
     min-height: 2rem;
     margin-bottom: 0.55rem;
   }
+  .q-edit-mark {
+    display: inline-grid;
+    place-items: center;
+    width: 1.4rem;
+    height: 1.4rem;
+    flex: none;
+    border-radius: var(--nh-radius-s);
+    background: var(--nh-accent-soft);
+    color: var(--nh-accent-strong);
+  }
+  .q-edit-mark :deep(.nh-ic) { width: 0.85rem; height: 0.85rem; }
   .q-edit-head h2 {
     margin: 0;
     min-width: 0;

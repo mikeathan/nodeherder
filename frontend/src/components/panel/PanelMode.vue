@@ -455,13 +455,13 @@
     <main id="nh-content" class="hp-content" tabindex="-1">
       <template v-if="page === 'rooms'">
         <p v-if="focusRequest && selectedId === focusRequest && homeLoading && current === -1" class="nh-muted" role="status">
-          Loading focused group…
+          Loading focused section…
         </p>
         <UiEmpty
           v-else-if="!room"
           icon="home"
           title="No rooms yet"
-          text="Panel mode shows your Home areas. Create one on the Home page.">
+          text="Panel mode shows your Home sections. Create one on the Home page.">
           <UiButton :to="{ name: RouteName.GroupDashboard }">Go to Home</UiButton>
         </UiEmpty>
         <template v-else>
@@ -513,7 +513,7 @@
                   @open="openDevice" />
                 <IntegrationTile v-else :card="item.card" :sources="sources" :source-error="sourceError" panel />
               </template>
-              <p v-if="!panelItems.length && !climate" class="nh-muted">This area has no tiles yet.</p>
+              <p v-if="!panelItems.length && !climate" class="nh-muted">This section has no tiles yet.</p>
             </div>
           </section>
         </template>

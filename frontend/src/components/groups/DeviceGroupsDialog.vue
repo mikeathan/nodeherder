@@ -80,7 +80,7 @@
   const viewTitle = computed(() => {
     if (selected.value === 'ungrouped') return 'Ungrouped';
     if (selected.value === 'all') return 'All devices';
-    return selectedGroup.value?.name ?? 'Group';
+    return selectedGroup.value?.name ?? 'Device group';
   });
   const visibleDevices = computed(() => {
     const q = search.value.trim().toLowerCase();
@@ -131,7 +131,7 @@
   async function submitCreate() {
     if (!layout.value) return;
     if (groups.value.length >= GROUPS_LIMITS.groups) {
-      newError.value = `You can create up to ${GROUPS_LIMITS.groups} groups.`;
+      newError.value = `You can create up to ${GROUPS_LIMITS.groups} device groups.`;
       return;
     }
     const validation = groupNameError(layout.value, newName.value);
@@ -199,8 +199,8 @@
     const count = counts.value.get(group.id) ?? 0;
     const accepted = await confirm({
       title: `Delete ${group.name}?`,
-      message: `${count} device${count === 1 ? '' : 's'} ${count === 1 ? 'returns' : 'return'} to Ungrouped. Home cards placed in this area are kept.`,
-      confirmLabel: 'Delete group',
+      message: `${count} device${count === 1 ? '' : 's'} ${count === 1 ? 'returns' : 'return'} to Ungrouped. Home sections and their cards are kept.`,
+      confirmLabel: 'Delete device group',
       danger: true,
     });
     if (!accepted) return;
@@ -241,27 +241,27 @@
 <template>
   <UiDialog
     :open="open"
-    title="Groups"
+    title="Device groups"
     wide
     fullscreen-mobile
     drag-dismiss
     :dismissible="!busy"
     @close="emit('close')">
     <div class="nh-groups">
-      <aside class="nh-groups-rail" aria-label="Groups">
+      <aside class="nh-groups-rail" aria-label="Device groups">
         <div class="nh-groups-rail-head">
-          <h3>Groups</h3>
+          <h3>Device groups</h3>
           <UiButton size="sm" icon="add" :disabled="busy || groups.length >= GROUPS_LIMITS.groups" @click="beginCreate">New group</UiButton>
         </div>
         <form v-if="creating" class="nh-groups-create" @submit.prevent="submitCreate">
-          <label class="sr-only" for="new-group-name">New group name</label>
+          <label class="sr-only" for="new-group-name">New device group name</label>
           <input
             id="new-group-name"
             v-model="newName"
             class="nh-input"
             autocomplete="off"
             maxlength="60"
-            placeholder="Group name"
+            placeholder="Device group name"
             :disabled="busy"
             autofocus
             :aria-invalid="!!newError || undefined" />
@@ -271,7 +271,7 @@
             <UiButton size="sm" variant="primary" type="submit" :disabled="busy">Create</UiButton>
           </div>
         </form>
-        <nav class="nh-groups-list" aria-label="Group views">
+        <nav class="nh-groups-list" aria-label="Device group views">
           <button
             type="button"
             class="nh-groups-row"
@@ -302,14 +302,14 @@
             <span class="nh-groups-row-count">{{ ungroupedCount }}</span>
           </button>
         </nav>
-        <p class="nh-groups-help">Assign one group per device. Home only shows the cards you place, never every device in a group.</p>
+        <p class="nh-groups-help">Assign one group per device. Device groups filter All devices; Home sections are separate.</p>
       </aside>
 
-      <section class="nh-groups-detail" aria-label="Group devices">
+      <section class="nh-groups-detail" aria-label="Device group devices">
         <header class="nh-groups-detail-head">
           <template v-if="selectedGroup && renaming">
             <form class="nh-groups-rename" @submit.prevent="submitRename">
-              <label class="sr-only" for="rename-group-name">Group name</label>
+              <label class="sr-only" for="rename-group-name">Device group name</label>
               <input
                 id="rename-group-name"
                 v-model="renameName"
@@ -396,7 +396,7 @@
           <input v-model="search" class="nh-input" type="search" placeholder="Search devices" :disabled="busy" />
         </label>
 
-        <p v-if="loading && !layout" class="nh-muted" role="status">Loading groups…</p>
+        <p v-if="loading && !layout" class="nh-muted" role="status">Loading device groups…</p>
         <p v-else-if="!devices.length" class="nh-muted">No devices yet.</p>
         <p v-else-if="!visibleDevices.length" class="nh-muted">No devices match this view.</p>
         <ul v-else class="nh-groups-devices">
@@ -409,7 +409,7 @@
             <UiSelect
               :model-value="assignedGroup(device.id)"
               :options="groupOptions"
-              :label="`Group for ${device.friendly_name}`"
+              :label="`Device group for ${device.friendly_name}`"
               :disabled="busy || !layout"
               @update:model-value="assign(device, $event)" />
           </li>
@@ -417,7 +417,7 @@
       </section>
     </div>
     <template #footer>
-      <span class="nh-groups-save-status" aria-live="polite">{{ busy ? 'Saving groups…' : 'Groups save automatically' }}</span>
+      <span class="nh-groups-save-status" aria-live="polite">{{ busy ? 'Saving device groups…' : 'Device groups save automatically' }}</span>
       <UiButton variant="primary" :disabled="busy" @click="emit('close')">Done</UiButton>
     </template>
   </UiDialog>
