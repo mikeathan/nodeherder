@@ -51,9 +51,8 @@ function samePickerOptions(previous: readonly HomePickerOption[] | undefined, ne
   );
 }
 
-/** Reuse the previous source selectors while the choosable devices are unchanged. Every
- * device report replaces the device list, and rebuilding the native menu can drop an
- * open or newly committed choice. */
+/** Reuse the previous source selectors while the choosable devices are unchanged, so live reading
+ * updates do not rebuild an open source list. */
 export function stableHomePickerOptions(
   previous: readonly HomePickerOption[] | undefined,
   devices: readonly Device[]
@@ -177,6 +176,28 @@ export function selectedHomeCards(choices: readonly HomePickerChoice[], selected
     if (selected.has(item.key) && !item.alreadyShown) cards.push({ ...item.reference, id: newHomeId(), panel: true });
   }
   return cards;
+}
+
+/**
+ * Reconcile the checkbox selection with the current choices after a source/filter/live update.
+ * Stale or already-shown keys are pruned; a single newly available choice is auto-selected once
+ * (when the available choice identity changes), never re-checked on an unchanged live refresh.
+ */
+export function reconcileHomePickerSelection(
+  picked: readonly string[],
+  choices: readonly HomePickerChoice[],
+  previousChoices?: readonly HomePickerChoice[]
+): string[] {
+  const availableKeys = choices.filter((item) => !item.alreadyShown).map((item) => item.key);
+  const available = new Set(availableKeys);
+  const pruned = picked.filter((key) => available.has(key));
+  const previousKeys = (previousChoices ?? [])
+    .filter((item) => !item.alreadyShown)
+    .map((item) => item.key);
+  const sameIdentity =
+    previousKeys.length === availableKeys.length && previousKeys.every((key, index) => key === availableKeys[index]);
+  if (!sameIdentity && availableKeys.length === 1) return [availableKeys[0]];
+  return pruned;
 }
 
 /** Explain an empty source selection without conflating absent results and device configuration. */

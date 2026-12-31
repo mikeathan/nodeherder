@@ -1,8 +1,8 @@
 <script setup lang="ts">
   /*
-   * Searchable single-select combobox for lists that can grow large. The trigger is a text input
-   * (type to filter while open); the list stays inline so it works inside scrollable dialogs
-   * without clipping or fixed-position measurements.
+   * Searchable single-select combobox for lists that can grow large. The trigger is an editable
+   * text input (typing filters while open); the list stays inline so it works inside scrollable
+   * dialogs without clipping or fixed-position measurements.
    */
   import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue';
   import UiIcon from './UiIcon.vue';
@@ -31,11 +31,18 @@
   const query = ref('');
   const activeIndex = ref(0);
 
+  let pointerDownInside = false;
+
   function sameValue(left: unknown, right: unknown): boolean {
     return left === right || (left != null && right != null && String(left) === String(right));
   }
 
-  const selected = computed(() => props.options.find((option) => sameValue(option.value, props.modelValue)));
+  const selected = computed(() => {
+    const exact = props.options.find((option) => option.value === props.modelValue);
+    if (exact) return exact;
+    if (props.modelValue === null || props.modelValue === undefined) return undefined;
+    return props.options.find((option) => String(option.value) === String(props.modelValue));
+  });
   const filtered = computed(() => {
     const needle = query.value.trim().toLowerCase();
     if (!needle) return props.options;
@@ -43,20 +50,67 @@
   });
   const inputValue = computed(() => (open.value ? query.value : selected.value?.label ?? ''));
   const displayIcon = computed(() => (open.value ? ICONS.search : selected.value?.icon ?? ICONS.search));
-  const activeDescendant = computed(() =>
-    open.value && filtered.value[activeIndex.value] ? optionId(activeIndex.value) : undefined
+  const activeOption = computed(() =>
+    activeIndex.value >= 0 ? filtered.value[activeIndex.value] : undefined
   );
+  const activeDescendant = computed(() =>
+    open.value && activeOption.value && !activeOption.value.disabled ? optionId(activeIndex.value) : undefined
+  );
+  const emptyMessage = computed(() => {
+    if (filtered.value.length) return '';
+    if (!query.value.trim()) return 'No options available.';
+    return `No matches for “${query.value.trim()}”.`;
+  });
 
   function optionId(index: number): string {
     return `${baseId}-option-${index}`;
+  }
+
+  function isSelected(option: SearchSelectOption): boolean {
+    return selected.value === option;
+  }
+
+  /** Find the next/previous enabled option without wrapping onto disabled entries. */
+  function enabledIndex(from: number, delta: 1 | -1): number {
+    const list = filtered.value;
+    const total = list.length;
+    if (!total) return -1;
+    const start = from < 0 ? (delta > 0 ? -1 : 0) : from;
+    let index = start;
+    for (let step = 0; step < total; step++) {
+      index = (index + delta + total) % total;
+      if (!list[index]?.disabled) return index;
+    }
+    return -1;
+  }
+
+  function firstEnabledIndex(): number {
+    return filtered.value.findIndex((option) => !option.disabled);
+  }
+
+  function lastEnabledIndex(): number {
+    for (let index = filtered.value.length - 1; index >= 0; index--) {
+      if (!filtered.value[index]?.disabled) return index;
+    }
+    return -1;
+  }
+
+  function activate(index: number) {
+    activeIndex.value = index;
+    if (index < 0) return;
+    void nextTick(() => {
+      rootRef.value
+        ?.querySelector<HTMLElement>(`[data-option-index="${index}"]`)
+        ?.scrollIntoView({ block: 'nearest' });
+    });
   }
 
   function openMenu() {
     if (props.disabled || open.value) return;
     open.value = true;
     query.value = '';
-    const selectedIndex = filtered.value.findIndex((option) => sameValue(option.value, props.modelValue));
-    activeIndex.value = selectedIndex >= 0 ? selectedIndex : 0;
+    const selectedIndex = filtered.value.findIndex((option) => isSelected(option) && !option.disabled);
+    activate(selectedIndex >= 0 ? selectedIndex : firstEnabledIndex());
     void nextTick(() => inputRef.value?.focus());
   }
 
@@ -72,19 +126,25 @@
     closeMenu();
   }
 
-  function moveActive(delta: number) {
-    const total = filtered.value.length;
-    if (!total) return;
-    activeIndex.value = (activeIndex.value + delta + total) % total;
-    void nextTick(() => {
-      rootRef.value
-        ?.querySelector<HTMLElement>(`[data-option-index="${activeIndex.value}"]`)
-        ?.scrollIntoView({ block: 'nearest' });
-    });
+  function onControlClick(event: MouseEvent) {
+    if (props.disabled) return;
+    if (!open.value) {
+      openMenu();
+      return;
+    }
+    // Clicking the padding or chevron closes; clicking the input keeps editing the search.
+    if (!(event.target as HTMLElement | null)?.closest('.nh-search-select-input')) closeMenu();
   }
 
   function onInput(event: Event) {
-    query.value = (event.target as HTMLInputElement).value;
+    const value = (event.target as HTMLInputElement).value;
+    if (!open.value) {
+      open.value = true;
+      query.value = value;
+      activeIndex.value = firstEnabledIndex();
+      return;
+    }
+    query.value = value;
   }
 
   function onKeydown(event: KeyboardEvent) {
@@ -93,35 +153,48 @@
       if (['ArrowDown', 'ArrowUp', 'Enter', ' '].includes(event.key)) {
         event.preventDefault();
         openMenu();
+      } else if (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault();
+        openMenu();
+        query.value = event.key;
       }
       return;
     }
     if (event.key === 'ArrowDown') {
       event.preventDefault();
-      moveActive(1);
+      activate(enabledIndex(activeIndex.value, 1));
     } else if (event.key === 'ArrowUp') {
       event.preventDefault();
-      moveActive(-1);
+      activate(enabledIndex(activeIndex.value, -1));
     } else if (event.key === 'Home') {
       event.preventDefault();
-      activeIndex.value = 0;
+      activate(firstEnabledIndex());
     } else if (event.key === 'End') {
       event.preventDefault();
-      activeIndex.value = Math.max(0, filtered.value.length - 1);
+      activate(lastEnabledIndex());
     } else if (event.key === 'Enter') {
       event.preventDefault();
-      const option = filtered.value[activeIndex.value];
-      if (option) choose(option);
+      if (activeOption.value && !activeOption.value.disabled) choose(activeOption.value);
     } else if (event.key === 'Escape') {
       event.preventDefault();
       event.stopPropagation();
       closeMenu();
+    } else if (event.key === 'Tab') {
+      closeMenu();
     }
+  }
+
+  function onRootPointerDown() {
+    pointerDownInside = true;
+  }
+
+  function onDocumentPointerUp() {
+    pointerDownInside = false;
   }
 
   function onFocusOut(event: FocusEvent) {
     const root = rootRef.value;
-    if (!root) return;
+    if (!root || pointerDownInside) return;
     const next = event.relatedTarget as Node | null;
     if (next && root.contains(next)) return;
     closeMenu();
@@ -135,14 +208,35 @@
   }
 
   watch(query, () => {
-    activeIndex.value = 0;
+    if (!open.value) return;
+    activate(firstEnabledIndex());
   });
   watch(
     () => props.options,
-    () => {
+    (next, previous) => {
       if (!open.value) return;
-      if (!filtered.value.length) activeIndex.value = 0;
-      else if (activeIndex.value >= filtered.value.length) activeIndex.value = filtered.value.length - 1;
+      const previousActive = previous?.[activeIndex.value];
+      if (previousActive) {
+        const matched = filtered.value.findIndex((option) => sameValue(option.value, previousActive.value));
+        if (matched >= 0) {
+          activate(matched);
+          return;
+        }
+      }
+      if (!filtered.value.length) {
+        activeIndex.value = -1;
+      } else if (activeIndex.value < 0 || activeIndex.value >= filtered.value.length) {
+        activate(firstEnabledIndex());
+      } else if (filtered.value[activeIndex.value]?.disabled) {
+        activate(enabledIndex(activeIndex.value, 1));
+      }
+    }
+  );
+  watch(
+    () => [props.modelValue, props.options] as const,
+    () => {
+      if (props.modelValue === null || props.modelValue === undefined) return;
+      if (props.options.length && !selected.value) emit('update:modelValue', null);
     }
   );
   watch(
@@ -152,13 +246,28 @@
     }
   );
 
-  onMounted(() => document.addEventListener('pointerdown', onDocumentPointerDown));
-  onBeforeUnmount(() => document.removeEventListener('pointerdown', onDocumentPointerDown));
+  onMounted(() => {
+    document.addEventListener('pointerdown', onDocumentPointerDown);
+    document.addEventListener('pointerup', onDocumentPointerUp);
+    document.addEventListener('pointercancel', onDocumentPointerUp);
+  });
+  onBeforeUnmount(() => {
+    document.removeEventListener('pointerdown', onDocumentPointerDown);
+    document.removeEventListener('pointerup', onDocumentPointerUp);
+    document.removeEventListener('pointercancel', onDocumentPointerUp);
+  });
 </script>
 
 <template>
-  <div ref="rootRef" class="nh-search-select" :class="{ 'is-open': open, 'is-disabled': disabled }" @focusout="onFocusOut">
-    <div class="nh-search-select-control">
+  <div
+    ref="rootRef"
+    class="nh-search-select"
+    :class="{ 'is-open': open, 'is-disabled': disabled }"
+    :data-popup-open="open ? 'true' : undefined"
+    @pointerdown="onRootPointerDown"
+    @focusout="onFocusOut"
+    @keydown="onKeydown">
+    <div class="nh-search-select-control" @click="onControlClick">
       <span class="nh-search-select-leading" aria-hidden="true">
         <UiIcon :path="displayIcon" />
       </span>
@@ -178,41 +287,38 @@
         :aria-expanded="open ? 'true' : 'false'"
         :aria-controls="open ? listId : undefined"
         :aria-activedescendant="activeDescendant"
-        :data-popup-open="open ? 'true' : undefined"
-        :readonly="!open"
         :disabled="disabled"
-        @click="openMenu"
         @focus="openMenu"
-        @input="onInput"
-        @keydown="onKeydown" />
+        @input="onInput" />
       <span class="nh-search-select-chevron" aria-hidden="true"><UiIcon name="chevronDown" /></span>
     </div>
     <div v-if="open" class="nh-search-select-panel">
       <ul :id="listId" class="nh-search-select-list" role="listbox" :aria-label="label">
-        <li v-for="(option, index) in filtered" :key="String(option.value)" role="none">
+        <li v-for="(option, index) in filtered" :key="`${index}:${String(option.value)}`" role="none">
           <button
             :id="optionId(index)"
             type="button"
             role="option"
             tabindex="-1"
             class="nh-search-select-option"
-            :class="{ 'is-active': index === activeIndex, 'is-selected': sameValue(option.value, modelValue) }"
-            :aria-selected="sameValue(option.value, modelValue)"
+            :class="{ 'is-active': index === activeIndex, 'is-selected': isSelected(option) }"
+            :aria-selected="isSelected(option)"
+            :aria-disabled="option.disabled || undefined"
             :disabled="option.disabled"
             :data-option-index="index"
             @mousedown.prevent
-            @mousemove="activeIndex = index"
+            @mousemove="!option.disabled && activate(index)"
             @click="choose(option)">
             <span v-if="option.icon" class="nh-search-select-option-icon" aria-hidden="true">
               <UiIcon :path="option.icon" />
             </span>
-            <span class="nh-search-select-option-label">{{ option.label }}</span>
-            <UiIcon v-if="sameValue(option.value, modelValue)" name="check" class="nh-search-select-check" />
+            <span class="nh-search-select-option-label" :title="option.label">{{ option.label }}</span>
+            <UiIcon v-if="isSelected(option)" name="check" class="nh-search-select-check" />
           </button>
         </li>
       </ul>
-      <p v-if="!filtered.length" class="nh-search-select-empty" role="status">
-        No matches for “{{ query.trim() }}”.
+      <p class="nh-search-select-empty" :class="{ 'sr-only': !emptyMessage }" role="status" aria-live="polite">
+        {{ emptyMessage }}
       </p>
     </div>
   </div>
@@ -232,14 +338,15 @@
     border: var(--nh-border-w) solid var(--nh-border-strong);
     border-radius: var(--nh-radius-m);
     background: var(--nh-surface);
+    cursor: pointer;
     transition:
       border-color var(--nh-motion),
       box-shadow var(--nh-motion);
   }
   .nh-search-select-control:focus-within {
     border-color: var(--nh-accent);
-    box-shadow: 0 0 0 3px var(--nh-accent-soft);
-    outline: none;
+    outline: 2px solid var(--nh-focus);
+    outline-offset: 1px;
   }
   .nh-search-select-leading,
   .nh-search-select-chevron {
@@ -283,11 +390,15 @@
     color: var(--nh-text-muted);
     opacity: 1;
   }
+  .nh-search-select-input:focus-visible {
+    outline: none;
+  }
   .nh-search-select-input:disabled {
     cursor: not-allowed;
   }
   .nh-search-select.is-disabled .nh-search-select-control {
     opacity: 0.55;
+    cursor: not-allowed;
   }
   .nh-search-select-panel {
     margin-top: 0.35rem;
@@ -371,6 +482,22 @@
     border-top: var(--nh-border-w) solid var(--nh-border);
     color: var(--nh-text-muted);
     font-size: 0.8rem;
+  }
+  @media (forced-colors: active) {
+    .nh-search-select-control:focus-within {
+      outline: 2px solid Highlight;
+      outline-offset: 1px;
+    }
+    .nh-search-select-option.is-active {
+      outline: 2px solid Highlight;
+      outline-offset: -2px;
+    }
+    .nh-search-select-option.is-selected {
+      border-color: Highlight;
+    }
+    .nh-search-select-check {
+      color: Highlight;
+    }
   }
   @media (pointer: coarse) {
     .nh-search-select-control {

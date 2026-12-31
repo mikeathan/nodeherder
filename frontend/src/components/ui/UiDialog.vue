@@ -54,8 +54,15 @@
     previousOverflow = null;
   }
 
-  const FOCUSABLE =
-    'button:not([disabled]), [href], input:not([disabled]), select:not([disabled]), textarea:not([disabled]), summary, [tabindex]:not([tabindex="-1"])';
+  const FOCUSABLE = [
+    'button:not([disabled]):not([tabindex="-1"])',
+    'a[href]:not([tabindex="-1"])',
+    'input:not([disabled]):not([tabindex="-1"])',
+    'select:not([disabled]):not([tabindex="-1"])',
+    'textarea:not([disabled]):not([tabindex="-1"])',
+    'summary:not([tabindex="-1"])',
+    '[tabindex]:not([tabindex="-1"])',
+  ].join(', ');
   const focusables = () =>
     Array.from(panel.value?.querySelectorAll<HTMLElement>(FOCUSABLE) ?? []).filter(
       (element) => element.getClientRects().length > 0

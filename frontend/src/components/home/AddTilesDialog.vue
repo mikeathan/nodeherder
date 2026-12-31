@@ -8,6 +8,7 @@
     homePickerChoices,
     HOME_FILTER_MAIN,
     homePickerEmptyMessage,
+    reconcileHomePickerSelection,
     selectedHomeCards,
     stableHomePickerFilters,
     stableHomePickerOptions,
@@ -47,11 +48,17 @@
   const filters = computed<HomePickerOption[]>((previous) => stableHomePickerFilters(previous, allChoices.value));
   const showFilter = computed(() => source.value !== 'integrations' && allChoices.value.length > 0);
   const choices = computed(() => filterHomeChoices(allChoices.value, filter.value));
+  const eligibleChoices = computed(() => choices.value.filter((choice) => !choice.alreadyShown));
+  const pickedChoices = computed(() => {
+    const keys = new Set(picked.value);
+    return eligibleChoices.value.filter((choice) => keys.has(choice.key));
+  });
   const emptyMessage = computed(() => homePickerEmptyMessage(source.value));
   const addLabel = computed(() => {
-    if (picked.value.length === 0) return 'Add tiles';
-    if (picked.value.length === 1) return 'Add 1 tile';
-    return `Add ${picked.value.length} tiles`;
+    const count = pickedChoices.value.length;
+    if (count === 0) return 'Add tiles';
+    if (count === 1) return 'Add 1 tile';
+    return `Add ${count} tiles`;
   });
 
   /** Pick a leading glyph for each source; devices get their semantic device icon. */
@@ -88,7 +95,9 @@
   watch(source, () => (filter.value = HOME_FILTER_MAIN));
 
   /**
-   * Pre-select a source whose only choice is one value.
+   * Pre-select a source whose only eligible choice is one value, only when the available choice
+   * identity changes. Live device reports re-emit the same choices and must not re-check a box the
+   * operator cleared or overwrite a multi-selection.
    *
    * Whole-hub sources — the presence overview, wireless observation — offer exactly one placement,
    * so the checkbox is not a decision. Leaving it unticked disabled the Add button and the dialog
@@ -97,8 +106,11 @@
    */
   watch(
     choices,
-    (next) => {
-      if (next.length === 1 && !next[0].alreadyShown) picked.value = [next[0].key];
+    (next, previous) => {
+      const nextPicked = reconcileHomePickerSelection(picked.value, next, previous);
+      if (nextPicked.length !== picked.value.length || nextPicked.some((key, index) => key !== picked.value[index])) {
+        picked.value = nextPicked;
+      }
     },
     { immediate: true }
   );
@@ -141,7 +153,7 @@
     <p v-else-if="source" class="nh-muted">{{ emptyMessage }}</p>
     <template #footer>
       <UiButton :disabled="busy" @click="emit('close')">Cancel</UiButton>
-      <UiButton variant="primary" :disabled="busy || !picked.length" @click="add">{{ addLabel }}</UiButton>
+      <UiButton variant="primary" :disabled="busy || !pickedChoices.length" @click="add">{{ addLabel }}</UiButton>
     </template>
   </UiDialog>
 </template>
@@ -159,7 +171,7 @@
   }
   .nh-checks {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
     gap: 0.15rem 1rem;
     margin-top: 0.5rem;
   }

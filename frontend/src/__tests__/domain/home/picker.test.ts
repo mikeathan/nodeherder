@@ -6,6 +6,7 @@ import {
   homePickerFilters,
   homePickerEmptyMessage,
   homePickerOptions,
+  reconcileHomePickerSelection,
   selectedHomeCards,
   stableHomePickerFilters,
   stableHomePickerOptions,
@@ -230,4 +231,30 @@ test('integration empty copy no longer calls cards integration results', () => {
   const message = homePickerEmptyMessage('integrations');
   expect(message).toContain('No integration cards are available');
   expect(message).not.toContain('integration results');
+});
+
+test('selection reconciliation prunes stale keys but never re-checks a cleared single choice on live updates', () => {
+  const item: HomeSourcePresentation = {
+    reference: { kind: 'waste_summary', instance_id: 'bins', resource_id: 'calendar' },
+    title: 'Bins',
+    pickerLabel: 'Bins · complete schedule',
+    value: 'Schedule',
+    origin: 'Bins',
+    status: 'Saved schedule',
+    checked: '',
+    colour: null,
+    warning: false,
+    rows: [],
+  };
+  const sources = new Map([[homeSourceKey(item.reference), item]]);
+  const one = homePickerChoices('integrations', [], sources, []);
+  // First appearance auto-selects the single source choice.
+  expect(reconcileHomePickerSelection([], one, undefined)).toEqual([one[0].key]);
+  // A live refresh with identical choices keeps a user-cleared selection empty.
+  expect(reconcileHomePickerSelection([], one, one)).toEqual([]);
+  // A stale or already-shown key is pruned from a retained multi-selection.
+  const shown = homePickerChoices('integrations', [], sources, [
+    { id: 'existing', ...item.reference, panel: true },
+  ]);
+  expect(reconcileHomePickerSelection(['stale-key'], shown, one)).toEqual([]);
 });

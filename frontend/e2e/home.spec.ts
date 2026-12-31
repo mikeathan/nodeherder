@@ -540,7 +540,7 @@ test('individual integration cards move naturally between areas and Home with sh
   expect(errors).toEqual([]);
 });
 
-test('integration picker allows selecting multiple integration cards with checkboxes', async ({ page }) => {
+test('integration picker allows selecting multiple integration cards with checkboxes', { tag: '@responsive' }, async ({ page }) => {
   await mixedHomeFixture(page);
   await page.goto('/integrations');
   await ui.integrations.setup(page, 'Weather', 'Open-Meteo');
@@ -843,16 +843,45 @@ test.describe('home dashboard', () => {
     await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
     await ui.home.editLayout(page);
     await page.getByRole('button', { name: 'Add tiles', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: /Add tiles to/ });
     const source = page.getByRole('combobox', { name: 'Device or integration' });
+    const sourceList = page.getByRole('listbox', { name: 'Device or integration' });
     const emptyResults = page.getByText('No integration cards are available.', { exact: false });
     await expect(source).toHaveValue('');
     await expect(source).toHaveAttribute('placeholder', 'Choose a source');
-    await source.click();
-    const sourceList = page.getByRole('listbox', { name: 'Device or integration' });
+
+    // The control padding/chevron also opens the picker; keyboard navigation skips nothing here.
+    const control = page.locator('.nh-search-select-control');
+    const box = (await control.boundingBox())!;
+    await page.mouse.click(box.x + box.width - 10, box.y + box.height / 2);
     await expect(sourceList).toBeVisible();
+    const labels = await page.locator('.nh-search-select-option-label').allTextContents();
+    expect(labels.length).toBeGreaterThan(1);
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[0]);
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[1]);
+    await page.keyboard.press('End');
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[labels.length - 1]);
+    await page.keyboard.press('Home');
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[0]);
     await page.keyboard.press('Escape');
     await expect(sourceList).toHaveCount(0);
-    await expect(page.getByRole('dialog', { name: /Add tiles to/ })).toBeVisible();
+    await expect(dialog).toBeVisible();
+
+    // Clicking outside the picker closes only the list; clicking the control recovers.
+    await source.click();
+    await expect(sourceList).toBeVisible();
+    await dialog.locator('.nh-dialog-head h2').click();
+    await expect(sourceList).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await source.click();
+    await expect(sourceList).toBeVisible();
+
+    // Tab leaves the combobox rather than walking into tabindex=-1 option buttons.
+    await page.keyboard.press('Tab');
+    await expect(sourceList).toHaveCount(0);
+    await expect(page.locator('[role="option"]:focus')).toHaveCount(0);
+
     await source.click();
     await expect(source).toHaveAttribute('placeholder', 'Search devices and integrations');
     await source.fill('no-such-source');
