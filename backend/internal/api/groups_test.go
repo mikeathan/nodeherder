@@ -29,11 +29,14 @@ func groupsAPIFixture(t *testing.T) (*Router, *settings.AppConfigCache, string) 
 		t.Fatal(err)
 	}
 	handler := NewDeviceGroupsHandler(cache, homeDeviceFixture{})
+	homeHandler := NewHomeLayoutHandler(cache, homeDeviceFixture{}, nil)
 	router := NewRouter()
 	router.UseGlobal(CORS)
 	router.UseProtected(auth.Auth(jwt, nil))
 	router.GET("/api/groups", handler)
 	router.PUT("/api/groups", handler)
+	router.GET("/api/home/layout", homeHandler)
+	router.PUT("/api/home/layout", homeHandler)
 	return router, cache, token
 }
 
@@ -100,6 +103,11 @@ func TestGroupsAPIIconRoundTripValidationAndHomeSync(t *testing.T) {
 	if _, err := cache.SaveHomeLayout(homeProposal, home.ETag); err != nil {
 		t.Fatal(err)
 	}
+	homeBefore := integrationRequest(router, "GET", "/api/home/layout", token, false, "", nil)
+	if homeBefore.Code != 200 {
+		t.Fatalf("home GET before icon = %d %s", homeBefore.Code, homeBefore.Body.String())
+	}
+	homeBeforeETag := homeBefore.Header().Get("ETag")
 	initial, err := cache.LoadDeviceGroups()
 	if err != nil {
 		t.Fatal(err)
@@ -122,6 +130,25 @@ func TestGroupsAPIIconRoundTripValidationAndHomeSync(t *testing.T) {
 	if len(home.Blocks) != 1 || home.Blocks[0].GroupID != "attic" || home.Blocks[0].Icon != "garden" {
 		t.Fatalf("group icon did not sync to Home: %+v", home.Blocks)
 	}
+	homeAfter := integrationRequest(router, "GET", "/api/home/layout", token, false, "", nil)
+	if homeAfter.Code != 200 || homeAfter.Header().Get("ETag") == homeBeforeETag {
+		t.Fatalf("home GET icon sync/ETag = %d %s", homeAfter.Code, homeAfter.Body.String())
+	}
+	homeAfterETag := homeAfter.Header().Get("ETag")
+	var homeEnvelope struct {
+		Data settings.HomeLayout `json:"data"`
+	}
+	if err := json.Unmarshal(homeAfter.Body.Bytes(), &homeEnvelope); err != nil || homeEnvelope.Data.Blocks[0].Icon != "garden" {
+		t.Fatalf("home GET icon payload = %+v, %v", homeEnvelope.Data, err)
+	}
+	roundTripBody, _ := json.Marshal(homeEnvelope.Data)
+	roundTrip := integrationRequest(router, "PUT", "/api/home/layout", token, false, string(roundTripBody), map[string]string{
+		"If-Match": homeAfterETag, "Origin": "https://ui.example.test", "X-NodeHerder-Request": "1",
+	})
+	if roundTrip.Code != 200 || !strings.Contains(roundTrip.Body.String(), `"icon":"garden"`) {
+		t.Fatalf("home icon round-trip = %d %s", roundTrip.Code, roundTrip.Body.String())
+	}
+	homeAfterETag = roundTrip.Header().Get("ETag")
 	invalid := current.Clone()
 	invalid.Groups[0].Icon = "Bad Icon!"
 	body, _ = json.Marshal(invalid)
@@ -142,6 +169,10 @@ func TestGroupsAPIIconRoundTripValidationAndHomeSync(t *testing.T) {
 		if block.Kind == "group" && block.Icon != "" {
 			t.Fatalf("cleared group icon remained on Home block: %+v", block)
 		}
+	}
+	homeCleared := integrationRequest(router, "GET", "/api/home/layout", token, false, "", nil)
+	if homeCleared.Code != 200 || homeCleared.Header().Get("ETag") == homeAfterETag || strings.Contains(homeCleared.Body.String(), `"icon"`) {
+		t.Fatalf("home icon clear/ETag = %d %s", homeCleared.Code, homeCleared.Body.String())
 	}
 }
 

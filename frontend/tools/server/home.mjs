@@ -43,8 +43,12 @@ function validIdentifier(value) {
   );
 }
 
+function hasGroupIcon(value) {
+  return value !== undefined && value !== null && value !== '';
+}
+
 function validGroupIcon(value) {
-  return value === undefined || value === '' || (typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value));
+  return !hasGroupIcon(value) || (typeof value === 'string' && /^[a-z][a-z0-9-]{0,31}$/.test(value));
 }
 
 function validFixtureLayout(layout) {
@@ -57,12 +61,12 @@ function validFixtureLayout(layout) {
       return false;
     if (
       block.kind === 'card' &&
-      (block.cards.length !== 1 || block.group_id !== undefined || block.icon !== undefined)
+      (block.cards.length !== 1 || block.group_id !== undefined || hasGroupIcon(block.icon))
     )
       return false;
     if (block.kind === 'group' && block.group_id !== undefined && !validIdentifier(block.group_id)) return false;
     if (block.kind === 'group' && !validGroupIcon(block.icon)) return false;
-    if (block.kind === 'group' && block.icon && !block.group_id) return false;
+    if (block.kind === 'group' && hasGroupIcon(block.icon) && !block.group_id) return false;
     if (block.kind === 'group') {
       const derivedGroupId = block.group_id || block.id;
       if (groupIds.has(derivedGroupId)) return false;

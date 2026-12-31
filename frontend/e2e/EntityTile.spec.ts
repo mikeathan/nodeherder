@@ -200,6 +200,15 @@ test('restored, unknown and offline home tiles stay compact and explicit', { tag
   await expect(tile.locator('.q-cue')).toHaveClass(/is-muted/);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
   await expect(tile).toHaveAttribute('aria-label', 'Brightness: —, No updates');
+  const mutedTint = await tile.evaluate((element) => {
+    const probe = document.createElement('span');
+    probe.style.color = 'color-mix(in srgb, var(--nh-warn) 4%, var(--nh-surface))';
+    element.append(probe);
+    const colour = getComputedStyle(probe).color;
+    probe.remove();
+    return colour;
+  });
+  await expect(tile).toHaveCSS('background-color', mutedTint);
   expect(await isOneLine(value)).toBe(true);
   expect(await page.locator('html').evaluate((html) => html.scrollWidth <= html.clientWidth)).toBe(true);
   await expectContrast(tile.locator('.q-cue'), tile, 3);

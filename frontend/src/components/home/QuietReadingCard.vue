@@ -271,7 +271,7 @@
     align-items: center;
     gap: 0.35rem;
     min-width: 0;
-    margin-bottom: 0.7rem;
+    margin-bottom: 11px;
     flex: none;
   }
   .q-label {

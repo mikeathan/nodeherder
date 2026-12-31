@@ -25,8 +25,9 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
 - Backend model (`models/settings/home.go`, `device_groups.go`):
   - `HomeBlock.Icon string \`json:"icon,omitempty"\`` and `DeviceGroupEntry.Icon string
     \`json:"icon,omitempty"\``.
-  - `validGroupIcon`: empty or `[a-z][a-z0-9-]{0,31}`. Validate Home group blocks and groups;
-    reject icon on card blocks.
+  - `validGroupIcon`: empty or `[a-z][a-z0-9-]{0,31}`. Validate Home group blocks, unbound group
+    blocks (icon requires `group_id`), and card blocks (reject icon); deleting a group clears its
+    bound Home block icon.
   - `DeviceGroupsFromHome` copies Home icon; `syncHomeGroups` and `commitHomeLocked` propagate
     group icon to bound Home blocks (same revision/ETag transaction as rename).
 - Frontend types/contracts:
@@ -34,7 +35,7 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   - `contracts/groups` and `contracts/home` read optional token with runtime validation; card
     blocks reject icon. Export/import inherits via existing parsers.
 - Domain/UI:
-  - `domain/groups.ts`: `GROUP_ICON_OPTIONS`, `GroupIconName`, `GROUP_ICON_DEFAULT = 'home'`,
+  - `domain/groups.ts`: `GROUP_ICON_OPTIONS`, `GroupIconName`, `DEFAULT_GROUP_ICON = 'home'`,
     `groupIconName(value)`, `setGroupIcon(layout, id, icon)` (clears icon when default).
   - `components/ui/icons.ts`: import the chosen MDI glyphs and expose `groupIconPath(icon)` with
     `home` fallback.

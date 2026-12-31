@@ -46,6 +46,17 @@ test('group blocks accept an icon only with a canonical binding while card block
   const unbound = valid();
   (unbound.blocks[0] as Record<string, unknown>).icon = 'kitchen';
   expect(() => parseHomeLayout(unbound)).toThrow();
+  const optional = valid();
+  (optional.blocks[0] as Record<string, unknown>).group_id = 'kitchen';
+  const nullIcon = parseHomeLayout({ ...optional, blocks: [{ ...optional.blocks[0], icon: null }] });
+  expect(nullIcon.blocks[0].icon).toBeUndefined();
+  const card = parseHomeLayout({
+    version: 1,
+    revision: 0,
+    etag: '',
+    blocks: [{ id: 'card', kind: 'card', name: '', icon: '', cards: [{ id: 'one', kind: 'device', panel: true, device_id: 'lamp', expose: 'state' }] }],
+  });
+  expect(card.blocks[0].icon).toBeUndefined();
   expect(() =>
     parseHomeLayout({
       version: 1,

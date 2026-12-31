@@ -24,7 +24,7 @@ function readReference(value: unknown): string {
 }
 
 function readGroupIcon(value: unknown): string | undefined {
-  if (value === undefined || value === '') return undefined;
+  if (value === undefined || value === null || value === '') return undefined;
   if (!isGroupIconToken(value)) throw new Error('Invalid Home group icon');
   if (encoder.encode(value).length > GROUPS_LIMITS.iconBytes) throw new Error('Home group icon exceeds its limit');
   return value;
@@ -116,12 +116,13 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
     membership.cardIds.add(card.id);
     cards.push(card);
   }
+  const icon = readGroupIcon(raw.icon);
   if (
     raw.kind === 'card' &&
     cards.length === 1 &&
     raw.name === '' &&
     raw.group_id === undefined &&
-    raw.icon === undefined &&
+    icon === undefined &&
     cards[0].size === undefined
   )
     return { id, kind: 'card', name: '', cards };
@@ -134,7 +135,6 @@ function readHomeBlock(value: unknown, membership: LayoutMembership): HomeBlock 
   if (membership.areaNames.has(key)) throw new Error('Duplicate Home group name');
   membership.areaNames.add(key);
   const groupId = raw.group_id === undefined ? undefined : readReference(raw.group_id);
-  const icon = readGroupIcon(raw.icon);
   if (icon && !groupId) throw new Error('Home group icon requires a group binding');
   const derivedGroupId = groupId || id;
   if (membership.groupIds.has(derivedGroupId)) throw new Error('Duplicate Home group binding');

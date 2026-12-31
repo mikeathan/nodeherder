@@ -18,6 +18,10 @@ test('group icon tokens round-trip and reject invalid wire values', () => {
     id: 'attic',
     name: 'Attic',
   });
+  expect(parseGroupsLayout({ ...valid(), groups: [{ id: 'attic', name: 'Attic', icon: null }] }).groups[0]).toEqual({
+    id: 'attic',
+    name: 'Attic',
+  });
   for (const icon of ['Attic', 'has space', 'a'.repeat(33), '1st', 'bad_icon']) {
     expect(() =>
       parseGroupsLayout({ ...valid(), groups: [{ id: 'attic', name: 'Attic', icon }] })
