@@ -60,6 +60,7 @@
     <p v-else class="nh-dcard-none">No live values. Open the device for details.</p>
     <footer class="nh-dcard-foot">
       <DeviceChips :device="device" :readings="presentation !== 'unknown'" inline />
+      <span class="sr-only">, </span>
       <FreshnessLabel :device="device" :mode="freshnessMode(presentation)" class="nh-dcard-seen" />
     </footer>
   </article>

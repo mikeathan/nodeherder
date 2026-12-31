@@ -10,10 +10,14 @@ Spec: [spec.md](spec.md) | Tasks: [tasks.md](tasks.md)
   column and one row; normalise featured/tall/wide internals to the compact column/row/value
   layout and hide featured charts on Home phones; force standalone grid cards/integration tiles
   to `grid-column: 1 / -1`. Preserve existing Focus mobile rules and the coarse-pointer row height.
-- `frontend/e2e/home.spec.ts`: add a phone-width regression test asserting two grid columns,
-  compact widths/heights for compact/integration/tall/wide/featured cards, shared row tops,
-  standalone full width, Focus two-column role form, desktop 12-column grid and full-width edit
-  rows.
+- `QuietSectionCards.vue` / `QuietReadingCard.vue`: pass `chart-enabled` so non-focus phone Home
+  cards do not acquire hidden featured sparkline history requests; Focus and desktop keep charts.
+- `QuietIntegrationCard.vue`: let the header meta/tag shrink and ellipsize inside half-width phone
+  tiles so long air-quality tags never overlap neighbours at 320px.
+- `frontend/e2e/home.spec.ts`: phone/320px regression test asserts two grid columns, compact
+  widths/heights for compact/integration/tall/wide/featured cards, long-tag containment, shared row
+  tops, standalone + overview full width, no hidden phone sparkline request, desktop chart restore,
+  and Focus two-column full featured role/chart form.
 
 ## Constitutional checks
 

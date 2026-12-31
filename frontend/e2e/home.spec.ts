@@ -456,6 +456,43 @@ test('group focus shows only curated Home cards in a bounded compact grid', { ta
 
 test('Home keeps a compact two-column card grid on phones', { tag: '@responsive' }, async ({ page }, info) => {
   await page.setViewportSize({ width: 390, height: 844 });
+  const socket = MOCK.atticSocket.id;
+  const sparkRequests: unknown[] = [];
+  await page.route('**/api/hubstate', async (route) => {
+    const response = await route.fetch();
+    const state = await response.json();
+    const device = state.devices.find((item: { id: string }) => item.id === socket);
+    if (device) {
+      device.availability = 'online';
+      device.last_seen = Date.now();
+      if (device.exposes?.power) device.exposes.power.data = 66;
+    }
+    await route.fulfill({ response, json: state });
+  });
+  await page.route('**/api/metrics/query', async (route) => {
+    const request = route.request().postDataJSON();
+    if (request?.deviceIds?.[0] !== socket || !request?.exposes?.includes('power')) {
+      await route.fallback();
+      return;
+    }
+    sparkRequests.push(request);
+    const from = Date.parse(request.time.from);
+    const to = Date.parse(request.time.to);
+    const points = Array.from({ length: 8 }, (_, index) => ({
+      timestamp: from + Math.round(((to - from) * index) / 7),
+      value: 50 + index * 4,
+    }));
+    await route.fulfill({
+      json: [{
+        expose: 'power',
+        values: [{
+          device_id: socket,
+          unit: 'W',
+          value: { name: 'power', type: 'numeric', from, to, partial: false, data: points },
+        }],
+      }],
+    });
+  });
   await signIn(page, ui.home.path);
   const area = ui.home.area(page, 'Test Area 1');
   await expect(area.locator('.q-card').first()).toBeVisible();
@@ -487,8 +524,7 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   await ui.home.done(page);
 
   // Synthetic layout exercises every mobile span branch: compact, integration, tall, wide,
-  // featured, standalone device and standalone integration.
-  const socket = MOCK.atticSocket.id;
+  // featured, long-tag integration, standalone device/integration and presence overview.
   const deviceCard = (id: string, expose: string, size?: 'featured' | 'tall' | 'wide') => ({
     id,
     kind: 'device',
@@ -510,6 +546,28 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
     runs: [],
     credential_configured: false,
     resources: [{ ...(await integrationFixture('weather')), instance_id: 'weather-phone' }],
+    schedule: null,
+    last_error: null,
+    updated_at: '2026-10-29T14:05:00Z',
+  };
+  const airResource = {
+    ...(await integrationFixture('airquality')),
+    instance_id: 'air-phone',
+    category: 'unhealthy_sensitive',
+  } as IntegrationResource;
+  const airInstance = {
+    id: 'air-phone',
+    name: 'Air phone',
+    provider_key: 'air_quality/open_meteo',
+    revision: 1,
+    etag: '"synthetic-1"',
+    enabled: true,
+    status: 'ready',
+    postcode: '',
+    credential_slots: [],
+    runs: [],
+    credential_configured: false,
+    resources: [airResource],
     schedule: null,
     last_error: null,
     updated_at: '2026-10-29T14:05:00Z',
@@ -536,10 +594,12 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
           deviceCard('tall-power', 'power', 'tall'),
           deviceCard('wide-power', 'power', 'wide'),
           deviceCard('featured-power', 'power', 'featured'),
+          { id: 'air-quality-long', kind: 'air_quality', panel: true, instance_id: airInstance.id, resource_id: 'air-quality-resource' },
         ],
       },
       { id: 'standalone-phone-device', kind: 'card', name: '', cards: [deviceCard('standalone-device', 'state')] },
       { id: 'standalone-phone-weather', kind: 'card', name: '', cards: [weatherCard('standalone-weather')] },
+      { id: 'overview-phone', kind: 'card', name: '', cards: [{ id: 'overview-phone-card', kind: 'presence_overview', panel: true }] },
     ],
   };
   await page.route('**/api/home/layout', async (route) => {
@@ -548,8 +608,9 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   });
   await page.route('**/api/integrations/instances', async (route) => {
     if (route.request().method() !== 'GET') return route.continue();
-    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [weatherInstance], error: null }) });
+    await route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify({ data: [weatherInstance, airInstance], error: null }) });
   });
+  sparkRequests.length = 0;
   await page.reload();
 
   const group = ui.home.area(page, 'Phone group');
@@ -576,12 +637,12 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   expect(new Set(boxes.map((box) => box.height)).size).toBe(1);
   expect(boxFor('compact-state').top).toBe(boxFor('weather-tile').top);
   const featured = group.locator('.q-card.q-role-featured');
-  expect(
-    await featured.evaluate((element) => {
-      const chart = element.querySelector<HTMLElement>('.q-chart');
-      return chart ? getComputedStyle(chart).display : 'none';
-    })
-  ).toBe('none');
+  // The featured device is online and its history endpoint is available, but phone Home
+  // hides the chart and must not request the hidden sparkline series.
+  await expect(featured).toBeVisible();
+  await expect(featured.locator('.q-chart')).toHaveCount(0);
+  await expect.poll(() => sparkRequests.length).toBe(0);
+
   const standaloneDevice = page.locator('[data-home-block="standalone-phone-device"] .q-card');
   const standaloneWeather = page.locator('[data-home-block="standalone-phone-weather"] .qi-card');
   const standaloneDeviceGridWidth = await page
@@ -592,23 +653,63 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
     .evaluate((element) => element.getBoundingClientRect().width);
   expect(Math.abs((await standaloneDevice.boundingBox())!.width - standaloneDeviceGridWidth)).toBeLessThanOrEqual(2);
   expect(Math.abs((await standaloneWeather.boundingBox())!.width - standaloneWeatherGridWidth)).toBeLessThanOrEqual(2);
+
+  const overview = page.locator('[data-home-block="overview-phone"]');
+  await expect(overview.locator('.nh-overview-card')).toBeVisible();
+  const overviewGridWidth = await overview.locator('.q-grid').evaluate((element) => element.getBoundingClientRect().width);
+  expect(Math.abs((await overview.locator('.nh-overview-card').boundingBox())!.width - overviewGridWidth)).toBeLessThanOrEqual(2);
   await page.screenshot({ path: info.outputPath('home-mobile-two-column-spans.png'), fullPage: true });
 
-  // Tablet/desktop media stays on the 12-column grid (featured is half-width, not full).
+  // Small-phone 320px: two columns stay contained; the long air-quality tag ellipsizes inside its tile.
+  await page.setViewportSize({ width: 320, height: 844 });
+  await expect.poll(() => groupGrid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  const narrowWidths = await group.locator('.q-grid > *').evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const card = node.querySelector<HTMLElement>('.q-card, .qi-card') ?? node;
+      return { width: Math.round(card.getBoundingClientRect().width), overflow: card.scrollWidth - card.clientWidth };
+    })
+  );
+  const narrowGridWidth = await groupGrid.evaluate((element) => element.getBoundingClientRect().width);
+  expect(narrowWidths.every((card) => card.width <= Math.ceil((narrowGridWidth - 8) / 2) + 1)).toBe(true);
+  expect(narrowWidths.every((card) => card.overflow <= 1)).toBe(true);
+  const longTagCard = group.locator('.qi-card[data-source-kind="air_quality"]');
+  await expect(longTagCard.locator('.qi-tag')).toHaveAttribute('title', 'Unhealthy for sensitive groups');
+  const tagFit = await longTagCard.evaluate((element) => {
+    const tag = element.querySelector<HTMLElement>('.qi-tag')!;
+    const card = element.getBoundingClientRect();
+    const box = tag.getBoundingClientRect();
+    return { leftGap: box.left - card.left, rightGap: card.right - box.right };
+  });
+  expect(tagFit.leftGap).toBeGreaterThanOrEqual(-1);
+  expect(tagFit.rightGap).toBeGreaterThanOrEqual(-1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.setViewportSize({ width: 390, height: 844 });
+
+  // Tablet/desktop media stays on the 12-column grid (featured is half-width, not full) and
+  // restores the featured chart/history request once the phone rule no longer applies.
   await page.setViewportSize({ width: 1024, height: 900 });
   await expect
     .poll(() => groupGrid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length))
     .toBe(12);
-  const desktopFeatured = await group.locator('.q-card.q-role-featured').evaluate((element) => element.getBoundingClientRect().width);
+  const desktopFeatured = group.locator('.q-card.q-role-featured');
+  await expect(desktopFeatured.locator('.q-chart')).toBeVisible();
+  await expect.poll(() => sparkRequests.length).toBeGreaterThan(0);
+  const desktopFeaturedWidth = await desktopFeatured.evaluate((element) => element.getBoundingClientRect().width);
   const desktopGridWidth = await groupGrid.evaluate((element) => element.getBoundingClientRect().width);
-  expect(desktopFeatured).toBeLessThan(desktopGridWidth * 0.6);
+  expect(desktopFeaturedWidth).toBeLessThan(desktopGridWidth * 0.6);
 
-  // Focus keeps its existing two-column phone grid.
+  // Focus keeps its existing two-column phone grid and the full featured role/chart form.
   await page.setViewportSize({ width: 390, height: 844 });
   await page.getByRole('button', { name: 'Focus Phone group', exact: true }).click();
   const focusGrid = page.locator('.q-focus .q-grid');
-  await expect(focusGrid.locator('.qi-card')).toHaveCount(1);
+  await expect(focusGrid.locator('.qi-card')).toHaveCount(2);
   expect(await focusGrid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  const focusFeatured = focusGrid.locator('.q-card.q-role-featured');
+  await expect(focusFeatured.locator('.q-chart')).toBeVisible();
+  const focusGridWidth = await focusGrid.evaluate((element) => element.getBoundingClientRect().width);
+  expect(Math.abs((await focusFeatured.boundingBox())!.width - focusGridWidth)).toBeLessThanOrEqual(2);
+  const focusCompactWidth = (await focusGrid.locator('.q-card.q-role-status').first().boundingBox())!.width;
+  expect(focusCompactWidth).toBeLessThan(focusGridWidth * 0.6);
 });
 
 test('individual integration cards move naturally between areas and Home with shared panel visibility', { tag: '@responsive' }, async ({

@@ -17,4 +17,8 @@ Spec: [spec.md](spec.md) | Plan: [plan.md](plan.md)
   all six air-sensor read-only rows <=40px, footer <38px with inline metadata (no footer chips),
   three light control rows >=44px and slider ranges >=44px at 390/1280 widths. Existing command,
   pending, keyboard, offline/disabled/unknown and header-navigation cases remain passing.
+- **Review follow-up:** added screen-reader comma separators to inline metadata and before the
+  footer freshness label; omitted the empty power icon for Mains; added browser coverage for all
+  control types (number/text/choice/button), compact/spacious density, 320px overflow and table
+  pill-chip retention.
 - **Not run:** full Jest/Go suites (no domain/backend changes in this follow-up); physical phone soak.

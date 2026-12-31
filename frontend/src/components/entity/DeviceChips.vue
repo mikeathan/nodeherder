@@ -26,6 +26,7 @@
       <UiIcon :path="protocolIcon(device.connection_type)" />{{ protocol.label }}
     </span>
     <template v-if="readings && link">
+      <span class="sr-only">, </span>
       <span class="nh-chipline-sep" aria-hidden="true">·</span>
       <span
         class="nh-chipline-item"
@@ -35,9 +36,10 @@
       </span>
     </template>
     <template v-if="readings && power">
+      <span class="sr-only">, </span>
       <span class="nh-chipline-sep" aria-hidden="true">·</span>
       <span class="nh-chipline-item" :class="power.tone && power.tone !== 'default' ? `is-${power.tone}` : undefined">
-        <UiIcon :name="power.icon" />{{ power.label }}
+        <UiIcon v-if="power.icon" :name="power.icon" />{{ power.label }}
       </span>
     </template>
   </span>

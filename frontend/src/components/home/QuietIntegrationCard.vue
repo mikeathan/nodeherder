@@ -171,6 +171,7 @@
   .qi-label {
     display: inline-flex;
     align-items: center;
+    flex: 0 1 auto;
     min-width: 0;
     color: var(--nh-text-muted);
     font-size: 0.6rem;
@@ -205,12 +206,15 @@
     display: inline-flex;
     align-items: center;
     gap: 4px;
-    flex: none;
+    flex: 0 1 auto;
     min-width: 0;
+    max-width: 65%;
   }
   .qi-tag {
     display: inline-flex;
     align-items: center;
+    flex: 0 1 auto;
+    min-width: 0;
     max-width: 7.5rem;
     height: 18px;
     padding: 0 5px;

@@ -36,7 +36,9 @@ Independent verification: Playwright `home.spec.ts` mobile + desktop.
 - AC-02: Standalone card blocks and presence/overview cards still span full width; Focus retains
   the featured chart/full role form in its two-column mobile grid.
 - AC-03: Edit layout remains full-width and desktop/tablet grids are unchanged (featured is half
-  width on the 12-column grid, not full width).
+  width on the 12-column grid, not full width). Phone Home does not request hidden featured
+  sparkline history until the desktop grid or Focus renders the chart. Long integration tags
+  ellipsize inside half-width tiles without overflow at 320px.
 
 ## Assumptions and resolved questions
 
