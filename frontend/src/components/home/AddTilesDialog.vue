@@ -8,6 +8,7 @@
     homePickerChoices,
     HOME_FILTER_MAIN,
     homePickerEmptyMessage,
+    reconcileHomePickerSelection,
     selectedHomeCards,
     stableHomePickerFilters,
     stableHomePickerOptions,
@@ -16,6 +17,9 @@
   import UiDialog from '@/components/ui/UiDialog.vue';
   import UiButton from '@/components/ui/UiButton.vue';
   import UiSelect from '@/components/ui/UiSelect.vue';
+  import UiSearchSelect from '@/components/ui/UiSearchSelect.vue';
+  import { ICONS, deviceIcon } from '@/components/ui/icons';
+  import type { SearchSelectOption } from '@/types/select.type';
 
   const props = defineProps<{
     open: boolean;
@@ -36,17 +40,38 @@
       (option) => props.allowOverview !== false || option.value !== 'presence'
     )
   );
+  const sourceOptions = computed<SearchSelectOption[]>(() =>
+    options.value.map((option) => ({ ...option, icon: sourceIcon(option.value) }))
+  );
   const filter = ref<string>(HOME_FILTER_MAIN);
   const allChoices = computed(() => homePickerChoices(source.value, devices.value, props.sources, props.existing));
   const filters = computed<HomePickerOption[]>((previous) => stableHomePickerFilters(previous, allChoices.value));
   const showFilter = computed(() => source.value !== 'integrations' && allChoices.value.length > 0);
   const choices = computed(() => filterHomeChoices(allChoices.value, filter.value));
+  const eligibleChoices = computed(() => choices.value.filter((choice) => !choice.alreadyShown));
+  const pickedChoices = computed(() => {
+    const keys = new Set(picked.value);
+    return eligibleChoices.value.filter((choice) => keys.has(choice.key));
+  });
   const emptyMessage = computed(() => homePickerEmptyMessage(source.value));
   const addLabel = computed(() => {
-    if (picked.value.length === 0) return 'Add tiles';
-    if (picked.value.length === 1) return 'Add 1 tile';
-    return `Add ${picked.value.length} tiles`;
+    const count = pickedChoices.value.length;
+    if (count === 0) return 'Add tiles';
+    if (count === 1) return 'Add 1 tile';
+    return `Add ${count} tiles`;
   });
+
+  /** Pick a leading glyph for each source; devices get their semantic device icon. */
+  function sourceIcon(value: string): string {
+    if (value === 'integrations') return ICONS.integration;
+    if (value === 'presence') return ICONS.presence;
+    if (value === 'observation') return ICONS.observation;
+    if (value.startsWith('device:')) {
+      const device = devices.value.find((item) => item.id === value.slice('device:'.length));
+      return device ? deviceIcon(device) : ICONS.devices;
+    }
+    return ICONS.devices;
+  }
 
   function resetSelection() {
     source.value = null;
@@ -70,7 +95,9 @@
   watch(source, () => (filter.value = HOME_FILTER_MAIN));
 
   /**
-   * Pre-select a source whose only choice is one value.
+   * Pre-select a source whose only eligible choice is one value, only when the available choice
+   * identity changes. Live device reports re-emit the same choices and must not re-check a box the
+   * operator cleared or overwrite a multi-selection.
    *
    * Whole-hub sources — the presence overview, wireless observation — offer exactly one placement,
    * so the checkbox is not a decision. Leaving it unticked disabled the Add button and the dialog
@@ -79,8 +106,11 @@
    */
   watch(
     choices,
-    (next) => {
-      if (next.length === 1 && !next[0].alreadyShown) picked.value = [next[0].key];
+    (next, previous) => {
+      const nextPicked = reconcileHomePickerSelection(picked.value, next, previous);
+      if (nextPicked.length !== picked.value.length || nextPicked.some((key, index) => key !== picked.value[index])) {
+        picked.value = nextPicked;
+      }
     },
     { immediate: true }
   );
@@ -89,14 +119,16 @@
 <template>
   <UiDialog :open="open" :title="`Add tiles to ${sectionName || 'Home'}`" wide @close="emit('close')">
     <label class="nh-label" for="home-tile-source">Device or integration</label>
-    <UiSelect
+    <UiSearchSelect
       id="home-tile-source"
       v-model="source"
-      :options="options"
+      :options="sourceOptions"
+      label="Device or integration"
       placeholder="Choose a source"
+      search-placeholder="Search devices and integrations"
       :disabled="busy" />
     <p v-if="source === 'integrations' && sourceError" class="nh-alert is-warning" role="status">{{ sourceError }}</p>
-    <p v-if="source === 'integrations' && choices.length" class="nh-muted">Choose one result to add as a card.</p>
+    <p v-if="source === 'integrations' && choices.length" class="nh-muted">Select one or more integration cards to add.</p>
     <template v-if="showFilter">
       <label class="nh-label nh-filter-label" for="home-tile-filter">Show</label>
       <UiSelect id="home-tile-filter" v-model="filter" :options="filters" :disabled="busy" />
@@ -108,15 +140,8 @@
           v-for="choice in choices"
           :key="choice.key"
           class="nh-check"
-          :class="{ 'is-selected': source === 'integrations' && picked[0] === choice.key, 'is-disabled': busy || choice.alreadyShown }">
-          <input
-            v-if="source === 'integrations'"
-            type="radio"
-            name="integration-result"
-            :checked="picked[0] === choice.key"
-            :disabled="busy || choice.alreadyShown"
-            @change="picked = [choice.key]" />
-          <input v-else v-model="picked" type="checkbox" :value="choice.key" :disabled="busy || choice.alreadyShown" />
+          :class="{ 'is-selected': picked.includes(choice.key), 'is-disabled': busy || choice.alreadyShown }">
+          <input v-model="picked" type="checkbox" :value="choice.key" :disabled="busy || choice.alreadyShown" />
           <span>
             {{ choice.label }}
             <small>{{ choice.alreadyShown ? 'Already shown here' : choice.detail }}</small>
@@ -128,7 +153,7 @@
     <p v-else-if="source" class="nh-muted">{{ emptyMessage }}</p>
     <template #footer>
       <UiButton :disabled="busy" @click="emit('close')">Cancel</UiButton>
-      <UiButton variant="primary" :disabled="busy || !picked.length" @click="add">{{ addLabel }}</UiButton>
+      <UiButton variant="primary" :disabled="busy || !pickedChoices.length" @click="add">{{ addLabel }}</UiButton>
     </template>
   </UiDialog>
 </template>
@@ -146,7 +171,7 @@
   }
   .nh-checks {
     display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(12rem, 1fr));
+    grid-template-columns: repeat(auto-fill, minmax(min(12rem, 100%), 1fr));
     gap: 0.15rem 1rem;
     margin-top: 0.5rem;
   }
@@ -191,22 +216,26 @@
   .is-integration .nh-check input {
     appearance: none;
     display: grid;
-    place-content: center;
+    place-items: center;
     flex: none;
+    width: 1.15rem;
+    height: 1.15rem;
     margin: 0;
     border: 2px solid var(--nh-border-strong);
-    border-radius: 50%;
+    border-radius: var(--nh-radius-s);
     background: var(--nh-surface);
   }
   .is-integration .nh-check input:checked {
     border-color: var(--nh-accent);
+    background: var(--nh-accent);
   }
   .is-integration .nh-check input:checked::before {
     content: '';
     width: 0.5rem;
-    height: 0.5rem;
-    border-radius: 50%;
-    background: var(--nh-accent);
+    height: 0.28rem;
+    border-left: 2px solid var(--nh-accent-contrast);
+    border-bottom: 2px solid var(--nh-accent-contrast);
+    transform: translateY(-0.04rem) rotate(-45deg);
   }
   @media (forced-colors: active) {
     .is-integration .nh-check input {

@@ -1,6 +1,6 @@
 {
   "name": "frontend",
-  "version": "3.37.0",
+  "version": "3.38.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -123,6 +123,10 @@
     "serve": {
       "compression": "1.8.2"
     },
-    "qs": "^6.16.0"
+    "qs": "^6.16.0",
+    "glob": "15.0.20",
+    "test-exclude": {
+      "minimatch": "11.0.31"
+    }
   }
 }

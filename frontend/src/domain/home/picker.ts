@@ -30,7 +30,7 @@ export interface HomePickerChoice {
 
 /** List source selectors without changing devices or integration configuration. */
 export function homePickerOptions(devices: readonly Device[]): HomePickerOption[] {
-  const options = [{ value: 'integrations', label: 'Integration results' }];
+  const options = [{ value: 'integrations', label: 'Integrations' }];
   if (devices.some((device) => supportsSpatialMapping(device))) {
     options.push({ value: 'presence', label: 'Presence overview' });
   }
@@ -51,9 +51,8 @@ function samePickerOptions(previous: readonly HomePickerOption[] | undefined, ne
   );
 }
 
-/** Reuse the previous source selectors while the choosable devices are unchanged. Every
- * device report replaces the device list, and rebuilding the native menu can drop an
- * open or newly committed choice. */
+/** Reuse the previous source selectors while the choosable devices are unchanged, so live reading
+ * updates do not rebuild an open source list. */
 export function stableHomePickerOptions(
   previous: readonly HomePickerOption[] | undefined,
   devices: readonly Device[]
@@ -179,13 +178,35 @@ export function selectedHomeCards(choices: readonly HomePickerChoice[], selected
   return cards;
 }
 
+/**
+ * Reconcile the checkbox selection with the current choices after a source/filter/live update.
+ * Stale or already-shown keys are pruned; a single newly available choice is auto-selected once
+ * (when the available choice identity changes), never re-checked on an unchanged live refresh.
+ */
+export function reconcileHomePickerSelection(
+  picked: readonly string[],
+  choices: readonly HomePickerChoice[],
+  previousChoices?: readonly HomePickerChoice[]
+): string[] {
+  const availableKeys = choices.filter((item) => !item.alreadyShown).map((item) => item.key);
+  const available = new Set(availableKeys);
+  const pruned = picked.filter((key) => available.has(key));
+  const previousKeys = (previousChoices ?? [])
+    .filter((item) => !item.alreadyShown)
+    .map((item) => item.key);
+  const sameIdentity =
+    previousKeys.length === availableKeys.length && previousKeys.every((key, index) => key === availableKeys[index]);
+  if (!sameIdentity && availableKeys.length === 1) return [availableKeys[0]];
+  return pruned;
+}
+
 /** Explain an empty source selection without conflating absent results and device configuration. */
 export function homePickerEmptyMessage(source: string | null): string {
   if (source === 'presence') return 'No spatial sensors are available yet. Save a spatial mapping on a device first.';
   if (source === 'observation')
     return 'No observing sensors are enrolled yet. Add a device with Bluetooth proxy enabled, then add the wireless observation integration.';
   if (source === 'integrations')
-    return 'No saved integration results are available. Configure an integration on the Integrations page first.';
+    return 'No integration cards are available. Configure an integration on the Integrations page first.';
   if (source) return 'This device has no readings to show yet. Values appear here once the device has reported them.';
   return '';
 }

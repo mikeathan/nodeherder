@@ -48,7 +48,11 @@ async function mixedHomeFixture(page: Page) {
 }
 
 async function selectHomeSource(page: Page, label: string) {
-  await page.getByRole('combobox', { name: 'Device or integration' }).selectOption({ label });
+  const source = page.getByRole('combobox', { name: 'Device or integration' });
+  await source.click();
+  await expect(page.getByRole('listbox', { name: 'Device or integration' })).toBeVisible();
+  await source.fill(label);
+  await page.getByRole('option', { name: label, exact: true }).click();
 }
 
 /** Supply three local services to exercise summary readability without provider traffic. */
@@ -455,9 +459,10 @@ test('individual integration cards move naturally between areas and Home with sh
   await page.getByRole('button', { name: 'Add 1 tile', exact: true }).click();
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await ui.home.area(page, 'Living room').getByRole('button', { name: 'Add tiles' }).click();
-  await selectHomeSource(page, 'Integration results');
-  await expect(page.getByRole('radio', { name: /^Blue bin/ })).toHaveCount(0);
-  await page.getByRole('radio', { name: /complete schedule/ }).check();
+  await selectHomeSource(page, 'Integrations');
+  await expect(page.getByRole('radio')).toHaveCount(0);
+  await expect(page.getByRole('checkbox', { name: /^Blue bin/ })).toHaveCount(0);
+  await page.getByRole('checkbox', { name: /complete schedule/ }).check();
   await page.getByRole('button', { name: 'Add 1 tile', exact: true }).click();
   const tile = page.locator('.nh-integration-tile').filter({ hasText: 'Blue bin' });
   await expect(tile).toHaveCount(1);
@@ -475,8 +480,8 @@ test('individual integration cards move naturally between areas and Home with sh
   await page.getByRole('button', { name: 'Save placement' }).click();
   await expect(page.locator('.nh-home-block:not(.is-area)').locator(`[data-card-id="${id}"]`)).toBeVisible();
   await page.getByRole('button', { name: 'Add cards to Home' }).click();
-  await selectHomeSource(page, 'Integration results');
-  await page.getByRole('radio', { name: /complete schedule/ }).check();
+  await selectHomeSource(page, 'Integrations');
+  await page.getByRole('checkbox', { name: /complete schedule/ }).check();
   await page.getByRole('button', { name: 'Add 1 tile', exact: true }).click();
   await expect(page.locator('.nh-home-block:not(.is-area)')).toHaveCount(2);
   const downloading = page.waitForEvent('download');
@@ -533,6 +538,28 @@ test('individual integration cards move naturally between areas and Home with sh
   await page.getByRole('button', { name: 'Delete section', exact: true }).click();
   await expect(ui.home.groupTitles(page)).toHaveText(['Living room']);
   expect(errors).toEqual([]);
+});
+
+test('integration picker allows selecting multiple integration cards with checkboxes', { tag: '@responsive' }, async ({ page }) => {
+  await mixedHomeFixture(page);
+  await page.goto('/integrations');
+  await ui.integrations.setup(page, 'Weather', 'Open-Meteo');
+  await page.getByRole('textbox', { name: 'Town or postcode' }).fill('Bristol');
+  await page.getByRole('button', { name: 'Find location' }).click();
+  await page.getByRole('combobox', { name: 'Choose your location' }).selectOption({ label: 'Bristol' });
+  await page.getByRole('button', { name: 'Save integration', exact: true }).click();
+  await page.goto(ui.home.path);
+  await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
+  await ui.home.editLayout(page);
+  await page.getByRole('button', { name: 'Add tiles', exact: true }).first().click();
+  await selectHomeSource(page, 'Integrations');
+  const checks = page.getByRole('checkbox');
+  await expect(checks).toHaveCount(2);
+  await checks.nth(0).check();
+  await checks.nth(1).check();
+  await expect(page.getByRole('button', { name: 'Add 2 tiles', exact: true })).toBeEnabled();
+  await page.getByRole('button', { name: 'Add 2 tiles', exact: true }).click();
+  await expect(page.locator('.nh-integration-tile')).toHaveCount(2);
 });
 
 test('a failed area reorder restores accepted order and exposes recovery without automatic retry', async ({ page }) => {
@@ -810,28 +837,65 @@ test.describe('home dashboard', () => {
     }
   });
 
-  // AC-27: a native source menu can report input before change; a live device report
-  // must not restore the previous selection and hide the chosen group.
-  test('a pending source choice in the tile picker survives live device reports', async ({ page, ws }) => {
+  // AC-27: live device reports must not close or clear an open source search/choice.
+  test('an open source search in the tile picker survives live device reports', { tag: '@responsive' }, async ({ page, ws }) => {
     await signIn(page, ui.home.path);
     await expect(page.getByRole('button', { name: 'Edit layout' })).toBeEnabled();
     await ui.home.editLayout(page);
     await page.getByRole('button', { name: 'Add tiles', exact: true }).first().click();
+    const dialog = page.getByRole('dialog', { name: /Add tiles to/ });
     const source = page.getByRole('combobox', { name: 'Device or integration' });
-    const emptyResults = page.getByText('No saved integration results are available.', { exact: false });
-    await expect(source).toHaveValue('-1');
-    // Own the pending choice before its paired change event, as a native menu does.
-    await source.evaluate((select: HTMLSelectElement) => {
-      select.focus();
-      select.value = '0';
-      select.dispatchEvent(new Event('input', { bubbles: true }));
-    });
-    await expect(emptyResults).toBeVisible();
+    const sourceList = page.getByRole('listbox', { name: 'Device or integration' });
+    const emptyResults = page.getByText('No integration cards are available.', { exact: false });
+    await expect(source).toHaveValue('');
+    await expect(source).toHaveAttribute('placeholder', 'Choose a source');
+
+    // The control padding/chevron also opens the picker; keyboard navigation skips nothing here.
+    const control = page.locator('.nh-search-select-control');
+    const box = (await control.boundingBox())!;
+    await page.mouse.click(box.x + box.width - 10, box.y + box.height / 2);
+    await expect(sourceList).toBeVisible();
+    const labels = await page.locator('.nh-search-select-option-label').allTextContents();
+    expect(labels.length).toBeGreaterThan(1);
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[0]);
+    await page.keyboard.press('ArrowDown');
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[1]);
+    await page.keyboard.press('End');
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[labels.length - 1]);
+    await page.keyboard.press('Home');
+    await expect(page.locator('.nh-search-select-option.is-active .nh-search-select-option-label')).toHaveText(labels[0]);
+    await page.keyboard.press('Escape');
+    await expect(sourceList).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+
+    // Clicking outside the picker closes only the list; clicking the control recovers.
+    await source.click();
+    await expect(sourceList).toBeVisible();
+    await dialog.locator('.nh-dialog-head h2').click();
+    await expect(sourceList).toHaveCount(0);
+    await expect(dialog).toBeVisible();
+    await source.click();
+    await expect(sourceList).toBeVisible();
+
+    // Tab leaves the combobox rather than walking into tabindex=-1 option buttons.
+    await page.keyboard.press('Tab');
+    await expect(sourceList).toHaveCount(0);
+    await expect(page.locator('[role="option"]:focus')).toHaveCount(0);
+
+    await source.click();
+    await expect(source).toHaveAttribute('placeholder', 'Search devices and integrations');
+    await source.fill('no-such-source');
+    await expect(page.getByText('No matches for “no-such-source”.')).toBeVisible();
+    await source.fill('integrations');
+    await expect(page.getByRole('option')).toHaveCount(1);
+    const integrationOption = page.getByRole('option', { name: 'Integrations', exact: true });
+    await expect(integrationOption).toBeVisible();
     await pushDeviceUpdate(page, MOCK.livingRoomLight.id, { brightness: 42 });
     await ws.waitForReceived('deviceUpdated', (p) => p.id === MOCK.livingRoomLight.id);
-    await expect(source).toHaveValue('0');
-    await expect(emptyResults).toBeVisible();
-    await source.dispatchEvent('change');
+    await expect(source).toHaveValue('integrations');
+    await expect(integrationOption).toBeVisible();
+    await page.keyboard.press('Enter');
+    await expect(source).toHaveValue('Integrations');
     await expect(emptyResults).toBeVisible();
   });
 
