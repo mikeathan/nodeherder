@@ -136,6 +136,31 @@ describe('expose presentation', () => {
     expect(binaryStateOf(s, true)).toBe(true);
     expect(binaryStateOf(s, false)).toBe(false);
   });
+  test('binary labels stay concise and cover every known semantic', () => {
+    const binary = (name: string, data: unknown, values = { on: true, off: false }) =>
+      ({ name, type: 'binary', data, values }) as never;
+    const cases: [string, unknown, string, unknown, string][] = [
+      ['contact', false, 'Open', true, 'Closed'],
+      ['presence', true, 'Detected', false, 'Clear'],
+      ['occupancy', true, 'Detected', false, 'Clear'],
+      ['smoke', true, 'Detected', false, 'Clear'],
+      ['gas', true, 'Detected', false, 'Clear'],
+      ['water_leak', true, 'Leak', false, 'Dry'],
+      ['water_leak_alarm', true, 'Leak', false, 'Dry'],
+      ['alarm', true, 'Sounding', false, 'Silent'],
+      ['device_fault', true, 'Fault', false, 'OK'],
+      ['tamper', true, 'Tampered', false, 'OK'],
+      ['battery_low', true, 'Low', false, 'OK'],
+      ['test', true, 'Testing', false, 'Idle'],
+      ['state', true, 'On', false, 'Off'],
+    ];
+    for (const [name, onValue, onLabel, offValue, offLabel] of cases) {
+      const values = name === 'contact' ? { on: false, off: true } : { on: true, off: false };
+      expect(formatExposeValue(binary(name, onValue, values))).toBe(onLabel);
+      expect(formatExposeValue(binary(name, offValue, values))).toBe(offLabel);
+    }
+    expect(formatExposeValue(binary('smoke', 'unexpected'))).toBe('Unknown');
+  });
   test('colour temperature names describe the reading, not a device capability', () => {
     expect(colourTemperatureName(2700)).toBe('Warm white');
     expect(colourTemperatureName(4000)).toBe('Neutral white');

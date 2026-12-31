@@ -27,6 +27,7 @@ test('Home tile shows a quiet online reading without a timestamp', async ({ page
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-cue')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
+  await expect(tile.locator('.q-foot')).toHaveCount(0);
   await expect(tile.locator('.q-label svg')).toHaveCount(0);
   await expect(tile.locator('.nh-tile-body')).toHaveAttribute('aria-label', /^Brightness: 72\s*%, open details$/);
   await expect(tile.locator('.nh-tile-meta')).toHaveCount(0);
@@ -141,10 +142,11 @@ test('restored device past the grace is not reporting, not live', async ({ page 
   await expect(tile.locator('.q-chip')).toHaveCount(0);
   await expect(tile.locator('.q-note')).toHaveCount(0);
   await expect(tile.locator('.q-more')).toHaveCount(0);
-  const age = tile.locator('.q-age');
+  const age = tile.locator('.q-foot');
   await expect(age).toBeVisible();
   await expect(age).toContainText(/22 min/);
   await expect(age.locator('svg')).toHaveCount(1);
+  await expect(tile.locator('.q-head .q-foot, .q-head .q-age')).toHaveCount(0);
   await expect(tile.locator('.q-cue')).toHaveCount(0);
   await expect(tile.locator('.q-ring')).toHaveCount(0);
   await expect(tile.locator('button.nh-tile-ic')).toHaveCount(0);
@@ -306,7 +308,7 @@ test('tile status stays readable in dark mode', async ({ page }) => {
     if ('stale' in expected[next]) {
       await expect(tile).toHaveClass(/is-stale/);
       await expect(tile.locator('.q-cue')).toHaveCount(0);
-      const age = tile.locator('.q-age');
+      const age = tile.locator('.q-foot');
       await expect(age).toBeVisible();
       await expect(age).toContainText(/22 min/);
       await expectContrast(age, tile, 3);
@@ -387,7 +389,7 @@ test('long home tile labels truncate without hiding the state', { tag: '@respons
   const tile = page.locator('section[data-area="Test Area 1"] .nh-tile[data-expose="brightness"]').first();
   const label = tile.locator('.nh-tile-label');
   const value = tile.locator('.nh-tile-value');
-  const age = tile.locator('.q-age');
+  const age = tile.locator('.q-foot');
   await expect(label).toHaveAttribute('title', longLabel);
   await expect(label).toHaveCSS('text-overflow', 'ellipsis');
   await expect(label).toHaveCSS('white-space', 'nowrap');

@@ -218,9 +218,6 @@
       <span class="q-label">
         <span class="nh-tile-label" :title="label">{{ label }}</span>
       </span>
-      <span v-if="showAge" class="q-age" :title="`Stale · ${ageLabel} ago`">
-        <UiIcon name="clock" />{{ ageLabel }}
-      </span>
       <UiIcon v-if="cueIcon" :name="cueIcon" class="q-cue" :class="`is-${tone}`" />
     </header>
 
@@ -258,14 +255,6 @@
       <span v-if="ringPercent !== null" class="q-ring" :style="ringStyle" aria-hidden="true">
         <UiIcon v-if="entity" :path="exposeIcon(card.expose, isActive)" />
       </span>
-      <button
-        v-if="isAlert"
-        type="button"
-        class="q-alert-action"
-        :aria-label="`Open ${label} sensor`"
-        @click.stop="openHistory">
-        Open
-      </button>
     </div>
 
     <div v-if="sparkReady" class="q-chart" aria-hidden="true">
@@ -282,6 +271,9 @@
           stroke-linejoin="round"
           vector-effect="non-scaling-stroke" />
       </svg>
+    </div>
+    <div v-if="showAge" class="q-foot" :title="`Stale · ${ageLabel} ago`">
+      <UiIcon name="clock" />{{ ageLabel }}
     </div>
   </article>
 </template>
@@ -394,22 +386,20 @@
     text-overflow: ellipsis;
   }
   .q-label .nh-tile-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .q-age {
-    display: inline-flex;
+  .q-foot {
+    display: flex;
     align-items: center;
-    gap: 3px;
-    height: 18px;
+    align-self: flex-start;
+    gap: 4px;
+    margin-top: 0.35rem;
     flex: none;
-    padding: 0 5px;
-    border-radius: var(--nh-radius-s);
-    background: var(--nh-warn-soft);
-    color: color-mix(in srgb, var(--nh-warn) 50%, var(--nh-text));
-    font-size: 0.58rem;
-    font-weight: 650;
+    color: var(--nh-text-muted);
+    font-size: 0.62rem;
+    font-weight: 500;
     line-height: 1;
     white-space: nowrap;
   }
-  .q-age :deep(.nh-ic) { width: 0.62rem; height: 0.62rem; }
+  .q-foot :deep(.nh-ic) { width: 0.62rem; height: 0.62rem; }
   .q-cue {
     width: 0.72rem;
     height: 0.72rem;
@@ -549,28 +539,12 @@
   .q-card.is-tone-muted .q-value { color: var(--nh-text-muted); font-family: var(--nh-font-ui); font-size: 1.05rem; }
   .q-role-wide .q-value { font-size: 1.25rem; }
 
-  .q-alert-action {
-    margin-left: auto;
-    align-self: center;
-    height: 1.4rem;
-    padding: 0 0.45rem;
-    border: var(--nh-border-w) solid color-mix(in srgb, var(--nh-danger) 40%, var(--nh-border));
-    border-radius: var(--nh-radius-s);
-    background: var(--nh-danger-soft);
-    color: var(--nh-danger-strong);
-    font: 650 0.62rem/1 var(--nh-font-ui);
-    white-space: nowrap;
-    cursor: pointer;
-  }
-  .q-role-tall .q-alert-action { margin-left: 0; }
 
   @media (pointer: coarse) {
     /* Padded card frame keeps a full 44px pseudo hit area inside overflow:hidden while visual
        controls stay compact; QuietSectionCards gives coarse pointers a taller grid row. */
     .q-card { padding-left: 0.95rem; padding-right: 0.95rem; padding-bottom: 0.85rem; }
-    .q-icon-btn,
-    .q-alert-action { position: relative; }
+    .q-icon-btn { position: relative; }
     .q-icon-btn::after { content: ''; position: absolute; inset: -8px; }
-    .q-alert-action::after { content: ''; position: absolute; inset: -11px -8px; }
   }
 </style>

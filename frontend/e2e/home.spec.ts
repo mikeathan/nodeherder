@@ -759,13 +759,21 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
     dial: '0x000000000000000d',
     presence: '0x0000000000000013',
     alarm: '0x0000000000000014',
+    smoke: '0x0000000000000015',
     air: '0x0000000000000016',
   };
   type HubDevice = {
     id: string;
     availability: string;
     last_seen: string;
-    exposes: Record<string, { data: unknown }>;
+    exposes: Record<string, {
+      data: unknown;
+      name?: string;
+      type?: string;
+      category?: string;
+      access_mode?: string;
+      values?: Record<string, unknown>;
+    }>;
   };
   type SparkRequest = {
     exposes: string[];
@@ -789,6 +797,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
     online(ids.socket);
     online(ids.dial);
     online(ids.alarm);
+    online(ids.smoke);
     online(ids.air);
     byId.get(ids.light)!.exposes.brightness.data = 184;
     byId.get(ids.light)!.exposes.state.data = 'ON';
@@ -800,6 +809,15 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
     byId.get(ids.air)!.exposes.co2.data = 612;
     byId.get(ids.dial)!.exposes.brightness.data = 127;
     byId.get(ids.alarm)!.exposes.alarm.data = null;
+    byId.get(ids.alarm)!.exposes.water_leak = {
+      name: 'water_leak',
+      type: 'binary',
+      category: 'measurement',
+      access_mode: 'read',
+      data: true,
+      values: { on: true, off: false },
+    };
+    byId.get(ids.smoke)!.exposes.smoke.data = false;
     const stale = byId.get(ids.presence)!;
     stale.availability = 'unknown';
     stale.last_seen = new Date(now - 2 * 24 * 60 * 60 * 1000).toISOString();
@@ -873,6 +891,8 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
           card('quiet-contact', ids.door, 'contact'),
           card('quiet-illuminance', ids.presence, 'illuminance'),
           card('quiet-alarm', ids.alarm, 'alarm'),
+          card('quiet-water-leak', ids.alarm, 'water_leak'),
+          card('quiet-smoke', ids.smoke, 'smoke'),
           card('quiet-stale-brightness', ids.light2, 'brightness'),
           card('quiet-stale-power', ids.socket2, 'power'),
         ],
@@ -903,7 +923,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
 
   const living = ui.home.area(page, 'Living room');
   const attic = ui.home.area(page, 'Attic room');
-  await expect(living.locator('.q-card')).toHaveCount(8);
+  await expect(living.locator('.q-card')).toHaveCount(10);
   await expect(attic.locator('.q-card')).toHaveCount(4);
 
   // Only Power and Temperature request history, at hourly resolution for 24 hours.
@@ -945,6 +965,16 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
   await expect(alarmCard).toHaveClass(/is-binary/);
   await expect(alarmCard.locator('.nh-tile-value')).toHaveText('—');
   await expect(alarmCard.locator('.q-state-dot')).toHaveCount(0);
+  const leakCard = living.locator('.q-card[data-home-quiet-card="quiet-water-leak"]');
+  await expect(leakCard).toHaveClass(/q-role-safety/);
+  await expect(leakCard.locator('.nh-tile-value')).toHaveText('Leak');
+  await expect(leakCard.locator('.q-state-dot')).toHaveClass(/is-danger/);
+  await expect(leakCard.locator('.q-alert-action')).toHaveCount(0);
+  expect(
+    await leakCard.locator('.nh-tile-value-text').evaluate((element) => element.scrollWidth <= element.clientWidth + 1)
+  ).toBe(true);
+  const smokeCard = living.locator('.q-card[data-home-quiet-card="quiet-smoke"]');
+  await expect(smokeCard.locator('.nh-tile-value')).toHaveText('Clear');
 
   // Tall ring cards center their ring and size it with the other tall controls.
   const tallCard = living.locator('.q-card[data-home-quiet-card="quiet-tall-brightness"]');
@@ -962,10 +992,12 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
   expect(tallGeometry.centerDelta).toBeLessThanOrEqual(1);
   expect(tallGeometry.ringSize).toBeGreaterThanOrEqual(31.5);
 
-  // Stale readings use a neutral card + age chip, and the section header counts them.
+  // Stale readings use a neutral card + muted footer age; fresh cards have no footer.
   const staleCard = living.locator('.q-card[data-home-quiet-card="quiet-illuminance"]');
   await expect(staleCard).toHaveClass(/is-stale/);
-  await expect(staleCard.locator('.q-age')).toContainText('2 d');
+  await expect(staleCard.locator('.q-foot')).toContainText('2 d');
+  await expect(staleCard.locator('.q-head .q-age')).toHaveCount(0);
+  await expect(powerCard.locator('.q-foot')).toHaveCount(0);
   await expect(staleCard.locator('.q-cue')).toHaveCount(0);
   await expect(staleCard.locator('.q-ring')).toHaveCount(0);
   const staleSurface = await staleCard.evaluate((element) => {
@@ -984,8 +1016,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
   await expect(stalePower).toHaveClass(/is-stale/);
   await expect(stalePower.locator('.q-chart')).toHaveCount(0);
   expect(historyRequests).toHaveLength(2);
-  await expect(living.locator('.q-stale-badge')).toHaveText('3 stale');
-  await expect(attic.locator('.q-stale-badge')).toHaveCount(0);
+  await expect(page.locator('.nh-home .q-stale-badge, .nh-home .q-section-hint')).toHaveCount(0);
   await page.screenshot({ path: info.outputPath('home-quiet-option-1.png'), fullPage: true });
 
   // The separate focus icon button is gone; the header itself opens Focus with pointer/keyboard.
@@ -1007,7 +1038,7 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
   historyRequests.length = 0;
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto(ui.home.path);
-  await expect(living.locator('.q-card')).toHaveCount(8);
+  await expect(living.locator('.q-card')).toHaveCount(10);
   expect(
     await living.locator('.q-grid').evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)
   ).toBe(2);
@@ -1015,7 +1046,8 @@ test('Option 1 Quiet cards render live rings, selective hourly sparklines, stale
   await expect.poll(() => historyRequests.length).toBe(0);
   await expect(living.locator('[data-home-quiet-card="quiet-brightness"] .q-ring')).toBeVisible();
   await expect(living.locator('[data-home-quiet-card="quiet-stale-brightness"] .q-ring')).toHaveCount(0);
-  await expect(living.locator('.q-stale-badge')).toHaveText('3 stale');
+  await expect(living.locator('.q-card[data-home-quiet-card="quiet-illuminance"] .q-foot')).toContainText('2 d');
+  await expect(living.locator('.q-card[data-home-quiet-card="quiet-power"] .q-foot')).toHaveCount(0);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
 });
 
