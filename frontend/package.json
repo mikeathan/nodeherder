@@ -123,6 +123,10 @@
     "serve": {
       "compression": "1.8.2"
     },
-    "qs": "^6.16.0"
+    "qs": "^6.16.0",
+    "glob": "15.0.20",
+    "test-exclude": {
+      "minimatch": "11.0.31"
+    }
   }
 }
