@@ -5,7 +5,7 @@
  * changes (FR-08). Colours come from kind-* CSS classes, never from here.
  */
 import {
-  mdiAccessPointNetwork, mdiAccountCircleOutline, mdiAccountGroupOutline, mdiAirFilter, mdiAlarmLight, mdiAlertCircleOutline, mdiAlertOutline,
+  mdiAccessPointNetwork, mdiAccountCircleOutline, mdiAccountGroupOutline, mdiAirFilter, mdiAlarmBell, mdiAlertCircleOutline, mdiAlertOutline,
   mdiApi, mdiArrowDown, mdiArrowLeft, mdiArrowRight, mdiArrowUp, mdiBathtubOutline, mdiBattery, mdiBatteryAlertVariantOutline, mdiBedOutline, mdiBellAlertOutline, mdiBellOutline, mdiBlur, mdiBrightness6, mdiCalendarClock,
   mdiCancel, mdiChartLine, mdiCheck, mdiChip, mdiChevronDown, mdiChevronLeft, mdiChevronRight, mdiChevronUp, mdiClockOutline,
   mdiClose, mdiCodeJson, mdiCogOutline, mdiCompassOutline, mdiConsoleLine, mdiContentCopy, mdiCreationOutline, mdiCubeOutline, mdiDevices, mdiDownload,
@@ -13,7 +13,7 @@ import {
   mdiGoogle, mdiHarddisk, mdiHeartPulse, mdiHelpCircleOutline, mdiHistory, mdiHomeGroup, mdiHomeOutline, mdiHomeRoof, mdiImageFilterCenterFocus, mdiImport, mdiInformationOutline, mdiLanConnect, mdiLanDisconnect, mdiLeaf,
   mdiLinkVariant, mdiLightbulbOnOutline, mdiLightbulbOutline, mdiLightningBolt, mdiLockOutline, mdiLogout, mdiMagnify, mdiMagnifyMinusOutline, mdiMagnifyPlusOutline, mdiMenu, mdiMinus,
   mdiMotionSensor, mdiPaletteOutline, mdiPause, mdiPencilOutline, mdiPlay, mdiPlus, mdiPowerPlugOutline, mdiRadar, mdiRefresh,
-  mdiPin, mdiPinOutline, mdiPower, mdiPuzzleOutline, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiShieldHomeOutline, mdiSignal, mdiSilverwareForkKnife, mdiSmokeDetectorVariant, mdiSofaOutline, mdiSync, mdiTabletDashboard,
+  mdiPin, mdiPinOutline, mdiPower, mdiPuzzleOutline, mdiRemote, mdiSend, mdiRobotOutline, mdiServerNetwork, mdiShieldCheckOutline, mdiShieldHomeOutline, mdiSignal, mdiSilverwareForkKnife, mdiSmokeDetector, mdiSofaOutline, mdiSync, mdiTabletDashboard,
   mdiTextBoxOutline, mdiThermometer, mdiThermostat, mdiTimerOutline, mdiToggleSwitchVariant, mdiTrashCanOutline, mdiTreeOutline, mdiTune, mdiUpdate, mdiViewAgendaOutline, mdiViewDashboardOutline, mdiViewGridOutline, mdiVolumeHigh, mdiWashingMachine, mdiWater, mdiWeatherCloudy,
   mdiWaterPercent, mdiWeatherNight, mdiWeatherRainy, mdiWeatherSnowy, mdiWeatherSunny, mdiWeatherSunsetDown,
   mdiWeatherSunsetUp, mdiWeatherWindy, mdiWeatherWindyVariant, mdiWhiteBalanceSunny, mdiWifi, mdiZigbee,
@@ -192,7 +192,7 @@ const EXPOSE_ICONS: Record<string, string> = {
   state: mdiLightbulbOutline,
   presence: mdiMotionSensor, occupancy: mdiMotionSensor, target_distance: mdiRadar,
   contact: mdiDoorOpen,
-  smoke: mdiSmokeDetectorVariant, smoke_concentration: mdiSmokeDetectorVariant, alarm: mdiAlarmLight,
+  smoke: mdiSmokeDetector, smoke_concentration: mdiSmokeDetector, alarm: mdiAlarmBell,
   power: mdiFlashOutline, voltage: mdiLightningBolt, current: mdiLightningBolt, energy: mdiLeaf,
   battery: mdiBattery, battpercentage: mdiBattery, battery_low: mdiBatteryAlertVariantOutline,
   linkquality: mdiSignal, rssi: mdiWifi,
@@ -202,7 +202,7 @@ const EXPOSE_ICONS: Record<string, string> = {
 
 const KIND_ICONS: Record<string, string> = {
   temp: mdiThermometer, humidity: mdiWaterPercent, energy: mdiLeaf, power: mdiFlashOutline, light: mdiBrightness6,
-  switch: mdiPowerPlugOutline, motion: mdiMotionSensor, contact: mdiDoorOpen, alarm: mdiAlarmLight, air: mdiAirFilter,
+  switch: mdiPowerPlugOutline, motion: mdiMotionSensor, contact: mdiDoorOpen, alarm: mdiAlarmBell, air: mdiAirFilter,
   battery: mdiBattery, signal: mdiSignal,
 };
 
@@ -216,7 +216,7 @@ export function exposeIcon(name: string, on = false): string {
 /** Glyphs for the semantic device families resolved in the device domain. */
 const DEVICE_ICONS: Readonly<Record<DeviceIconKind, string>> = {
   [DeviceIconKinds.Motion]: mdiMotionSensor,
-  [DeviceIconKinds.Smoke]: mdiSmokeDetectorVariant,
+  [DeviceIconKinds.Smoke]: mdiSmokeDetector,
   [DeviceIconKinds.Contact]: mdiDoorOpen,
   [DeviceIconKinds.Light]: mdiLightbulbOutline,
   [DeviceIconKinds.Power]: mdiPowerPlugOutline,
