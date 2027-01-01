@@ -142,7 +142,12 @@
   }
 
   @media (pointer: coarse) {
-    .q-section-head { min-height: var(--nh-touch-h); }
+    /* Keep the full touch target, but absorb its extra vertical centring so the visual gap
+       between the header text and the first card row matches the compact pointer layout. */
+    .q-section-head {
+      min-height: var(--nh-touch-h);
+      margin-bottom: calc(0.6rem - (var(--nh-touch-h) - 1.4rem) / 2);
+    }
   }
   .q-empty {
     margin: 0;

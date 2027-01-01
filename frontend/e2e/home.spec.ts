@@ -530,6 +530,18 @@ test('Home keeps a compact two-column card grid on phones', { tag: '@responsive'
   await expect(area.locator('.q-card').first()).toBeVisible();
   const grid = area.locator('.q-grid');
   expect(await grid.evaluate((element) => getComputedStyle(element).gridTemplateColumns.split(' ').length)).toBe(2);
+  const header = await area.evaluate((section) => {
+    const mark = section.querySelector('.q-section-mark')!.getBoundingClientRect();
+    const gridTop = section.querySelector('.q-grid')!.getBoundingClientRect().top;
+    const trigger = section.querySelector('.q-section-trigger')!.getBoundingClientRect();
+    return {
+      gap: gridTop - mark.bottom,
+      triggerHeight: trigger.height,
+      coarsePointer: matchMedia('(pointer: coarse)').matches,
+    };
+  });
+  expect(header.gap).toBeLessThanOrEqual(16);
+  if (header.coarsePointer) expect(header.triggerHeight).toBeGreaterThanOrEqual(44);
   const gridWidth = await grid.evaluate((element) => element.getBoundingClientRect().width);
   const cards = await area
     .locator('.q-card:not(.q-role-featured):not(.q-role-wide)')
